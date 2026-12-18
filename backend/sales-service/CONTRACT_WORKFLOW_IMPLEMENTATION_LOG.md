@@ -35,3 +35,11 @@ Chi tiết triển khai và lưu trữ được mô tả trong [CONTRACT_REVIEW_
 - `git diff --check`: thành công.
 
 Chưa thực hiện smoke test với cơ sở dữ liệu hoặc MinIO đang chạy thật.
+
+## Bổ sung giao diện tạo hợp đồng
+
+Form tạo hợp đồng ở Staff Portal được mở rộng thành 7 nhóm: thông tin hợp đồng, bên mua, bên bán, chi tiết xe, giá trị, thanh toán/giao xe, điều khoản/ký kết. Dữ liệu hiện có tiếp tục lấy từ CRM, báo giá đã duyệt, VIN giữ hợp lệ và danh mục xe.
+
+Các trường chưa có nguồn dữ liệu hoặc chưa có API lưu được hiển thị rõ là chưa cấu hình/chưa được hỗ trợ; thông tin pháp nhân đại lý và điều khoản pháp lý không được tự tạo. Theo phạm vi FE-only đã thống nhất, dữ liệu nhập bổ sung trên giao diện chưa được gửi hoặc lưu; API tạo hợp đồng hiện chỉ lưu báo giá, VIN và phương thức thanh toán.
+
+Kiểm tra bổ sung: Staff Portal build và lint thành công; kiểm thử dịch vụ hợp đồng frontend **2/2** bài thành công.

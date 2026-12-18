@@ -6,14 +6,19 @@ import { Button, Card, PageHeader, buttonClass, formatVND } from '@mekong/ui';
 import {
   ArrowLeft,
   BadgeCheck,
-  CalendarClock,
+  Building2,
   CarFront,
   CircleAlert,
   Eye,
   FileCheck2,
   Landmark,
+  MapPin,
   Pencil,
+  Plus,
   Save,
+  ShieldCheck,
+  Trash2,
+  Truck,
   UserRound,
   X,
 } from 'lucide-react';
@@ -33,7 +38,67 @@ import type { CustomerResponse, PatchCustomerRequest } from '../../features/sale
 
 const fieldClass =
   'mt-1.5 h-11 w-full rounded-xl border border-line bg-white px-3.5 text-[13px] text-ink outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100';
+const disabledFieldClass =
+  'mt-1.5 h-11 w-full rounded-xl border border-line bg-slate-50 px-3.5 text-[12px] text-muted';
 const EMPTY_CANDIDATES: ContractCandidate[] = [];
+const CONTRACT_TERMS = [
+  'Quyền và nghĩa vụ của bên mua',
+  'Quyền và nghĩa vụ của bên bán',
+  'Nguồn gốc và tình trạng xe',
+  'Chính sách bảo hành',
+  'Trách nhiệm khi chậm thanh toán',
+  'Điều kiện giao nhận xe',
+  'Sửa đổi, bổ sung hợp đồng',
+  'Chấm dứt và hủy hợp đồng',
+  'Giải quyết tranh chấp',
+  'Hiệu lực hợp đồng',
+];
+
+interface PaymentInstallmentDraft {
+  description: string;
+  dueDate: string;
+  amount: string;
+}
+
+interface SupplementalContractDraft {
+  buyerType: 'INDIVIDUAL' | 'BUSINESS';
+  dateOfBirth: string;
+  identityIssueDate: string;
+  identityIssuePlace: string;
+  permanentAddress: string;
+  companyName: string;
+  companyTaxCode: string;
+  companyAddress: string;
+  companyRepresentative: string;
+  companyRepresentativeTitle: string;
+  signingLocation: string;
+  deliveryDate: string;
+  deliveryLocation: string;
+  deliveryRecipient: string;
+  deliveryConditions: string;
+  deliveryItems: string;
+  numberOfCopies: string;
+}
+
+const INITIAL_SUPPLEMENTAL_DRAFT: SupplementalContractDraft = {
+  buyerType: 'INDIVIDUAL',
+  dateOfBirth: '',
+  identityIssueDate: '',
+  identityIssuePlace: '',
+  permanentAddress: '',
+  companyName: '',
+  companyTaxCode: '',
+  companyAddress: '',
+  companyRepresentative: '',
+  companyRepresentativeTitle: '',
+  signingLocation: '',
+  deliveryDate: '',
+  deliveryLocation: '',
+  deliveryRecipient: '',
+  deliveryConditions: '',
+  deliveryItems: '',
+  numberOfCopies: '2',
+};
 
 function Section({
   title,
@@ -100,6 +165,48 @@ function CustomerField({
       <p className="text-[10px] font-bold uppercase tracking-wide text-muted">{label}</p>
       <p className="mt-1 break-words text-[12px] font-semibold text-ink">{value || 'Chưa có trong CRM'}</p>
     </div>
+  );
+}
+
+function ReadOnlyField({
+  label,
+  value,
+}: {
+  label: string;
+  value: string;
+}) {
+  return (
+    <label className="block min-w-0 text-[10px] font-bold text-ink">
+      {label}
+      <input readOnly value={value || 'Chưa có dữ liệu'} className={disabledFieldClass} />
+    </label>
+  );
+}
+
+function SupplementalInput({
+  label,
+  value,
+  onChange,
+  type = 'text',
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  type?: string;
+  placeholder?: string;
+}) {
+  return (
+    <label className="block min-w-0 text-[10px] font-bold text-ink">
+      {label}
+      <input
+        type={type}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        className={fieldClass}
+      />
+    </label>
   );
 }
 
@@ -201,6 +308,13 @@ export function CreateContractPage() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState(false);
   const [customerDraft, setCustomerDraft] = useState<PatchCustomerRequest | null>(null);
+  const [supplementalDraft, setSupplementalDraft] = useState(INITIAL_SUPPLEMENTAL_DRAFT);
+  const [paymentSchedule, setPaymentSchedule] = useState<PaymentInstallmentDraft[]>([]);
+
+  const updateSupplemental = <K extends keyof SupplementalContractDraft>(
+    key: K,
+    value: SupplementalContractDraft[K],
+  ) => setSupplementalDraft((current) => ({ ...current, [key]: value }));
 
   const candidatesQuery = useQuery({
     queryKey: ['sales', 'contract-candidates', user?.id],
@@ -369,10 +483,32 @@ export function CreateContractPage() {
           {contractErrorMessage(updateCustomerMutation.error)}
         </div>
       ) : null}
+      <div role="note" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] leading-5 text-amber-950">
+        <p className="font-extrabold">Lưu ý về các trường bổ sung trong biểu mẫu</p>
+        <p className="mt-1">
+          Theo phạm vi FE hiện tại, các trường bổ sung về bên mua doanh nghiệp, bên bán, thông số xe, lịch thanh toán,
+          giao xe và ký kết chỉ phục vụ nhập/xem trên màn hình, chưa được gửi hoặc lưu qua API. Khi tạo hợp đồng,
+          hệ thống hiện chỉ lưu báo giá, VIN và phương thức thanh toán; không dùng nội dung chưa lưu làm hồ sơ ký chính thức.
+        </p>
+      </div>
 
       <form onSubmit={handleSubmit} className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-4">
-          <Section title="01 · Báo giá đã duyệt & VIN hợp lệ" icon={<FileCheck2 size={17} />}>
+          <Section title="01 · Thông tin hợp đồng & nguồn dữ liệu" icon={<FileCheck2 size={17} />}>
+            <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <ReadOnlyField label="Mã hợp đồng" value="Hệ thống tự sinh khi tạo nháp" />
+              <ReadOnlyField label="Loại hợp đồng" value="Hợp đồng mua bán xe ô tô" />
+              <ReadOnlyField label="Ngày lập hợp đồng" value={new Date().toLocaleDateString('vi-VN')} />
+              <ReadOnlyField label="Nhân viên Sale phụ trách" value={user?.id ?? ''} />
+              <SupplementalInput
+                label="Địa điểm ký kết"
+                value={supplementalDraft.signingLocation}
+                onChange={(value) => updateSupplemental('signingLocation', value)}
+                placeholder="Nhập địa điểm thỏa thuận"
+              />
+              <ReadOnlyField label="Báo giá liên kết" value={selectedCandidate?.quotation.quotationCode ?? ''} />
+              <ReadOnlyField label="Phiếu giữ VIN" value={selectedCandidate?.reservation.id ?? ''} />
+            </div>
             {candidatesQuery.isPending ? (
               <p role="status" className="text-[12px] text-muted">Đang kiểm tra báo giá và lượt giữ VIN…</p>
             ) : candidates.length === 0 ? (
@@ -503,7 +639,7 @@ export function CreateContractPage() {
             ) : null}
           </Section>
 
-          <Section title="02 · Thông tin khách hàng" icon={<UserRound size={17} />}>
+          <Section title="02 · Thông tin bên mua" icon={<UserRound size={17} />}>
             {!selectedQuotation ? (
               <p className="text-[12px] text-muted">Chọn báo giá và VIN để tải hồ sơ khách từ CRM.</p>
             ) : leadQuery.isPending ? (
@@ -638,6 +774,93 @@ export function CreateContractPage() {
                     <CustomerField label="Địa chỉ" value={lead.contactAddress ?? ''} />
                   </div>
                 )}
+                <div className="mt-5 border-t border-line pt-4">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wide text-brand-700">Loại khách hàng trên hợp đồng</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {([
+                      ['INDIVIDUAL', 'Cá nhân'],
+                      ['BUSINESS', 'Doanh nghiệp'],
+                    ] as const).map(([type, label]) => (
+                      <label key={type} className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-[11px] font-bold ${
+                        supplementalDraft.buyerType === type ? 'border-brand-300 bg-brand-50 text-brand-800' : 'border-line text-muted'
+                      }`}>
+                        <input
+                          type="radio"
+                          name="contract-buyer-type"
+                          value={type}
+                          checked={supplementalDraft.buyerType === type}
+                          onChange={() => updateSupplemental('buyerType', type)}
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                  {supplementalDraft.buyerType === 'INDIVIDUAL' ? (
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      <SupplementalInput
+                        label="Ngày sinh"
+                        type="date"
+                        value={supplementalDraft.dateOfBirth}
+                        onChange={(value) => updateSupplemental('dateOfBirth', value)}
+                      />
+                      <SupplementalInput
+                        label="Ngày cấp CCCD / hộ chiếu"
+                        type="date"
+                        value={supplementalDraft.identityIssueDate}
+                        onChange={(value) => updateSupplemental('identityIssueDate', value)}
+                      />
+                      <SupplementalInput
+                        label="Nơi cấp giấy tờ"
+                        value={supplementalDraft.identityIssuePlace}
+                        onChange={(value) => updateSupplemental('identityIssuePlace', value)}
+                        placeholder="Theo thông tin trên giấy tờ"
+                      />
+                      <SupplementalInput
+                        label="Địa chỉ thường trú"
+                        value={supplementalDraft.permanentAddress}
+                        onChange={(value) => updateSupplemental('permanentAddress', value)}
+                        placeholder="Nhập địa chỉ thường trú"
+                      />
+                    </div>
+                  ) : (
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      <SupplementalInput
+                        label="Tên doanh nghiệp"
+                        value={supplementalDraft.companyName}
+                        onChange={(value) => updateSupplemental('companyName', value)}
+                        placeholder="Tên pháp lý trên giấy đăng ký"
+                      />
+                      <SupplementalInput
+                        label="Mã số thuế"
+                        value={supplementalDraft.companyTaxCode}
+                        onChange={(value) => updateSupplemental('companyTaxCode', value)}
+                        placeholder="Nhập mã số thuế"
+                      />
+                      <SupplementalInput
+                        label="Địa chỉ trụ sở"
+                        value={supplementalDraft.companyAddress}
+                        onChange={(value) => updateSupplemental('companyAddress', value)}
+                        placeholder="Địa chỉ đăng ký kinh doanh"
+                      />
+                      <SupplementalInput
+                        label="Người đại diện"
+                        value={supplementalDraft.companyRepresentative}
+                        onChange={(value) => updateSupplemental('companyRepresentative', value)}
+                        placeholder="Họ tên người đại diện"
+                      />
+                      <SupplementalInput
+                        label="Chức vụ người đại diện"
+                        value={supplementalDraft.companyRepresentativeTitle}
+                        onChange={(value) => updateSupplemental('companyRepresentativeTitle', value)}
+                        placeholder="Chức vụ theo hồ sơ doanh nghiệp"
+                      />
+                      <ReadOnlyField label="Điện thoại / email bên mua" value={customer ? `${customer.phone} · ${customer.email ?? 'Chưa có email'}` : ''} />
+                    </div>
+                  )}
+                  <p className="mt-2 text-[10px] leading-4 text-amber-800">
+                    Thông tin ngày sinh, giấy tờ và doanh nghiệp hiện chỉ là dữ liệu nhập trên giao diện; CRM/API chưa lưu các trường này.
+                  </p>
+                </div>
                 {!canCreateForLead(lead) ? (
                   <p role="alert" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] leading-5 text-amber-900">
                     Lead cần được chuyển thành hồ sơ khách hàng, phân công nhân viên và chưa ở trạng thái thắng/thua trước khi tạo hợp đồng.
@@ -649,7 +872,54 @@ export function CreateContractPage() {
             ) : null}
           </Section>
 
-          <Section title="03 · Giá trị hợp đồng" icon={<Landmark size={17} />}>
+          <Section title="03 · Thông tin bên bán" icon={<Building2 size={17} />}>
+            <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10.5px] leading-5 text-amber-900">
+              Thông tin bên bán phải được cấu hình tập trung theo pháp nhân đại lý; Sale không thể tự sửa. Dự án hiện chưa có API cấu hình pháp nhân nên các giá trị được để trống, không dùng dữ liệu giả.
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <ReadOnlyField label="Tên pháp nhân đại lý" value="" />
+              <ReadOnlyField label="Mã số thuế đại lý" value="" />
+              <ReadOnlyField label="Địa chỉ trụ sở" value="" />
+              <ReadOnlyField label="Người đại diện bên bán" value="" />
+              <ReadOnlyField label="Chức vụ người đại diện" value="" />
+              <ReadOnlyField label="Điện thoại liên hệ" value="" />
+              <ReadOnlyField label="Tài khoản ngân hàng chính thức" value="" />
+            </div>
+          </Section>
+
+          <Section title="04 · Thông tin chi tiết xe" icon={<CarFront size={17} />}>
+            {!selectedCandidate ? (
+              <p className="text-[12px] text-muted">Chọn báo giá và VIN hợp lệ để hiển thị thông tin xe.</p>
+            ) : (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <ReadOnlyField label="Nhãn hiệu" value={vehicleDetails?.model.manufacturer ?? ''} />
+                  <ReadOnlyField label="Dòng xe" value={vehicleDetails?.model.modelName ?? ''} />
+                  <ReadOnlyField label="Phiên bản" value={vehicleDetails?.variant.name ?? `Mã phiên bản ${selectedCandidate.quotation.variantId}`} />
+                  <ReadOnlyField label="Số VIN" value={selectedCandidate.reservation.vin} />
+                  <ReadOnlyField label="Mã phiếu giữ VIN" value={selectedCandidate.reservation.id} />
+                  <ReadOnlyField label="Trạng thái giữ VIN" value={selectedCandidate.reservation.status === 'LOCKED' ? 'Đã khóa' : 'Chờ đặt cọc'} />
+                  <ReadOnlyField label="Năm sản xuất" value="" />
+                  <ReadOnlyField label="Năm model" value="" />
+                  <ReadOnlyField label="Màu ngoại thất" value="" />
+                  <ReadOnlyField label="Màu nội thất" value="" />
+                  <ReadOnlyField label="Số động cơ" value="" />
+                  <ReadOnlyField label="Số loại / mã kiểu xe" value="" />
+                  <ReadOnlyField label="Dung tích động cơ" value="" />
+                  <ReadOnlyField label="Nhiên liệu" value="" />
+                  <ReadOnlyField label="Hộp số" value="" />
+                  <ReadOnlyField label="Số chỗ ngồi" value="" />
+                  <ReadOnlyField label="Xuất xứ" value="" />
+                  <ReadOnlyField label="Tình trạng xe / đăng ký" value="" />
+                </div>
+                <p className="mt-3 text-[10px] leading-4 text-muted">
+                  Danh mục hiện chỉ cung cấp nhãn hiệu, dòng xe và phiên bản. Các thông số còn lại cần lấy từ hồ sơ VIN thực tế; không cho Sale tự khai thay dữ liệu xe.
+                </p>
+              </>
+            )}
+          </Section>
+
+          <Section title="05 · Giá bán & giá trị hợp đồng" icon={<Landmark size={17} />}>
             {!selectedCandidate ? (
               <p className="text-[12px] text-muted">Giá trị sẽ được lấy tự động từ báo giá đã duyệt.</p>
             ) : (
@@ -676,6 +946,12 @@ export function CreateContractPage() {
                   <span>Phí đăng ký xe dự kiến (ngoài hợp đồng)</span>
                   <span className="tabular-nums">{formatVND(amount(selectedCandidate.quotation.registrationFeeEstimated))}</span>
                 </div>
+                <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
+                  <ReadOnlyField label="Chi tiết phụ kiện" value="Báo giá hiện chỉ cung cấp tổng tiền phụ kiện" />
+                  <ReadOnlyField label="Thuế GTGT / giá đã gồm thuế" value="Chưa có dữ liệu thuế trong API báo giá" />
+                  <ReadOnlyField label="Số tiền bằng chữ" value="Chưa có chức năng chuyển số tiền thành chữ" />
+                  <ReadOnlyField label="Ưu đãi được duyệt" value={formatVND(amount(selectedCandidate.quotation.discountAmount))} />
+                </div>
                 <p className="text-[10.5px] leading-5 text-muted">
                   Đặt cọc không được cộng thêm lần nữa. Phí đăng ký xe hộ được quản lý ở hồ sơ riêng, không tính vào giá trị hợp đồng. Giá/chiết khấu chỉ thay đổi qua báo giá và phê duyệt.
                 </p>
@@ -683,46 +959,161 @@ export function CreateContractPage() {
             )}
           </Section>
 
-          <Section title="04 · Ký kết & điều khoản" icon={<CalendarClock size={17} />}>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block text-[11px] font-bold text-ink">
-                Phương thức thanh toán dự kiến
-                <select
-                  value={paymentMethod}
-                  onChange={(event) => setPaymentMethod(event.target.value as SalesContractPaymentMethod)}
-                  className={fieldClass}
+          <Section title="06 · Thanh toán & giao xe" icon={<Truck size={17} />}>
+            <label className="block max-w-md text-[11px] font-bold text-ink">
+              Phương thức thanh toán dự kiến
+              <select
+                value={paymentMethod}
+                onChange={(event) => setPaymentMethod(event.target.value as SalesContractPaymentMethod)}
+                className={fieldClass}
+              >
+                <option value="CASH">Thanh toán một lần / tiền mặt</option>
+                <option value="BANK_TRANSFER">Chuyển khoản</option>
+                <option value="FINANCING">Vốn tự có kết hợp vay ngân hàng</option>
+                <option value="OTHER">Phương thức khác</option>
+              </select>
+            </label>
+
+            <div className="mt-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-[11px] font-extrabold text-ink">Kế hoạch thanh toán</h3>
+                  <p className="mt-1 text-[10px] text-muted">Thêm các đợt theo thỏa thuận thực tế; không có lịch mặc định.</p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPaymentSchedule((current) => [...current, { description: '', dueDate: '', amount: '' }])}
                 >
-                  <option value="BANK_TRANSFER">Chuyển khoản</option>
-                  <option value="CASH">Tiền mặt</option>
-                  <option value="FINANCING">Vay ngân hàng</option>
-                  <option value="OTHER">Khác</option>
-                </select>
-              </label>
-              <div>
-                <p className="text-[11px] font-bold text-ink">Ngày lập</p>
-                <p className="mt-1.5 flex h-11 items-center rounded-xl border border-line bg-slate-50 px-3.5 text-[12px] text-ink">
-                  {new Date().toLocaleDateString('vi-VN')}
+                  <Plus size={13} /> Thêm đợt
+                </Button>
+              </div>
+              {paymentSchedule.length === 0 ? (
+                <p className="mt-3 rounded-xl border border-dashed border-line p-4 text-center text-[10px] text-muted">
+                  Chưa có đợt thanh toán. Chỉ bổ sung khi đã thống nhất với khách hàng.
                 </p>
-              </div>
+              ) : (
+                <div className="mt-3 space-y-3">
+                  {paymentSchedule.map((installment, index) => (
+                    <div key={index} className="grid gap-3 rounded-xl border border-line p-3 sm:grid-cols-[1.2fr_1fr_1fr_auto]">
+                      <SupplementalInput
+                        label={`Đợt ${index + 1} · Nội dung`}
+                        value={installment.description}
+                        onChange={(value) => setPaymentSchedule((current) => current.map((item, itemIndex) => (
+                          itemIndex === index ? { ...item, description: value } : item
+                        )))}
+                        placeholder="Ví dụ: Đặt cọc / thanh toán vốn tự có"
+                      />
+                      <SupplementalInput
+                        label="Ngày đến hạn"
+                        type="date"
+                        value={installment.dueDate}
+                        onChange={(value) => setPaymentSchedule((current) => current.map((item, itemIndex) => (
+                          itemIndex === index ? { ...item, dueDate: value } : item
+                        )))}
+                      />
+                      <SupplementalInput
+                        label="Số tiền (đ)"
+                        type="number"
+                        value={installment.amount}
+                        onChange={(value) => setPaymentSchedule((current) => current.map((item, itemIndex) => (
+                          itemIndex === index ? { ...item, amount: value } : item
+                        )))}
+                        placeholder="Nhập số tiền"
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Xóa đợt thanh toán ${index + 1}`}
+                        onClick={() => setPaymentSchedule((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                        className="mt-5 rounded-lg p-2 text-red-700 hover:bg-red-50"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-dashed border-line p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Ngày giao xe dự kiến</p>
-                <p className="mt-1 text-[11px] text-muted">Chưa có trường lưu trong API hợp đồng</p>
+
+            <div className="mt-5 border-t border-line pt-4">
+              <h3 className="flex items-center gap-2 text-[11px] font-extrabold text-ink"><MapPin size={14} /> Kế hoạch giao xe</h3>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <SupplementalInput
+                  label="Ngày giao xe dự kiến"
+                  type="date"
+                  value={supplementalDraft.deliveryDate}
+                  onChange={(value) => updateSupplemental('deliveryDate', value)}
+                />
+                <SupplementalInput
+                  label="Địa điểm giao xe"
+                  value={supplementalDraft.deliveryLocation}
+                  onChange={(value) => updateSupplemental('deliveryLocation', value)}
+                  placeholder="Chi nhánh hoặc địa điểm đã thỏa thuận"
+                />
+                <SupplementalInput
+                  label="Người nhận xe"
+                  value={supplementalDraft.deliveryRecipient}
+                  onChange={(value) => updateSupplemental('deliveryRecipient', value)}
+                  placeholder="Họ tên người nhận"
+                />
+                <SupplementalInput
+                  label="Giấy tờ / phụ kiện bàn giao"
+                  value={supplementalDraft.deliveryItems}
+                  onChange={(value) => updateSupplemental('deliveryItems', value)}
+                  placeholder="Liệt kê theo hồ sơ bàn giao thực tế"
+                />
               </div>
-              <div className="rounded-xl border border-dashed border-line p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Địa điểm giao xe</p>
-                <p className="mt-1 text-[11px] text-muted">Chưa có cấu hình địa điểm giao xe</p>
-              </div>
+              <label className="mt-3 block text-[10px] font-bold text-ink">
+                Điều kiện bàn giao
+                <textarea
+                  rows={3}
+                  value={supplementalDraft.deliveryConditions}
+                  onChange={(event) => updateSupplemental('deliveryConditions', event.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-[12px] text-ink outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                  placeholder="Theo thỏa thuận và quy trình bàn giao được phê duyệt"
+                />
+              </label>
             </div>
-            <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10.5px] leading-5 text-amber-900">
-              <p className="font-bold">Mẫu hợp đồng & bên bán</p>
-              <p className="mt-1">
-                Hệ thống chưa có mẫu pháp lý đã duyệt hoặc cấu hình pháp nhân đại lý/người đại diện. Không dùng bản xem trước màn hình làm hợp đồng pháp lý.
-              </p>
+          </Section>
+
+          <Section title="07 · Điều khoản & ký kết" icon={<ShieldCheck size={17} />}>
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10.5px] leading-5 text-amber-950">
+              Chỉ sử dụng điều khoản từ mẫu pháp lý do đại lý phê duyệt. Mẫu hợp đồng chưa được cấu hình trong hệ thống nên Sale không thể soạn hoặc sửa điều khoản tại đây.
             </div>
-            <p className="mt-3 text-[10.5px] leading-5 text-muted">
-              API hiện chỉ lưu phương thức dự kiến (tiền mặt/chuyển khoản/vay/khác); lịch thanh toán nhiều đợt, ngày giao xe và điều khoản mẫu chưa được hỗ trợ. Không tự tạo lịch hoặc điều khoản mặc định.
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              {CONTRACT_TERMS.map((term, index) => (
+                <div key={term} className="flex items-center gap-2 rounded-lg border border-line bg-slate-50 px-3 py-2.5 text-[10px]">
+                  <span className="font-mono font-bold text-brand-700">{String(index + 1).padStart(2, '0')}</span>
+                  <span className="font-semibold text-ink">{term}</span>
+                  <span className="ml-auto text-[9px] text-muted">Theo mẫu</span>
+                </div>
+              ))}
+            </div>
+            <div className="mt-5 grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
+              <ReadOnlyField
+                label="Bên mua ký tên"
+                value={supplementalDraft.buyerType === 'BUSINESS'
+                  ? supplementalDraft.companyRepresentative
+                  : customer?.fullName ?? ''}
+              />
+              <ReadOnlyField label="Đại diện bên bán ký tên" value="" />
+              <ReadOnlyField
+                label="Chức vụ bên mua / người đại diện"
+                value={supplementalDraft.buyerType === 'BUSINESS' ? supplementalDraft.companyRepresentativeTitle : 'Cá nhân'}
+              />
+              <ReadOnlyField label="Chức vụ người ký bên bán" value="" />
+              <ReadOnlyField label="Ngày ký" value="Chưa ký" />
+              <SupplementalInput
+                label="Số bản hợp đồng"
+                type="number"
+                value={supplementalDraft.numberOfCopies}
+                onChange={(value) => updateSupplemental('numberOfCopies', value)}
+                placeholder="Theo mẫu được duyệt"
+              />
+            </div>
+            <p className="mt-3 text-[10px] leading-4 text-muted">
+              Chữ ký, chức danh người đại diện, con dấu, số bản và giá trị pháp lý phải tuân theo thẩm quyền ký và mẫu được đại lý phê duyệt.
             </p>
           </Section>
         </div>
