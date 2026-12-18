@@ -2,12 +2,15 @@ import type { WorkshopJobTask } from '../services/workshopIntakeService';
 import type { JobCardStatus, JobTaskApprovalStatus, JobTaskStatus, RecallRemedyType } from '../types/database';
 
 const cardStatusLabels: Record<JobCardStatus, string> = {
+  DRAFT: 'Bản nháp',
   INTAKE: 'Đã tiếp nhận',
+  INSPECTING: 'Đang kiểm tra',
   QUOTED: 'Đã báo giá',
   CUSTOMER_APPROVED: 'Khách đã duyệt',
   IN_PROGRESS: 'Đang thực hiện',
   QC_PENDING: 'Chờ kiểm tra chất lượng',
   QC_PASSED: 'Đã đạt kiểm tra chất lượng',
+  INSPECTION_COMPLETED: 'Hoàn tất kiểm tra',
   PAYMENT_PENDING: 'Chờ thanh toán',
   COMPLETED: 'Đã hoàn thành',
   CLOSED: 'Đã đóng phiếu',
@@ -135,6 +138,7 @@ export const FUEL_LEVELS = [
 ];
 
 export function fuelLabel(value?: string) {
+  if (value === 'EMPTY') return 'Hết xăng';
   return FUEL_LEVELS.find((level) => level.value === value)?.label ?? value ?? '—';
 }
 

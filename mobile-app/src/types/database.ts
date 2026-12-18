@@ -40,12 +40,15 @@ export interface CustomerVehicle {
 }
 
 export type JobCardStatus =
+  | 'DRAFT'
   | 'INTAKE'
+  | 'INSPECTING'
   | 'QUOTED'
   | 'CUSTOMER_APPROVED'
   | 'IN_PROGRESS'
   | 'QC_PENDING'
   | 'QC_PASSED'
+  | 'INSPECTION_COMPLETED'
   | 'PAYMENT_PENDING'
   | 'COMPLETED'
   | 'CLOSED'

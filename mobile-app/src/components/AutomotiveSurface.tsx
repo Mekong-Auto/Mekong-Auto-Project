@@ -182,7 +182,7 @@ export function AutomotiveBackdrop(_props: {
         <Rect x="0" y="0" width="390" height="844" fill={`url(#${botGlowId})`} />
 
         {/* Top-right floating emblem behind Header & StaffOverview canopy */}
-        <G translateX={174} translateY={64} rotation={-6} scale={0.92} opacity={0.14}>
+        <G transform="translate(174 64) rotate(-6) scale(0.92)" opacity={0.14}>
           <MekongJadeEmblemPaths
             roofFill={COLORS.jadePine}
             bodyFill={`url(#${logoGradId})`}
@@ -191,7 +191,7 @@ export function AutomotiveBackdrop(_props: {
         </G>
 
         {/* Lower-center monumental fixed emblem subtly visible behind frosted cards while scrolling */}
-        <G translateX={-48} translateY={436} rotation={-8} scale={1.66} opacity={0.095}>
+        <G transform="translate(-48 436) rotate(-8) scale(1.66)" opacity={0.095}>
           <MekongJadeEmblemPaths
             roofFill={COLORS.jadePine}
             bodyFill={`url(#${logoGradId})`}

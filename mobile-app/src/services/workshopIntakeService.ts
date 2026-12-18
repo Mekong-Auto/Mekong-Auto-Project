@@ -40,6 +40,8 @@ export type IntakeRecall = Pick<
 type VehicleResponse = {
   vin: string;
   customerId?: string;
+  customerName?: string | null;
+  customerPhone?: string | null;
   licensePlate: string;
   brand: string;
   model: string;
@@ -465,6 +467,12 @@ function mapVehicle(vehicle: VehicleResponse, vin: string): CustomerVehicle {
     !Number.isInteger(vehicle.currentMileage)) {
     throw new Error('Workshop trả về hồ sơ VIN không hợp lệ.');
   }
+  const customerName = typeof vehicle.customerName === 'string' && vehicle.customerName.trim()
+    ? vehicle.customerName.trim()
+    : undefined;
+  const customerPhone = typeof vehicle.customerPhone === 'string' && vehicle.customerPhone.trim()
+    ? vehicle.customerPhone.trim()
+    : undefined;
   return {
     vin: vehicle.vin,
     license_plate: vehicle.licensePlate,
@@ -474,6 +482,8 @@ function mapVehicle(vehicle: VehicleResponse, vin: string): CustomerVehicle {
     current_mileage: vehicle.currentMileage,
     color: vehicle.color,
     ...(vehicle.customerId && { customer_id: vehicle.customerId }),
+    ...(customerName && { customer_name: customerName }),
+    ...(customerPhone && { customer_phone: customerPhone }),
   };
 }
 

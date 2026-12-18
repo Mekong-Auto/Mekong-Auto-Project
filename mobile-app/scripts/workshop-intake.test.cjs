@@ -422,7 +422,11 @@ test('authenticates Workshop and maps VIN and recall responses', async () => {
     switch (url) {
       case '/services/service-bays': return [];
       case `/services/vehicles/${vin}`:
-        return { vin, brand: 'Toyota', model: 'Vios', licensePlate: '51A-TEST01', productionYear: 2026, currentMileage: 15000 };
+        return {
+          vin, brand: 'Toyota', model: 'Vios', licensePlate: '51A-TEST01',
+          productionYear: 2026, currentMileage: 15000,
+          customerName: 'Nguyễn Văn An', customerPhone: '0908111222',
+        };
       case `/services/recalls/check/${vin}`:
         return { recallFound: true, campaigns: [{ campaignId: 'RC-01', campaignName: 'Airbag' }] };
       default: assert.fail(`Unexpected request ${url}`);
@@ -433,6 +437,8 @@ test('authenticates Workshop and maps VIN and recall responses', async () => {
   const vehicle = await service.getVehicleByVin(vin.toLowerCase());
   assert.equal(vehicle.current_mileage, 15000);
   assert.equal(vehicle.license_plate, '51A-TEST01');
+  assert.equal(vehicle.customer_name, 'Nguyễn Văn An');
+  assert.equal(vehicle.customer_phone, '0908111222');
   const recalls = await service.checkRecallByVin(vin);
   assert.equal(recalls[0].campaign_code, 'RC-01');
   assert.equal(recalls[0].title, 'Airbag');
