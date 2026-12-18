@@ -26,6 +26,7 @@ import {
 
 const fieldClass =
   'mt-1.5 h-11 w-full rounded-xl border border-line bg-white px-3.5 text-[13px] text-ink outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100';
+const EMPTY_CANDIDATES: ContractCandidate[] = [];
 
 function Section({
   title,
@@ -170,7 +171,7 @@ export function CreateContractPage() {
       return listContractCandidates(accessToken);
     },
   });
-  const candidates = candidatesQuery.data ?? [];
+  const candidates = candidatesQuery.data ?? EMPTY_CANDIDATES;
   const selectedCandidate = useMemo(
     () => candidates.find((candidate) => candidate.reservation.id === reservationId) ?? null,
     [candidates, reservationId],
@@ -226,7 +227,7 @@ export function CreateContractPage() {
         title="Tạo hợp đồng mua bán"
         sub="Thông tin khách, xe và giá trị được lấy từ báo giá đã duyệt và VIN đang giữ hợp lệ."
         actions={
-          <Link to="/staff/sales/contracts" className={buttonClass('secondary')}>
+          <Link to="/staff/sales/contracts" className={buttonClass('outline')}>
             <ArrowLeft size={15} /> Danh sách
           </Link>
         }

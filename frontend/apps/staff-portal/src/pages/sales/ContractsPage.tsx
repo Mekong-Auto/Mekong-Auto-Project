@@ -7,6 +7,7 @@ import { ArrowDownUp, CalendarDays, CarFront, FileCheck2, FilePlus2, RefreshCw, 
 import { listAllContracts, type SalesContract } from '../../features/sales/services/contracts';
 
 const PAGE_SIZE = 10;
+const EMPTY_CONTRACTS: SalesContract[] = [];
 
 type SignatureFilter = '' | 'WAITING' | 'SIGNED' | 'CANCELLED';
 
@@ -53,7 +54,7 @@ export function ContractsPage() {
     },
     staleTime: 30_000,
   });
-  const contracts = contractsQuery.data ?? [];
+  const contracts = contractsQuery.data ?? EMPTY_CONTRACTS;
   const [query, setQuery] = useState('');
   const [signature, setSignature] = useState<SignatureFilter>('');
   const [createdFrom, setCreatedFrom] = useState('');
@@ -264,7 +265,7 @@ export function ContractsPage() {
                         </td>
                         <td className="px-4 py-3 text-[11px] text-muted">{contractDate(contract)}</td>
                         <td className="px-4 py-3 text-right">
-                          <Link to={`/staff/sales/contracts/${contract.id}`} className={buttonClass('secondary', 'sm')}>
+                          <Link to={`/staff/sales/contracts/${contract.id}`} className={buttonClass('outline', 'sm')}>
                             Xem chi tiết
                           </Link>
                         </td>

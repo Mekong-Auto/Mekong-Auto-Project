@@ -1,0 +1,134 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  getSalesApi: vi.fn(),
+  postSalesApi: vi.fn(),
+  patchSalesApi: vi.fn(),
+  listQuotations: vi.fn(),
+}));
+
+vi.mock('./sales-api', () => ({
+  getSalesApi: mocks.getSalesApi,
+  postSalesApi: mocks.postSalesApi,
+  patchSalesApi: mocks.patchSalesApi,
+  SalesApiError: class SalesApiError extends Error {
+    constructor(message: string, readonly status?: number, readonly code?: string) {
+      super(message);
+    }
+  },
+}));
+
+vi.mock('./quotations', () => ({
+  listQuotations: mocks.listQuotations,
+}));
+
+vi.mock('./leads', () => ({
+  getLead: vi.fn(),
+}));
+
+import { listContractCandidates } from './contracts';
+
+function page<T>(items: T[]) {
+  return { data: items, meta: { page: 1, pageSize: 100, total: items.length, totalPages: 1 } };
+}
+
+describe('contract creation eligibility', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('only offers unexpired active VIN holds tied to approved unexpired quotes and no existing contract', async () => {
+    const now = Date.now();
+    const reservation = (id: string, quotationId: string, status = 'PENDING_DEPOSIT', expiresIn = 60_000) => ({
+      id,
+      vin: `VIN-${id}`,
+      leadId: `lead-${quotationId}`,
+      quotationId,
+      salesStaffId: 'staff-1',
+      depositId: null,
+      status,
+      expiresAt: new Date(now + expiresIn).toISOString(),
+      createdAt: new Date(now).toISOString(),
+      updatedAt: new Date(now).toISOString(),
+    });
+    const quotation = (id: string, approvalStatus: string, validUntil: string | null) => ({
+      id,
+      leadId: `lead-${id}`,
+      salesStaffId: 'staff-1',
+      variantId: 7,
+      basePrice: 1_000_000,
+      discountAmount: 0,
+      registrationFeeEstimated: 0,
+      insuranceEstimated: 0,
+      totalAmount: 1_000_000,
+      requiresManagerApproval: false,
+      approvalStatus,
+      createdAt: new Date(now).toISOString(),
+      updatedAt: new Date(now).toISOString(),
+      quotationCode: `Q-${id}`,
+      versionNo: 1,
+      accessoriesAmount: 0,
+      validUntil,
+      approvedByManagerId: null,
+      approvedAt: null,
+      rejectionReason: null,
+    });
+
+    const eligibleReservation = reservation('eligible', 'approved');
+    const usedReservation = reservation('used', 'approved-used', 'LOCKED');
+    const expiredReservation = reservation('expired', 'approved', 'LOCKED', -1);
+    const pendingQuoteReservation = reservation('pending-quote', 'pending');
+    const expiredQuoteReservation = reservation('expired-quote', 'expired-quote');
+    mocks.getSalesApi.mockImplementation((path: string, _token: string, params?: URLSearchParams) => {
+      if (path === 'contracts') {
+        return Promise.resolve(page([
+          {
+            id: 'existing-contract',
+            contractNumber: 'HD-OLD',
+            quotationId: 'approved-used',
+            reservationId: usedReservation.id,
+            leadId: usedReservation.leadId,
+            customerId: 'customer-1',
+            customer: null,
+            salesStaffId: 'staff-1',
+            vin: usedReservation.vin,
+            totalPrice: 1_000_000,
+            paidAmount: 0,
+            contractStatus: 'DRAFT',
+            paymentMethodExpected: 'BANK_TRANSFER',
+            signedAt: null,
+            pdiPassedSnapshot: false,
+            createdAt: new Date(now).toISOString(),
+            updatedAt: new Date(now).toISOString(),
+          },
+        ]));
+      }
+
+      const status = params?.get('status');
+      const reservations = status === 'PENDING_DEPOSIT'
+        ? [eligibleReservation, pendingQuoteReservation, expiredQuoteReservation]
+        : [usedReservation, expiredReservation];
+      return Promise.resolve(page(reservations));
+    });
+    mocks.listQuotations.mockResolvedValue({
+      items: [
+        quotation('approved', 'APPROVED', new Date(now + 60_000).toISOString()),
+        quotation('approved-used', 'APPROVED', null),
+        quotation('pending', 'PENDING', null),
+        quotation('expired-quote', 'APPROVED', new Date(now - 60_000).toISOString()),
+      ],
+      meta: { page: 1, pageSize: 100, total: 4, totalPages: 1 },
+    });
+
+    const result = await listContractCandidates('access-token');
+
+    expect(result).toHaveLength(1);
+    expect(result[0].reservation.id).toBe(eligibleReservation.id);
+    expect(result[0].quotation.quotationCode).toBe('Q-approved');
+    expect(mocks.getSalesApi).toHaveBeenCalledWith(
+      'vin-reservations',
+      'access-token',
+      expect.objectContaining({ get: expect.any(Function) }),
+    );
+  });
+});

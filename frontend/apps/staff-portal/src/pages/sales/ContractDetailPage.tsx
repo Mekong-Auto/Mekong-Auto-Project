@@ -12,7 +12,6 @@ import {
   CircleAlert,
   Download,
   FileCheck2,
-  FileText,
   Mail,
   Printer,
   UserRound,
@@ -130,7 +129,7 @@ export function ContractDetailPage() {
   if (contractQuery.isError || !contract) {
     return (
       <div className="space-y-4">
-        <Link to="/staff/sales/contracts" className={buttonClass('secondary', 'sm')}><ArrowLeft size={14} /> Danh sách hợp đồng</Link>
+        <Link to="/staff/sales/contracts" className={buttonClass('outline', 'sm')}><ArrowLeft size={14} /> Danh sách hợp đồng</Link>
         <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
           {contractQuery.error ? contractErrorMessage(contractQuery.error) : 'Không tìm thấy hợp đồng.'}
         </div>
@@ -176,10 +175,10 @@ export function ContractDetailPage() {
         sub="Thông tin hợp đồng, ký kết và thanh toán được theo dõi thành các trạng thái riêng."
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
-            <Link to="/staff/sales/contracts" className={buttonClass('secondary', 'sm')}><ArrowLeft size={14} /> Danh sách</Link>
-            <Button variant="secondary" size="sm" onClick={printDocument}><Printer size={14} /> In</Button>
-            <Button variant="secondary" size="sm" onClick={printDocument}><Download size={14} /> Tải PDF</Button>
-            <Button variant="secondary" size="sm" disabled title="Chưa có API gửi ký điện tử hoặc email khách hàng.">
+            <Link to="/staff/sales/contracts" className={buttonClass('outline', 'sm')}><ArrowLeft size={14} /> Danh sách</Link>
+            <Button variant="outline" size="sm" onClick={printDocument}><Printer size={14} /> In</Button>
+            <Button variant="outline" size="sm" onClick={printDocument}><Download size={14} /> Tải PDF</Button>
+            <Button variant="outline" size="sm" disabled title="Chưa có API gửi ký điện tử hoặc email khách hàng.">
               <Mail size={14} /> Gửi khách ký
             </Button>
           </div>
