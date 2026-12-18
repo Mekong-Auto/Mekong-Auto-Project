@@ -136,11 +136,18 @@ list_service_migrations() {
 apply_service_migrations() {
   db="$1"
   svc="$2"
-  for filename in $(list_service_migrations "$svc"); do
+  mig_list_file="$(mktemp)"
+  if ! list_service_migrations "$svc" > "$mig_list_file"; then
+    rm -f "$mig_list_file"
+    return 1
+  fi
+  while IFS= read -r filename <&3; do
+    [ -n "$filename" ] || continue
     migration="$SCRIPTS_DIR/migrations/$filename"
     echo "Applying $migration to $db..."
     run_psql "$db" -f "$migration"
-  done
+  done 3< "$mig_list_file"
+  rm -f "$mig_list_file"
 }
 
 # =============================================================================

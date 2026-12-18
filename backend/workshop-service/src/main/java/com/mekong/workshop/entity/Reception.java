@@ -31,7 +31,7 @@ public class Reception {
     @Column(name = "reception_type", nullable = false, length = 16)
     private String receptionType;
 
-    @Column(name = "appointment_id", unique = true)
+    @Column(name = "appointment_id")
     private UUID appointmentId;
 
     @Column(nullable = false, length = 17)
@@ -70,6 +70,29 @@ public class Reception {
 
     @Column(name = "additional_damage_note")
     private String additionalDamageNote;
+
+    @Column(name = "preliminary_symptoms")
+    private String preliminarySymptoms;
+
+    @Column(name = "preliminary_findings")
+    private String preliminaryFindings;
+
+    @Column(name = "preliminary_checks", columnDefinition = "text[]")
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    private String[] preliminaryChecks;
+
+    @Column(name = "inspection_package_code", length = 32)
+    private String inspectionPackageCode;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "inspection_system_codes", nullable = false, columnDefinition = "jsonb")
+    private String inspectionSystemCodes = "[]";
+
+    @Column(name = "diagnosed_by", length = 128)
+    private String diagnosedBy;
+
+    @Column(name = "diagnosed_at")
+    private LocalDateTime diagnosedAt;
 
     @Column(name = "created_by", nullable = false, length = 128)
     private String createdBy;

@@ -31,6 +31,13 @@ export const workshopHttp = axios.create({
   headers: { Accept: 'application/json' },
 });
 
+let workshopAccessToken: string | undefined;
+
+/** Gắn JWT phiên hiện tại cho các API workshop (customer & staff); gọi lại khi đăng nhập/đăng xuất/refresh token. */
+export function setWorkshopAccessToken(token?: string | null): void {
+  workshopAccessToken = token && !token.startsWith('demo') ? token : undefined;
+}
+
 /**
  * Client tra cứu công khai (chỉ triệu hồi).
  * Base URL `/api/public` — proxy dùng tài khoản dịch vụ, không lộ credential ra browser.
@@ -42,7 +49,26 @@ export const publicWorkshopHttp = axios.create({
   headers: { Accept: 'application/json' },
 });
 
-for (const client of [workshopHttp, publicWorkshopHttp]) {
+/**
+ * Client nghiệp vụ staff (cố vấn dịch vụ, chuyên viên bảo hành).
+ * Base URL `/api/staff-workshop` — proxy chuyển tới `workshop-service` và gửi kèm JWT Bearer.
+ */
+export const staffWorkshopHttp = axios.create({
+  baseURL: '/api/staff-workshop',
+  timeout: 15000,
+  headers: { Accept: 'application/json' },
+});
+
+for (const client of [workshopHttp, staffWorkshopHttp]) {
+  client.interceptors.request.use((config) => {
+    if (workshopAccessToken && !config.headers.Authorization) {
+      config.headers.Authorization = `Bearer ${workshopAccessToken}`;
+    }
+    return config;
+  });
+}
+
+for (const client of [workshopHttp, publicWorkshopHttp, staffWorkshopHttp]) {
   client.interceptors.response.use(
     (response) => response,
     (error: AxiosError<{ message?: string }>) => Promise.reject(normalizeError(error)),

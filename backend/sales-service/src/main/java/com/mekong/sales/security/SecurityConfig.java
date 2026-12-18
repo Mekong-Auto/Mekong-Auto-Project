@@ -87,6 +87,22 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/sales/vin-reservations", "/api/v1/sales/vin-reservations/*/cancel")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/sales/pre-delivery-accessories/*/source-snapshot")
+                        .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER", "SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                "/api/v1/sales/contracts/*/accessory-installations",
+                                "/api/v1/sales/accessory-installations/*/submit",
+                                "/api/v1/sales/accessory-installations/*/sync",
+                                "/api/v1/sales/accessory-installations/*/cancel")
+                        .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.PATCH,
+                                "/api/v1/sales/accessory-installations/*")
+                        .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/sales/contracts/*/accessory-installations",
+                                "/api/v1/sales/accessory-installations/*")
+                        .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER", "GENERAL_MANAGER")
                         .requestMatchers(request -> "GET".equals(request.getMethod())
                                 && (request.getContextPath() + "/api/v1/sales/contracts").equals(request.getRequestURI())
                                 && request.getParameterMap().containsKey("salesStaffId"))
@@ -106,6 +122,10 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.PATCH,
                                 "/api/v1/sales/promotions/**")
                         .hasRole("SALES_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/sales/vehicle-catalog",
+                                "/api/v1/sales/vehicle-catalog/**")
+                        .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER", "GENERAL_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/sales/quotations/*/approve", "/api/v1/sales/quotations/*/reject")
                         .hasRole("SALES_MANAGER")
@@ -138,6 +158,9 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/sales/test-drives", "/api/v1/sales/test-drives/**")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.PATCH,
+                                "/api/v1/sales/test-drives/*/assignment")
+                        .hasRole("SALES_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.PATCH,
                                 "/api/v1/sales/test-drives", "/api/v1/sales/test-drives/**")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
@@ -177,7 +200,7 @@ public class SecurityConfig {
         }
         cors.setAllowedOrigins(origins);
         cors.setAllowedMethods(List.of("GET", "POST", "PATCH", "OPTIONS"));
-        var headers = new ArrayList<>(List.of("Authorization", "Content-Type", "Accept"));
+        var headers = new ArrayList<>(List.of("Authorization", "Content-Type", "Accept", "Idempotency-Key"));
         if (properties.devAuthEnabled()) headers.addAll(List.of("X-Dev-User-Id", "X-Dev-Role"));
         cors.setAllowedHeaders(headers);
         cors.setAllowCredentials(false);

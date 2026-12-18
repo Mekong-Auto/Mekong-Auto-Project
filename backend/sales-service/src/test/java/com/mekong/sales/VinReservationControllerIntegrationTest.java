@@ -37,6 +37,9 @@ class VinReservationControllerIntegrationTest {
     @MockitoBean com.mekong.sales.repository.RegistrationExpenseRepository registrationExpenses;
     @MockitoBean com.mekong.sales.repository.BankLoanDossierRepository bankLoanDossiers;
     @MockitoBean com.mekong.sales.repository.VehicleHandoverRepository handovers;
+    @MockitoBean PreDeliveryAccessoryRequestRepository preDeliveryAccessoryRequests;
+    @MockitoBean PreDeliveryAccessoryItemRepository preDeliveryAccessoryItems;
+    @MockitoBean PreDeliveryAccessoryOperationRepository preDeliveryAccessoryOperations;
     @MockitoBean com.mekong.sales.repository.LeadActivityRepository leadActivities;
     @MockitoBean JdbcTemplate jdbc;
     @MockitoBean com.mekong.sales.repository.VinReservationRepository vinReservations;
@@ -62,6 +65,7 @@ class VinReservationControllerIntegrationTest {
             boolean read = write || Set.of("GENERAL_MANAGER","FINANCE_CASHIER").contains(role);
             int denied = role.isEmpty() ? 401 : 403;
             mvc.perform(auth(get(BASE), role)).andExpect(status().is(read ? 200 : denied));
+            mvc.perform(auth(get(BASE + "/inventory"), role)).andExpect(status().is(read ? 200 : denied));
             mvc.perform(auth(get(BASE + "/" + ID), role)).andExpect(status().is(read ? 200 : denied));
             mvc.perform(auth(post(BASE).contentType("application/json").content(CREATE), role)).andExpect(status().is(write ? 201 : denied));
             mvc.perform(auth(post(BASE + "/" + ID + "/extend").contentType("application/json").content("{\"minutes\":1}"), role))

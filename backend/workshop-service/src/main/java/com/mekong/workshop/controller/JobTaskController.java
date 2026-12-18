@@ -1,6 +1,9 @@
 package com.mekong.workshop.controller;
 
 import com.mekong.workshop.config.WorkshopCustomerIdentity;
+import com.mekong.workshop.dto.JobTaskApprovalRequest;
+import com.mekong.workshop.dto.JobTaskCreateRequest;
+import com.mekong.workshop.dto.JobTaskUpdateRequest;
 import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.service.JobCardService;
 import com.mekong.workshop.service.JobTaskService;
@@ -14,11 +17,14 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.http.HttpHeaders;
 
 import java.util.List;
 import java.util.UUID;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/v1/services/job-cards/{jobCardId}/tasks")
@@ -34,8 +40,30 @@ public class JobTaskController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public JobTask create(@PathVariable UUID jobCardId, @RequestBody JobTask task) {
-        return jobTaskService.create(jobCardId, task);
+    public JobTask create(@PathVariable UUID jobCardId, @Valid @RequestBody JobTaskCreateRequest task,
+                          Authentication authentication) {
+        return jobTaskService.create(jobCardId, task, authentication.getName());
+    }
+
+    @PatchMapping("/{taskId}")
+    public JobTask update(@PathVariable UUID jobCardId, @PathVariable UUID taskId,
+                          @Valid @RequestBody JobTaskUpdateRequest request,
+                          Authentication authentication) {
+        return jobTaskService.update(jobCardId, taskId, request, authentication);
+    }
+
+    @PatchMapping("/{taskId}/approval")
+    public JobTask approve(@PathVariable UUID jobCardId, @PathVariable UUID taskId,
+                           @Valid @RequestBody JobTaskApprovalRequest request,
+                           Authentication authentication,
+                           @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization) {
+        return jobTaskService.approve(jobCardId, taskId, request, authentication, authorization);
+    }
+
+    @PatchMapping("/{taskId}/cancel")
+    public JobTask cancel(@PathVariable UUID jobCardId, @PathVariable UUID taskId,
+                          @RequestParam String reason, Authentication authentication) {
+        return jobTaskService.cancel(jobCardId, taskId, reason, authentication.getName());
     }
 
     @GetMapping
@@ -47,6 +75,7 @@ public class JobTaskController {
             jobCardService.get(jobCardId, customerId);
             return jobTaskService.getByJobCard(jobCardId);
         }
+        jobCardService.getVisibleToStaff(jobCardId, authentication);
         return jobTaskService.getByJobCard(jobCardId, authentication);
     }
 

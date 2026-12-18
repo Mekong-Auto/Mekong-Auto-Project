@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -28,7 +30,8 @@ public class GlobalExceptionHandler {
         HttpStatus status = exception.getStatus();
         return ResponseEntity.status(status)
                 .body(error(status.value(), exception.getCode(),
-                        exception.getReason() == null ? exception.getMessage() : exception.getReason()));
+                        exception.getReason() == null ? exception.getMessage() : exception.getReason(),
+                        exception.getDetails()));
     }
 
     @ExceptionHandler(ResponseStatusException.class)
@@ -45,6 +48,13 @@ public class GlobalExceptionHandler {
             org.springframework.web.HttpRequestMethodNotSupportedException exception) {
         return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
                 .body(error(405, "METHOD_NOT_ALLOWED", "Phương thức HTTP không được hỗ trợ."));
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiError> handleUnsupportedMediaType(
+            org.springframework.web.HttpMediaTypeNotSupportedException exception) {
+        return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+                .body(error(415, "UNSUPPORTED_MEDIA_TYPE", "Kiểu nội dung của request không được hỗ trợ."));
     }
 
     @ExceptionHandler({
@@ -75,6 +85,12 @@ public class GlobalExceptionHandler {
                 .body(error(404, "RESOURCE_NOT_FOUND", "Không tìm thấy tài nguyên."));
     }
 
+    @ExceptionHandler({AccessDeniedException.class, AuthorizationDeniedException.class})
+    public ResponseEntity<ApiError> handleAccessDenied(AccessDeniedException exception) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(error(403, "FORBIDDEN", "Bạn không có quyền thực hiện thao tác này."));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiError> handleUnexpected(Exception exception) {
         logger.error("Unhandled workshop API exception", exception);
@@ -83,8 +99,12 @@ public class GlobalExceptionHandler {
     }
 
     private ApiError error(int status, String code, String message) {
+        return error(status, code, message, null);
+    }
+
+    private ApiError error(int status, String code, String message, java.util.Map<String, Object> details) {
         return new ApiError(status, code, message,
-                OffsetDateTime.now(VIETNAM_ZONE));
+                OffsetDateTime.now(VIETNAM_ZONE), details);
     }
 
     private String defaultCode(int status) {

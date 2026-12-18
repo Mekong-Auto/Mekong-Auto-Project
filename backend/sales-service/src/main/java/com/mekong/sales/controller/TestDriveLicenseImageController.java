@@ -51,7 +51,10 @@ public class TestDriveLicenseImageController {
     public ResponseEntity<InputStreamResource> read(
             @PathVariable("leadId") String leadId,
             @PathVariable("imageId") String imageId) {
-        StoredImageContent content = service.openImage(parseId(leadId), parseId(imageId));
+        return streamResponse(service.openImage(parseId(leadId), parseId(imageId)));
+    }
+
+    static ResponseEntity<InputStreamResource> streamResponse(StoredImageContent content) {
         MediaType mediaType = MediaType.parseMediaType(content.metadata().contentType());
         long sizeBytes = content.metadata().sizeBytes();
         InputStreamResource body = new InputStreamResource(new FilterInputStream(content.stream()) {
@@ -72,7 +75,7 @@ public class TestDriveLicenseImageController {
                 .body(body);
     }
 
-    private static UUID parseId(String value) {
+    static UUID parseId(String value) {
         try {
             return CurrentActor.parseUserId(value);
         } catch (IllegalArgumentException ex) {

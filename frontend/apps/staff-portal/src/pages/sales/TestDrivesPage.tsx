@@ -192,8 +192,9 @@ const formatDateRange = (dates: Date[]) => {
 };
 
 const leadName = (lead: LeadResponse) =>
-  lead.customer?.fullName ?? lead.contactFullName ?? lead.leadCode;
-const leadPhone = (lead: LeadResponse) => lead.customer?.phone ?? lead.contactPhone ?? '';
+  lead.customer?.fullName?.trim() || lead.contactFullName?.trim() || 'Chưa có tên khách hàng';
+const leadPhone = (lead: LeadResponse) =>
+  lead.customer?.phone?.trim() || lead.contactPhone?.trim() || '';
 
 function configuredTestDriveSlotMinutes(rows: TestDriveResponse[]): number {
   const latestScheduled = rows
@@ -1125,7 +1126,7 @@ export function TestDrivesPage() {
                 <option value="">Chọn Lead đang được phụ trách</option>
                 {eligibleLeads.map((lead) => (
                   <option key={lead.id} value={lead.id}>
-                    {leadName(lead)} · {lead.leadCode}
+                    {leadName(lead)} · {leadPhone(lead) || 'Chưa có số điện thoại'} · {lead.leadCode}
                   </option>
                 ))}
               </Select>

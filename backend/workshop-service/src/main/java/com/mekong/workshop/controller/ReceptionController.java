@@ -7,11 +7,14 @@ import com.mekong.workshop.dto.ReceptionDiagnosisRequest;
 import com.mekong.workshop.dto.ReceptionHistoryDTO;
 import com.mekong.workshop.dto.ReceptionItemApprovalRequest;
 import com.mekong.workshop.dto.ReceptionItemCreateRequest;
+import com.mekong.workshop.dto.ReceptionListResponseDTO;
 import com.mekong.workshop.dto.ReceptionPhotoDTO;
+import com.mekong.workshop.dto.ReceptionPreliminaryDiagnosisRequest;
 import com.mekong.workshop.dto.ReceptionReceiveRequest;
 import com.mekong.workshop.dto.ReceptionResponseDTO;
 import com.mekong.workshop.dto.ReceptionVehicleUpdateRequest;
 import com.mekong.workshop.dto.ReceptionWalkInRequest;
+import com.mekong.workshop.dto.InspectionSelectionRequest;
 import com.mekong.workshop.entity.ReceptionIntakePhoto;
 import com.mekong.workshop.service.ReceptionIntakePhotoService;
 import com.mekong.workshop.service.ReceptionService;
@@ -31,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @RestController
@@ -44,13 +48,25 @@ public class ReceptionController {
         this.photoService = photoService;
     }
 
-    @GetMapping("/appointments/lookup")
+    @GetMapping({"/appointments/lookup", "/appointments"})
     public List<ReceptionAppointmentLookupDTO> lookupAppointments(
-            @RequestParam(required = false) String appointmentCode,
-            @RequestParam(required = false) String phone,
-            @RequestParam(required = false) String licensePlate,
+            @RequestParam(name = "appointmentCode", required = false) String appointmentCode,
+            @RequestParam(name = "phone", required = false) String phone,
+            @RequestParam(name = "licensePlate", required = false) String licensePlate,
+            @RequestParam(name = "vin", required = false) String vin,
             Authentication authentication) {
-        return receptionService.lookupAppointments(appointmentCode, phone, licensePlate, authentication);
+        return receptionService.lookupAppointments(appointmentCode, phone, licensePlate, vin, authentication);
+    }
+
+    @GetMapping
+    public ReceptionListResponseDTO list(
+            @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "date", required = false) LocalDate date,
+            @RequestParam(name = "vin", required = false) String vin,
+            @RequestParam(name = "page", defaultValue = "1") int page,
+            @RequestParam(name = "size", defaultValue = "20") int size,
+            Authentication authentication) {
+        return receptionService.list(status, date, vin, page, size, authentication);
     }
 
     @PostMapping("/check-in")
@@ -99,6 +115,22 @@ public class ReceptionController {
         return receptionService.updateDiagnosis(receptionId, itemId, request, authentication);
     }
 
+    @PatchMapping("/{receptionId}/preliminary-diagnosis")
+    public ReceptionResponseDTO updatePreliminaryDiagnosis(
+            @PathVariable(name = "receptionId") UUID receptionId,
+            @Valid @RequestBody ReceptionPreliminaryDiagnosisRequest request,
+            Authentication authentication) {
+        return receptionService.updatePreliminaryDiagnosis(receptionId, request, authentication);
+    }
+
+    @PatchMapping("/{receptionId}/inspection-selection")
+    public ReceptionResponseDTO updateInspectionSelection(
+            @PathVariable(name = "receptionId") UUID receptionId,
+            @Valid @RequestBody InspectionSelectionRequest request,
+            Authentication authentication) {
+        return receptionService.updateInspectionSelection(receptionId, request, authentication);
+    }
+
     @PatchMapping("/{receptionId}/items/{itemId}/approval")
     public ReceptionResponseDTO approveItem(@PathVariable UUID receptionId,
                                             @PathVariable UUID itemId,
@@ -126,6 +158,12 @@ public class ReceptionController {
     public ReceptionResponseDTO startChecking(@PathVariable UUID receptionId,
                                               Authentication authentication) {
         return receptionService.startChecking(receptionId, authentication);
+    }
+
+    @PostMapping("/{receptionId}/waiting")
+    public ReceptionResponseDTO returnToWaiting(@PathVariable UUID receptionId,
+                                                Authentication authentication) {
+        return receptionService.returnToWaiting(receptionId, authentication);
     }
 
     @PostMapping("/{receptionId}/received")

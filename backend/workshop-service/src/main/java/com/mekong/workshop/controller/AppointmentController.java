@@ -5,9 +5,12 @@ import com.mekong.workshop.dto.AppointmentActionRequest;
 import com.mekong.workshop.dto.AppointmentAvailabilityDTO;
 import com.mekong.workshop.dto.AppointmentAvailabilityRequest;
 import com.mekong.workshop.dto.AppointmentCreateRequest;
+import com.mekong.workshop.dto.AppointmentDayAvailabilityDTO;
+import com.mekong.workshop.dto.AppointmentDayAvailabilityRequest;
 import com.mekong.workshop.dto.AppointmentHistoryResponseDTO;
 import com.mekong.workshop.dto.AppointmentRescheduleRequest;
 import com.mekong.workshop.dto.AppointmentResponseDTO;
+import com.mekong.workshop.dto.AppointmentReminderRequest;
 import com.mekong.workshop.service.AppointmentService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
@@ -44,6 +47,13 @@ public class AppointmentController {
             @Valid @RequestBody AppointmentAvailabilityRequest request,
             Authentication authentication) {
         return appointmentService.checkAvailability(request, authentication);
+    }
+
+    @PostMapping("/availability/day")
+    public AppointmentDayAvailabilityDTO checkDayAvailability(
+            @Valid @RequestBody AppointmentDayAvailabilityRequest request,
+            Authentication authentication) {
+        return appointmentService.checkDayAvailability(request, authentication);
     }
 
     @PostMapping
@@ -97,6 +107,14 @@ public class AppointmentController {
             @Valid @RequestBody AppointmentActionRequest request,
             Authentication authentication) {
         return appointmentService.markNoShow(id, request, authentication);
+    }
+
+    @PostMapping("/{id}/remind")
+    public AppointmentResponseDTO remind(
+            @PathVariable UUID id,
+            @Valid @RequestBody AppointmentReminderRequest request,
+            Authentication authentication) {
+        return appointmentService.remind(id, request, authentication);
     }
 
     @PatchMapping("/{id}/schedule")

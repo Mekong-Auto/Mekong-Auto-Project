@@ -1,13 +1,18 @@
 # =============================================================================
 # MEKONG AUTO 3S - DOCKER COMPOSE (STAGING / LOCAL DEVELOPMENT)
-# Khởi chạy nhanh toàn bộ hạ tầng & các dịch vụ Backend/AI đã hoàn thiện:
+# Khởi chạy nhanh toàn bộ hạ tầng & 8 dịch vụ Backend/AI (7 Java + 1 FastAPI):
 #   docker compose -f devops/docker/docker-compose.yml up --build -d
-# Khởi chạy kèm 2 cổng Web Frontend (Customer 5173 + Staff 5174):
+# Khởi chạy kèm 3 cổng Web Frontend (Customer 5173 + Staff 5174 + Admin 5175):
 #   docker compose -f devops/docker/docker-compose.yml --profile frontend up --build -d
-# Lưu ý: 2 dịch vụ khung rỗng (vehicle-service, finance-service) đang gắn
-# profiles: ["pending"] để lệnh mặc định không bị lỗi thiếu Dockerfile.
-# Khi Dev hoàn thiện dịch vụ nào chỉ cần gỡ dòng profiles của dịch vụ đó.
 # =============================================================================
+
+x-java-common: &java-common
+  restart: on-failure:5
+  mem_limit: 512m
+  security_opt:
+    - no-new-privileges:true
+  networks:
+    - mekong-net
 
 services:
   # ===========================================================================
@@ -17,6 +22,7 @@ services:
     image: postgres:17-alpine
     container_name: mekong-postgres-17
     restart: unless-stopped
+    mem_limit: 768m
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
@@ -40,6 +46,9 @@ services:
     image: cgr.dev/chainguard/minio:latest@sha256:59953701f8f8d0de81aab456f0b0b6c0a1804119415559bf7ede79d944108879
     container_name: mekong-minio
     restart: unless-stopped
+    mem_limit: 384m
+    security_opt:
+      - no-new-privileges:true
     command: server /data --console-address ":9001"
     ports:
       - "9000:9000"
@@ -62,6 +71,8 @@ services:
     image: cgr.dev/chainguard/minio:latest@sha256:59953701f8f8d0de81aab456f0b0b6c0a1804119415559bf7ede79d944108879
     container_name: mekong-minio-init
     restart: "no"
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       minio:
         condition: service_healthy
@@ -98,10 +109,34 @@ services:
         rm -f /tmp/workshop-anonymous-policy.json /tmp/workshop-demo.png
         echo "Workshop bucket '$$WORKSHOP_BUCKET' ensured with public read limited to job-cards/*."
 
-        # 2. Provision bucket private riêng cho Sales và khóa tuyệt đối không cho public-read
+        # 2. Provision bucket private riêng cho Sales và Backup DB, khóa tuyệt đối không cho public-read
         mc mb --ignore-existing "local/$$SALES_BUCKET"
         mc anonymous set none "local/$$SALES_BUCKET" >/dev/null
-        echo "Private bucket '$$SALES_BUCKET' ensured (anonymous access = none)."
+        mc mb --ignore-existing "local/mekong-backups"
+        mc anonymous set none "local/mekong-backups" >/dev/null
+        echo "Private buckets '$$SALES_BUCKET' & 'mekong-backups' ensured (anonymous access = none)."
+
+        # 2B. Provision bucket tải APK Android công khai có giới hạn (chỉ GetObject cho *.apk & *.sha256, cấm ListBucket)
+        mc mb --ignore-existing "local/mekong-downloads"
+        cat <<EOF > /tmp/downloads-anonymous-policy.json
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": "*",
+              "Action": ["s3:GetObject"],
+              "Resource": [
+                "arn:aws:s3:::mekong-downloads/*.apk",
+                "arn:aws:s3:::mekong-downloads/*.sha256"
+              ]
+            }
+          ]
+        }
+        EOF
+        mc anonymous set-json /tmp/downloads-anonymous-policy.json "local/mekong-downloads" >/dev/null
+        rm -f /tmp/downloads-anonymous-policy.json
+        echo "Downloads bucket 'mekong-downloads' ensured (anonymous GetObject for *.apk and *.sha256 only, no ListBucket)."
 
         # 3. Nếu đã cấu hình credential riêng trong .env (không phải placeholder), tạo/cập nhật IAM user & policy quyền tối thiểu
         case "$$SALES_ACCESS_KEY:$$SALES_SECRET_KEY" in
@@ -188,6 +223,9 @@ services:
     image: adminer:latest@sha256:400af848ac3f57938abde4867677df1b195674d232c8896a27d111d04b9c088c
     container_name: mekong-adminer
     restart: unless-stopped
+    mem_limit: 128m
+    security_opt:
+      - no-new-privileges:true
     environment:
       ADMINER_DEFAULT_SERVER: postgres
     ports:
@@ -202,6 +240,9 @@ services:
     image: redis:7-alpine
     container_name: mekong-redis
     restart: unless-stopped
+    mem_limit: 128m
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "6379:6379"
     healthcheck:
@@ -219,6 +260,9 @@ services:
     image: mockoon/cli:latest@sha256:1d40ef410f57e5698f9c6e42f790648d270a61fdb2b5f9d29f1aac1b3688888f
     container_name: mekong-mockoon-oem
     restart: unless-stopped
+    mem_limit: 160m
+    security_opt:
+      - no-new-privileges:true
     command: ["--data", "/mockoon/oem-factory-mock.json", "--port", "3001", "--hostname", "0.0.0.0"]
     ports:
       - "3001:3001"
@@ -243,14 +287,21 @@ services:
     container_name: mekong-ai-service
     restart: on-failure:5
     mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "8000:8000"
     environment:
       - PORT=8000
       - PYTHONUNBUFFERED=1
       - TZ=Asia/Ho_Chi_Minh
+      - MODEL_PATH=/app/models/lead_scoring_random_forest_pipeline.joblib
+      - MODEL_VERSION=${AI_MODEL_VERSION:-rf-balanced-v1}
+      - HOT_THRESHOLD=${AI_HOT_THRESHOLD:-0.70}
+      - WARM_THRESHOLD=${AI_WARM_THRESHOLD:-0.40}
+      - LOG_LEVEL=${AI_LOG_LEVEL:-INFO}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
       interval: 15s
       timeout: 5s
       start_period: 20s
@@ -263,12 +314,11 @@ services:
   # Giới hạn RAM 512MB + JVM 75% để chạy đồng thời đủ 7 dịch vụ không bị tràn RAM
   # ===========================================================================
   sales-service:
+    <<: *java-common
     build:
       context: ../../backend
       dockerfile: sales-service/Dockerfile
     container_name: mekong-sales-service
-    restart: on-failure:5
-    mem_limit: 512m
     ports:
       - "8082:8082"
     environment:
@@ -288,6 +338,10 @@ services:
       - SALES_JWT_AUDIENCE=${SALES_JWT_AUDIENCE:-mekong-sales}
       - SALES_JWT_ROLES_CLAIM=${SALES_JWT_ROLES_CLAIM:-roles}
       - AI_SERVICE_URL=${AI_SERVICE_URL:-http://ai-service:8000}
+      # Dùng HTTP adapter gọi vehicle-service thay vì đọc JDBC trực tiếp (tắt dev-jdbc của profile dev để tránh xung đột guard)
+      - SALES_VEHICLE_DEV_JDBC_ENABLED=${SALES_VEHICLE_DEV_JDBC_ENABLED:-false}
+      - SALES_VEHICLE_HTTP_ENABLED=${SALES_VEHICLE_HTTP_ENABLED:-true}
+      - VEHICLE_SERVICE_BASE_URL=${VEHICLE_SERVICE_BASE_URL:-http://vehicle-service:8083}
       # Lưu trữ ảnh GPLX riêng tư (P21) — mặc định tắt cho tới khi cấu hình đủ credential riêng & HTTPS origin trong devops/docker/.env
       - SALES_LICENSE_IMAGE_STORAGE_ENABLED=${SALES_LICENSE_IMAGE_STORAGE_ENABLED:-false}
       - SALES_LICENSE_STORAGE_ENDPOINT=${SALES_LICENSE_STORAGE_ENDPOINT:-http://minio:9000}
@@ -310,22 +364,21 @@ services:
         condition: service_healthy
       ai-service:
         condition: service_healthy
+      vehicle-service:
+        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "timeout 3 sh -c 'status=$$(printf \"GET /health HTTP/1.1\\r\\nHost: 127.0.0.1:8082\\r\\nConnection: close\\r\\n\\r\\n\" | nc -w 3 127.0.0.1 8082 | head -n 1 | tr -d \"\\r\"); case \"$$status\" in \"HTTP/1.1 200\"|\"HTTP/1.1 200 \"*|\"HTTP/1.0 200\"|\"HTTP/1.0 200 \"*) exit 0 ;; *) exit 1 ;; esac'"]
       interval: 15s
       timeout: 5s
       start_period: 35s
       retries: 5
-    networks:
-      - mekong-net
 
   parts-service:
+    <<: *java-common
     build:
       context: ../../backend
       dockerfile: parts-service/Dockerfile
     container_name: mekong-parts-service
-    restart: on-failure:5
-    mem_limit: 512m
     ports:
       - "8085:8085"
     environment:
@@ -348,16 +401,13 @@ services:
       timeout: 5s
       start_period: 30s
       retries: 5
-    networks:
-      - mekong-net
 
   workshop-service:
+    <<: *java-common
     build:
       context: ../../backend
       dockerfile: workshop-service/Dockerfile
     container_name: mekong-workshop-service
-    restart: on-failure:5
-    mem_limit: 512m
     ports:
       - "8084:8084"
     environment:
@@ -377,6 +427,8 @@ services:
       - WORKSHOP_JWT_JWK_SET_URI=${WORKSHOP_JWT_JWK_SET_URI:-http://identity-service:8081/.well-known/jwks.json}
       - WORKSHOP_JWT_AUDIENCE=${WORKSHOP_JWT_AUDIENCE:-mekong-workshop}
       - WORKSHOP_JWT_ROLES_CLAIM=${WORKSHOP_JWT_ROLES_CLAIM:-roles}
+      - IDENTITY_SERVICE_BASE_URL=http://identity-service:8081
+      - WORKSHOP_CORS_ALLOWED_ORIGINS=${WORKSHOP_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://localhost:5175,http://localhost:8081,http://127.0.0.1:5173,http://127.0.0.1:5174,http://127.0.0.1:5175,http://localhost:19006}
     depends_on:
       postgres:
         condition: service_healthy
@@ -398,18 +450,16 @@ services:
       timeout: 5s
       start_period: 40s
       retries: 5
-    networks:
-      - mekong-net
 
   # ===========================================================================
   # 4B. CỔNG API GATEWAY & DỊCH VỤ XÁC THỰC IDENTITY (SV01)
   # ===========================================================================
   api-gateway:
+    <<: *java-common
     build:
       context: ../../backend
       dockerfile: api-gateway/Dockerfile
     container_name: mekong-api-gateway
-    restart: on-failure:5
     mem_limit: 384m
     ports:
       - "8080:8080"
@@ -441,16 +491,13 @@ services:
       timeout: 5s
       start_period: 30s
       retries: 5
-    networks:
-      - mekong-net
 
   identity-service:
+    <<: *java-common
     build:
       context: ../../backend
       dockerfile: identity-service/Dockerfile
     container_name: mekong-identity-service
-    restart: on-failure:5
-    mem_limit: 512m
     ports:
       - "8081:8081"
     environment:
@@ -476,59 +523,83 @@ services:
       timeout: 5s
       start_period: 35s
       retries: 5
-    networks:
-      - mekong-net
 
   # ===========================================================================
-  # 5. CÁC DỊCH VỤ BACKEND ĐANG CHỜ CODE (Gắn profile "pending")
+  # 5. DỊCH VỤ KHO XE & TÀI CHÍNH (SV03 vehicle-service + SV06 finance-service)
   # ===========================================================================
   vehicle-service:
-    profiles: ["pending"]
+    <<: *java-common
     build:
       context: ../../backend
       dockerfile: vehicle-service/Dockerfile
     container_name: mekong-vehicle-service
-    restart: on-failure:5
-    mem_limit: 512m
+    mem_limit: 384m
     ports:
       - "8083:8083"
     environment:
-      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=70.0
       - TZ=Asia/Ho_Chi_Minh
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_vehicle
-      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
-      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+      - VEHICLE_DB_URL=jdbc:postgresql://postgres:5432/mekong_vehicle
+      - VEHICLE_DB_USERNAME=${POSTGRES_USER:-postgres}
+      - VEHICLE_DB_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+      - VEHICLE_SECURITY_DEV_AUTH_ENABLED=false
+      - VEHICLE_JWT_ISSUER=${VEHICLE_JWT_ISSUER:-http://identity-service:8081}
+      - VEHICLE_JWT_JWK_SET_URI=${VEHICLE_JWT_JWK_SET_URI:-http://identity-service:8081/.well-known/jwks.json}
+      - VEHICLE_JWT_AUDIENCE=${VEHICLE_JWT_AUDIENCE:-mekong-3s}
+      - VEHICLE_JWT_ROLES_CLAIM=${VEHICLE_JWT_ROLES_CLAIM:-roles}
+      - VEHICLE_CORS_ALLOWED_ORIGINS=${VEHICLE_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://localhost:5175}
     depends_on:
       postgres:
         condition: service_healthy
       database-init:
         condition: service_completed_successfully
-    networks:
-      - mekong-net
+      identity-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 3 sh -c 'status=$$(printf \"GET /health HTTP/1.1\\r\\nHost: 127.0.0.1:8083\\r\\nConnection: close\\r\\n\\r\\n\" | nc -w 3 127.0.0.1 8083 | head -n 1 | tr -d \"\\r\"); case \"$$status\" in \"HTTP/1.1 200\"|\"HTTP/1.1 200 \"*|\"HTTP/1.0 200\"|\"HTTP/1.0 200 \"*) exit 0 ;; *) exit 1 ;; esac'"]
+      interval: 15s
+      timeout: 5s
+      start_period: 35s
+      retries: 5
 
   finance-service:
-    profiles: ["pending"]
+    <<: *java-common
     build:
       context: ../../backend
       dockerfile: finance-service/Dockerfile
     container_name: mekong-finance-service
-    restart: on-failure:5
-    mem_limit: 512m
+    mem_limit: 384m
     ports:
       - "8086:8086"
     environment:
-      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=70.0
       - TZ=Asia/Ho_Chi_Minh
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_finance
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
       - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+      - FINANCE_JWT_ISSUER=${FINANCE_JWT_ISSUER:-http://identity-service:8081}
+      - FINANCE_JWT_JWK_SET_URI=${FINANCE_JWT_JWK_SET_URI:-http://identity-service:8081/.well-known/jwks.json}
+      - FINANCE_JWT_AUDIENCE=${FINANCE_JWT_AUDIENCE:-mekong-3s}
+      - FINANCE_JWT_ROLES_CLAIM=${FINANCE_JWT_ROLES_CLAIM:-roles}
+      - FINANCE_SALES_ENABLED=${FINANCE_SALES_ENABLED:-true}
+      - SALES_SERVICE_URL=${SALES_SERVICE_URL:-http://sales-service:8082}
+      - FINANCE_WORKSHOP_BASE_URL=${FINANCE_WORKSHOP_BASE_URL:-http://workshop-service:8084}
+      - FINANCE_PARTS_BASE_URL=${FINANCE_PARTS_BASE_URL:-http://parts-service:8085}
     depends_on:
       postgres:
         condition: service_healthy
       database-init:
         condition: service_completed_successfully
-    networks:
-      - mekong-net
+      identity-service:
+        condition: service_healthy
+      sales-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 3 sh -c 'status=$$(printf \"GET /health HTTP/1.1\\r\\nHost: 127.0.0.1:8086\\r\\nConnection: close\\r\\n\\r\\n\" | nc -w 3 127.0.0.1 8086 | head -n 1 | tr -d \"\\r\"); case \"$$status\" in \"HTTP/1.1 200\"|\"HTTP/1.1 200 \"*|\"HTTP/1.0 200\"|\"HTTP/1.0 200 \"*) exit 0 ;; *) exit 1 ;; esac'"]
+      interval: 15s
+      timeout: 5s
+      start_period: 35s
+      retries: 5
 
   # ===========================================================================
   # 6. FRONTEND PORTALS (React 19.3 + Vite + Nginx)
@@ -542,15 +613,18 @@ services:
         PORTAL_APP: customer-portal
     container_name: mekong-customer-portal
     restart: unless-stopped
+    mem_limit: 64m
+    security_opt:
+      - no-new-privileges:true
     ports:
-      - "5173:80"
+      - "5173:8080"
     depends_on:
       api-gateway:
         condition: service_healthy
       workshop-service:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/ || exit 1"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
       interval: 15s
       timeout: 5s
       start_period: 10s
@@ -567,13 +641,44 @@ services:
         PORTAL_APP: staff-portal
     container_name: mekong-staff-portal
     restart: unless-stopped
+    mem_limit: 64m
+    security_opt:
+      - no-new-privileges:true
     ports:
-      - "5174:80"
+      - "5174:8080"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+      workshop-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    networks:
+      - mekong-net
+
+  admin-portal:
+    profiles: ["frontend"]
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+      args:
+        PORTAL_APP: admin-portal
+    container_name: mekong-admin-portal
+    restart: unless-stopped
+    mem_limit: 64m
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "5175:8080"
     depends_on:
       api-gateway:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/ || exit 1"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
       interval: 15s
       timeout: 5s
       start_period: 10s

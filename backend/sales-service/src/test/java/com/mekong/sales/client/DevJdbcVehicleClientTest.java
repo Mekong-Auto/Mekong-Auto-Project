@@ -52,6 +52,39 @@ class DevJdbcVehicleClientTest {
         verify(connection, never()).createStatement();
     }
 
+    @Test void inventoryProjectionMapsAllVehicleFieldsUsingReadOnlySelect() throws Exception {
+        when(pool.getConnection()).thenReturn(connection);
+        when(connection.prepareStatement(startsWith("SELECT i.vin, v.model_id, m.model_name")))
+                .thenReturn(lookup);
+        when(lookup.executeQuery()).thenReturn(inventory);
+        when(inventory.next()).thenReturn(true, false);
+        when(inventory.getString(1)).thenReturn("MR0BA8CD4N0024201");
+        when(inventory.getInt(2)).thenReturn(4);
+        when(inventory.getString(3)).thenReturn("Toyota Camry");
+        when(inventory.getInt(4)).thenReturn(13);
+        when(inventory.getString(5)).thenReturn("Camry HEV Luxury");
+        when(inventory.getString(6)).thenReturn("Trắng Ngọc Trai");
+        when(inventory.getString(7)).thenReturn("IN_WAREHOUSE");
+        when(inventory.getString(8)).thenReturn("PASSED");
+        when(inventory.getString(9)).thenReturn("Kho A");
+
+        assertThat(adapter.listInventory()).containsExactly(new VehicleInventoryInfo(
+                "MR0BA8CD4N0024201", 4, "Toyota Camry", 13, "Camry HEV Luxury",
+                "Trắng Ngọc Trai", "IN_WAREHOUSE", "PASSED", "Kho A"));
+
+        var query = ArgumentCaptor.forClass(String.class);
+        verify(connection).prepareStatement(query.capture());
+        assertThat(query.getValue()).contains("FROM public.vehicle_inventory i",
+                "JOIN public.vehicle_variants v ON v.variant_id = i.variant_id",
+                "JOIN public.vehicle_models m ON m.model_id = v.model_id")
+                .doesNotContain(";")
+                .doesNotMatch("(?is).*\\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE|CREATE|ALTER|DROP|GRANT|REVOKE)\\b.*");
+        verify(lookup).setQueryTimeout(2);
+        verify(inventory).close();
+        verify(lookup).close();
+        verify(connection).close();
+    }
+
     @Test void startupProbeRejectsWritableOrWrongDatabase() throws Exception {
         when(pool.getConnection()).thenReturn(connection);
         when(connection.prepareStatement(anyString())).thenReturn(session);
@@ -67,13 +100,25 @@ class DevJdbcVehicleClientTest {
     @Test void variantLookupAndStartupProjectionUseOnlyBoundSelects() throws Exception {
         when(pool.getConnection()).thenReturn(connection);
         when(connection.prepareStatement(startsWith("SELECT current_database()"))).thenReturn(session);
-        when(connection.prepareStatement(startsWith("SELECT v.variant_id"))).thenReturn(lookup);
+        var models = mock(PreparedStatement.class);
+        var variants = mock(PreparedStatement.class);
+        var modelRows = mock(ResultSet.class);
+        var variantRows = mock(ResultSet.class);
+        when(connection.prepareStatement(startsWith("SELECT v.variant_id, v.model_id, v.variant_name, m.model_name")))
+                .thenReturn(lookup);
+        when(connection.prepareStatement(startsWith("SELECT model_id, model_code"))).thenReturn(models);
+        when(connection.prepareStatement(startsWith("SELECT v.variant_id, v.model_id, v.variant_name, v.listed_price")))
+                .thenReturn(variants);
         when(session.executeQuery()).thenReturn(identity);
         when(identity.next()).thenReturn(true);
         when(identity.getString(1)).thenReturn("mekong_vehicle");
         when(identity.getString(2)).thenReturn("on");
         when(lookup.executeQuery()).thenReturn(inventory);
         when(inventory.next()).thenReturn(false, true);
+        when(models.executeQuery()).thenReturn(modelRows);
+        when(modelRows.next()).thenReturn(false);
+        when(variants.executeQuery()).thenReturn(variantRows);
+        when(variantRows.next()).thenReturn(false);
         when(inventory.getInt(1)).thenReturn(7);
         when(inventory.getInt(2)).thenReturn(2);
         when(inventory.getString(3)).thenReturn("Corolla Altis 1.8G CVT - Đen Ánh Kim");
@@ -85,7 +130,7 @@ class DevJdbcVehicleClientTest {
                 "Corolla Altis 1.8G CVT - Đen Ánh Kim", "Toyota Corolla Altis", "COROLLA-ALTIS",
                 new java.math.BigDecimal("725000000.00")));
         var queries = ArgumentCaptor.forClass(String.class);
-        verify(connection, times(3)).prepareStatement(queries.capture());
+        verify(connection, times(5)).prepareStatement(queries.capture());
         for (String sql : queries.getAllValues()) {
             assertThat(sql).startsWith("SELECT ").doesNotContain(";")
                     .doesNotMatch("(?is).*\\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE|CREATE|ALTER|DROP|GRANT|REVOKE)\\b.*");
@@ -93,6 +138,60 @@ class DevJdbcVehicleClientTest {
         verify(lookup).setInt(1, 0);
         verify(lookup).setInt(1, 7);
         verify(connection, never()).createStatement();
+    }
+
+    @Test void modelCatalogReturnsActiveDatabaseRowsUsingAReadOnlySelect() throws Exception {
+        when(pool.getConnection()).thenReturn(connection);
+        when(connection.prepareStatement(startsWith("SELECT model_id, model_code"))).thenReturn(lookup);
+        when(lookup.executeQuery()).thenReturn(inventory);
+        when(inventory.next()).thenReturn(true, false);
+        when(inventory.getInt(1)).thenReturn(4);
+        when(inventory.getString(2)).thenReturn("CAMRY");
+        when(inventory.getString(3)).thenReturn("Toyota Camry");
+        when(inventory.getString(4)).thenReturn("SEDAN");
+        when(inventory.getString(5)).thenReturn("Toyota");
+
+        assertThat(adapter.listModels()).containsExactly(
+                new com.mekong.sales.dto.response.VehicleCatalogModelResponse(
+                        4, "CAMRY", "Toyota Camry", "SEDAN", "Toyota"));
+
+        var query = ArgumentCaptor.forClass(String.class);
+        verify(connection).prepareStatement(query.capture());
+        assertThat(query.getValue()).contains("FROM public.vehicle_models", "WHERE is_active = TRUE")
+                .doesNotContain(";")
+                .doesNotMatch("(?is).*\\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE|CREATE|ALTER|DROP|GRANT|REVOKE)\\b.*");
+        verify(lookup).setQueryTimeout(2);
+        verify(inventory).close();
+        verify(lookup).close();
+        verify(connection).close();
+    }
+
+    @Test void variantCatalogFiltersBySelectedModelAndReturnsDatabasePrice() throws Exception {
+        when(pool.getConnection()).thenReturn(connection);
+        when(connection.prepareStatement(startsWith("SELECT v.variant_id, v.model_id, v.variant_name, v.listed_price")))
+                .thenReturn(lookup);
+        when(lookup.executeQuery()).thenReturn(inventory);
+        when(inventory.next()).thenReturn(true, false);
+        when(inventory.getInt(1)).thenReturn(7);
+        when(inventory.getInt(2)).thenReturn(2);
+        when(inventory.getString(3)).thenReturn("Corolla Altis 1.8G CVT");
+        when(inventory.getBigDecimal(4)).thenReturn(new java.math.BigDecimal("725000000.00"));
+
+        assertThat(adapter.listVariantsByModelId(2)).containsExactly(
+                new com.mekong.sales.dto.response.VehicleCatalogVariantResponse(
+                        7, 2, "Corolla Altis 1.8G CVT", new java.math.BigDecimal("725000000.00")));
+
+        var query = ArgumentCaptor.forClass(String.class);
+        verify(connection).prepareStatement(query.capture());
+        assertThat(query.getValue()).contains("FROM public.vehicle_variants v", "v.is_active = TRUE",
+                "m.is_active = TRUE", "WHERE v.model_id = ?")
+                .doesNotContain(";")
+                .doesNotMatch("(?is).*\\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE|CREATE|ALTER|DROP|GRANT|REVOKE)\\b.*");
+        verify(lookup).setInt(1, 2);
+        verify(lookup).setQueryTimeout(2);
+        verify(inventory).close();
+        verify(lookup).close();
+        verify(connection).close();
     }
 
     // Explicit catalog fixtures from 02_vehicle.sql, not an ID-to-model formula in Sales.
@@ -170,5 +269,29 @@ class DevJdbcVehicleClientTest {
                     assertThat(failure.getStatus()).isEqualTo(503);
                     assertThat(failure.getCause()).isNull();
                 });
+    }
+
+    @Test void batchDisplayLookupQueriesOnceAndReturnsEmptyMapForEmptyInput() throws Exception {
+        assertThat(adapter.findVehicleDisplayByVins(java.util.List.of())).isEmpty();
+        verifyNoInteractions(pool);
+
+        var sqlArray = mock(java.sql.Array.class);
+        when(pool.getConnection()).thenReturn(connection);
+        when(connection.prepareStatement(anyString())).thenReturn(lookup);
+        when(connection.createArrayOf(eq("text"), any())).thenReturn(sqlArray);
+        when(lookup.executeQuery()).thenReturn(inventory);
+        when(inventory.next()).thenReturn(true, false);
+        when(inventory.getString(1)).thenReturn("MHFBA3FS2R1055002");
+        when(inventory.getInt(2)).thenReturn(8);
+        when(inventory.getString(3)).thenReturn("Toyota Veloz Cross");
+        when(inventory.getInt(4)).thenReturn(32);
+        when(inventory.getString(5)).thenReturn("Veloz Cross CVT");
+
+        var result = adapter.findVehicleDisplayByVins(java.util.List.of("MHFBA3FS2R1055002", "MHFBA3FS2R1055002"));
+        assertThat(result).containsEntry("MHFBA3FS2R1055002",
+                new VehicleDisplayInfo(8, "Toyota Veloz Cross", 32, "Veloz Cross CVT"));
+        verify(sqlArray).free();
+        verify(lookup).close();
+        verify(connection).close();
     }
 }

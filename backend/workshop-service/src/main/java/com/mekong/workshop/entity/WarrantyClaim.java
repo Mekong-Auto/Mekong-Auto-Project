@@ -13,6 +13,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -44,4 +45,29 @@ public class WarrantyClaim {
     @Column(name = "evidence_images", columnDefinition = "jsonb", nullable = false)
     @JdbcTypeCode(SqlTypes.JSON)
     private String evidenceImages = "[]";
+
+    @Column(name = "job_card_id")
+    private java.util.UUID jobCardId;
+
+    @Column(name = "status_updated_by", length = 255)
+    private String statusUpdatedBy;
+
+    @Column(name = "status_updated_at")
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
+    private LocalDateTime statusUpdatedAt;
+
+    @Column(name = "status_reason", length = 1000)
+    private String statusReason;
+
+    @Column(name = "oem_ref", length = 120)
+    private String oemRef;
+
+    @Column(name = "approved_amount", precision = 15, scale = 2)
+    private java.math.BigDecimal approvedAmount;
+
+    @Column(name = "paid_at")
+    private OffsetDateTime paidAt;
+
+    @Column(name = "oem_submitted_at")
+    private OffsetDateTime oemSubmittedAt;
 }

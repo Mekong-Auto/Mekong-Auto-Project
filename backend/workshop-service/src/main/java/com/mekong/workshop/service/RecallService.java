@@ -4,18 +4,19 @@ import com.mekong.workshop.dto.OemRecallCampaign;
 import com.mekong.workshop.dto.RecallCampaign;
 import com.mekong.workshop.dto.RecallCheckResponse;
 import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
-import java.util.ArrayList;
 import java.util.Map;
 import java.util.UUID;
 import com.mekong.workshop.entity.RecallCampaignEntity;
 import com.mekong.workshop.repository.RecallCampaignRepository;
 import com.mekong.workshop.repository.RecallCampaignVinRepository;
+import com.mekong.workshop.util.OemRecallCampaignValidation;
 
 @Service
 public class RecallService {
@@ -24,7 +25,8 @@ public class RecallService {
     private final RecallCampaignRepository campaignRepository;
     private final RecallCampaignVinRepository vinRepository;
 
-    public RecallService(RestClient workshopOemRestClient, RecallCampaignRepository campaignRepository,
+    public RecallService(@Qualifier("workshopOemRestClient") RestClient workshopOemRestClient,
+                         RecallCampaignRepository campaignRepository,
                          RecallCampaignVinRepository vinRepository) {
         this.oemRestClient = workshopOemRestClient;
         this.campaignRepository = campaignRepository;
@@ -38,7 +40,7 @@ public class RecallService {
         }
 
         String normalizedVin = vin.trim().toUpperCase(java.util.Locale.ROOT);
-        List<RecallCampaign> campaigns = new ArrayList<>();
+        Map<String, RecallCampaign> campaignsByCode = new java.util.LinkedHashMap<>();
         OemRecallCampaign campaign = null;
         boolean oemUnavailable = false;
         try {
@@ -51,36 +53,42 @@ public class RecallService {
             oemUnavailable = true;
         }
 
-        if (campaign != null && (campaign.campaignId() == null || campaign.campaignId().isBlank()
-                || campaign.campaignName() == null || campaign.campaignName().isBlank()
-                || campaign.affectedVins() == null || campaign.requiredPartCode() == null
-                || campaign.requiredPartCode().isBlank() || campaign.laborHours() == null
-                || campaign.laborHours().signum() < 0)) {
+        if (campaign != null && !OemRecallCampaignValidation.isValid(campaign)) {
             campaign = null;
             oemUnavailable = true;
         }
         if (campaign != null) {
             boolean affected = campaign.affectedVins().stream()
-                .filter(affectedVin -> affectedVin != null)
-                .anyMatch(affectedVin -> normalizedVin.equalsIgnoreCase(affectedVin.trim()));
-            if (affected) campaigns.add(new RecallCampaign(campaign.campaignId(), campaign.campaignName(),
-                    campaign.requiredPartCode(), campaign.laborHours(), null, null, "NOT_STARTED"));
+                    .filter(java.util.Objects::nonNull)
+                    .anyMatch(affectedVin -> normalizedVin.equalsIgnoreCase(
+                            OemRecallCampaignValidation.normalizeVin(affectedVin)));
+            if (affected) {
+                campaignsByCode.put(normalizeCampaignCode(campaign.campaignId()),
+                        new RecallCampaign(campaign.campaignId(), campaign.campaignName(),
+                                campaign.requiredPartCode(), campaign.laborHours(), null, null, "NOT_STARTED"));
+            }
         }
         Map<UUID, RecallCampaignEntity> active = campaignRepository.findByStatus("ACTIVE").stream()
                 .collect(java.util.stream.Collectors.toMap(RecallCampaignEntity::getId, value -> value));
         vinRepository.findByVinAndResolvedFalseAndCampaignIdIn(normalizedVin, active.keySet().stream().toList())
                 .forEach(link -> {
                     RecallCampaignEntity internal = active.get(link.getCampaignId());
-                    if (internal != null) campaigns.add(new RecallCampaign(internal.getCampaignCode(),
-                            internal.getTitle(), internal.getRequiredPartCode(), internal.getLaborHours(),
-                            internal.getIssuedAt() == null ? internal.getCreatedAt() : internal.getIssuedAt(),
-                            internal.getRemedyType(),
-                            link.getCompletionStatus() == null ? "NOT_STARTED" : link.getCompletionStatus()));
+                    if (internal != null) campaignsByCode.put(normalizeCampaignCode(internal.getCampaignCode()),
+                            new RecallCampaign(internal.getCampaignCode(), internal.getTitle(),
+                                    internal.getRequiredPartCode(), internal.getLaborHours(),
+                                    internal.getIssuedAt() == null ? internal.getCreatedAt() : internal.getIssuedAt(),
+                                    internal.getRemedyType(),
+                                    link.getCompletionStatus() == null ? "NOT_STARTED" : link.getCompletionStatus()));
                 });
-        if (campaigns.isEmpty() && oemUnavailable) {
+        if (campaignsByCode.isEmpty() && oemUnavailable) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                     "Unable to retrieve recall campaigns");
         }
+        List<RecallCampaign> campaigns = List.copyOf(campaignsByCode.values());
         return new RecallCheckResponse(normalizedVin, !campaigns.isEmpty(), campaigns);
+    }
+
+    private String normalizeCampaignCode(String campaignCode) {
+        return campaignCode.trim().toUpperCase(java.util.Locale.ROOT);
     }
 }

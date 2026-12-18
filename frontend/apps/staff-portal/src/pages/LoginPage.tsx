@@ -1,23 +1,26 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, Lock, LogIn, User } from 'lucide-react';
-import { getDefaultRouteForRoles, loginWithIdentity, useAuth } from '@mekong/auth';
+import { portalUrls } from '@mekong/api-client';
+import { getDefaultRouteForRoles, getPortalForRoles, loginWithIdentity, logoutWithSession, useAuth } from '@mekong/auth';
 
 const DEMO_ACCOUNTS = [
-  { label: 'Admin Hệ thống', username: 'admin.system', role: 'SYSTEM_ADMIN' },
-  { label: 'Giám đốc ĐL', username: 'gm.director', role: 'GENERAL_MANAGER' },
-  { label: 'TP Kinh doanh', username: 'sales.manager', role: 'SALES_MANAGER' },
   { label: 'Tư vấn bán xe', username: 'sales.staff01', role: 'CAR_SALES_STAFF' },
   { label: 'Cố vấn dịch vụ', username: 'service.advisor', role: 'SERVICE_ADVISOR' },
+  { label: 'Chuyên viên bảo hành', username: 'warranty', role: 'WARRANTY_SPECIALIST' },
   { label: 'Quản đốc / QC', username: 'foreman.qc', role: 'FOREMAN_QC' },
   { label: 'Kỹ thuật viên', username: 'tech.staff01', role: 'TECHNICIAN' },
   { label: 'Thủ kho xe (PDI)', username: 'vehicle.wh', role: 'VEHICLE_WAREHOUSE' },
   { label: 'Thủ kho phụ tùng', username: 'parts.wh', role: 'WAREHOUSE_STAFF' },
   { label: 'Kế toán / Thủ quỹ', username: 'finance.cashier', role: 'FINANCE_CASHIER' },
+  { label: 'Quản trị hệ thống', username: 'admin.system', role: 'SYSTEM_ADMIN' },
+  { label: 'Tổng giám đốc', username: 'gm.director', role: 'GENERAL_MANAGER' },
+  { label: 'Quản lý bán xe', username: 'sales.manager', role: 'SALES_MANAGER' },
 ];
 
 export function LoginPage() {
   const { isAuthenticated, isInitializing, user, signIn } = useAuth();
+  const hasDedicatedAdminPortal = Boolean(portalUrls.admin);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [identifier, setIdentifier] = useState('');
@@ -29,11 +32,15 @@ export function LoginPage() {
   if (isInitializing) return null;
 
   if (isAuthenticated && user) {
-    const target = user.mustChangePassword
-      ? '/change-password'
-      : (user.defaultRoute ?? getDefaultRouteForRoles(user.roles));
-    if (!target.startsWith('/customer')) {
-      return <Navigate to={target} replace />;
+    const portal = getPortalForRoles(user.roles);
+    const allowedInStaff = portal === 'staff' || (portal === 'admin' && !hasDedicatedAdminPortal);
+    if (allowedInStaff) {
+      const target = user.mustChangePassword
+        ? '/change-password'
+        : (user.defaultRoute ?? getDefaultRouteForRoles(user.roles));
+      if (!target.startsWith('/customer') && (!hasDedicatedAdminPortal || !target.startsWith('/admin'))) {
+        return <Navigate to={target} replace />;
+      }
     }
   }
 
@@ -43,6 +50,25 @@ export function LoginPage() {
     setLoading(true);
     try {
       const session = await loginWithIdentity(identifier.trim(), password, 'internal');
+      const portal = getPortalForRoles(session.user.roles);
+      const allowedInStaff = portal === 'staff' || (portal === 'admin' && !hasDedicatedAdminPortal);
+      if (!allowedInStaff) {
+        await logoutWithSession(session);
+        if (portal === 'admin') {
+          setError(
+            portalUrls.admin
+              ? `Tài khoản Quản trị / Quản lý vui lòng đăng nhập tại Cổng Quản trị (${portalUrls.admin}/login).`
+              : 'Tài khoản Quản trị / Quản lý vui lòng đăng nhập tại Cổng Quản trị.',
+          );
+        } else {
+          setError(
+            portalUrls.customer
+              ? `Tài khoản khách hàng vui lòng đăng nhập tại Cổng Khách hàng (${portalUrls.customer}/login).`
+              : 'Tài khoản khách hàng vui lòng đăng nhập tại Cổng Khách hàng.',
+          );
+        }
+        return;
+      }
       signIn(session);
       const target = session.user.mustChangePassword
         ? '/change-password'
@@ -100,7 +126,7 @@ export function LoginPage() {
         <div className="w-full max-w-sm">
           <h2 className="text-2xl font-extrabold text-ink">Đăng nhập nhân sự</h2>
           <p className="mt-1.5 text-[13px] text-muted">
-            Sử dụng tài khoản nội bộ được cấp qua API Gateway (:8080).
+            Sử dụng tài khoản nội bộ được cấp bởi quản trị hệ thống.
           </p>
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">

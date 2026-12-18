@@ -3,10 +3,13 @@ package com.mekong.identity.service;
 import com.mekong.identity.dto.AuthenticationResult;
 import com.mekong.identity.dto.LoginRequest;
 import com.mekong.identity.dto.PortalType;
+import com.mekong.identity.dto.RegisterCustomerRequest;
 import com.mekong.identity.dto.VerifyOtpRequest;
+import com.mekong.identity.entity.CustomerProfile;
 import com.mekong.identity.entity.RoleEntity;
 import com.mekong.identity.entity.UserEntity;
 import com.mekong.identity.repository.AuditLogRepository;
+import com.mekong.identity.repository.CustomerProfileRepository;
 import com.mekong.identity.repository.RoleRepository;
 import com.mekong.identity.repository.UserRepository;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -22,6 +25,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -53,6 +57,8 @@ class AuthServiceTest {
     @Mock
     private AuditLogRepository auditLogRepository;
     @Mock
+    private CustomerProfileRepository customerProfileRepository;
+    @Mock
     private PasswordEncoder passwordEncoder;
     @Mock
     private SecurityRateLimitService rateLimitService;
@@ -64,6 +70,8 @@ class AuthServiceTest {
     private RefreshTokenService refreshTokenService;
     @Mock
     private StringRedisTemplate redisTemplate;
+    @Mock
+    private ValueOperations<String, String> valueOperations;
 
     private PasswordPolicyService passwordPolicyService;
     private AuthService authService;
@@ -75,6 +83,7 @@ class AuthServiceTest {
                 userRepository,
                 roleRepository,
                 auditLogRepository,
+                customerProfileRepository,
                 passwordEncoder,
                 passwordPolicyService,
                 rateLimitService,
@@ -83,6 +92,34 @@ class AuthServiceTest {
                 refreshTokenService,
                 redisTemplate
         );
+        lenient().when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+    }
+
+    @Test
+    void portalRegistrationLinksExistingCounterCustomerId() {
+        UUID customerId = UUID.randomUUID();
+        CustomerProfile profile = new CustomerProfile();
+        profile.setCustomerId(customerId);
+        profile.setFullName("Counter Customer");
+        profile.setPhone("0912345678");
+        when(customerProfileRepository.findByPhone("0912345678")).thenReturn(Optional.of(profile));
+        when(userRepository.existsByEmailIgnoreCase("person@example.com")).thenReturn(false);
+        when(userRepository.existsByUsernameIgnoreCase(anyString())).thenReturn(false);
+        RoleEntity customerRole = new RoleEntity();
+        customerRole.setRoleCode("ROLE_CUSTOMER");
+        when(roleRepository.findByRoleCode("ROLE_CUSTOMER")).thenReturn(Optional.of(customerRole));
+        when(passwordEncoder.encode("Strong@Pass2026")).thenReturn("encoded");
+        when(otpService.issueOtp(eq(customerId), eq(OtpService.Purpose.REGISTER_VERIFY)))
+                .thenReturn("123456");
+
+        authService.registerCustomer(new RegisterCustomerRequest(
+                "Portal Customer", "person@example.com", "+84 912 345 678",
+                "Strong@Pass2026", "Strong@Pass2026", true), "127.0.0.1");
+
+        verify(userRepository).save(argThat(user -> customerId.equals(user.getUserId())
+                && "0912345678".equals(user.getPhone())));
+        verify(customerProfileRepository).save(argThat(saved -> customerId.equals(saved.getCustomerId())
+                && customerId.equals(saved.getUserId())));
     }
 
     @Test
@@ -114,6 +151,8 @@ class AuthServiceTest {
         assertThat(result.response().accessToken()).isEqualTo("signed-access-token");
         assertThat(result.refreshToken()).isEqualTo("raw-refresh-token");
         assertThat(result.response().user().defaultRoute()).isEqualTo("/staff/sales/leads");
+        assertThat(RoleRouteResolver.resolveDefaultRoute(List.of("ROLE_WARRANTY_SPECIALIST")))
+                .isEqualTo("/staff/service/warranty");
         verify(rateLimitService).clearFailures("sales.staff01", "127.0.0.1");
         verify(auditLogRepository).save(any());
     }

@@ -1,12 +1,16 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  ActivityIndicator, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
+import Animated, { type ScrollHandlerProcessed, type SharedValue } from 'react-native-reanimated';
 import { ApiRequestError, USE_MOCK_API } from '../services/axiosClient';
 import { salesService, type SalesCustomerSort } from '../services/salesService';
 import { AUTOMOTIVE, COLORS, RADIUS, SPACING, STAFF_CONTENT, TYPOGRAPHY } from '../theme/tokens';
-import { StaffOverview } from './StaffShell';
+import { useDockBottomInset } from './AutomotiveSurface';
+import { SkeletonBox } from './MotionPrimitives';
+import { PaginationBar } from './PaginationBar';
+import { StaffOverview, useCanopyScrollSlack } from './StaffShell';
 
 type Query = { text: string; page: number; sort: SalesCustomerSort };
 type LoadState<T> =
@@ -52,7 +56,14 @@ function DirectoryStatus({
   onRetry: () => void;
 }) {
   if (state.status === 'loading') {
-    return <ActivityIndicator style={styles.loading} color={COLORS.brand700} accessibilityLabel="Đang tải khách hàng" />;
+    return (
+      <View style={styles.panel} accessibilityRole="progressbar" accessibilityLabel="Đang tải khách hàng">
+        <SkeletonBox width="45%" height={20} radius={RADIUS.sm} />
+        <SkeletonBox height={58} radius={RADIUS.md} style={{ marginTop: 8 }} />
+        <SkeletonBox height={58} radius={RADIUS.md} style={{ marginTop: 6 }} />
+        <SkeletonBox height={58} radius={RADIUS.md} style={{ marginTop: 6 }} />
+      </View>
+    );
   }
   return (
     <View style={styles.panel} accessibilityLiveRegion="polite">
@@ -112,19 +123,11 @@ function CustomerResults({
         </Pressable>
       ))}
       {(totalPages > 1 || page > 1) && (
-        <View style={styles.paging}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Trang trước"
-            accessibilityState={{ disabled: page <= 1 }} disabled={page <= 1}
-            style={styles.textButton} onPress={() => onPage(page - 1)}>
-            <Text style={page <= 1 ? styles.support : styles.link}>Trang trước</Text>
-          </Pressable>
-          <Text style={styles.support}>Trang {page}/{Math.max(totalPages, page)}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Trang sau"
-            accessibilityState={{ disabled: page >= totalPages }} disabled={page >= totalPages}
-            style={styles.textButton} onPress={() => onPage(page + 1)}>
-            <Text style={page >= totalPages ? styles.support : styles.link}>Trang sau</Text>
-          </Pressable>
-        </View>
+        <PaginationBar
+          page={page}
+          totalPages={Math.max(totalPages, page)}
+          onChangePage={onPage}
+        />
       )}
     </View>
   );
@@ -156,11 +159,26 @@ function CustomerDetail({ id, onBack }: { id: string; onBack: () => void }) {
   );
 }
 
-export function SalesCustomerDirectory() {
+export function SalesCustomerDirectory({
+  scrollY,
+  canopyHeight,
+  onScroll,
+}: {
+  scrollY?: SharedValue<number>;
+  canopyHeight?: SharedValue<number>;
+  onScroll?: ScrollHandlerProcessed<Record<string, unknown>>;
+} = {}) {
   const [input, setInput] = useState('');
   const [query, setQuery] = useState<Query>({ text: '', page: 1, sort: 'createdAt,desc' });
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const dockBottomInset = useDockBottomInset();
+  const scroll = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
+  const {
+    spacerHeight,
+    onScrollViewLayout,
+    onContentSizeChange,
+    onCanopyHeightMeasured,
+  } = useCanopyScrollSlack(canopyHeight);
 
   function search(text: string) {
     Keyboard.dismiss();
@@ -184,9 +202,26 @@ export function SalesCustomerDirectory() {
   }
 
   return (
-    <ScrollView ref={scroll} style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <StaffOverview title={selectedId ? 'Hồ sơ khách hàng' : 'Khách hàng'} context="Tư vấn bán hàng"
-        status={USE_MOCK_API ? 'Chế độ demo' : undefined} />
+    <Animated.ScrollView
+      ref={scroll}
+      style={styles.scroll}
+      contentContainerStyle={[styles.content, { paddingBottom: dockBottomInset }]}
+      onLayout={onScrollViewLayout}
+      onContentSizeChange={onContentSizeChange}
+      onScroll={onScroll}
+      scrollEventThrottle={16}
+      automaticallyAdjustKeyboardInsets
+      keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+      keyboardShouldPersistTaps="handled"
+    >
+      <StaffOverview
+        title={selectedId ? 'Hồ sơ khách hàng' : 'Khách hàng'}
+        context="Tư vấn bán hàng"
+        status={USE_MOCK_API ? 'Dữ liệu mẫu' : undefined}
+        scrollY={scrollY}
+        canopyHeight={canopyHeight}
+        onHeightMeasured={onCanopyHeightMeasured}
+      />
       {selectedId ? (
         <CustomerDetail key={selectedId} id={selectedId} onBack={() => openCustomer(null)} />
       ) : (
@@ -221,7 +256,8 @@ export function SalesCustomerDirectory() {
           <CustomerResults key={JSON.stringify(query)} query={query} onOpen={openCustomer} onClear={clear} onPage={changePage} />
         </>
       )}
-    </ScrollView>
+      {spacerHeight > 0 && <View style={{ height: spacerHeight }} />}
+    </Animated.ScrollView>
   );
 }
 
@@ -237,10 +273,10 @@ const styles = StyleSheet.create({
   submit: { margin: 3, backgroundColor: COLORS.brand700, borderRadius: RADIUS.sm },
   sortRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm, marginVertical: SPACING.md },
   sort: { borderColor: AUTOMOTIVE.border, borderWidth: 1, backgroundColor: AUTOMOTIVE.glass, borderRadius: RADIUS.md },
-  selected: { borderColor: COLORS.brand200, backgroundColor: AUTOMOTIVE.active },
+  selected: { borderColor: COLORS.seaGlass, borderWidth: 1.5, backgroundColor: COLORS.seaGlassSoft },
   panel: {
-    padding: SPACING.lg, backgroundColor: COLORS.white, borderWidth: 1,
-    borderColor: AUTOMOTIVE.border, borderRadius: AUTOMOTIVE.panelRadius, gap: SPACING.xs,
+    padding: SPACING.lg, backgroundColor: COLORS.surfaceGlass, borderWidth: 1,
+    borderColor: COLORS.surfaceGlassBorder, borderRadius: AUTOMOTIVE.panelRadius, gap: SPACING.xs,
   },
   sectionTitle: { ...TYPOGRAPHY.h2, color: AUTOMOTIVE.midnight, marginBottom: SPACING.sm },
   support: { ...TYPOGRAPHY.body, color: COLORS.muted },
@@ -255,9 +291,7 @@ const styles = StyleSheet.create({
     minHeight: 48, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center',
     gap: SPACING.xs, paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs,
   },
-  link: { ...TYPOGRAPHY.bodyBold, color: COLORS.brand700 },
-  paging: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.xs },
+  link: { ...TYPOGRAPHY.bodyBold, color: COLORS.peacock },
   detailRow: { borderTopColor: COLORS.line, borderTopWidth: 1, paddingVertical: SPACING.sm, gap: SPACING.xs },
   contactValue: { ...TYPOGRAPHY.bodyBold, color: COLORS.text },
-  loading: { paddingVertical: SPACING.xxl },
 });

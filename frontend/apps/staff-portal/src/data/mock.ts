@@ -1,18 +1,25 @@
 import type {
   Activity,
+  Appointment,
   Backorder,
   Bay,
   JobCard,
   JobStatus,
   Lead,
+  MaintenancePackage,
+  MaintenanceReminder,
   Part,
   Payment,
   Quote,
+  RecallCampaign,
+  RecallVin,
   Requisition,
+  ServiceQuotation,
   StaffMember,
   TestDrive,
   Vehicle,
   VinHold,
+  WarrantyClaim,
 } from './types';
 
 const now = new Date();
@@ -23,13 +30,28 @@ const iso = (minutesFromNow: number) => new Date(now.getTime() + minutesFromNow 
 export const staff: StaffMember[] = [
   { id: 'u1', name: 'Nguyễn Minh Anh', role: 'CAR_SALES_STAFF', roleLabel: 'Tư vấn bán xe', branch: 'Biên Hòa' },
   { id: 'u2', name: 'Trần Quốc Bảo', role: 'SALES_MANAGER', roleLabel: 'Trưởng phòng kinh doanh', branch: 'Biên Hòa' },
-  { id: 'u3', name: 'Lê Thu Hà', role: 'SERVICE_ADVISOR', roleLabel: 'Cố vấn dịch vụ', branch: 'Biên Hòa' },
-  { id: 'u4', name: 'Phạm Văn Dũng', role: 'FOREMAN_QC', roleLabel: 'Quản đốc xưởng · QC', branch: 'Biên Hòa' },
+  {
+    id: 'u3',
+    backendId: '11111111-1111-4111-8111-111111111106',
+    name: 'Lê Thu Hà',
+    role: 'SERVICE_ADVISOR',
+    roleLabel: 'Cố vấn dịch vụ',
+    branch: 'Biên Hòa',
+  },
+  {
+    id: 'u4',
+    backendId: '11111111-1111-4111-8111-111111111107',
+    name: 'Phạm Văn Dũng',
+    role: 'FOREMAN_QC',
+    roleLabel: 'Quản đốc xưởng · QC',
+    branch: 'Biên Hòa',
+  },
   { id: 'u5', name: 'Trần Tuấn Vũ', role: 'TECHNICIAN', roleLabel: 'Kỹ thuật viên', branch: 'Biên Hòa' },
   { id: 'u6', name: 'Đặng Thị Mai', role: 'WAREHOUSE_STAFF', roleLabel: 'Thủ kho phụ tùng', branch: 'Biên Hòa' },
   { id: 'u7', name: 'Bùi Xuân Trường', role: 'VEHICLE_WAREHOUSE', roleLabel: 'Thủ kho xe · PDI', branch: 'Biên Hòa' },
   { id: 'u8', name: 'Nguyễn Thu Hà', role: 'FINANCE_CASHIER', roleLabel: 'Kế toán · Thu quỹ', branch: 'Biên Hòa' },
   { id: 'u9', name: 'Trần Quốc Đạt', role: 'GENERAL_MANAGER', roleLabel: 'Giám đốc đại lý', branch: 'Biên Hòa' },
+  { id: 'u10', name: 'Phan Thanh Tùng', role: 'WARRANTY_SPECIALIST', roleLabel: 'Chuyên viên bảo hành · triệu hồi', branch: 'Biên Hòa' },
 ];
 
 /* -------------------------------------------------------------------- parts */
@@ -306,3 +328,233 @@ export const activities: Activity[] = [
   { id: 'A7', who: 'Trần Quốc Bảo', action: 'Chuyển giai đoạn', target: 'L-1203 · Thương lượng', at: iso(-180) },
   { id: 'A8', who: 'Võ Hoàng Nam', action: 'Hoàn thành task', target: 'JC-2481 · Thay dầu', at: iso(-210) },
 ];
+
+/* --------------------------------------------------------- xưởng: lịch hẹn */
+
+export const appointments: Appointment[] = [
+  { id: 'APT-3401', customer: 'Võ Hoàng Nam', phone: '0909 334 778', vin: 'MR0KB3CD500123300', plate: '60A-128.21', model: 'Camry 2.0Q', serviceType: 'Bảo dưỡng 20.000 km', scheduledAt: iso(45), status: 'BOOKED', advisor: 'Lê Thu Hà', bay: 4, note: 'Khách chờ tại quầy, cần xong trước 11h.' },
+  { id: 'APT-3402', customer: 'Hoàng Mỹ Linh', phone: '0938 114 552', vin: 'MR0KB3CD500123333', plate: '60A-131.33', model: 'Corolla Cross 1.8V', serviceType: 'Sửa chữa chung — tiếng kêu gầm', scheduledAt: iso(-20), status: 'ARRIVED', advisor: 'Lê Thu Hà', bay: 7 },
+  { id: 'APT-3403', customer: 'Nguyễn Bảo Châu', phone: '0932 876 001', vin: 'MR0KB3CD500123362', plate: '60A-134.62', model: 'Camry HEV Premium', serviceType: 'Bảo dưỡng 10.000 km', scheduledAt: iso(180), status: 'BOOKED', advisor: 'Lê Thu Hà' },
+  { id: 'APT-3404', customer: 'Lý Gia Bảo', phone: '0939 220 887', vin: 'MR0KB3CD500123344', plate: '60A-136.44', model: 'Hilux 2.8 Pro', serviceType: 'Triệu hồi RECALL-DEMO-001', scheduledAt: iso(300), status: 'RESCHEDULED', advisor: 'Lê Thu Hà', note: 'Khách đổi từ 09:00 sang 15:00 cùng ngày.' },
+  { id: 'APT-3405', customer: 'Trịnh Khánh An', phone: '0901 445 667', vin: 'MR0KB3CD500123299', plate: '60A-129.99', model: 'Corolla Cross 1.8V', serviceType: 'Kiểm tra điều hoà', scheduledAt: iso(1500), status: 'BOOKED', advisor: 'Trần Quốc Đạt' },
+  { id: 'APT-3406', customer: 'Đặng Thuỳ Dương', phone: '0945 667 210', vin: 'MR0KB3CD500123288', plate: '60A-128.88', model: 'Hilux 2.8 Pro', serviceType: 'Bảo dưỡng 40.000 km', scheduledAt: iso(1620), status: 'BOOKED', advisor: 'Trần Quốc Đạt' },
+  { id: 'APT-3398', customer: 'Đỗ Văn Phúc', phone: '0967 339 118', vin: 'MR0KB3CD500123311', plate: '60A-131.11', model: 'Hilux Adventure', serviceType: 'Bảo dưỡng 20.000 km', scheduledAt: iso(-1440), status: 'CANCELLED', advisor: 'Lê Thu Hà', note: 'Khách bận, hẹn lại tuần sau.' },
+  { id: 'APT-3399', customer: 'Ngô Thanh Tùng', phone: '0988 771 226', vin: 'MR0KB3CD500123377', plate: '60A-137.77', model: 'Corolla Cross 1.8HEV', serviceType: 'Triệu hồi RECALL-DEMO-001', scheduledAt: iso(-300), status: 'ARRIVED', advisor: 'Trần Quốc Đạt', bay: 12, note: 'Đã tiếp nhận — JC-2486.' },
+];
+
+/* -------------------------------------------------- xưởng: báo giá dịch vụ */
+
+const QUOTATION_SEED: Array<Pick<ServiceQuotation, 'id' | 'jobId' | 'version' | 'labor' | 'parts' | 'taxRate' | 'status' | 'current'>> = [
+  { id: 'SQ-7001', jobId: 'JC-2481', version: 1, labor: 350000, parts: 740000, taxRate: 0.08, status: 'SENT_TO_CUSTOMER', current: true },
+  { id: 'SQ-7002', jobId: 'JC-2485', version: 2, labor: 500000, parts: 1250000, taxRate: 0.08, status: 'DRAFT', current: true },
+  { id: 'SQ-7003', jobId: 'JC-2491', version: 1, labor: 650000, parts: 420000, taxRate: 0.08, status: 'APPROVED', current: true },
+  { id: 'SQ-7004', jobId: 'JC-2494', version: 1, labor: 800000, parts: 2450000, taxRate: 0.08, status: 'REJECTED', current: false },
+  { id: 'SQ-7005', jobId: 'JC-2496', version: 3, labor: 350000, parts: 185000, taxRate: 0.08, status: 'SENT_TO_CUSTOMER', current: true },
+  { id: 'SQ-7006', jobId: 'JC-2488', version: 1, labor: 500000, parts: 630000, taxRate: 0.08, status: 'DRAFT', current: true },
+];
+
+export const serviceQuotations: ServiceQuotation[] = QUOTATION_SEED.map((seed) => {
+  const job = jobCards.find((item) => item.id === seed.jobId);
+  return {
+    ...seed,
+    customer: job?.customer ?? '—',
+    plate: job?.plate ?? '—',
+    model: job?.model ?? '—',
+    total: Math.round((seed.labor + seed.parts) * (1 + seed.taxRate)),
+    sentAt: seed.status === 'DRAFT' ? undefined : iso(-(60 + seed.version * 30)),
+    decidedAt: seed.status === 'APPROVED' || seed.status === 'REJECTED' ? iso(-(20 + seed.version * 5)) : undefined,
+  };
+});
+
+/* ------------------------------------------------ xưởng: bảo dưỡng mốc km */
+
+const PACKAGE_ITEMS = ['Dầu động cơ & lọc dầu', 'Lọc gió động cơ', 'Lọc điều hoà', 'Kiểm tra 20 điểm'];
+const PACKAGE_ITEMS_MAJOR = [...PACKAGE_ITEMS, 'Dầu phanh', 'Kiểm tra hệ thống treo', 'Đảo lốp & cân bằng'];
+
+export const maintenancePackages: MaintenancePackage[] = [
+  { model: 'Camry', intervalKm: 5000, months: 3, laborHours: 1.2, price: 1150000, items: PACKAGE_ITEMS.slice(0, 3) },
+  { model: 'Camry', intervalKm: 10000, months: 6, laborHours: 1.8, price: 1850000, items: PACKAGE_ITEMS },
+  { model: 'Camry', intervalKm: 20000, months: 12, laborHours: 2.4, price: 2650000, items: PACKAGE_ITEMS },
+  { model: 'Camry', intervalKm: 40000, months: 24, laborHours: 3.6, price: 4250000, items: PACKAGE_ITEMS_MAJOR },
+  { model: 'Corolla Cross', intervalKm: 5000, months: 3, laborHours: 1.0, price: 980000, items: PACKAGE_ITEMS.slice(0, 3) },
+  { model: 'Corolla Cross', intervalKm: 10000, months: 6, laborHours: 1.6, price: 1620000, items: PACKAGE_ITEMS },
+  { model: 'Corolla Cross', intervalKm: 20000, months: 12, laborHours: 2.2, price: 2380000, items: PACKAGE_ITEMS },
+  { model: 'Corolla Cross', intervalKm: 40000, months: 24, laborHours: 3.2, price: 3890000, items: PACKAGE_ITEMS_MAJOR },
+  { model: 'Hilux', intervalKm: 5000, months: 3, laborHours: 1.4, price: 1350000, items: PACKAGE_ITEMS.slice(0, 3) },
+  { model: 'Hilux', intervalKm: 10000, months: 6, laborHours: 2.0, price: 2150000, items: PACKAGE_ITEMS },
+  { model: 'Hilux', intervalKm: 20000, months: 12, laborHours: 2.8, price: 3150000, items: PACKAGE_ITEMS },
+  { model: 'Hilux', intervalKm: 40000, months: 24, laborHours: 4.2, price: 4950000, items: PACKAGE_ITEMS_MAJOR },
+];
+
+export const maintenanceReminders: MaintenanceReminder[] = [
+  { id: 'MR-2101', vin: 'MR0KB3CD500123300', plate: '60A-128.21', model: 'Camry 2.0Q', customer: 'Võ Hoàng Nam', phone: '0909 334 778', currentKm: 19420, dueKm: 20000, dueAt: iso(6 * 1440), status: 'DUE_SOON' },
+  { id: 'MR-2102', vin: 'MR0KB3CD500123333', plate: '60A-131.33', model: 'Corolla Cross 1.8V', customer: 'Hoàng Mỹ Linh', phone: '0938 114 552', currentKm: 9870, dueKm: 10000, dueAt: iso(12 * 1440), status: 'DUE_SOON' },
+  { id: 'MR-2103', vin: 'MR0KB3CD500123344', plate: '60A-136.44', model: 'Hilux 2.8 Pro', customer: 'Lý Gia Bảo', phone: '0939 220 887', currentKm: 44200, dueKm: 40000, dueAt: iso(-15 * 1440), status: 'OVERDUE', remindedAt: iso(-3 * 1440) },
+  { id: 'MR-2104', vin: 'MR0KB3CD500123299', plate: '60A-129.99', model: 'Corolla Cross 1.8V', customer: 'Trịnh Khánh An', phone: '0901 445 667', currentKm: 39400, dueKm: 40000, dueAt: iso(9 * 1440), status: 'DUE_SOON' },
+  { id: 'MR-2105', vin: 'MR0KB3CD500123288', plate: '60A-128.88', model: 'Hilux 2.8 Pro', customer: 'Đặng Thuỳ Dương', phone: '0945 667 210', currentKm: 61000, dueKm: 60000, dueAt: iso(-22 * 1440), status: 'OVERDUE' },
+  { id: 'MR-2106', vin: 'MR0KB3CD500123377', plate: '60A-137.77', model: 'Corolla Cross 1.8HEV', customer: 'Ngô Thanh Tùng', phone: '0988 771 226', currentKm: 4980, dueKm: 5000, dueAt: iso(30 * 1440), status: 'BOOKED' },
+];
+
+/* ------------------------------------------------------ bảo hành hãng (OEM) */
+
+export const warrantyClaims: WarrantyClaim[] = [
+  {
+    id: 'WC-10004',
+    vin: 'MR0KB3CD500123401',
+    plate: '60A-119.66',
+    model: 'Hilux Trailhunter',
+    customer: 'Phạm Đức Anh',
+    phone: '0977 441 902',
+    issue: 'Rò rỉ dầu giảm xóc sau trái trong thời hạn bảo hành',
+    claimDate: iso(-180),
+    status: 'SUBMITTED',
+    coverage: '3 năm / 100.000 km',
+    requestedAmount: 4850000,
+    evidenceCount: 3,
+    jobId: 'JC-2493',
+    partCode: '48530-0K190',
+  },
+  {
+    id: 'WC-10003',
+    vin: 'MR0KB3CD500123377',
+    plate: '60A-137.77',
+    model: 'Corolla Cross 1.8HEV',
+    customer: 'Lê Thu Trang',
+    phone: '0918 220 119',
+    issue: 'Bong tróc sơn ba-đờ-sốc sau',
+    claimDate: iso(-2880),
+    status: 'UNDER_REVIEW',
+    coverage: '3 năm / 100.000 km',
+    requestedAmount: 3200000,
+    evidenceCount: 4,
+    oemRef: 'OEM-MOCK-88412',
+    jobId: 'JC-2491',
+  },
+  {
+    id: 'WC-10002',
+    vin: 'MR0KB3CD500123388',
+    plate: '60A-120.88',
+    model: 'Camry HEV Premium',
+    customer: 'Trần Minh Khoa',
+    phone: '0903 112 445',
+    issue: 'Màn hình giải trí lỗi cảm ứng, khởi động lại liên tục',
+    claimDate: iso(-7200),
+    status: 'APPROVED',
+    coverage: '3 năm / 100.000 km',
+    requestedAmount: 12500000,
+    approvedAmount: 12500000,
+    evidenceCount: 2,
+    oemRef: 'OEM-MOCK-88107',
+    jobId: 'JC-2489',
+  },
+  {
+    id: 'WC-10001',
+    vin: 'MR0KB3CD500123362',
+    plate: '60A-134.62',
+    model: 'Camry 2.0Q',
+    customer: 'Nguyễn Bảo Châu',
+    phone: '0932 876 001',
+    issue: 'Ắc quy chết sớm sau 11 tháng sử dụng',
+    claimDate: iso(-11520),
+    status: 'PAID',
+    coverage: '2 năm / 50.000 km',
+    requestedAmount: 2450000,
+    approvedAmount: 2450000,
+    evidenceCount: 2,
+    oemRef: 'OEM-MOCK-87944',
+  },
+  {
+    id: 'WC-10000',
+    vin: 'MR0KB3CD500123311',
+    plate: '60A-131.11',
+    model: 'Hilux Adventure',
+    customer: 'Đỗ Văn Phúc',
+    phone: '0967 339 118',
+    issue: 'Ống xả rung mạnh khi tăng tốc',
+    claimDate: iso(-14400),
+    status: 'REJECTED',
+    coverage: 'Đã hết hạn bảo hành (38 tháng)',
+    requestedAmount: 5400000,
+    evidenceCount: 1,
+    oemRef: 'OEM-MOCK-87320',
+  },
+  {
+    id: 'WC-9999',
+    vin: 'MR0KB3CD500123322',
+    plate: '60A-132.22',
+    model: 'Corolla Cross 1.8HEV',
+    customer: 'Ngô Thanh Tùng',
+    phone: '0988 771 226',
+    issue: 'Đèn pha bị hấp hơi khi trời mưa',
+    claimDate: iso(-20160),
+    status: 'CLOSED',
+    coverage: '3 năm / 100.000 km',
+    requestedAmount: 7800000,
+    approvedAmount: 7800000,
+    evidenceCount: 3,
+    oemRef: 'OEM-MOCK-86815',
+  },
+];
+
+/* ------------------------------------------------------------- triệu hồi */
+
+export const recallCampaigns: RecallCampaign[] = [
+  {
+    id: 'rc-0001',
+    code: 'RECALL-DEMO-001',
+    title: 'Cảm biến túi khí hành khách — đợt 1',
+    description: 'Thay cụm cảm biến túi khí hành khách cho xe sản xuất 2024–2025. Chi phí do hãng chi trả.',
+    status: 'ACTIVE',
+    remedy: 'REPLACE_ALL',
+    taskName: 'Thay cụm cảm biến túi khí hành khách',
+    requiredPartCode: '89173-0K010',
+    partStatus: 'READY',
+    laborHours: 0.8,
+    issuedAt: iso(-20 * 1440),
+    source: 'Hãng',
+  },
+  {
+    id: 'rc-0002',
+    code: 'RECALL-DEMO-002',
+    title: 'Cập nhật phần mềm hộp số CVT',
+    description: 'Cập nhật phần mềm ECM/TCM để giảm rung khi chuyển số ở tốc độ thấp.',
+    status: 'DRAFT',
+    remedy: 'SOFTWARE_UPDATE',
+    taskName: 'Cập nhật phần mềm ECM/TCM',
+    partStatus: 'READY',
+    laborHours: 0.5,
+    issuedAt: iso(-3 * 1440),
+    source: 'Hãng',
+  },
+];
+
+const RECALL_VIN_SEED: Array<[string, string, string, string, string, number, boolean, RecallVin['completionStatus']]> = [
+  ['rc-0001', 'MR0KB3CD500123401', '60A-119.66', 'Hilux Trailhunter', 'Phạm Đức Anh', -540, true, 'NOT_STARTED'],
+  ['rc-0001', 'MR0KB3CD500123388', '60A-120.88', 'Camry HEV Premium', 'Trần Minh Khoa', -420, true, 'COMPLETED'],
+  ['rc-0001', 'MR0KB3CD500123377', '60A-137.77', 'Corolla Cross 1.8HEV', 'Lê Thu Trang', -300, true, 'NOT_STARTED'],
+  ['rc-0001', 'MR0KB3CD500123362', '60A-134.62', 'Camry 2.0Q', 'Nguyễn Bảo Châu', -610, false, 'NOT_STARTED'],
+  ['rc-0001', 'MR0KB3CD500123351', '60A-118.51', 'Hilux 2.8 Pro', 'Bùi Quốc Huy', -500, true, 'CUSTOMER_DECLINED'],
+  ['rc-0001', 'MR0KB3CD500123344', '60A-136.44', 'Corolla Cross 1.8V', 'Ngô Thanh Tùng', -260, false, 'NOT_STARTED'],
+  ['rc-0001', 'MR0KB3CD500123333', '60A-131.33', 'Camry 2.0Q', 'Hoàng Mỹ Linh', -180, false, 'NOT_STARTED'],
+  ['rc-0001', 'MR0KB3CD500123322', '60A-132.22', 'Corolla Cross 1.8HEV', 'Võ Hoàng Nam', -350, true, 'COMPLETED'],
+  ['rc-0001', 'MR0KB3CD500123311', '60A-131.11', 'Hilux Adventure', 'Đỗ Văn Phúc', -720, true, 'NOT_STARTED'],
+  ['rc-0001', 'MR0KB3CD500123300', '60A-128.21', 'Camry HEV Luxury', 'Lý Gia Bảo', -90, false, 'NOT_STARTED'],
+  ['rc-0001', 'MR0KB3CD500123299', '60A-129.99', 'Corolla Cross 1.8V', 'Trịnh Khánh An', -45, false, 'NOT_STARTED'],
+  ['rc-0001', 'MR0KB3CD500123288', '60A-128.88', 'Hilux 2.8 Pro', 'Đặng Thuỳ Dương', -640, true, 'COMPLETED'],
+  ['rc-0002', 'MR0KB3CD500123401', '60A-119.66', 'Hilux Trailhunter', 'Phạm Đức Anh', -540, false, 'NOT_STARTED'],
+  ['rc-0002', 'MR0KB3CD500123377', '60A-137.77', 'Corolla Cross 1.8HEV', 'Lê Thu Trang', -300, false, 'NOT_STARTED'],
+  ['rc-0002', 'MR0KB3CD500123362', '60A-134.62', 'Camry 2.0Q', 'Nguyễn Bảo Châu', -610, false, 'NOT_STARTED'],
+];
+
+export const recallVins: RecallVin[] = RECALL_VIN_SEED.map(([campaignId, vin, plate, model, customer, soldDays, invited, completionStatus], index) => ({
+  campaignId,
+  vin,
+  plate,
+  model,
+  customer,
+  phone: `09${String(10000000 + index * 1111).slice(0, 8)}`,
+  soldAt: iso(soldDays * 1440),
+  invited,
+  invitedAt: invited ? iso(-Math.abs(soldDays) * 60) : undefined,
+  completionStatus,
+}));

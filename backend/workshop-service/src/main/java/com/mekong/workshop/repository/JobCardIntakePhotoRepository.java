@@ -10,5 +10,7 @@ public interface JobCardIntakePhotoRepository extends JpaRepository<JobCardIntak
 
     List<JobCardIntakePhoto> findByJobCardIdOrderByCreatedAtAsc(UUID jobCardId);
 
+    List<JobCardIntakePhoto> findByJobCardIdInOrderByCreatedAtAsc(List<UUID> jobCardIds);
+
     long countByJobCardId(UUID jobCardId);
 }

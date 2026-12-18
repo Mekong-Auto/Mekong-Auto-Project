@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../../shared/components/dropdown-select';
 import React, { useState, useId } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -173,7 +174,7 @@ export function ReorderSuggestionsTab({
           </div>
 
           {/* Location Filter */}
-          <select
+          <DropdownSelect
             value={location}
             onChange={(e) => {
               setLocation(e.target.value);
@@ -186,10 +187,10 @@ export function ReorderSuggestionsTab({
                 {z.label}
               </option>
             ))}
-          </select>
+          </DropdownSelect>
 
           {/* Sort Selector */}
-          <select
+          <DropdownSelect
             value={sort}
             onChange={(e) => {
               setSort(e.target.value);
@@ -202,7 +203,7 @@ export function ReorderSuggestionsTab({
             <option value="quantityAvailable,asc">Tồn khả dụng ít nhất</option>
             <option value="minSafetyStock,desc">Định mức an toàn cao nhất</option>
             <option value="partNumber,asc">Mã phụ tùng (A - Z)</option>
-          </select>
+          </DropdownSelect>
 
           <PartVehicleCategoryFilters
             selectedModel={selectedModel}

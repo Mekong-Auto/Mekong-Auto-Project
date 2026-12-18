@@ -5,6 +5,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpInputMessage;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authorization.AuthorizationDeniedException;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -63,5 +65,35 @@ class GlobalExceptionHandlerTest {
 
         assertEquals(HttpStatus.METHOD_NOT_ALLOWED, response.getStatusCode());
         assertEquals("METHOD_NOT_ALLOWED", response.getBody().code());
+    }
+
+    @Test
+    void unsupportedMediaTypeKeepsTheCorrectHttpStatus() {
+        var exception = new org.springframework.web.HttpMediaTypeNotSupportedException("application/xml");
+
+        var response = handler.handleUnsupportedMediaType(exception);
+
+        assertEquals(HttpStatus.UNSUPPORTED_MEDIA_TYPE, response.getStatusCode());
+        assertEquals("UNSUPPORTED_MEDIA_TYPE", response.getBody().code());
+    }
+
+    @Test
+    void businessConflictCanIncludeStructuredDetails() {
+        var details = java.util.Map.<String, Object>of("receptionId", "rec-id", "status", "RECEIVED");
+        var response = handler.handle(new BusinessException(
+                HttpStatus.CONFLICT, "OPEN_RECEPTION_EXISTS", "Xe đang có Reception.", details));
+
+        assertEquals(details, response.getBody().details());
+    }
+
+    @Test
+    void accessDeniedExceptionsReturnForbiddenInsteadOfInternalServerError() {
+        var accessDenied = handler.handleAccessDenied(new AccessDeniedException("denied"));
+        var authorizationDenied = handler.handleAccessDenied(new AuthorizationDeniedException("denied"));
+
+        assertEquals(HttpStatus.FORBIDDEN, accessDenied.getStatusCode());
+        assertEquals("FORBIDDEN", accessDenied.getBody().code());
+        assertEquals(HttpStatus.FORBIDDEN, authorizationDenied.getStatusCode());
+        assertEquals("FORBIDDEN", authorizationDenied.getBody().code());
     }
 }

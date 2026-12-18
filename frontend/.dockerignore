@@ -1,4 +1,33 @@
 **/node_modules
 **/dist
 .git
+**/.git/
 tests
+
+# Tài liệu, log và cấu hình IDE/OS
+**/*.md
+**/*.log
+**/.vscode/
+**/.idea/
+**/.DS_Store
+**/Thumbs.db
+
+# Tệp bí mật, chứng chỉ và artifact cục bộ
+.env
+**/.env
+.env.*
+**/.env.*
+*.pem
+**/*.pem
+*.key
+**/*.key
+*.p12
+**/*.p12
+*.jks
+**/*.jks
+*.hprof
+**/*.hprof
+*.dump
+**/*.dump
+.phase-tmp/
+**/.phase-tmp/

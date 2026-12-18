@@ -2,6 +2,7 @@
 import React, { useEffect } from 'react';
 import { Href, Stack, useRouter } from 'expo-router';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -13,7 +14,7 @@ import { Manrope_700Bold } from '@expo-google-fonts/manrope/700Bold';
 import { Manrope_800ExtraBold } from '@expo-google-fonts/manrope/800ExtraBold';
 import { LuxuryModalProvider, useLuxuryModal } from '../components/LuxuryModal';
 import { registerAuthSessionCallbacks } from '../services/axiosClient';
-import { COLORS, FONTS } from '../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS } from '../theme/tokens';
 
 if (Platform.OS !== 'web') {
   void SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -67,24 +68,26 @@ export default function RootLayout() {
   if (Platform.OS !== 'web' && !fontsLoaded && !fontError) return null;
 
   return (
-    <SafeAreaProvider>
-      <StatusBar style="dark" />
-      <LuxuryModalProvider>
-        <AuthInterceptorBridge>
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              animation: 'fade',
-              contentStyle: { backgroundColor: COLORS.bg },
-            }}
-          >
-            <Stack.Screen name="index" />
-            <Stack.Screen name="advisor/dashboard" />
-            <Stack.Screen name="technician/dashboard" />
-            <Stack.Screen name="sales/dashboard" />
-          </Stack>
-        </AuthInterceptorBridge>
-      </LuxuryModalProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <StatusBar style="dark" />
+        <LuxuryModalProvider>
+          <AuthInterceptorBridge>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                animation: 'fade',
+                contentStyle: { backgroundColor: COLORS.bg },
+              }}
+            >
+              <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: AUTOMOTIVE.authBackground } }} />
+              <Stack.Screen name="advisor/dashboard" />
+              <Stack.Screen name="technician/dashboard" />
+              <Stack.Screen name="sales/dashboard" />
+            </Stack>
+          </AuthInterceptorBridge>
+        </LuxuryModalProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

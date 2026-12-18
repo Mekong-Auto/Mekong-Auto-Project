@@ -13,12 +13,42 @@ ALTER TABLE public.transactions
     ALTER COLUMN reference_type SET NOT NULL,
     ALTER COLUMN reference_id SET NOT NULL;
 
-ALTER TABLE public.transactions
-    DROP CONSTRAINT IF EXISTS CK_transactions_reference_type;
+-- Bootstrap replays all service migrations. Do not downgrade the validated
+-- reference_type extension installed by 029 (including existing Sales receipts).
+DO $$
+DECLARE
+    v_count integer;
+    v_definition text;
+    v_normalized text;
+BEGIN
+    SELECT count(*) INTO v_count FROM pg_constraint
+    WHERE conrelid='public.transactions'::regclass AND contype='c'
+      AND pg_get_constraintdef(oid) LIKE '%reference_type%';
 
-ALTER TABLE public.transactions
-    ADD CONSTRAINT CK_transactions_reference_type
-    CHECK (reference_type IN ('INVOICE', 'SALES_CONTRACT', 'JOB_CARD'));
+    IF v_count = 0 AND to_regclass('public.sales_receipt_links') IS NULL THEN
+        ALTER TABLE public.transactions ADD CONSTRAINT ck_transactions_reference_type
+            CHECK (reference_type IN ('INVOICE', 'SALES_CONTRACT', 'JOB_CARD'));
+        RETURN;
+    END IF;
+    IF v_count <> 1 THEN
+        RAISE EXCEPTION 'MIGRATION-006: unexpected reference_type CHECK set; refusing to replace it';
+    END IF;
+    SELECT pg_get_expr(conbin,conrelid) INTO v_definition FROM pg_constraint
+    WHERE conrelid='public.transactions'::regclass AND contype='c' AND convalidated
+      AND pg_get_constraintdef(oid) LIKE '%reference_type%';
+    v_normalized := regexp_replace(replace(replace(replace(v_definition,
+        '::text[]',''),'::character varying',''),'::text',''),'[[:space:]()]','','g');
+
+    IF v_normalized = 'reference_type=ANYARRAY[''INVOICE'',''SALES_CONTRACT'',''JOB_CARD'']'
+       AND to_regclass('public.sales_receipt_links') IS NULL THEN
+        RETURN;
+    END IF;
+    IF v_normalized = 'reference_type=ANYARRAY[''INVOICE'',''SALES_CONTRACT'',''JOB_CARD'',''SALES_RESERVATION'']'
+       AND to_regclass('public.sales_receipt_links') IS NOT NULL THEN
+        RETURN;
+    END IF;
+    RAISE EXCEPTION 'MIGRATION-006: unsupported reference_type CHECK/schema state; manual review required';
+END $$;
 
 CREATE TABLE IF NOT EXISTS public.invoice_items (
     item_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

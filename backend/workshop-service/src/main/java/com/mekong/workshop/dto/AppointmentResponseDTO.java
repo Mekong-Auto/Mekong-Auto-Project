@@ -15,6 +15,7 @@ public record AppointmentResponseDTO(
         @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime appointmentDate,
         Integer mileageMilestone,
         String serviceType,
+        String requestMode,
         String status,
         String note,
         String licensePlate,
@@ -24,5 +25,18 @@ public record AppointmentResponseDTO(
         String customerPhone,
         String vehicleModel,
         Integer estimatedDurationMinutes,
-        List<AppointmentItemResponseDTO> items) {
+        List<AppointmentItemResponseDTO> items,
+        @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime arrivedAt,
+        Integer earlyMinutes,
+        Integer lateMinutes,
+        String punctualityStatus,
+        int noShowGraceMinutes,
+        int arrivalToleranceMinutes,
+        @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime lastRemindedAt,
+        String lastRemindedBy,
+        String lastReminderResult,
+        int reminderCount,
+        boolean reminderDue,
+        String inspectionPackageCode,
+        List<String> inspectionSystemCodes) {
 }

@@ -12,7 +12,7 @@ VALUES
      CURRENT_DATE - INTERVAL '45 days', 'COROLLA-CROSS'),
     ('RL4BZ3CDX00000003', '51A-TEST03', '11111111-1111-4111-8111-111111111201', 'Toyota', 'Hilux',
      '2.4E 4x2', 'Xám', 2026, 12000, CURRENT_DATE + INTERVAL '3 years', 100000,
-     CURRENT_DATE - INTERVAL '60 days', 'HILUX-REVO')
+     CURRENT_DATE - INTERVAL '60 days', 'HILUX')
 ON CONFLICT (vin) DO UPDATE SET
     license_plate = EXCLUDED.license_plate,
     customer_id = EXCLUDED.customer_id,
@@ -32,7 +32,7 @@ ON CONFLICT (vin) DO UPDATE SET
     model_code = CASE customer_vehicles.vin
         WHEN 'RL4BZ3CDX00000001' THEN 'COROLLA-ALTIS'
         WHEN 'RL4BZ3CDX00000002' THEN 'COROLLA-CROSS'
-        WHEN 'RL4BZ3CDX00000003' THEN 'HILUX-REVO'
+        WHEN 'RL4BZ3CDX00000003' THEN 'HILUX'
         ELSE customer_vehicles.model_code
     END;
 
@@ -73,7 +73,7 @@ SELECT
     CASE (seed_number - 4) % 5
         WHEN 0 THEN 'COROLLA-ALTIS'
         WHEN 1 THEN 'COROLLA-CROSS'
-        WHEN 2 THEN 'HILUX-REVO'
+        WHEN 2 THEN 'HILUX'
         WHEN 3 THEN 'COROLLA-ALTIS'
         ELSE 'COROLLA-CROSS'
     END

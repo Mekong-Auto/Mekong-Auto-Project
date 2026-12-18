@@ -16,8 +16,9 @@ export async function getSalesApi<T>(
   path: string,
   accessToken: string,
   params?: URLSearchParams,
+  signal?: AbortSignal,
 ): Promise<ApiEnvelope<T>> {
-  return requestSalesApi<T>(path, accessToken, params);
+  return requestSalesApi<T>(path, accessToken, params, signal ? { signal } : undefined);
 }
 
 export async function getSalesApiBlob(path: string, accessToken: string): Promise<Blob> {

@@ -7,7 +7,11 @@ import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -35,6 +39,10 @@ public class WorkshopPersonnel {
 
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "skill_tags", nullable = false, columnDefinition = "jsonb")
+    private List<String> skillTags = new ArrayList<>();
 
     public WorkshopPersonnel(UUID id, String fullName, String roleCode) {
         this.id = id;

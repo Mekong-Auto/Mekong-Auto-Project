@@ -6,20 +6,26 @@ export interface FrontendEnv {
   partsApiUrl: string;
   financeApiUrl: string;
   wsUrl: string;
+  customerPortalUrl: string;
+  staffPortalUrl: string;
+  adminPortalUrl: string;
 }
 
-const read = (key: string, fallback: string): string => {
-  const meta = import.meta as ImportMeta & { env?: Record<string, string | undefined> };
-  const value = meta.env?.[key];
-  return value ?? fallback;
-};
-
 export const env: FrontendEnv = {
-  authApiUrl: read('VITE_AUTH_API_URL', 'http://localhost:8080'),
-  salesApiUrl: read('VITE_SALES_API_URL', 'http://localhost:8082'),
-  vehicleApiUrl: read('VITE_VEHICLE_API_URL', 'http://localhost:8083'),
-  workshopApiUrl: read('VITE_WORKSHOP_API_URL', 'http://localhost:8084'),
-  partsApiUrl: read('VITE_PARTS_API_URL', 'http://localhost:8085'),
-  financeApiUrl: read('VITE_FINANCE_API_URL', 'http://localhost:8086'),
-  wsUrl: read('VITE_WS_URL', 'ws://localhost:8084'),
+  authApiUrl: (import.meta.env.VITE_AUTH_API_URL || 'http://localhost:8080').trim(),
+  salesApiUrl: (import.meta.env.VITE_SALES_API_URL || 'http://localhost:8082').trim(),
+  vehicleApiUrl: (import.meta.env.VITE_VEHICLE_API_URL || 'http://localhost:8083').trim(),
+  workshopApiUrl: (import.meta.env.VITE_WORKSHOP_API_URL || 'http://localhost:8084').trim(),
+  partsApiUrl: (import.meta.env.VITE_PARTS_API_URL || 'http://localhost:8085').trim(),
+  financeApiUrl: (import.meta.env.VITE_FINANCE_API_URL || 'http://localhost:8086').trim(),
+  wsUrl: (import.meta.env.VITE_WS_URL || 'ws://localhost:8084').trim(),
+  customerPortalUrl: (
+    import.meta.env.VITE_CUSTOMER_PORTAL_URL || (import.meta.env.DEV ? 'http://localhost:5173' : '')
+  ).trim(),
+  staffPortalUrl: (
+    import.meta.env.VITE_STAFF_PORTAL_URL || (import.meta.env.DEV ? 'http://localhost:5174' : '')
+  ).trim(),
+  adminPortalUrl: (
+    import.meta.env.VITE_ADMIN_PORTAL_URL || (import.meta.env.DEV ? 'http://localhost:5175' : '')
+  ).trim(),
 };

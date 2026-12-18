@@ -27,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration,org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration"})
 @AutoConfigureMockMvc @ActiveProfiles("dev")
 class ContractSignFeatureSecurityTest {
+    @org.springframework.test.context.bean.override.mockito.MockitoBean com.mekong.sales.repository.TestDriveRepository p26Appointments;
     private static final String ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     private static final String SIGN_PATH = "/api/v1/sales/contracts/" + ID + "/sign";
 
@@ -51,8 +52,12 @@ class ContractSignFeatureSecurityTest {
     @MockitoBean CustomerProgressService customerProgress;
     @MockitoBean SalesAnalyticsRepository salesAnalyticsRepository;
     @MockitoBean ContractRepository contractRepository;
+    @MockitoBean ContractItemRepository contractItems;
     @MockitoBean BankLoanDossierRepository bankLoanDossiers;
     @MockitoBean VehicleHandoverRepository handovers;
+    @MockitoBean PreDeliveryAccessoryRequestRepository preDeliveryAccessoryRequests;
+    @MockitoBean PreDeliveryAccessoryItemRepository preDeliveryAccessoryItems;
+    @MockitoBean PreDeliveryAccessoryOperationRepository preDeliveryAccessoryOperations;
 
     @Test
     void whenContractsDisabledAuthAndRolesRunBeforeFeatureGate503() throws Exception {

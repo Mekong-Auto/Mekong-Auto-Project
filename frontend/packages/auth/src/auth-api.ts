@@ -171,3 +171,23 @@ export async function logoutAllSessions(accessToken: string): Promise<void> {
   });
   await parseJson<{ message: string }>(res, 'Không thể đăng xuất tất cả thiết bị.');
 }
+
+export async function logoutWithSession(session: AuthSession): Promise<void> {
+  if (!session.accessToken || session.accessToken.startsWith('demo')) {
+    return;
+  }
+  const portalScope: AuthPortalScope = session.user.roles.includes('CUSTOMER') ? 'customer' : 'internal';
+  try {
+    await fetch(`${apiEndpoints.auth}/api/v1/auth/${portalScope}/logout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.accessToken}`,
+      },
+      credentials: 'include',
+      body: JSON.stringify({ refreshToken: session.refreshToken ?? '' }),
+    });
+  } catch {
+    // Bỏ qua lỗi mạng khi đăng xuất cục bộ
+  }
+}

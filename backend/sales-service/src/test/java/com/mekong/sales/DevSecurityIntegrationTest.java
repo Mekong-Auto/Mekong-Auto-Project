@@ -43,6 +43,9 @@ class DevSecurityIntegrationTest {
     @MockitoBean com.mekong.sales.repository.RegistrationExpenseRepository registrationExpenses;
     @MockitoBean com.mekong.sales.repository.BankLoanDossierRepository bankLoanDossiers;
     @MockitoBean com.mekong.sales.repository.VehicleHandoverRepository handovers;
+    @MockitoBean com.mekong.sales.repository.PreDeliveryAccessoryRequestRepository preDeliveryAccessoryRequests;
+    @MockitoBean com.mekong.sales.repository.PreDeliveryAccessoryItemRepository preDeliveryAccessoryItems;
+    @MockitoBean com.mekong.sales.repository.PreDeliveryAccessoryOperationRepository preDeliveryAccessoryOperations;
     @MockitoBean com.mekong.sales.repository.LeadActivityRepository leadActivities;
     @MockitoBean JdbcTemplate jdbc;
     @MockitoBean com.mekong.sales.repository.VinReservationRepository vinReservations;
@@ -114,6 +117,17 @@ class DevSecurityIntegrationTest {
                     .andExpect(jsonPath("$.data.roles[0]").value(role));
         }
         mvc.perform(get("/api/v1/sales/test-only/actor")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void vehicleCatalogReadIsLimitedToSalesRoles() throws Exception {
+        String path = "/api/v1/sales/vehicle-catalog/models";
+        for (String role : new String[]{"CAR_SALES_STAFF", "SALES_MANAGER", "GENERAL_MANAGER"}) {
+            mvc.perform(get(path).header("X-Dev-User-Id", USER).header("X-Dev-Role", role))
+                    .andExpect(status().isNotFound());
+        }
+        mvc.perform(get(path).header("X-Dev-User-Id", USER).header("X-Dev-Role", "CUSTOMER"))
+                .andExpect(status().isForbidden());
     }
 
     @ParameterizedTest

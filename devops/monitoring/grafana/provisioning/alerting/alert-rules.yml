@@ -1,0 +1,487 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: Mekong Auto 3S Infrastructure & SLA
+    folder: Mekong Auto 3S
+    interval: 30s
+    rules:
+      - uid: mekong-core-container-down
+        title: Container cốt lõi dừng hoạt động (< 17 container)
+        condition: C
+        for: 30s
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations:
+          summary: "Một hoặc nhiều container cốt lõi của Mekong Auto 3S đã ngừng chạy."
+          description: "Số container ứng dụng đang hoạt động giảm xuống còn {{ printf \"%.0f\" $values.B.Value }}/17."
+          resolved_summary: "Toàn bộ 17/17 container ứng dụng cốt lõi đã khởi động và hoạt động ổn định trở lại."
+          action: "Đăng nhập Azure VM và chạy `docker ps -a` để xem container nào vừa dừng."
+        labels:
+          severity: critical
+          project: mekong-auto-3s
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: 'count(count by (name) ((time() - container_last_seen{name=~"mekong-(postgres-17|redis|minio|mockoon-oem|ai-service|identity-service|sales-service|vehicle-service|parts-service|workshop-service|finance-service|api-gateway|customer-portal|staff-portal|admin-portal|mobile-web|caddy)"}) < 30))'
+              instant: true
+              intervalMs: 10000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              expression: A
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 17
+                    type: lt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              expression: B
+              refId: C
+              type: threshold
+
+      - uid: mekong-scrape-target-down
+        title: Mất kết nối dịch vụ giám sát (Prometheus Target)
+        condition: C
+        for: 1m
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations:
+          summary: "Prometheus không thu thập được dữ liệu từ dịch vụ {{ $labels.job }}."
+          description: "Target {{ $labels.job }} ({{ $labels.instance }}) mất kết nối liên tục quá 1 phút."
+          resolved_summary: "Kết nối thu thập chỉ số từ dịch vụ {{ $labels.job }} đã phục hồi bình thường."
+          action: "Kiểm tra container exporter/Caddy tương ứng trên Azure VM bằng `docker ps -a`."
+        labels:
+          severity: critical
+          project: mekong-auto-3s
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: 'up{job!~"blackbox-(https|internal.*)"}'
+              instant: true
+              intervalMs: 10000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              expression: A
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 1
+                    type: lt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              expression: B
+              refId: C
+              type: threshold
+
+      - uid: mekong-vm-ram-high
+        title: RAM máy chủ Azure VM vượt ngưỡng 85%
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "Bộ nhớ RAM máy chủ Azure VM vượt ngưỡng an toàn 85%."
+          description: "Mức sử dụng RAM thực tế đạt {{ printf \"%.1f\" $values.B.Value }}% liên tục quá 5 phút."
+          resolved_summary: "Mức sử dụng RAM máy chủ Azure VM đã hạ xuống dưới ngưỡng an toàn (< 85%)."
+          action: "Mở Grafana hoặc chạy `docker stats --no-stream` để kiểm tra container chiếm nhiều RAM."
+        labels:
+          severity: warning
+          project: mekong-auto-3s
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: '(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100'
+              instant: true
+              intervalMs: 10000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              expression: A
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 85
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              expression: B
+              refId: C
+              type: threshold
+
+      - uid: mekong-vm-disk-high
+        title: Dung lượng ổ đĩa Azure VM vượt ngưỡng 85%
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "Ổ đĩa gốc (/) trên máy chủ Azure VM đã đầy quá 85%."
+          description: "Dung lượng ổ đĩa hiện đang sử dụng {{ printf \"%.1f\" $values.B.Value }}%."
+          resolved_summary: "Dung lượng ổ đĩa gốc (/) máy chủ Azure VM đã trở lại mức an toàn (< 85%)."
+          action: "Chạy `docker system df` và dọn image cũ hoặc kiểm tra thư mục `/opt/mekong-auto/backups`."
+        labels:
+          severity: warning
+          project: mekong-auto-3s
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: '(1 - (node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay|squashfs|rootfs"} / node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay|squashfs|rootfs"})) * 100'
+              instant: true
+              intervalMs: 10000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              expression: A
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 85
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              expression: B
+              refId: C
+              type: threshold
+
+      - uid: mekong-https-5xx-spike
+        title: Tỷ lệ lỗi máy chủ HTTP 5xx vượt 5%
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "Tỷ lệ phản hồi lỗi máy chủ HTTP 5xx qua cổng HTTPS vượt 5%."
+          description: "Tỷ lệ lỗi 5xx đạt {{ printf \"%.1f\" $values.B.Value }}% liên tục trong 2 phút."
+          resolved_summary: "Tỷ lệ lỗi máy chủ HTTP 5xx qua Caddy đã giảm về mức an toàn (< 5%)."
+          action: "Kiểm tra log API Gateway và microservice bị lỗi trên máy chủ Azure VM."
+        labels:
+          severity: critical
+          project: mekong-auto-3s
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: '100 * ((sum(rate(caddy_http_request_duration_seconds_count{code=~"5.."}[2m])) or vector(0)) / clamp_min(sum(rate(caddy_http_request_duration_seconds_count[2m])) or vector(1), 0.001))'
+              instant: true
+              intervalMs: 10000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              expression: A
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 5
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              expression: B
+              refId: C
+              type: threshold
+
+      - uid: mekong-service-endpoint-down
+        title: Dịch vụ hoặc cổng HTTPS không phản hồi (Blackbox SLA)
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "Dịch vụ {{ $labels.service }} không phản hồi kiểm tra SLA."
+          description: "Endpoint {{ $labels.service }} ({{ $labels.instance }}) có probe_success = {{ printf \"%.0f\" $values.B.Value }} liên tục quá 2 phút."
+          resolved_summary: "Dịch vụ {{ $labels.service }} ({{ $labels.instance }}) đã phản hồi bình thường trở lại."
+          action: "Kiểm tra trạng thái và log container {{ $labels.service }} hoặc Caddy trên Azure VM bằng `docker ps -a` và `docker logs`."
+        labels:
+          severity: critical
+          project: mekong-auto-3s
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: 'probe_success{job=~"blackbox-.*"}'
+              instant: true
+              intervalMs: 10000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              expression: A
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 1
+                    type: lt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              expression: B
+              refId: C
+              type: threshold
+
+      - uid: mekong-tls-cert-expiring
+        title: Chứng chỉ SSL/TLS sắp hết hạn (< 14 ngày)
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "Chứng chỉ SSL/TLS của {{ $labels.service }} sắp hết hạn."
+          description: "Chứng chỉ TLS cho {{ $labels.service }} ({{ $labels.instance }}) chỉ còn {{ printf \"%.1f\" $values.B.Value }} ngày hiệu lực (ngưỡng cảnh báo < 14 ngày)."
+          resolved_summary: "Chứng chỉ SSL/TLS của {{ $labels.service }} ({{ $labels.instance }}) đã được gia hạn an toàn (>= 14 ngày)."
+          action: "Kiểm tra log Caddy Auto-HTTPS (`docker logs mekong-caddy`) và xác nhận DNS / cổng 80-443 trên Azure VM."
+        labels:
+          severity: warning
+          project: mekong-auto-3s
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: '((probe_ssl_earliest_cert_expiry{job="blackbox-https"} > 0) - time()) / 86400'
+              instant: true
+              intervalMs: 10000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              expression: A
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 17
+                    type: lt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              expression: B
+              refId: C
+              type: threshold
+
+      - uid: mekong-postgres-conn-high
+        title: Tỷ lệ kết nối PostgreSQL 17 vượt ngưỡng 80%
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: "Tỷ lệ kết nối đang mở tới PostgreSQL 17 vượt ngưỡng an toàn 80%."
+          description: "Tổng kết nối PostgreSQL 17 hiện đạt {{ printf \"%.1f\" $values.B.Value }}% giới hạn max_connections liên tục quá 5 phút."
+          resolved_summary: "Tỷ lệ kết nối PostgreSQL 17 đã giảm về mức an toàn (< 80%)."
+          action: "Kiểm tra `pg_stat_activity` trong container `mekong-postgres-17` và cấu hình connection pool của các dịch vụ Java."
+        labels:
+          severity: warning
+          project: mekong-auto-3s
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: '100 * sum(pg_stat_database_numbackends) / clamp_min(max(pg_settings_max_connections), 1)'
+              instant: true
+              intervalMs: 10000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              expression: A
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 80
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              expression: B
+              refId: C
+              type: threshold

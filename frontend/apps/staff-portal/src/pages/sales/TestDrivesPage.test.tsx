@@ -218,6 +218,9 @@ describe('TestDrivesPage booking form', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /Đăng ký lịch mới/ }));
+    expect(
+      screen.getByRole('option', { name: 'Nguyễn Văn An · 0909123456 · LD-001' }),
+    ).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/Lead phụ trách/), { target: { value: 'lead-1' } });
 
     expect((screen.getByLabelText('Họ và tên') as HTMLInputElement).value).toBe('Nguyễn Văn An');

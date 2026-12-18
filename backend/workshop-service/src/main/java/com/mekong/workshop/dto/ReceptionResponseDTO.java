@@ -36,5 +36,13 @@ public record ReceptionResponseDTO(
         @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime createdAt,
         @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime updatedAt,
         List<ReceptionItemDTO> items,
-        List<ReceptionPhotoDTO> photos) {
+        List<ReceptionPhotoDTO> photos,
+        String preliminarySymptoms,
+        String preliminaryFindings,
+        List<String> preliminaryChecks,
+        String diagnosedBy,
+        @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime diagnosedAt,
+        String inspectionPackageCode,
+        List<String> inspectionSystemCodes,
+        WarrantyPolicyResponseDTO warrantyPolicy) {
 }
