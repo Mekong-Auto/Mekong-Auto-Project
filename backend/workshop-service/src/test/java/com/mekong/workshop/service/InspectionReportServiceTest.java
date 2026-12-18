@@ -140,7 +140,6 @@ class InspectionReportServiceTest {
         UUID reportId = UUID.randomUUID();
         InspectionReport report = report(jobCardId, reportId, "ACCEPTED");
         JobCard card = card(jobCardId);
-        when(jobCards.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
         when(jobCards.findById(jobCardId)).thenReturn(Optional.of(card));
         when(reports.findFirstByJobCardIdOrderByCreatedAtDesc(jobCardId)).thenReturn(Optional.of(report));
         when(items.findByInspectionReportIdOrderBySystemGroupCodeAscItemNameAsc(reportId)).thenReturn(List.of());
@@ -156,6 +155,61 @@ class InspectionReportServiceTest {
         assertFalse(managerFlags.canForemanAccept());
         assertTrue(managerFlags.canGenerateRepairTasks());
         assertFalse(managerFlags.canCheckout());
+        verify(jobCards, times(4)).findById(jobCardId);
+        verify(jobCards, never()).findByIdForUpdate(jobCardId);
+    }
+
+    @Test
+    void reportReadLocksJobCardOnlyWhenItMustCreateAndRechecksAfterLocking() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard card = card(jobCardId);
+        InspectionReport concurrentReport = report(jobCardId, UUID.randomUUID(), "DRAFT");
+        when(jobCards.findById(jobCardId)).thenReturn(Optional.of(card));
+        when(jobCards.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(reports.findFirstByJobCardIdOrderByCreatedAtDesc(jobCardId))
+                .thenReturn(Optional.empty(), Optional.of(concurrentReport));
+        when(items.findByInspectionReportIdOrderBySystemGroupCodeAscItemNameAsc(concurrentReport.getId()))
+                .thenReturn(List.of());
+
+        var result = service.getOrCreate(jobCardId, authentication("SERVICE_ADVISOR"));
+
+        assertEquals(concurrentReport.getId(), result.id());
+        verify(jobCards).findByIdForUpdate(jobCardId);
+        verify(reports, times(2)).findFirstByJobCardIdOrderByCreatedAtDesc(jobCardId);
+    }
+
+    @Test
+    void generatedIdsAreAssignedByPersistenceForNewReportAndItems() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard card = card(jobCardId);
+        card.setInspectionSystemCodes("[\"ENGINE\"]");
+        InspectionGroup group = new InspectionGroup();
+        group.setCode("ENGINE");
+        group.setName("Động cơ");
+        group.setItems("[\"Kiểm tra động cơ\"]");
+        when(jobCards.findById(jobCardId)).thenReturn(Optional.of(card));
+        when(jobCards.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(reports.findFirstByJobCardIdOrderByCreatedAtDesc(jobCardId))
+                .thenReturn(Optional.empty(), Optional.empty());
+        when(groups.findById("ENGINE")).thenReturn(Optional.of(group));
+        when(reports.saveAndFlush(any(InspectionReport.class))).thenAnswer(invocation -> {
+            InspectionReport report = invocation.getArgument(0);
+            assertNull(report.getId());
+            report.setId(UUID.randomUUID());
+            return report;
+        });
+        when(items.save(any(InspectionReportItem.class))).thenAnswer(invocation -> {
+            InspectionReportItem item = invocation.getArgument(0);
+            assertNull(item.getId());
+            item.setId(UUID.randomUUID());
+            return item;
+        });
+
+        var result = service.getOrCreate(jobCardId, authentication("MANAGER"));
+
+        assertNotNull(result.id());
+        verify(reports).saveAndFlush(any(InspectionReport.class));
+        verify(items).save(any(InspectionReportItem.class));
     }
 
     @Test
