@@ -11,7 +11,7 @@ on:
         default: false
         type: boolean
       force_build_all:
-        description: 'Force rebuild all 10 Docker images (ignores path change detection)'
+        description: 'Force rebuild all 12 Docker images (ignores path change detection)'
         required: false
         default: false
         type: boolean
