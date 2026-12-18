@@ -1386,6 +1386,9 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                   accessibilityLabel="Mật khẩu"
                   autoComplete="password"
                   placeholder="Mật khẩu"
+                  autoCorrect={false}
+                  autoCapitalize="none"
+                  spellCheck={false}
                   secureTextEntry={!showPassword}
                   onFocus={() => setFocusedField('password')}
                   onBlur={() => setFocusedField(null)}
