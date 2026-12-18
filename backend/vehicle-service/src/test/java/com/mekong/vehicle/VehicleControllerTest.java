@@ -22,6 +22,7 @@ import com.mekong.vehicle.security.CurrentActorProvider;
 import com.mekong.vehicle.security.SecurityConfig;
 import com.mekong.vehicle.service.PdiInspectionService;
 import com.mekong.vehicle.service.PdiInspectionService.PdiInspectionSummary;
+import com.mekong.vehicle.service.PdiInspectionService.PdiVinResult;
 import com.mekong.vehicle.service.PdiInspectionService.RecordPdiCommand;
 import com.mekong.vehicle.service.VehicleCatalogQueryService;
 import com.mekong.vehicle.service.VehicleInventoryService;
@@ -317,6 +318,81 @@ class VehicleControllerTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data." + VIN + ".modelCode").value("VELOZ-CROSS"));
         }
+    }
+
+    @Test
+    void generalManagerCanReadCatalogInventoryVinAndPdiDistinguishingStatusesButIsDeniedAllWrites() throws Exception {
+        String gmToken = sign(OTHER_USER, List.of("ROLE_GENERAL_MANAGER"));
+
+        when(catalogQueryService.listModels()).thenReturn(List.of(
+                new VehicleCatalogQueryService.CatalogModelSummary(8, "VELOZ-CROSS", "Toyota Veloz Cross", "MPV", "Toyota")));
+        when(catalogQueryService.listVariantsByModelId(8)).thenReturn(List.of(
+                new VehicleCatalogQueryService.CatalogVariantSummary(32, 8, "Veloz Cross CVT", new BigDecimal("638000000.00"))));
+        when(catalogQueryService.findVariantById(32)).thenReturn(Optional.of(
+                new VehicleCatalogQueryService.VariantDetail(
+                        32, 8, "Veloz Cross CVT", "Toyota Veloz Cross", "VELOZ-CROSS", new BigDecimal("638000000.00"))));
+        when(catalogQueryService.listInventory()).thenReturn(List.of(
+                new VehicleCatalogQueryService.InventoryItemSummary(
+                        VIN, 8, "Toyota Veloz Cross", 32, "Veloz Cross CVT", "White", "IN_WAREHOUSE", "PENDING", "Kho A")));
+        when(inventoryService.getByVin(VIN)).thenReturn(new InventoryDetail(
+                VIN, 8, "VELOZ-CROSS", "Toyota Veloz Cross", 32, "Veloz Cross CVT", null, "ENG-1", "White",
+                VehicleInventoryStatus.IN_WAREHOUSE, "Kho A", PdiStatus.PENDING, WAREHOUSE_USER,
+                OffsetDateTime.now(ZoneOffset.UTC), null, null, OffsetDateTime.now(ZoneOffset.UTC)));
+        when(pdiService.getPdiByVin(VIN)).thenReturn(new PdiVinResult(
+                VIN,
+                VehicleInventoryStatus.IN_WAREHOUSE,
+                PdiStatus.PASSED,
+                WAREHOUSE_USER,
+                OffsetDateTime.of(2026, 12, 18, 10, 0, 0, 0, ZoneOffset.UTC),
+                List.of(new PdiInspectionSummary(
+                        UUID.randomUUID(), VIN, WAREHOUSE_USER,
+                        OffsetDateTime.of(2026, 12, 18, 10, 0, 0, 0, ZoneOffset.UTC),
+                        null, true, true, true, null, PdiResult.PASSED, "OK", true,
+                        PdiStatus.PASSED, OffsetDateTime.of(2026, 12, 18, 10, 0, 0, 0, ZoneOffset.UTC)))));
+
+        mvc.perform(get(BASE + "/catalog/models").header("Authorization", "Bearer " + gmToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].modelCode").value("VELOZ-CROSS"));
+        mvc.perform(get(BASE + "/catalog/models/8/variants").header("Authorization", "Bearer " + gmToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].name").value("Veloz Cross CVT"));
+        mvc.perform(get(BASE + "/catalog/variants/32").header("Authorization", "Bearer " + gmToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.variantId").value(32));
+        mvc.perform(get(BASE + "/inventory").header("Authorization", "Bearer " + gmToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].status").value("IN_WAREHOUSE"))
+                .andExpect(jsonPath("$.data[0].pdiStatus").value("PENDING"));
+        mvc.perform(get(BASE + "/" + VIN).header("Authorization", "Bearer " + gmToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("IN_WAREHOUSE"))
+                .andExpect(jsonPath("$.data.pdiStatus").value("PENDING"));
+        mvc.perform(get(BASE + "/" + VIN + "/pdi-inspections").header("Authorization", "Bearer " + gmToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.inventoryStatus").value("IN_WAREHOUSE"))
+                .andExpect(jsonPath("$.data.currentPdiStatus").value("PASSED"))
+                .andExpect(jsonPath("$.data.history[0].result").value("PASSED"));
+
+        mvc.perform(post(BASE + "/shipments").header("Authorization", "Bearer " + gmToken)
+                        .contentType("application/json").content("{\"shipmentCode\":\"SHP-01\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(BASE + "/inventory").header("Authorization", "Bearer " + gmToken)
+                        .contentType("application/json").content("{\"vin\":\"" + VIN + "\",\"variantId\":32}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch(BASE + "/" + VIN + "/location").header("Authorization", "Bearer " + gmToken)
+                        .contentType("application/json").content("{\"location\":\"Kho B\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch(BASE + "/" + VIN + "/status").header("Authorization", "Bearer " + gmToken)
+                        .contentType("application/json").content("{\"status\":\"HOLD\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(BASE + "/pdi-inspections").header("Authorization", "Bearer " + gmToken)
+                        .contentType("application/json")
+                        .content("{\"vin\":\"" + VIN + "\",\"pdiType\":\"PRE_DELIVERY_PDI\",\"overallResult\":\"PASSED\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(BASE + "/" + VIN + "/pdi-inspections").header("Authorization", "Bearer " + gmToken)
+                        .contentType("application/json")
+                        .content("{\"pdiType\":\"PRE_DELIVERY_PDI\",\"overallResult\":\"PASSED\"}"))
+                .andExpect(status().isForbidden());
     }
 
     private static String sign(UUID subject, List<String> roles) throws Exception {

@@ -20,6 +20,7 @@ import java.util.UUID;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -34,8 +35,14 @@ class SalesReceiptWebMvcTest {
         String url="/api/v1/finance/sales/vin-reservations/"+UUID.randomUUID()+"/deposits";
         mvc.perform(post(url).header("Idempotency-Key","key").contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isUnauthorized());
         for(String role:List.of("CAR_SALES_STAFF","SALES_MANAGER","GENERAL_MANAGER","SYSTEM_ADMIN","CUSTOMER")) {
-            mvc.perform(post(url).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_"+role)))
+            var token = jwt().authorities(new SimpleGrantedAuthority("ROLE_"+role));
+            mvc.perform(post(url).with(token)
                     .header("Idempotency-Key","key").contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isForbidden());
+            mvc.perform(post("/api/v1/finance/sales/contracts/"+UUID.randomUUID()+"/payments").with(token)
+                    .header("Idempotency-Key","key").contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isForbidden());
+            mvc.perform(get("/api/v1/finance/sales/receipts/"+UUID.randomUUID()).with(token)).andExpect(status().isForbidden());
+            mvc.perform(post("/api/v1/finance/sales/contracts/"+UUID.randomUUID()+"/sync-balance").with(token)).andExpect(status().isForbidden());
+            mvc.perform(post("/api/v1/finance/sales/receipts/"+UUID.randomUUID()+"/sync").with(token)).andExpect(status().isForbidden());
         }
         verifyNoInteractions(service);
     }
