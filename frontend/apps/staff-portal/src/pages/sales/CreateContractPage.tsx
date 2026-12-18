@@ -8,7 +8,6 @@ import {
   BadgeCheck,
   CalendarClock,
   CarFront,
-  Check,
   CircleAlert,
   Eye,
   FileCheck2,
@@ -165,7 +164,7 @@ export function CreateContractPage() {
 
   const candidatesQuery = useQuery({
     queryKey: ['sales', 'contract-candidates', user?.id],
-    enabled: Boolean(accessToken && !accessToken.startsWith('demo.') && canWrite),
+    enabled: Boolean(accessToken && canWrite),
     queryFn: () => {
       if (!accessToken) throw new Error('Phiên đăng nhập không có access token.');
       return listContractCandidates(accessToken);
@@ -465,9 +464,6 @@ export function CreateContractPage() {
           onClose={() => setPreviewOpen(false)}
         />
       ) : null}
-      <div className="sr-only" aria-live="polite">
-        {leadIsEligible ? <Check /> : null}
-      </div>
     </div>
   );
 }

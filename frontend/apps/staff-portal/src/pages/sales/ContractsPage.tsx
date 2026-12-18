@@ -46,7 +46,7 @@ export function ContractsPage() {
   const canCreate = user?.roles.some((role) => ['CAR_SALES_STAFF', 'SALES_MANAGER'].includes(role)) ?? false;
   const contractsQuery = useQuery({
     queryKey: ['sales', 'contracts', 'list', user?.id],
-    enabled: Boolean(accessToken && !accessToken.startsWith('demo.')),
+    enabled: Boolean(accessToken),
     queryFn: () => {
       if (!accessToken) throw new Error('Phiên đăng nhập không có access token.');
       return listAllContracts(accessToken);

@@ -1,0 +1,465 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useParams } from 'react-router-dom';
+import { useAuth } from '@mekong/auth';
+import { Button, Card, PageHeader, buttonClass, formatVND } from '@mekong/ui';
+import {
+  ArrowLeft,
+  BadgeCheck,
+  CalendarClock,
+  CarFront,
+  CheckCircle2,
+  CircleAlert,
+  Download,
+  FileCheck2,
+  FileText,
+  Mail,
+  Printer,
+  UserRound,
+  Wallet,
+} from 'lucide-react';
+import {
+  contractErrorMessage,
+  getContract,
+  getContractLead,
+  getVinReservation,
+  signContract,
+  updateContractPaymentMethod,
+  type SalesContract,
+  type SalesContractPaymentMethod,
+} from '../../features/sales/services/contracts';
+
+const paymentMethodLabels: Record<SalesContractPaymentMethod, string> = {
+  CASH: 'Tiền mặt',
+  BANK_TRANSFER: 'Chuyển khoản',
+  FINANCING: 'Vay ngân hàng',
+  OTHER: 'Khác',
+};
+
+function amount(value: number | string): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function dateTime(value: string | null | undefined): string {
+  if (!value) return 'Chưa ghi nhận';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN');
+}
+
+function signatureState(contract: SalesContract): { label: string; tone: string } {
+  if (contract.contractStatus === 'CANCELLED') {
+    return { label: 'Đã hủy', tone: 'bg-slate-100 text-slate-700' };
+  }
+  return contract.signedAt
+    ? { label: 'Đã ký', tone: 'bg-emerald-50 text-emerald-700' }
+    : { label: 'Chờ ký', tone: 'bg-amber-50 text-amber-800' };
+}
+
+function paymentState(contract: SalesContract): { label: string; tone: string } {
+  if (contract.contractStatus === 'CANCELLED') {
+    return { label: 'Đã dừng giao dịch', tone: 'bg-slate-100 text-slate-700' };
+  }
+  const paid = amount(contract.paidAmount);
+  const total = amount(contract.totalPrice);
+  if (paid <= 0) return { label: 'Chưa thanh toán', tone: 'bg-slate-100 text-slate-700' };
+  if (paid >= total) return { label: 'Đã thanh toán đủ', tone: 'bg-emerald-50 text-emerald-700' };
+  return { label: 'Đã thanh toán một phần', tone: 'bg-blue-50 text-blue-700' };
+}
+
+export function ContractDetailPage() {
+  const { contractId } = useParams();
+  const { session, user } = useAuth();
+  const queryClient = useQueryClient();
+  const accessToken = session?.accessToken;
+  const canWrite = user?.roles.some((role) => ['CAR_SALES_STAFF', 'SALES_MANAGER'].includes(role.replace(/^ROLE_/, ''))) ?? false;
+  const [paymentMethod, setPaymentMethod] = useState<SalesContractPaymentMethod | ''>('');
+
+  const contractQuery = useQuery({
+    queryKey: ['sales', 'contract', contractId],
+    enabled: Boolean(accessToken && contractId),
+    queryFn: () => {
+      if (!accessToken || !contractId) throw new Error('Thiếu phiên đăng nhập hoặc mã hợp đồng.');
+      return getContract(contractId, accessToken);
+    },
+  });
+  const contract = contractQuery.data;
+  const leadQuery = useQuery({
+    queryKey: ['sales', 'contract-lead', contract?.leadId],
+    enabled: Boolean(accessToken && contract?.leadId),
+    queryFn: () => {
+      if (!accessToken || !contract) throw new Error('Không có thông tin hợp đồng.');
+      return getContractLead(contract.leadId, accessToken);
+    },
+  });
+  const reservationQuery = useQuery({
+    queryKey: ['sales', 'contract-reservation', contract?.reservationId],
+    enabled: Boolean(accessToken && contract?.reservationId && !contract.signedAt),
+    queryFn: () => {
+      if (!accessToken || !contract?.reservationId) throw new Error('Hợp đồng không liên kết lượt giữ VIN.');
+      return getVinReservation(contract.reservationId, accessToken);
+    },
+  });
+
+  const paymentMutation = useMutation({
+    mutationFn: () => {
+      if (!accessToken || !contract || !paymentMethod) throw new Error('Chọn phương thức thanh toán hợp lệ.');
+      return updateContractPaymentMethod(contract.id, paymentMethod, accessToken);
+    },
+    onSuccess: async (updated) => {
+      queryClient.setQueryData(['sales', 'contract', updated.id], updated);
+      setPaymentMethod('');
+      await queryClient.invalidateQueries({ queryKey: ['sales', 'contracts'] });
+    },
+  });
+  const signMutation = useMutation({
+    mutationFn: () => {
+      if (!accessToken || !contract) throw new Error('Không có thông tin hợp đồng.');
+      return signContract(contract.id, accessToken);
+    },
+    onSuccess: async (updated) => {
+      queryClient.setQueryData(['sales', 'contract', updated.id], updated);
+      await queryClient.invalidateQueries({ queryKey: ['sales', 'contracts'] });
+    },
+  });
+
+  if (contractQuery.isPending) {
+    return <p role="status" className="p-8 text-center text-[12px] text-muted">Đang tải hợp đồng…</p>;
+  }
+
+  if (contractQuery.isError || !contract) {
+    return (
+      <div className="space-y-4">
+        <Link to="/staff/sales/contracts" className={buttonClass('secondary', 'sm')}><ArrowLeft size={14} /> Danh sách hợp đồng</Link>
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
+          {contractQuery.error ? contractErrorMessage(contractQuery.error) : 'Không tìm thấy hợp đồng.'}
+        </div>
+      </div>
+    );
+  }
+
+  const signature = signatureState(contract);
+  const payment = paymentState(contract);
+  const total = amount(contract.totalPrice);
+  const paid = amount(contract.paidAmount);
+  const remaining = Math.max(0, total - paid);
+  const progress = total > 0 ? Math.min(100, Math.max(0, (paid / total) * 100)) : 0;
+  const canEditPayment = canWrite && contract.contractStatus === 'DRAFT' && !contract.signedAt;
+  const reservation = reservationQuery.data;
+  const canSign = Boolean(
+    canWrite &&
+      contract.contractStatus !== 'CANCELLED' &&
+      !contract.signedAt &&
+      reservation?.status === 'LOCKED' &&
+      reservation.depositId,
+  );
+  const lead = leadQuery.data;
+  const displayedCustomerName =
+    contract.customer?.fullName ?? lead?.customer?.fullName ?? lead?.contactFullName ?? 'Chưa có thông tin';
+  const displayedPhone =
+    contract.customer?.phone ?? lead?.customer?.phone ?? lead?.contactPhone ?? '—';
+
+  const printDocument = () => window.print();
+
+  return (
+    <div className="flex flex-col gap-5">
+      <style>{`
+        @media print {
+          body * { visibility: hidden !important; }
+          #contract-print-sheet, #contract-print-sheet * { visibility: visible !important; }
+          #contract-print-sheet { position: absolute; inset: 0; width: 100%; padding: 24px; background: white; }
+        }
+      `}</style>
+      <PageHeader
+        eyebrow="Kinh doanh · Hợp đồng"
+        title={contract.contractNumber}
+        sub="Thông tin hợp đồng, ký kết và thanh toán được theo dõi thành các trạng thái riêng."
+        actions={
+          <div className="flex flex-wrap gap-2 print:hidden">
+            <Link to="/staff/sales/contracts" className={buttonClass('secondary', 'sm')}><ArrowLeft size={14} /> Danh sách</Link>
+            <Button variant="secondary" size="sm" onClick={printDocument}><Printer size={14} /> In</Button>
+            <Button variant="secondary" size="sm" onClick={printDocument}><Download size={14} /> Tải PDF</Button>
+            <Button variant="secondary" size="sm" disabled title="Chưa có API gửi ký điện tử hoặc email khách hàng.">
+              <Mail size={14} /> Gửi khách ký
+            </Button>
+          </div>
+        }
+      />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10px] font-bold ${signature.tone}`}>
+          <FileCheck2 size={12} /> Ký kết: {signature.label}
+        </span>
+        <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10px] font-bold ${payment.tone}`}>
+          <Wallet size={12} /> Thanh toán: {payment.label}
+        </span>
+        <span className="rounded-full bg-slate-100 px-3 py-1.5 text-[10px] font-bold text-slate-600">
+          Tạo lúc {dateTime(contract.createdAt)}
+        </span>
+      </div>
+
+      {paymentMutation.isError || signMutation.isError ? (
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
+          {contractErrorMessage(paymentMutation.error ?? signMutation.error)}
+        </div>
+      ) : null}
+      {leadQuery.isError ? (
+        <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] text-amber-900">
+          Không tải được phần mở rộng hồ sơ CRM: {contractErrorMessage(leadQuery.error)}
+        </div>
+      ) : null}
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="space-y-4">
+          <Card className="overflow-hidden">
+            <div className="flex items-center gap-3 border-b border-line px-4 py-3.5">
+              <span className="grid size-9 place-items-center rounded-xl bg-blue-50 text-blue-700"><UserRound size={17} /></span>
+              <div>
+                <h2 className="text-[13px] font-extrabold text-ink">Khách hàng</h2>
+                <p className="text-[10px] text-muted">Hồ sơ liên kết từ CRM</p>
+              </div>
+            </div>
+            <div className="grid gap-4 p-4 sm:grid-cols-2">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Họ tên</p>
+                <p className="mt-1 text-[13px] font-bold text-ink">{displayedCustomerName}</p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Điện thoại</p>
+                <p className="mt-1 text-[13px] font-bold text-ink">{displayedPhone}</p>
+              </div>
+              <div className="sm:col-span-2">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Địa chỉ</p>
+                <p className="mt-1 text-[12px] text-ink">{lead?.contactAddress || 'Chưa có dữ liệu địa chỉ trong API hợp đồng.'}</p>
+              </div>
+            </div>
+          </Card>
+
+          <Card className="overflow-hidden">
+            <div className="flex items-center gap-3 border-b border-line px-4 py-3.5">
+              <span className="grid size-9 place-items-center rounded-xl bg-indigo-50 text-indigo-700"><CarFront size={17} /></span>
+              <div>
+                <h2 className="text-[13px] font-extrabold text-ink">Xe & báo giá</h2>
+                <p className="text-[10px] text-muted">Thông tin được chụp tại thời điểm tạo hợp đồng</p>
+              </div>
+            </div>
+            <div className="space-y-3 p-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Số VIN</p>
+                  <p className="mt-1 font-mono text-[13px] font-extrabold text-ink">{contract.vin}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Mã báo giá</p>
+                  <p className="mt-1 font-mono text-[12px] font-bold text-ink">{contract.quotationId ?? '—'}</p>
+                </div>
+              </div>
+              {contract.items?.length ? (
+                <div className="overflow-x-auto rounded-xl border border-line">
+                  <table className="w-full min-w-[560px] text-left">
+                    <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-muted">
+                      <tr>
+                        <th className="px-3 py-2.5">Hạng mục</th>
+                        <th className="px-3 py-2.5 text-right">SL</th>
+                        <th className="px-3 py-2.5 text-right">Đơn giá</th>
+                        <th className="px-3 py-2.5 text-right">Chiết khấu</th>
+                        <th className="px-3 py-2.5 text-right">Thành tiền</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line/70 text-[11px]">
+                      {contract.items.map((item) => (
+                        <tr key={item.id}>
+                          <td className="px-3 py-2.5 font-semibold text-ink">{item.itemName}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{item.quantity}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{formatVND(amount(item.unitPrice))}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{formatVND(amount(item.discountAmount))}</td>
+                          <td className="px-3 py-2.5 text-right font-bold tabular-nums">{formatVND(amount(item.lineTotal))}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="rounded-xl bg-slate-50 p-3 text-[11px] text-muted">API không trả về chi tiết hạng mục cho hợp đồng này.</p>
+              )}
+            </div>
+          </Card>
+
+          <Card className="overflow-hidden">
+            <div className="flex items-center gap-3 border-b border-line px-4 py-3.5">
+              <span className="grid size-9 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><Wallet size={17} /></span>
+              <div>
+                <h2 className="text-[13px] font-extrabold text-ink">Giá trị & thanh toán</h2>
+                <p className="text-[10px] text-muted">Tình trạng thanh toán không thay thế trạng thái ký hợp đồng</p>
+              </div>
+            </div>
+            <div className="space-y-4 p-4">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <p className="text-[10px] font-bold text-muted">Tổng giá trị</p>
+                  <p className="mt-1 text-[14px] font-black tabular-nums text-ink">{formatVND(total)}</p>
+                </div>
+                <div className="rounded-xl bg-emerald-50 p-3">
+                  <p className="text-[10px] font-bold text-emerald-800">Đã thanh toán</p>
+                  <p className="mt-1 text-[14px] font-black tabular-nums text-emerald-800">{formatVND(paid)}</p>
+                </div>
+                <div className="rounded-xl bg-amber-50 p-3">
+                  <p className="text-[10px] font-bold text-amber-900">Còn phải thanh toán</p>
+                  <p className="mt-1 text-[14px] font-black tabular-nums text-amber-900">{formatVND(remaining)}</p>
+                </div>
+              </div>
+              <div>
+                <div className="mb-1.5 flex justify-between text-[10px] font-semibold text-muted">
+                  <span>Tiến độ thanh toán</span><span>{Math.round(progress)}%</span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                  <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${progress}%` }} />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Phương thức dự kiến</p>
+                  <p className="mt-1 text-[12px] font-bold text-ink">{paymentMethodLabels[contract.paymentMethodExpected]}</p>
+                </div>
+                {canEditPayment ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label="Phương thức thanh toán mới"
+                      value={paymentMethod || contract.paymentMethodExpected}
+                      onChange={(event) => setPaymentMethod(event.target.value as SalesContractPaymentMethod)}
+                      className="h-9 rounded-lg border border-line bg-white px-2.5 text-[11px] text-ink"
+                    >
+                      {Object.entries(paymentMethodLabels).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
+                    </select>
+                    <Button
+                      size="sm"
+                      disabled={!paymentMethod || paymentMethod === contract.paymentMethodExpected || paymentMutation.isPending}
+                      onClick={() => paymentMutation.mutate()}
+                    >
+                      {paymentMutation.isPending ? 'Đang lưu…' : 'Cập nhật'}
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+              <p className="text-[10.5px] leading-5 text-muted">
+                API hiện lưu tổng đã thanh toán; lịch từng đợt và chứng từ thanh toán chi tiết thuộc phân hệ tài chính, chưa được trả về trang hợp đồng.
+              </p>
+            </div>
+          </Card>
+        </div>
+
+        <aside className="space-y-4 xl:sticky xl:top-4 xl:self-start print:hidden">
+          <Card className="overflow-hidden">
+            <div className="border-b border-line px-4 py-3.5">
+              <h2 className="text-[13px] font-extrabold text-ink">Ký kết & tài liệu</h2>
+            </div>
+            <div className="space-y-3 p-4">
+              <div className="flex items-start gap-2.5">
+                <CalendarClock size={15} className="mt-0.5 text-muted" />
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Ngày tạo</p>
+                  <p className="mt-1 text-[11px] font-semibold text-ink">{dateTime(contract.createdAt)}</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <BadgeCheck size={15} className="mt-0.5 text-muted" />
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Ngày ký</p>
+                  <p className="mt-1 text-[11px] font-semibold text-ink">{dateTime(contract.signedAt)}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 rounded-xl bg-slate-50 p-3 text-[10.5px] leading-5 text-muted">
+                <CheckCircle2 size={15} className={contract.pdiPassedSnapshot ? 'text-emerald-600' : 'text-slate-400'} />
+                PDI tại thời điểm ghi nhận: {contract.pdiPassedSnapshot ? 'Đã đạt' : 'Chưa ghi nhận đạt'}
+              </div>
+              {canWrite && !contract.signedAt && contract.contractStatus !== 'CANCELLED' ? (
+                <>
+                  <Button
+                    className="w-full"
+                    disabled={!canSign || signMutation.isPending || reservationQuery.isPending}
+                    onClick={() => {
+                      if (window.confirm('Xác nhận ghi nhận hợp đồng đã ký? Thao tác này cập nhật hồ sơ Lead.')) {
+                        signMutation.mutate();
+                      }
+                    }}
+                  >
+                    <FileCheck2 size={15} /> {signMutation.isPending ? 'Đang ghi nhận…' : 'Ghi nhận đã ký'}
+                  </Button>
+                  {!canSign ? (
+                    <p className="flex items-start gap-1.5 text-[10px] leading-4 text-amber-800">
+                      <CircleAlert size={12} className="mt-0.5 shrink-0" />
+                      Chỉ ghi nhận ký sau khi tiền cọc được xác nhận và VIN ở trạng thái khóa.
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">
+                Gửi khách ký điện tử chưa khả dụng: dự án chưa có API email/e-sign và chưa có mẫu hợp đồng pháp lý.
+              </div>
+            </div>
+          </Card>
+
+          <Card className="overflow-hidden">
+            <div className="border-b border-line px-4 py-3.5">
+              <h2 className="text-[13px] font-extrabold text-ink">Lịch sử ghi nhận</h2>
+            </div>
+            <ol className="space-y-3 p-4">
+              <li className="flex gap-2.5">
+                <span className="mt-1 size-2 shrink-0 rounded-full bg-brand-600" />
+                <div>
+                  <p className="text-[11px] font-bold text-ink">Tạo hợp đồng {contract.contractNumber}</p>
+                  <p className="mt-0.5 text-[10px] text-muted">{dateTime(contract.createdAt)}</p>
+                </div>
+              </li>
+              {contract.signedAt ? (
+                <li className="flex gap-2.5">
+                  <span className="mt-1 size-2 shrink-0 rounded-full bg-emerald-500" />
+                  <div>
+                    <p className="text-[11px] font-bold text-ink">Ghi nhận ký hợp đồng</p>
+                    <p className="mt-0.5 text-[10px] text-muted">{dateTime(contract.signedAt)}</p>
+                  </div>
+                </li>
+              ) : null}
+              <li className="border-t border-line pt-2 text-[10px] leading-4 text-muted">
+                API chưa cung cấp audit log chi tiết hoặc người thực hiện từng thay đổi.
+              </li>
+            </ol>
+          </Card>
+        </aside>
+      </div>
+
+      <section id="contract-print-sheet" className="hidden rounded-2xl border border-line bg-white p-8 print:block print:border-0 print:p-0">
+        <div className="flex items-start justify-between border-b-2 border-ink pb-5">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-brand-700">MEKONG AUTO 3S</p>
+            <h1 className="mt-2 text-2xl font-black text-ink">Tóm tắt hợp đồng mua bán</h1>
+            <p className="mt-1 font-mono text-[13px] font-bold">{contract.contractNumber}</p>
+          </div>
+          <span className="rounded-full border border-amber-400 px-3 py-1 text-[10px] font-bold text-amber-800">BẢN TÓM TẮT</span>
+        </div>
+        <div className="grid grid-cols-2 gap-6 py-6 text-[12px]">
+          <div><p className="font-bold">Khách hàng</p><p className="mt-1">{displayedCustomerName}</p><p>{displayedPhone}</p></div>
+          <div><p className="font-bold">Xe</p><p className="mt-1">VIN: {contract.vin}</p><p>Mã báo giá: {contract.quotationId ?? '—'}</p></div>
+          <div><p className="font-bold">Tình trạng ký</p><p className="mt-1">{signature.label} · {dateTime(contract.signedAt)}</p></div>
+          <div><p className="font-bold">Thanh toán</p><p className="mt-1">{formatVND(paid)} / {formatVND(total)} · {paymentMethodLabels[contract.paymentMethodExpected]}</p></div>
+        </div>
+        {contract.items?.length ? (
+          <table className="w-full border-collapse text-left text-[11px]">
+            <thead><tr className="border-y border-slate-300"><th className="py-2">Hạng mục</th><th className="py-2 text-right">SL</th><th className="py-2 text-right">Đơn giá</th><th className="py-2 text-right">Thành tiền</th></tr></thead>
+            <tbody>{contract.items.map((item) => <tr key={item.id} className="border-b border-slate-200"><td className="py-2">{item.itemName}</td><td className="py-2 text-right">{item.quantity}</td><td className="py-2 text-right">{formatVND(amount(item.unitPrice))}</td><td className="py-2 text-right">{formatVND(amount(item.lineTotal))}</td></tr>)}</tbody>
+          </table>
+        ) : null}
+        <div className="ml-auto mt-5 w-72 space-y-2 border-t border-slate-300 pt-3 text-[12px]">
+          <div className="flex justify-between"><span>Tổng giá trị</span><strong>{formatVND(total)}</strong></div>
+          <div className="flex justify-between"><span>Đã thanh toán</span><strong>{formatVND(paid)}</strong></div>
+          <div className="flex justify-between"><span>Còn phải thanh toán</span><strong>{formatVND(remaining)}</strong></div>
+        </div>
+        <p className="mt-8 border-t border-dashed border-slate-300 pt-3 text-[10px] text-muted">
+          Tài liệu này là bản tóm tắt dữ liệu hệ thống để in/lưu PDF, không thay thế hợp đồng pháp lý đã được phê duyệt.
+        </p>
+      </section>
+    </div>
+  );
+}
