@@ -17,6 +17,7 @@ import {
   UserRound,
   Wallet,
 } from 'lucide-react';
+import { getCustomer } from '../../features/sales/services/customers';
 import {
   contractErrorMessage,
   getContract,
@@ -27,6 +28,8 @@ import {
   type SalesContract,
   type SalesContractPaymentMethod,
 } from '../../features/sales/services/contracts';
+import { getQuotation } from '../../features/sales/services/quotations';
+import { getVehicleModels, getVehicleVariants } from '../../features/sales/services/vehicle-models';
 
 const paymentMethodLabels: Record<SalesContractPaymentMethod, string> = {
   CASH: 'Tiền mặt',
@@ -44,6 +47,17 @@ function dateTime(value: string | null | undefined): string {
   if (!value) return 'Chưa ghi nhận';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('vi-VN');
+}
+
+function dateOnly(value: string | null | undefined): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('vi-VN');
+}
+
+function maskedIdentity(value: string | null | undefined): string {
+  if (!value) return 'Chưa có trong CRM';
+  return value.length <= 4 ? '••••' : `${'•'.repeat(Math.min(value.length - 4, 12))}${value.slice(-4)}`;
 }
 
 function signatureState(contract: SalesContract): { label: string; tone: string } {
@@ -90,6 +104,42 @@ export function ContractDetailPage() {
       if (!accessToken || !contract) throw new Error('Không có thông tin hợp đồng.');
       return getContractLead(contract.leadId, accessToken);
     },
+  });
+  const customerQuery = useQuery({
+    queryKey: ['sales', 'contract-customer', contract?.customerId],
+    enabled: Boolean(accessToken && contract?.customerId),
+    queryFn: () => {
+      if (!accessToken || !contract) throw new Error('Không có thông tin khách hàng của hợp đồng.');
+      return getCustomer(contract.customerId, accessToken);
+    },
+  });
+  const quotationQuery = useQuery({
+    queryKey: ['sales', 'contract-quotation', contract?.quotationId],
+    enabled: Boolean(accessToken && contract?.quotationId),
+    queryFn: () => {
+      if (!accessToken || !contract?.quotationId) throw new Error('Hợp đồng chưa liên kết báo giá.');
+      return getQuotation(contract.quotationId, accessToken);
+    },
+  });
+  const vehicleVariantQuery = useQuery({
+    queryKey: ['sales', 'contract-vehicle-variant', quotationQuery.data?.variantId],
+    enabled: Boolean(accessToken && quotationQuery.data),
+    queryFn: async ({ signal }) => {
+      if (!accessToken || !quotationQuery.data) throw new Error('Không có báo giá để tra cứu phiên bản xe.');
+      const models = await getVehicleModels(accessToken, signal);
+      const variantsByModel = await Promise.all(
+        models.map(async (model) => ({
+          model,
+          variants: await getVehicleVariants(accessToken, model.id, signal),
+        })),
+      );
+      for (const { model, variants } of variantsByModel) {
+        const variant = variants.find((item) => item.id === quotationQuery.data?.variantId);
+        if (variant) return { model, variant };
+      }
+      return null;
+    },
+    staleTime: 5 * 60 * 1000,
   });
   const reservationQuery = useQuery({
     queryKey: ['sales', 'contract-reservation', contract?.reservationId],
@@ -153,10 +203,11 @@ export function ContractDetailPage() {
       reservation.depositId,
   );
   const lead = leadQuery.data;
+  const customer = customerQuery.data;
   const displayedCustomerName =
-    contract.customer?.fullName ?? lead?.customer?.fullName ?? lead?.contactFullName ?? 'Chưa có thông tin';
+    customer?.fullName ?? contract.customer?.fullName ?? lead?.customer?.fullName ?? lead?.contactFullName ?? 'Chưa có thông tin';
   const displayedPhone =
-    contract.customer?.phone ?? lead?.customer?.phone ?? lead?.contactPhone ?? '—';
+    customer?.phone ?? contract.customer?.phone ?? lead?.customer?.phone ?? lead?.contactPhone ?? '—';
 
   const printDocument = () => window.print();
 
@@ -229,7 +280,21 @@ export function ContractDetailPage() {
               </div>
               <div className="sm:col-span-2">
                 <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Địa chỉ</p>
-                <p className="mt-1 text-[12px] text-ink">{lead?.contactAddress || 'Chưa có dữ liệu địa chỉ trong API hợp đồng.'}</p>
+                <p className="mt-1 text-[12px] text-ink">{customer?.address || lead?.contactAddress || 'Chưa có dữ liệu địa chỉ trong CRM.'}</p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Email</p>
+                <p className="mt-1 text-[12px] text-ink">{customer?.email || lead?.contactEmail || 'Chưa có trong CRM'}</p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wide text-muted">CCCD / giấy tờ</p>
+                <p className="mt-1 text-[12px] text-ink">{maskedIdentity(customer?.identityNumber)}</p>
+                <p className="mt-1 text-[9px] text-muted">Đã che một phần</p>
+              </div>
+              <div className="sm:col-span-2">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Mã khách CRM</p>
+                <p className="mt-1 font-mono text-[10px] text-ink">{contract.customerId}</p>
+                <p className="mt-1 text-[9px] text-muted">CRM chưa có loại khách cá nhân/doanh nghiệp, ngày sinh hoặc thông tin đại diện doanh nghiệp.</p>
               </div>
             </div>
           </Card>
@@ -250,9 +315,46 @@ export function ContractDetailPage() {
                 </div>
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Mã báo giá</p>
-                  <p className="mt-1 font-mono text-[12px] font-bold text-ink">{contract.quotationId ?? '—'}</p>
+                  <p className="mt-1 font-mono text-[12px] font-bold text-ink">
+                    {quotationQuery.data?.quotationCode ?? contract.quotationId ?? '—'}
+                  </p>
+                  <p className="mt-1 text-[10px] text-muted">
+                    Duyệt {dateOnly(quotationQuery.data?.approvedAt)} · Hạn {dateOnly(quotationQuery.data?.validUntil)}
+                  </p>
                 </div>
               </div>
+              {vehicleVariantQuery.isError ? (
+                <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] text-amber-900">
+                  Không tải được tên dòng/phiên bản từ danh mục xe.
+                </p>
+              ) : vehicleVariantQuery.data ? (
+                <div className="grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Hãng / dòng xe</p>
+                    <p className="mt-1 text-[11px] font-bold text-ink">
+                      {vehicleVariantQuery.data.model.manufacturer} {vehicleVariantQuery.data.model.modelName}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Phiên bản</p>
+                    <p className="mt-1 text-[11px] font-bold text-ink">{vehicleVariantQuery.data.variant.name}</p>
+                  </div>
+                </div>
+              ) : null}
+              {quotationQuery.data ? (
+                <div className="grid gap-2 rounded-xl border border-line p-3 text-[10.5px] sm:grid-cols-2">
+                  <p className="text-muted">Giá xe <strong className="float-right text-ink">{formatVND(amount(quotationQuery.data.basePrice))}</strong></p>
+                  <p className="text-muted">Phụ kiện <strong className="float-right text-ink">{formatVND(amount(quotationQuery.data.accessoriesAmount))}</strong></p>
+                  <p className="text-muted">Chiết khấu đã duyệt <strong className="float-right text-ink">−{formatVND(amount(quotationQuery.data.discountAmount))}</strong></p>
+                  <p className="text-muted">Bảo hiểm <strong className="float-right text-ink">{formatVND(amount(quotationQuery.data.insuranceEstimated))}</strong></p>
+                  <p className="text-muted sm:col-span-2">Phí đăng ký dự kiến (ngoài hợp đồng) <strong className="float-right text-ink">{formatVND(amount(quotationQuery.data.registrationFeeEstimated))}</strong></p>
+                </div>
+              ) : null}
+              {quotationQuery.isError ? (
+                <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] text-amber-900">
+                  Không tải được chi tiết báo giá: {contractErrorMessage(quotationQuery.error)}
+                </p>
+              ) : null}
               {contract.items?.length ? (
                 <div className="overflow-x-auto rounded-xl border border-line">
                   <table className="w-full min-w-[560px] text-left">
