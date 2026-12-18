@@ -14,6 +14,9 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.List;
 import java.util.UUID;
@@ -242,8 +245,11 @@ class WarrantyClaimServiceTest {
         when(claimRepository.findByIdForUpdate(401L)).thenReturn(Optional.of(approved));
         when(claimRepository.save(approved)).thenReturn(approved);
 
-        assertEquals("PAID", service.updateStatus(
-                401L, "PAID", null, authentication("WARRANTY_SPECIALIST")).getStatus());
+        WarrantyClaim markedPaid = service.updateStatus(
+                401L, "PAID", null, authentication("WARRANTY_SPECIALIST"));
+        assertEquals("PAID", markedPaid.getStatus());
+        assertNotNull(markedPaid.getPaidAt());
+        assertEquals(ZoneOffset.ofHours(7), markedPaid.getPaidAt().getOffset());
 
         WarrantyClaim paid = claim();
         paid.setId(402L);
@@ -253,6 +259,31 @@ class WarrantyClaimServiceTest {
 
         assertEquals("CLOSED", service.updateStatus(
                 402L, "CLOSED", null, authentication("WARRANTY_SPECIALIST")).getStatus());
+    }
+
+    @Test
+    void visibleClaimResponsesExposeOemSettlementAndHandleLegacyPaidRows() {
+        WarrantyClaim settled = claim();
+        settled.setId(501L);
+        settled.setStatus("PAID");
+        settled.setOemRef("OEM-CLAIM-501");
+        settled.setApprovedAmount(new BigDecimal("4500000.00"));
+        settled.setPaidAt(OffsetDateTime.parse("2026-12-18T10:00:00+07:00"));
+        WarrantyClaim legacyPaid = claim();
+        legacyPaid.setId(502L);
+        legacyPaid.setStatus("PAID");
+        when(claimRepository.findAll()).thenReturn(List.of(settled, legacyPaid));
+        when(vehicleRepository.findByVinIn(anyList())).thenReturn(List.of());
+
+        List<com.mekong.workshop.dto.WarrantyClaimResponseDTO> responses =
+                service.getVisibleClaimResponses(null, null);
+
+        assertEquals("OEM-CLAIM-501", responses.get(0).oemRef());
+        assertEquals(new BigDecimal("4500000.00"), responses.get(0).approvedAmount());
+        assertEquals(settled.getPaidAt(), responses.get(0).paidAt());
+        assertNull(responses.get(1).oemRef());
+        assertNull(responses.get(1).approvedAmount());
+        assertNull(responses.get(1).paidAt());
     }
 
     @Test

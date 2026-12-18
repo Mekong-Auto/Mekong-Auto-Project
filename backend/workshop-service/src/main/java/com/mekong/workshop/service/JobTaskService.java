@@ -1,5 +1,7 @@
 package com.mekong.workshop.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mekong.workshop.dto.QuotationPart;
 import com.mekong.workshop.dto.ServiceProgressEvent;
 import com.mekong.workshop.dto.TaskProgressPayload;
 import com.mekong.workshop.dto.JobTaskApprovalRequest;
@@ -14,6 +16,7 @@ import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import com.mekong.workshop.entity.WorkshopPersonnel;
 import com.mekong.workshop.util.WorkshopPersonnelIdentity;
+import com.mekong.workshop.util.QuotationLineEligibility;
 import com.mekong.workshop.repository.JobCardChangeLogRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
@@ -102,6 +105,7 @@ public class JobTaskService {
     private IdentityCustomerClient identityCustomerClient;
     private JobCardStatusHistoryRepository statusHistoryRepository;
     private WarrantyClaimRepository warrantyClaimRepository;
+    private ObjectMapper objectMapper;
 
     public JobTaskService(JobTaskRepository jobTaskRepository,
                           JobCardRepository jobCardRepository,
@@ -130,6 +134,11 @@ public class JobTaskService {
     @org.springframework.beans.factory.annotation.Autowired
     public void setJobCardService(JobCardService service) {
         this.jobCardService = service;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setObjectMapper(ObjectMapper objectMapper) {
+        this.objectMapper = objectMapper == null ? new ObjectMapper() : objectMapper;
     }
 
     private String normalizeBillingParty(String billingParty) {
@@ -1056,7 +1065,7 @@ public class JobTaskService {
         if (pending) {
             quotation.setStatus(approved || rejected ? "PARTIALLY_APPROVED" : "SENT_TO_CUSTOMER");
         } else if (approved) {
-            quotation.setStatus(rejected ? "PARTIALLY_APPROVED" : "APPROVED");
+            quotation.setStatus("PARTIALLY_APPROVED");
         } else if (rejected) {
             quotation.setStatus("REJECTED");
             quotation.setCustomerRejectedAt(LocalDateTime.now(VIETNAM_ZONE));
@@ -1066,31 +1075,47 @@ public class JobTaskService {
 
         BigDecimal inspectionFee = quotation.getTotalInspectionFee() == null
                 ? BigDecimal.ZERO : quotation.getTotalInspectionFee();
-        BigDecimal oldSubtotal = quotation.getTotalLaborCost().add(quotation.getTotalPartsCost())
-                .add(inspectionFee);
+        BigDecimal previousLabor = quotation.getTotalLaborCost() == null
+                ? BigDecimal.ZERO : quotation.getTotalLaborCost();
+        BigDecimal previousParts = quotation.getTotalPartsCost() == null
+                ? BigDecimal.ZERO : quotation.getTotalPartsCost();
+        BigDecimal oldSubtotal = previousLabor.add(previousParts).add(inspectionFee);
         BigDecimal taxRate = oldSubtotal.signum() == 0
                 ? new BigDecimal("0.10")
-                : quotation.getTaxAmount().divide(oldSubtotal, 6, java.math.RoundingMode.HALF_UP);
+                : (quotation.getTaxAmount() == null ? BigDecimal.ZERO : quotation.getTaxAmount())
+                        .divide(oldSubtotal, 6, java.math.RoundingMode.HALF_UP);
         BigDecimal labor = tasks.stream()
-            .filter(task -> "CUSTOMER".equals(task.getBillingParty()))
-                .filter(task -> !"CANCELLED".equals(task.getStatus()))
-                .filter(task -> Set.of("APPROVED", "NOT_REQUIRED").contains(task.getApprovalStatus()))
-                .filter(task -> !"DIAGNOSIS".equals(task.getTaskType()))
+                .filter(QuotationLineEligibility::isEligibleTask)
                 .map(task -> task.getStandardLaborHours().multiply(task.getHourlyRate()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, java.math.RoundingMode.HALF_UP);
-        BigDecimal parts = quotation.getTotalPartsCost() == null ? BigDecimal.ZERO : quotation.getTotalPartsCost();
+        BigDecimal parts = previousParts;
+        List<QuotationPart> quotationParts = readQuotationParts(quotation);
+        if (!quotationParts.isEmpty()) {
+            parts = QuotationLineEligibility.eligibleParts(quotationParts, tasks).stream()
+                    .map(part -> part.getUnitPrice().multiply(BigDecimal.valueOf(part.getQuantity())))
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)
+                    .setScale(2, java.math.RoundingMode.HALF_UP);
+        }
         BigDecimal tax = labor.add(parts).add(inspectionFee)
                 .multiply(taxRate).setScale(2, java.math.RoundingMode.HALF_UP);
         quotation.setTotalLaborCost(labor);
+        quotation.setTotalPartsCost(parts);
         quotation.setTaxAmount(tax);
         quotation.setGrandTotal(labor.add(parts).add(inspectionFee).add(tax)
                 .setScale(2, java.math.RoundingMode.HALF_UP));
-        quotation.setApprovedBy(decidedTask.getDecidedBy() == null
-                ? null : parseUuidOrNull(decidedTask.getDecidedBy()));
-        quotation.setApprovalChannel(channel);
-        quotation.setApprovedAt(decidedTask.getDecidedAt());
-        quotation.setCustomerApprovedAt(decidedTask.getDecidedAt());
+        if ("PARTIALLY_APPROVED".equals(quotation.getStatus())) {
+            quotation.setApprovedBy(null);
+            quotation.setApprovalChannel(null);
+            quotation.setApprovedAt(null);
+            quotation.setCustomerApprovedAt(null);
+        } else {
+            quotation.setApprovedBy(decidedTask.getDecidedBy() == null
+                    ? null : parseUuidOrNull(decidedTask.getDecidedBy()));
+            quotation.setApprovalChannel(channel);
+            quotation.setApprovedAt(decidedTask.getDecidedAt());
+            quotation.setCustomerApprovedAt(decidedTask.getDecidedAt());
+        }
         quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
         quotationRepository.save(quotation);
 
@@ -1109,6 +1134,21 @@ public class JobTaskService {
             return UUID.fromString(value);
         } catch (IllegalArgumentException exception) {
             return null;
+        }
+    }
+
+    private List<QuotationPart> readQuotationParts(ServiceQuotation quotation) {
+        String partsItems = quotation.getPartsItems();
+        if (partsItems == null || partsItems.isBlank()) {
+            return List.of();
+        }
+        try {
+            ObjectMapper mapper = objectMapper == null ? new ObjectMapper() : objectMapper;
+            return mapper.readValue(partsItems,
+                    mapper.getTypeFactory().constructCollectionType(List.class, QuotationPart.class));
+        } catch (Exception exception) {
+            throw business(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_INVALID",
+                    "Báo giá chứa danh sách phụ tùng không hợp lệ.");
         }
     }
 
