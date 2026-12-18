@@ -23,6 +23,7 @@ import {
   getContract,
   getContractLead,
   getVinReservation,
+  quotationDiscountBreakdown,
   signContract,
   updateContractPaymentMethod,
   type SalesContract,
@@ -66,7 +67,9 @@ function signatureState(contract: SalesContract): { label: string; tone: string 
   }
   return contract.signedAt
     ? { label: 'Đã ký', tone: 'bg-emerald-50 text-emerald-700' }
-    : { label: 'Chờ ký', tone: 'bg-amber-50 text-amber-800' };
+    : contract.contractStatus === 'DRAFT'
+      ? { label: 'Nháp', tone: 'bg-amber-50 text-amber-800' }
+      : { label: 'Chưa ký', tone: 'bg-amber-50 text-amber-800' };
 }
 
 function paymentState(contract: SalesContract): { label: string; tone: string } {
@@ -208,6 +211,9 @@ export function ContractDetailPage() {
     customer?.fullName ?? contract.customer?.fullName ?? lead?.customer?.fullName ?? lead?.contactFullName ?? 'Chưa có thông tin';
   const displayedPhone =
     customer?.phone ?? contract.customer?.phone ?? lead?.customer?.phone ?? lead?.contactPhone ?? '—';
+  const quotationDiscount = quotationQuery.data
+    ? quotationDiscountBreakdown(quotationQuery.data)
+    : null;
 
   const printDocument = () => window.print();
 
@@ -227,8 +233,8 @@ export function ContractDetailPage() {
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
             <Link to="/staff/sales/contracts" className={buttonClass('outline', 'sm')}><ArrowLeft size={14} /> Danh sách</Link>
-            <Button variant="outline" size="sm" onClick={printDocument}><Printer size={14} /> In</Button>
-            <Button variant="outline" size="sm" onClick={printDocument}><Download size={14} /> Tải PDF</Button>
+            <Button variant="outline" size="sm" onClick={printDocument}><Printer size={14} /> In tóm tắt</Button>
+            <Button variant="outline" size="sm" onClick={printDocument}><Download size={14} /> Tải tóm tắt PDF</Button>
             <Button variant="outline" size="sm" disabled title="Chưa có API gửi ký điện tử hoặc email khách hàng.">
               <Mail size={14} /> Gửi khách ký
             </Button>
@@ -256,6 +262,11 @@ export function ContractDetailPage() {
       {leadQuery.isError ? (
         <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] text-amber-900">
           Không tải được phần mở rộng hồ sơ CRM: {contractErrorMessage(leadQuery.error)}
+        </div>
+      ) : null}
+      {customerQuery.isError ? (
+        <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] text-amber-900">
+          Không tải được hồ sơ khách hàng CRM: {contractErrorMessage(customerQuery.error)}
         </div>
       ) : null}
 
@@ -345,7 +356,8 @@ export function ContractDetailPage() {
                 <div className="grid gap-2 rounded-xl border border-line p-3 text-[10.5px] sm:grid-cols-2">
                   <p className="text-muted">Giá xe <strong className="float-right text-ink">{formatVND(amount(quotationQuery.data.basePrice))}</strong></p>
                   <p className="text-muted">Phụ kiện <strong className="float-right text-ink">{formatVND(amount(quotationQuery.data.accessoriesAmount))}</strong></p>
-                  <p className="text-muted">Chiết khấu đã duyệt <strong className="float-right text-ink">−{formatVND(amount(quotationQuery.data.discountAmount))}</strong></p>
+                  <p className="text-muted">Chiết khấu đã duyệt <strong className="float-right text-ink">−{formatVND(quotationDiscount?.approvedDiscount ?? 0)}</strong></p>
+                  <p className="text-muted">Khuyến mãi đã duyệt <strong className="float-right text-ink">−{formatVND(quotationDiscount?.promotionDiscount ?? 0)}</strong></p>
                   <p className="text-muted">Bảo hiểm <strong className="float-right text-ink">{formatVND(amount(quotationQuery.data.insuranceEstimated))}</strong></p>
                   <p className="text-muted sm:col-span-2">Phí đăng ký dự kiến (ngoài hợp đồng) <strong className="float-right text-ink">{formatVND(amount(quotationQuery.data.registrationFeeEstimated))}</strong></p>
                 </div>
@@ -454,9 +466,34 @@ export function ContractDetailPage() {
         <aside className="space-y-4 xl:sticky xl:top-4 xl:self-start print:hidden">
           <Card className="overflow-hidden">
             <div className="border-b border-line px-4 py-3.5">
-              <h2 className="text-[13px] font-extrabold text-ink">Ký kết & tài liệu</h2>
+              <h2 className="text-[13px] font-extrabold text-ink">Quy trình duyệt & ký</h2>
             </div>
             <div className="space-y-3 p-4">
+              <ol className="space-y-3 border-l border-line pl-3">
+                <li className="relative">
+                  <span className="absolute -left-[17px] top-1 size-2 rounded-full bg-brand-600" />
+                  <p className="text-[10.5px] font-bold text-ink">1. Sale lưu bản nháp</p>
+                  <p className="text-[9.5px] text-muted">Đã lưu trên hệ thống hợp đồng.</p>
+                </li>
+                <li className="relative">
+                  <span className="absolute -left-[17px] top-1 size-2 rounded-full bg-slate-300" />
+                  <p className="text-[10.5px] font-bold text-ink">2. Người có thẩm quyền kiểm tra</p>
+                  <p className="text-[9.5px] text-muted">Chưa có trạng thái duyệt hoặc API chuyển hồ sơ trong hệ thống.</p>
+                </li>
+                <li className="relative">
+                  <span className="absolute -left-[17px] top-1 size-2 rounded-full bg-slate-300" />
+                  <p className="text-[10.5px] font-bold text-ink">3. Sale in hợp đồng đã duyệt</p>
+                  <p className="text-[9.5px] text-muted">Chức năng in hiện chỉ tạo bản tóm tắt, chưa phải mẫu hợp đồng pháp lý.</p>
+                </li>
+                <li className="relative">
+                  <span className="absolute -left-[17px] top-1 size-2 rounded-full bg-slate-300" />
+                  <p className="text-[10.5px] font-bold text-ink">4. Tải bản đã ký và gửi xác nhận</p>
+                  <p className="text-[9.5px] text-muted">Chưa có API tải/lưu tài liệu và xác minh chữ ký.</p>
+                </li>
+              </ol>
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">
+                Chưa thể hoàn tất luồng duyệt–ký an toàn bằng giao diện: backend hiện chưa có nơi lưu tài liệu, API duyệt, nộp bản đã ký hoặc xác minh. Nút bên dưới chỉ ghi nhận ngày ký, không đính kèm hay xác minh bản scan.
+              </div>
               <div className="flex items-start gap-2.5">
                 <CalendarClock size={15} className="mt-0.5 text-muted" />
                 <div>
@@ -497,7 +534,7 @@ export function ContractDetailPage() {
                 </>
               ) : null}
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">
-                Gửi khách ký điện tử chưa khả dụng: dự án chưa có API email/e-sign và chưa có mẫu hợp đồng pháp lý.
+                Chưa có API gửi email/e-sign; thông tin pháp nhân bên bán, điều khoản được duyệt và mẫu hợp đồng pháp lý cũng chưa được cấu hình.
               </div>
             </div>
           </Card>

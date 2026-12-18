@@ -148,6 +148,11 @@ public class ContractService {
         List<SalesContractItem> snapshot = ContractItemSnapshotPolicy.createSnapshot(
                 contract.getId(), quotation, contract.getTotalPrice());
         items.saveAllAndFlush(snapshot);
+        jdbc.update("""
+                INSERT INTO public.sales_contract_workflow_events
+                    (contract_id, action, previous_status, next_status, actor_id, note)
+                VALUES (?, 'CONTRACT_CREATED', 'DRAFT', 'DRAFT', ?, 'Lưu hợp đồng nháp')
+                """, contract.getId(), actor.userId());
         entityManager.refresh(contract);
         return detail(contract);
     }
@@ -191,7 +196,10 @@ public class ContractService {
     @Transactional
     public ContractResponse patch(UUID id, PatchContractRequest request) {
         var contract = find(id, true);
-        if (contract.getContractStatus() != ContractStatus.DRAFT) throw new ContractException(422, "CONTRACT_NOT_EDITABLE");
+        if (contract.getWorkflowStatus() != ContractWorkflowStatus.DRAFT
+                && contract.getWorkflowStatus() != ContractWorkflowStatus.CHANGES_REQUESTED) {
+            throw new ContractException(422, "CONTRACT_NOT_EDITABLE");
+        }
         var method = request.getPaymentMethodExpected();
         if (method != null && method != contract.getPaymentMethodExpected()) {
             if (contract.getSignedAt() != null) {
@@ -211,8 +219,8 @@ public class ContractService {
 
     public ContractResponse sign(UUID id) {
         var actor = actors.current();
-        if (!actor.roles().contains("CAR_SALES_STAFF") && !actor.roles().contains("SALES_MANAGER")) {
-            throw new AccessDeniedException("Contract signing permission required");
+        if (!actor.roles().contains("SALES_MANAGER")) {
+            throw new AccessDeniedException("Contract verification requires SALES_MANAGER");
         }
         try {
             return signWrites.execute(status -> signLocked(id, actor));

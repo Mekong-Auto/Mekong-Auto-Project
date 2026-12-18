@@ -57,6 +57,29 @@ export interface ContractCandidate {
   quotation: QuotationResponse;
 }
 
+export function contractAmountFromQuotation(quotation: QuotationResponse): number {
+  return (
+    Number(quotation.basePrice) -
+    Number(quotation.discountAmount) +
+    Number(quotation.accessoriesAmount) +
+    Number(quotation.insuranceEstimated)
+  );
+}
+
+export function quotationDiscountBreakdown(quotation: QuotationResponse): {
+  approvedDiscount: number;
+  promotionDiscount: number;
+} {
+  const promotionDiscount = Math.min(
+    Number(quotation.discountAmount),
+    Math.max(0, Number(quotation.promotionDiscountAmount ?? 0)),
+  );
+  return {
+    approvedDiscount: Number(quotation.discountAmount) - promotionDiscount,
+    promotionDiscount,
+  };
+}
+
 interface PageResult<T> {
   items: T[];
   meta: PaginationMeta;

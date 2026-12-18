@@ -19,10 +19,12 @@ import {
 } from 'lucide-react';
 import { getCustomer, patchCustomer } from '../../features/sales/services/customers';
 import {
+  contractAmountFromQuotation,
   contractErrorMessage,
   createContract,
   getContractLead,
   listContractCandidates,
+  quotationDiscountBreakdown,
   type ContractCandidate,
   type SalesContractPaymentMethod,
 } from '../../features/sales/services/contracts';
@@ -75,15 +77,6 @@ function canCreateForLead(lead: Awaited<ReturnType<typeof getContractLead>>): bo
   );
 }
 
-function contractValue(quotation: ContractCandidate['quotation']): number {
-  return (
-    amount(quotation.basePrice) -
-    amount(quotation.discountAmount) +
-    amount(quotation.accessoriesAmount) +
-    amount(quotation.insuranceEstimated)
-  );
-}
-
 function maskedIdentity(value: string | null): string {
   if (!value) return 'Chưa có trong CRM';
   return value.length <= 4 ? '••••' : `${'•'.repeat(Math.min(value.length - 4, 12))}${value.slice(-4)}`;
@@ -121,6 +114,7 @@ function PreviewDialog({
   paymentMethod: SalesContractPaymentMethod;
   onClose: () => void;
 }) {
+  const discount = quotationDiscountBreakdown(candidate.quotation);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-sm sm:p-6">
       <section
@@ -167,8 +161,8 @@ function PreviewDialog({
             {[
               ['Giá xe', amount(candidate.quotation.basePrice)],
               ['Phụ kiện', amount(candidate.quotation.accessoriesAmount)],
-              ['Chiết khấu đã duyệt', -Math.max(0, amount(candidate.quotation.discountAmount) - amount(candidate.quotation.promotionDiscountAmount ?? 0))],
-              ['Khuyến mãi đã duyệt', -amount(candidate.quotation.promotionDiscountAmount ?? 0)],
+              ['Chiết khấu đã duyệt', -discount.approvedDiscount],
+              ['Khuyến mãi đã duyệt', -discount.promotionDiscount],
               ['Bảo hiểm theo báo giá', amount(candidate.quotation.insuranceEstimated)],
             ].map(([label, value]) => (
               <div key={String(label)} className="flex justify-between gap-4 text-[12px]">
@@ -179,7 +173,7 @@ function PreviewDialog({
             <div className="flex justify-between gap-4 border-t border-line pt-3">
               <span className="text-[13px] font-extrabold text-ink">Tổng hợp đồng</span>
               <span className="text-[16px] font-black tabular-nums text-brand-700">
-                {formatVND(contractValue(candidate.quotation))}
+                {formatVND(contractAmountFromQuotation(candidate.quotation))}
               </span>
             </div>
           </div>
@@ -234,6 +228,9 @@ export function CreateContractPage() {
     () => quoteReservations.find((candidate) => candidate.reservation.id === reservationId) ?? null,
     [quoteReservations, reservationId],
   );
+  const selectedCandidateDiscount = selectedCandidate
+    ? quotationDiscountBreakdown(selectedCandidate.quotation)
+    : null;
   const leadQuery = useQuery({
     queryKey: ['sales', 'contract-candidate-lead', selectedQuotation?.leadId],
     enabled: Boolean(accessToken && selectedQuotation),
@@ -475,6 +472,9 @@ export function CreateContractPage() {
                       ? `${vehicleDetails.model.manufacturer} ${vehicleDetails.model.modelName} · ${vehicleDetails.variant.name}`
                       : `Phiên bản #${selectedCandidate.quotation.variantId}`}
                   </p>
+                  <p className="mt-1 text-[10px] text-muted">
+                    Trạng thái giữ: {selectedCandidate.reservation.status === 'LOCKED' ? 'Đã khóa' : 'Chờ đặt cọc'}
+                  </p>
                   <p className="mt-2 text-[10px] text-muted">
                     Mã phiếu giữ: <span className="font-mono">{selectedCandidate.reservation.id}</span>
                   </p>
@@ -490,6 +490,7 @@ export function CreateContractPage() {
                   <p className="mt-3 text-[13px] font-extrabold text-ink">{selectedCandidate.quotation.quotationCode}</p>
                   <p className="mt-1 text-[11px] text-muted">Khách hàng lấy từ Lead của báo giá</p>
                   <p className="mt-2 text-[10px] text-muted">Ngày duyệt: {formatDate(selectedCandidate.quotation.approvedAt)}</p>
+                  <p className="mt-1 text-[10px] text-muted">Hạn báo giá: {formatDate(selectedCandidate.quotation.validUntil)}</p>
                   {vehicleVariantQuery.isError ? (
                     <p role="alert" className="mt-2 text-[10px] text-amber-800">Không tải được thông tin dòng xe từ danh mục.</p>
                   ) : vehicleDetails ? (
@@ -656,8 +657,8 @@ export function CreateContractPage() {
                 {[
                   ['Giá xe', amount(selectedCandidate.quotation.basePrice)],
                   ['Phụ kiện', amount(selectedCandidate.quotation.accessoriesAmount)],
-                  ['Chiết khấu được duyệt', -Math.max(0, amount(selectedCandidate.quotation.discountAmount) - amount(selectedCandidate.quotation.promotionDiscountAmount ?? 0))],
-                  ['Khuyến mãi được duyệt', -amount(selectedCandidate.quotation.promotionDiscountAmount ?? 0)],
+                  ['Chiết khấu được duyệt', -(selectedCandidateDiscount?.approvedDiscount ?? 0)],
+                  ['Khuyến mãi được duyệt', -(selectedCandidateDiscount?.promotionDiscount ?? 0)],
                   ['Bảo hiểm trong báo giá', amount(selectedCandidate.quotation.insuranceEstimated)],
                 ].map(([label, value]) => (
                   <div key={String(label)} className="flex justify-between gap-4 text-[12px]">
@@ -668,7 +669,7 @@ export function CreateContractPage() {
                 <div className="flex justify-between gap-4 border-t border-line pt-3">
                   <span className="text-[13px] font-extrabold text-ink">Tổng giá trị hợp đồng</span>
                   <span className="text-[15px] font-black tabular-nums text-brand-700">
-                    {formatVND(contractValue(selectedCandidate.quotation))}
+                    {formatVND(contractAmountFromQuotation(selectedCandidate.quotation))}
                   </span>
                 </div>
                 <div className="flex justify-between gap-4 text-[11px] text-muted">
@@ -748,7 +749,7 @@ export function CreateContractPage() {
               <div className="border-t border-line pt-3">
                 <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Tổng giá trị</p>
                 <p className="mt-1 text-[22px] font-black tracking-tight tabular-nums text-brand-700">
-                  {selectedCandidate ? formatVND(contractValue(selectedCandidate.quotation)) : '—'}
+                  {selectedCandidate ? formatVND(contractAmountFromQuotation(selectedCandidate.quotation)) : '—'}
                 </p>
               </div>
               {selectedCandidate && customer ? (
@@ -760,8 +761,8 @@ export function CreateContractPage() {
                 <FileCheck2 size={15} />
                 {createMutation.isPending ? 'Đang tạo…' : 'Lưu hợp đồng nháp'}
               </Button>
-                  <p className="text-center text-[10px] leading-4 text-muted">
-                    Khi lưu, API xác thực báo giá/VIN lần cuối và tạo hợp đồng nháp.
+              <p className="text-center text-[10px] leading-4 text-muted">
+                Khi lưu, API xác thực báo giá/VIN lần cuối và tạo hợp đồng nháp.
               </p>
             </div>
           </Card>

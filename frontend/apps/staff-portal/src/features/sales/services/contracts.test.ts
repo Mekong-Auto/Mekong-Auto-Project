@@ -26,7 +26,12 @@ vi.mock('./leads', () => ({
   getLead: vi.fn(),
 }));
 
-import { listContractCandidates } from './contracts';
+import {
+  contractAmountFromQuotation,
+  listContractCandidates,
+  quotationDiscountBreakdown,
+} from './contracts';
+import type { QuotationResponse } from '../types';
 
 function page<T>(items: T[]) {
   return { data: items, meta: { page: 1, pageSize: 100, total: items.length, totalPages: 1 } };
@@ -130,5 +135,37 @@ describe('contract creation eligibility', () => {
       'access-token',
       expect.objectContaining({ get: expect.any(Function) }),
     );
+  });
+
+  it('calculates contract value without registration fees and separates approved discounts', () => {
+    const quotation: QuotationResponse = {
+      id: 'quotation-1',
+      leadId: 'lead-1',
+      salesStaffId: 'staff-1',
+      variantId: 7,
+      basePrice: '850000000',
+      accessoriesAmount: '15000000',
+      discountAmount: '15000000',
+      promotionDiscountAmount: '5000000',
+      insuranceEstimated: '2000000',
+      registrationFeeEstimated: '35000000',
+      totalAmount: '887000000',
+      requiresManagerApproval: false,
+      approvalStatus: 'APPROVED',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      quotationCode: 'Q-1',
+      versionNo: 1,
+      validUntil: null,
+      approvedByManagerId: null,
+      approvedAt: null,
+      rejectionReason: null,
+    };
+
+    expect(quotationDiscountBreakdown(quotation)).toEqual({
+      approvedDiscount: 10_000_000,
+      promotionDiscount: 5_000_000,
+    });
+    expect(contractAmountFromQuotation(quotation)).toBe(852_000_000);
   });
 });

@@ -17,7 +17,7 @@ function signatureLabel(contract: SalesContract): { label: string; tone: string 
   }
   return contract.signedAt
     ? { label: 'Đã ký', tone: 'bg-emerald-50 text-emerald-700' }
-    : { label: 'Chờ ký', tone: 'bg-amber-50 text-amber-700' };
+    : { label: 'Chưa ký', tone: 'bg-amber-50 text-amber-700' };
 }
 
 function paymentLabel(contract: SalesContract): { label: string; tone: string } {
@@ -124,7 +124,7 @@ export function ContractsPage() {
       <section aria-label="Thống kê hợp đồng" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[
           { label: 'Tổng hợp đồng', value: contractsQuery.isPending ? '—' : String(contracts.length), icon: FileCheck2, tone: 'bg-blue-50 text-blue-700' },
-          { label: 'Chờ ký', value: contractsQuery.isPending ? '—' : String(unsignedCount), icon: CalendarDays, tone: 'bg-amber-50 text-amber-700' },
+          { label: 'Chưa ký', value: contractsQuery.isPending ? '—' : String(unsignedCount), icon: CalendarDays, tone: 'bg-amber-50 text-amber-700' },
           { label: 'Đã ký', value: contractsQuery.isPending ? '—' : String(signedCount), icon: Users, tone: 'bg-emerald-50 text-emerald-700' },
           { label: 'Tổng giá trị', value: contractsQuery.isPending ? '—' : formatVND(totalValue), icon: CarFront, tone: 'bg-indigo-50 text-indigo-700' },
         ].map((stat) => (
@@ -167,7 +167,7 @@ export function ContractsPage() {
             className="h-10 rounded-xl border border-line bg-white px-3 text-[12px] text-ink outline-none focus:border-brand-500"
           >
             <option value="">Tất cả tình trạng ký</option>
-            <option value="WAITING">Chờ ký</option>
+            <option value="WAITING">Chưa ký</option>
             <option value="SIGNED">Đã ký</option>
             <option value="CANCELLED">Đã hủy</option>
           </select>
