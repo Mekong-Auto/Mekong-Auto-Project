@@ -2,6 +2,7 @@
 # =============================================================================
 # MEKONG AUTO 3S - VEHICLE SERVICE DOCKERFILE (Java 21 LTS + Spring Boot)
 # Build context: ../../backend
+# Port: 8083 | Health: GET /health
 # =============================================================================
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /build
