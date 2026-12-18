@@ -508,6 +508,86 @@ class JobCardServiceTest {
     }
 
     @Test
+    void foremanCanViewCompletedOrClosedHistoricalCardWithoutHandedOffAtButNotOpenDraft() {
+        UUID completedId = UUID.randomUUID();
+        JobCard completedCard = jobCard(completedId, "COMPLETED");
+        completedCard.setHandedOffAt(null);
+        UUID closedId = UUID.randomUUID();
+        JobCard closedCard = jobCard(closedId, "CLOSED");
+        closedCard.setHandedOffAt(null);
+        UUID draftId = UUID.randomUUID();
+        JobCard draftCard = jobCard(draftId, "DRAFT");
+        draftCard.setHandedOffAt(null);
+
+        when(jobCardRepository.findById(completedId)).thenReturn(Optional.of(completedCard));
+        when(jobCardRepository.findById(closedId)).thenReturn(Optional.of(closedCard));
+        when(jobCardRepository.findById(draftId)).thenReturn(Optional.of(draftCard));
+        var foreman = new UsernamePasswordAuthenticationToken("foreman.qc", "token",
+                List.of(new SimpleGrantedAuthority("ROLE_FOREMAN_QC")));
+
+        assertSame(completedCard, jobCardService.getVisibleToStaff(completedId, foreman));
+        assertSame(closedCard, jobCardService.getVisibleToStaff(closedId, foreman));
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.getVisibleToStaff(draftId, foreman));
+        assertEquals("JOB_CARD_NOT_FOUND", exception.getCode());
+    }
+
+    @Test
+    void technicianCanViewAssignedCompletedHistoricalCardWithoutHandedOffAtButNotOpenUnHandedOffCard() {
+        UUID technicianId = UUID.randomUUID();
+        UUID completedId = UUID.randomUUID();
+        JobCard completedCard = jobCard(completedId, "COMPLETED");
+        completedCard.setHandedOffAt(null);
+        UUID openId = UUID.randomUUID();
+        JobCard openCard = jobCard(openId, "IN_PROGRESS");
+        openCard.setHandedOffAt(null);
+
+        when(workshopPersonnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue("tech.staff01", "TECHNICIAN"))
+                .thenReturn(Optional.of(new WorkshopPersonnel(
+                        technicianId, "KTV A", "TECHNICIAN", "tech.staff01")));
+        when(jobCardRepository.findById(completedId)).thenReturn(Optional.of(completedCard));
+        when(jobCardRepository.findById(openId)).thenReturn(Optional.of(openCard));
+        when(jobTaskRepository.existsByJobCardIdAndTechnicianId(completedId, technicianId)).thenReturn(true);
+        when(jobCardRepository.findByLeadTechnicianIdOrHelperTechnicianId(technicianId, technicianId))
+                .thenReturn(List.of());
+        JobTask finishedTask = new JobTask();
+        finishedTask.setJobCardId(completedId);
+        JobTask openTask = new JobTask();
+        openTask.setJobCardId(openId);
+        when(jobTaskRepository.findByTechnicianId(technicianId)).thenReturn(List.of(finishedTask, openTask));
+        when(jobCardRepository.findAllById(any())).thenReturn(List.of(completedCard, openCard));
+
+        var technician = new UsernamePasswordAuthenticationToken("tech.staff01", "token",
+                List.of(new SimpleGrantedAuthority("ROLE_TECHNICIAN")));
+
+        assertSame(completedCard, jobCardService.getVisibleToStaff(completedId, technician));
+        assertEquals(List.of(completedCard), jobCardService.getVisibleToStaff(technician));
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.getVisibleToStaff(openId, technician));
+        assertEquals("JOB_CARD_NOT_FOUND", exception.getCode());
+    }
+
+    @Test
+    void repositoryListQueriesAllowHistoricalCompletedCardsWhileRequiringHandoffForOpenCards() throws Exception {
+        var cardQueryMethod = JobCardRepository.class.getMethod("findVisibleForList",
+                String.class, UUID.class, UUID.class, boolean.class, String.class,
+                boolean.class, String.class, boolean.class, LocalDateTime.class,
+                boolean.class, LocalDateTime.class, boolean.class, LocalDateTime.class,
+                List.class, org.springframework.data.domain.Pageable.class);
+        String cardJpql = cardQueryMethod.getAnnotation(org.springframework.data.jpa.repository.Query.class).value();
+        assertTrue(cardJpql.contains("card.handedOffAt is not null or card.status in ('COMPLETED', 'CLOSED')"));
+
+        var taskQueryMethod = JobTaskRepository.class.getMethod("findTechnicianTasksForList",
+                UUID.class, UUID.class, boolean.class, boolean.class, boolean.class, String.class,
+                boolean.class, LocalDateTime.class, boolean.class, LocalDateTime.class,
+                boolean.class, LocalDateTime.class, List.class, List.class,
+                org.springframework.data.domain.Pageable.class);
+        String taskJpql = taskQueryMethod.getAnnotation(org.springframework.data.jpa.repository.Query.class).value();
+        assertTrue(taskJpql.contains("card.handedOffAt is not null"));
+        assertTrue(taskJpql.contains("card.status in ('COMPLETED', 'CLOSED') and task.status = 'FINISHED'"));
+    }
+
+    @Test
     void identitySystemAdminAndGeneralManagerCanOverrideWarrantyEligibility() {
         long claimId = 501L;
         for (String role : List.of("SYSTEM_ADMIN", "GENERAL_MANAGER")) {

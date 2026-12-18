@@ -1507,7 +1507,7 @@ public class JobCardService {
             UUID technicianId = requirePersonnelId(authentication, "TECHNICIAN");
             Set<UUID> cardIds = new HashSet<>();
             jobCardRepository.findByLeadTechnicianIdOrHelperTechnicianId(technicianId, technicianId).stream()
-                    .filter(card -> card.getHandedOffAt() != null)
+                    .filter(this::isHandedOffOrHistorical)
                     .map(JobCard::getId)
                     .forEach(cardIds::add);
             jobTaskRepository.findByTechnicianId(technicianId).stream()
@@ -1515,7 +1515,7 @@ public class JobCardService {
                     .filter(java.util.Objects::nonNull)
                     .forEach(cardIds::add);
             return jobCardRepository.findAllById(cardIds).stream()
-                    .filter(card -> card.getHandedOffAt() != null)
+                    .filter(this::isHandedOffOrHistorical)
                     .toList();
         }
         throw new BusinessException(HttpStatus.FORBIDDEN, "JOB_CARD_FORBIDDEN",
@@ -1620,14 +1620,14 @@ public class JobCardService {
         boolean visible;
         if (hasRole(authentication, "ROLE_FOREMAN_QC")
                 || hasRole(authentication, "ROLE_WARRANTY_SPECIALIST")) {
-            visible = card.getHandedOffAt() != null;
+            visible = isHandedOffOrHistorical(card);
         } else if (hasRole(authentication, "ROLE_SERVICE_ADVISOR")) {
             UUID personnelId = requirePersonnelId(authentication, "SERVICE_ADVISOR");
             visible = personnelId.equals(card.getServiceAdvisorId())
                     || personnelId.equals(card.getHandedOffBy());
         } else if (hasRole(authentication, "ROLE_TECHNICIAN")) {
             UUID technicianId = requirePersonnelId(authentication, "TECHNICIAN");
-            visible = card.getHandedOffAt() != null
+            visible = isHandedOffOrHistorical(card)
                     && (technicianId.equals(card.getLeadTechnicianId())
                     || technicianId.equals(card.getHelperTechnicianId())
                     || jobTaskRepository.existsByJobCardIdAndTechnicianId(id, technicianId));
@@ -1640,6 +1640,17 @@ public class JobCardService {
                     "Không tìm thấy phiếu sửa chữa.");
         }
         return card;
+    }
+
+    private boolean isHandedOffOrHistorical(JobCard card) {
+        if (card == null) {
+            return false;
+        }
+        if (card.getHandedOffAt() != null) {
+            return true;
+        }
+        String status = normalizeValue(card.getStatus());
+        return "COMPLETED".equals(status) || "CLOSED".equals(status);
     }
 
     public List<JobCardChangeLog> getChangeLogs(UUID id, UUID customerId, Authentication authentication) {
