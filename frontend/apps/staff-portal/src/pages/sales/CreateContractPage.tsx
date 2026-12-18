@@ -1,0 +1,473 @@
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '@mekong/auth';
+import { Button, Card, PageHeader, buttonClass, formatVND } from '@mekong/ui';
+import {
+  ArrowLeft,
+  BadgeCheck,
+  CalendarClock,
+  CarFront,
+  Check,
+  CircleAlert,
+  Eye,
+  FileCheck2,
+  Landmark,
+  UserRound,
+  X,
+} from 'lucide-react';
+import {
+  contractErrorMessage,
+  createContract,
+  getContractLead,
+  listContractCandidates,
+  type ContractCandidate,
+  type SalesContractPaymentMethod,
+} from '../../features/sales/services/contracts';
+
+const fieldClass =
+  'mt-1.5 h-11 w-full rounded-xl border border-line bg-white px-3.5 text-[13px] text-ink outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100';
+
+function Section({
+  title,
+  icon,
+  children,
+}: {
+  title: string;
+  icon: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex items-center gap-3 border-b border-line/70 px-4 py-3.5 sm:px-5">
+        <span className="grid size-9 place-items-center rounded-xl bg-brand-50 text-brand-700">{icon}</span>
+        <h2 className="text-[13px] font-extrabold text-ink">{title}</h2>
+      </div>
+      <div className="p-4 sm:p-5">{children}</div>
+    </Card>
+  );
+}
+
+function amount(value: number | string): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function customerName(lead: Awaited<ReturnType<typeof getContractLead>>): string {
+  return lead.customer?.fullName ?? lead.contactFullName ?? 'Chưa có tên khách hàng';
+}
+
+function customerPhone(lead: Awaited<ReturnType<typeof getContractLead>>): string {
+  return lead.customer?.phone ?? lead.contactPhone ?? 'Chưa có số điện thoại';
+}
+
+function canCreateForLead(lead: Awaited<ReturnType<typeof getContractLead>>): boolean {
+  return Boolean(
+    lead.customerId &&
+      lead.assignedSalesStaffId &&
+      lead.status !== 'WON' &&
+      lead.status !== 'LOST',
+  );
+}
+
+function PreviewDialog({
+  candidate,
+  customer,
+  paymentMethod,
+  onClose,
+}: {
+  candidate: ContractCandidate;
+  customer: Awaited<ReturnType<typeof getContractLead>>;
+  paymentMethod: SalesContractPaymentMethod;
+  onClose: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-sm sm:p-6">
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="contract-preview-title"
+        className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line bg-white shadow-2xl"
+      >
+        <header className="flex items-center justify-between border-b border-line px-5 py-4">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-brand-700">Mekong Auto</p>
+            <h2 id="contract-preview-title" className="mt-1 text-lg font-extrabold text-ink">Xem trước hợp đồng nháp</h2>
+          </div>
+          <button type="button" aria-label="Đóng xem trước" onClick={onClose} className="rounded-lg p-2 text-muted hover:bg-slate-100">
+            <X size={18} />
+          </button>
+        </header>
+        <div className="space-y-5 p-5 sm:p-7">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Mã hợp đồng</p>
+              <p className="mt-1 font-mono text-sm font-bold text-brand-700">Sinh tự động khi lưu</p>
+            </div>
+            <span className="rounded-full bg-amber-50 px-3 py-1 text-[10px] font-bold text-amber-800">BẢN NHÁP</span>
+          </div>
+          <div className="grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-2">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Khách hàng</p>
+              <p className="mt-1 text-[13px] font-bold text-ink">{customerName(customer)}</p>
+              <p className="mt-1 text-[11px] text-muted">{customerPhone(customer)}</p>
+              {customer.contactAddress ? <p className="mt-1 text-[11px] text-muted">{customer.contactAddress}</p> : null}
+            </div>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Xe & báo giá</p>
+              <p className="mt-1 font-mono text-[12px] font-bold text-ink">VIN {candidate.reservation.vin}</p>
+              <p className="mt-1 text-[11px] text-muted">
+                {candidate.quotation.quotationCode} · Phiên bản #{candidate.quotation.variantId}
+              </p>
+            </div>
+          </div>
+          <div className="space-y-2.5">
+            {[
+              ['Giá xe', amount(candidate.quotation.basePrice)],
+              ['Phụ kiện', amount(candidate.quotation.accessoriesAmount)],
+              ['Chiết khấu', -amount(candidate.quotation.discountAmount)],
+              ['Bảo hiểm dự kiến', amount(candidate.quotation.insuranceEstimated)],
+              ['Lệ phí đăng ký dự kiến', amount(candidate.quotation.registrationFeeEstimated)],
+            ].map(([label, value]) => (
+              <div key={String(label)} className="flex justify-between gap-4 text-[12px]">
+                <span className="text-muted">{label}</span>
+                <span className="font-semibold tabular-nums text-ink">{formatVND(Number(value))}</span>
+              </div>
+            ))}
+            <div className="flex justify-between gap-4 border-t border-line pt-3">
+              <span className="text-[13px] font-extrabold text-ink">Tổng giá trị theo báo giá</span>
+              <span className="text-[16px] font-black tabular-nums text-brand-700">
+                {formatVND(amount(candidate.quotation.totalAmount))}
+              </span>
+            </div>
+          </div>
+          <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] leading-5 text-amber-900">
+            Đây là bản xem trước dữ liệu nghiệp vụ, chưa phải mẫu hợp đồng pháp lý. Mẫu điều khoản và ký điện tử chưa được cung cấp bởi API hiện tại.
+          </p>
+          <p className="text-[11px] text-muted">
+            Phương thức thanh toán dự kiến: <strong className="text-ink">{paymentMethod}</strong>
+          </p>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export function CreateContractPage() {
+  const { session, user } = useAuth();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const accessToken = session?.accessToken;
+  const canWrite = user?.roles.some((role) => ['CAR_SALES_STAFF', 'SALES_MANAGER'].includes(role.replace(/^ROLE_/, ''))) ?? false;
+  const [reservationId, setReservationId] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<SalesContractPaymentMethod>('BANK_TRANSFER');
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  const candidatesQuery = useQuery({
+    queryKey: ['sales', 'contract-candidates', user?.id],
+    enabled: Boolean(accessToken && !accessToken.startsWith('demo.') && canWrite),
+    queryFn: () => {
+      if (!accessToken) throw new Error('Phiên đăng nhập không có access token.');
+      return listContractCandidates(accessToken);
+    },
+  });
+  const candidates = candidatesQuery.data ?? [];
+  const selectedCandidate = useMemo(
+    () => candidates.find((candidate) => candidate.reservation.id === reservationId) ?? null,
+    [candidates, reservationId],
+  );
+  const leadQuery = useQuery({
+    queryKey: ['sales', 'contract-candidate-lead', selectedCandidate?.reservation.leadId],
+    enabled: Boolean(accessToken && selectedCandidate),
+    queryFn: () => {
+      if (!accessToken || !selectedCandidate) throw new Error('Chưa chọn lượt giữ VIN hợp lệ.');
+      return getContractLead(selectedCandidate.reservation.leadId, accessToken);
+    },
+  });
+  const lead = leadQuery.data ?? null;
+  const holdIsActive = Boolean(
+    selectedCandidate &&
+      new Date(selectedCandidate.reservation.expiresAt).getTime() > Date.now(),
+  );
+  const quotationIsValid = Boolean(
+    selectedCandidate &&
+      (!selectedCandidate.quotation.validUntil ||
+        new Date(selectedCandidate.quotation.validUntil).getTime() > Date.now()),
+  );
+  const leadIsEligible = Boolean(lead && canCreateForLead(lead));
+  const isReady = Boolean(selectedCandidate && leadIsEligible && holdIsActive && quotationIsValid);
+
+  const createMutation = useMutation({
+    mutationFn: () => {
+      if (!accessToken || !selectedCandidate) throw new Error('Chưa chọn lượt giữ VIN hợp lệ.');
+      if (!lead || !canCreateForLead(lead)) throw new Error('Lead chưa đủ điều kiện lập hợp đồng.');
+      if (new Date(selectedCandidate.reservation.expiresAt).getTime() <= Date.now()) {
+        throw new Error('Lượt giữ VIN đã hết hạn. Hãy tạo hợp đồng từ một VIN đang được giữ hợp lệ.');
+      }
+      return createContract(
+        { reservationId: selectedCandidate.reservation.id, paymentMethodExpected: paymentMethod },
+        accessToken,
+      );
+    },
+    onSuccess: async (contract) => {
+      await queryClient.invalidateQueries({ queryKey: ['sales', 'contracts'] });
+      navigate(`/staff/sales/contracts/${contract.id}`);
+    },
+  });
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isReady && !createMutation.isPending) createMutation.mutate();
+  };
+
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        eyebrow="Kinh doanh · Hợp đồng"
+        title="Tạo hợp đồng mua bán"
+        sub="Thông tin khách, xe và giá trị được lấy từ báo giá đã duyệt và VIN đang giữ hợp lệ."
+        actions={
+          <Link to="/staff/sales/contracts" className={buttonClass('secondary')}>
+            <ArrowLeft size={15} /> Danh sách
+          </Link>
+        }
+      />
+
+      {!canWrite ? (
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
+          Tài khoản hiện tại chỉ được xem hợp đồng, không có quyền tạo hợp đồng.
+        </div>
+      ) : null}
+      {candidatesQuery.isError ? (
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
+          {contractErrorMessage(candidatesQuery.error)}
+        </div>
+      ) : null}
+      {createMutation.isError ? (
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
+          {contractErrorMessage(createMutation.error)}
+        </div>
+      ) : null}
+
+      <form onSubmit={handleSubmit} className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="space-y-4">
+          <Section title="01 · Báo giá đã duyệt & VIN hợp lệ" icon={<FileCheck2 size={17} />}>
+            {candidatesQuery.isPending ? (
+              <p role="status" className="text-[12px] text-muted">Đang kiểm tra báo giá và lượt giữ VIN…</p>
+            ) : candidates.length === 0 ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                <p className="flex items-center gap-2 text-[12px] font-bold text-amber-900">
+                  <CircleAlert size={15} /> Chưa có VIN đủ điều kiện tạo hợp đồng
+                </p>
+                <p className="mt-1.5 text-[11px] leading-5 text-amber-900/80">
+                  Cần báo giá đã duyệt, chưa hết hạn, gắn với VIN đang giữ và chưa được dùng cho hợp đồng khác.
+                </p>
+                <Link to="/staff/sales/vin-holds" className="mt-3 inline-flex text-[11px] font-bold text-brand-700 hover:underline">
+                  Kiểm tra danh sách giữ VIN
+                </Link>
+              </div>
+            ) : (
+              <label className="block text-[11px] font-bold text-ink">
+                Chọn báo giá / lượt giữ VIN
+                <select
+                  required
+                  value={reservationId}
+                  onChange={(event) => {
+                    setReservationId(event.target.value);
+                    createMutation.reset();
+                  }}
+                  className={fieldClass}
+                >
+                  <option value="">Chọn VIN đang giữ…</option>
+                  {candidates.map(({ reservation, quotation }) => (
+                    <option key={reservation.id} value={reservation.id}>
+                      {reservation.vin} · {quotation.quotationCode} · hết hạn {new Date(reservation.expiresAt).toLocaleString('vi-VN')}
+                    </option>
+                  ))}
+                </select>
+                <span className="mt-1.5 block text-[10.5px] font-normal text-muted">
+                  Danh sách chỉ gồm VIN đang còn hạn, gắn với báo giá đã duyệt và chưa có hợp đồng.
+                </span>
+              </label>
+            )}
+
+            {selectedCandidate ? (
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-line bg-slate-50 p-3.5">
+                  <div className="flex items-center gap-2 text-brand-700">
+                    <CarFront size={16} />
+                    <p className="text-[10px] font-extrabold uppercase tracking-wide">Xe & giữ VIN</p>
+                  </div>
+                  <p className="mt-3 font-mono text-[13px] font-extrabold text-ink">{selectedCandidate.reservation.vin}</p>
+                  <p className="mt-1 text-[11px] text-muted">Phiên bản #{selectedCandidate.quotation.variantId}</p>
+                  <p className="mt-2 text-[10px] text-muted">
+                    Giữ đến {new Date(selectedCandidate.reservation.expiresAt).toLocaleString('vi-VN')}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-line bg-slate-50 p-3.5">
+                  <div className="flex items-center gap-2 text-brand-700">
+                    <BadgeCheck size={16} />
+                    <p className="text-[10px] font-extrabold uppercase tracking-wide">Báo giá đã duyệt</p>
+                  </div>
+                  <p className="mt-3 text-[13px] font-extrabold text-ink">{selectedCandidate.quotation.quotationCode}</p>
+                  <p className="mt-1 text-[11px] text-muted">Phiên bản #{selectedCandidate.quotation.variantId}</p>
+                  <p className="mt-2 text-[11px] font-bold tabular-nums text-brand-700">
+                    {formatVND(amount(selectedCandidate.quotation.totalAmount))}
+                  </p>
+                </div>
+              </div>
+            ) : null}
+          </Section>
+
+          <Section title="02 · Thông tin khách hàng" icon={<UserRound size={17} />}>
+            {!selectedCandidate ? (
+              <p className="text-[12px] text-muted">Chọn báo giá và VIN để tải hồ sơ khách từ CRM.</p>
+            ) : leadQuery.isPending ? (
+              <p role="status" className="text-[12px] text-muted">Đang tải hồ sơ khách hàng…</p>
+            ) : leadQuery.isError ? (
+              <p role="alert" className="text-[12px] text-red-700">{contractErrorMessage(leadQuery.error)}</p>
+            ) : lead ? (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Họ tên</p>
+                    <p className="mt-1 text-[13px] font-bold text-ink">{customerName(lead)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Điện thoại</p>
+                    <p className="mt-1 text-[13px] font-bold text-ink">{customerPhone(lead)}</p>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Địa chỉ</p>
+                    <p className="mt-1 text-[12px] text-ink">{lead.contactAddress || 'Chưa có dữ liệu trong hồ sơ CRM'}</p>
+                  </div>
+                </div>
+                {!canCreateForLead(lead) ? (
+                  <p role="alert" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] leading-5 text-amber-900">
+                    Lead cần được chuyển thành hồ sơ khách hàng, phân công nhân viên và chưa ở trạng thái thắng/thua trước khi tạo hợp đồng.
+                  </p>
+                ) : (
+                  <p className="mt-3 text-[10.5px] text-emerald-700">Thông tin được lấy trực tiếp từ hồ sơ CRM, không nhập lại.</p>
+                )}
+              </>
+            ) : null}
+          </Section>
+
+          <Section title="03 · Giá trị hợp đồng" icon={<Landmark size={17} />}>
+            {!selectedCandidate ? (
+              <p className="text-[12px] text-muted">Giá trị sẽ được lấy tự động từ báo giá đã duyệt.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {[
+                  ['Giá xe', amount(selectedCandidate.quotation.basePrice)],
+                  ['Phụ kiện', amount(selectedCandidate.quotation.accessoriesAmount)],
+                  ['Chiết khấu', -amount(selectedCandidate.quotation.discountAmount)],
+                  ['Bảo hiểm dự kiến', amount(selectedCandidate.quotation.insuranceEstimated)],
+                  ['Lệ phí đăng ký dự kiến', amount(selectedCandidate.quotation.registrationFeeEstimated)],
+                ].map(([label, value]) => (
+                  <div key={String(label)} className="flex justify-between gap-4 text-[12px]">
+                    <span className="text-muted">{label}</span>
+                    <span className="font-semibold tabular-nums text-ink">{formatVND(Number(value))}</span>
+                  </div>
+                ))}
+                <div className="flex justify-between gap-4 border-t border-line pt-3">
+                  <span className="text-[13px] font-extrabold text-ink">Tổng theo báo giá</span>
+                  <span className="text-[15px] font-black tabular-nums text-brand-700">
+                    {formatVND(amount(selectedCandidate.quotation.totalAmount))}
+                  </span>
+                </div>
+                <p className="text-[10.5px] leading-5 text-muted">
+                  Tổng tiền trên hợp đồng được hệ thống chụp từ báo giá; không thể nhập đè hoặc sửa khoản chiết khấu tại đây.
+                </p>
+              </div>
+            )}
+          </Section>
+
+          <Section title="04 · Ký kết & điều khoản" icon={<CalendarClock size={17} />}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block text-[11px] font-bold text-ink">
+                Phương thức thanh toán dự kiến
+                <select
+                  value={paymentMethod}
+                  onChange={(event) => setPaymentMethod(event.target.value as SalesContractPaymentMethod)}
+                  className={fieldClass}
+                >
+                  <option value="BANK_TRANSFER">Chuyển khoản</option>
+                  <option value="CASH">Tiền mặt</option>
+                  <option value="FINANCING">Vay ngân hàng</option>
+                  <option value="OTHER">Khác</option>
+                </select>
+              </label>
+              <div>
+                <p className="text-[11px] font-bold text-ink">Ngày lập</p>
+                <p className="mt-1.5 flex h-11 items-center rounded-xl border border-line bg-slate-50 px-3.5 text-[12px] text-ink">
+                  {new Date().toLocaleDateString('vi-VN')}
+                </p>
+              </div>
+            </div>
+            <p className="mt-3 rounded-xl bg-slate-50 p-3 text-[10.5px] leading-5 text-muted">
+              API hiện tại chỉ lưu phương thức thanh toán dự kiến và thời điểm ký. Ngày giao xe, điều khoản pháp lý, lịch trả góp và gửi ký điện tử chưa được hỗ trợ; các mục này không được giả lập hoặc ghi thành dữ liệu hợp đồng.
+            </p>
+          </Section>
+        </div>
+
+        <aside className="space-y-4 xl:sticky xl:top-4 xl:self-start">
+          <Card className="overflow-hidden">
+            <div className="border-b border-line px-4 py-3.5">
+              <h2 className="text-[13px] font-extrabold text-ink">Tóm tắt hợp đồng</h2>
+              <p className="mt-1 text-[10.5px] text-muted">Hệ thống tạo trạng thái nháp để bạn kiểm tra trước khi ghi nhận ký.</p>
+            </div>
+            <div className="space-y-3 p-4">
+              <div className="flex justify-between gap-3 text-[11px]">
+                <span className="text-muted">Khách hàng</span>
+                <span className="text-right font-bold text-ink">{lead ? customerName(lead) : 'Chưa chọn'}</span>
+              </div>
+              <div className="flex justify-between gap-3 text-[11px]">
+                <span className="text-muted">VIN</span>
+                <span className="font-mono font-bold text-ink">{selectedCandidate?.reservation.vin ?? '—'}</span>
+              </div>
+              <div className="flex justify-between gap-3 text-[11px]">
+                <span className="text-muted">Báo giá</span>
+                <span className="font-bold text-ink">{selectedCandidate?.quotation.quotationCode ?? '—'}</span>
+              </div>
+              <div className="border-t border-line pt-3">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Tổng giá trị</p>
+                <p className="mt-1 text-[22px] font-black tracking-tight tabular-nums text-brand-700">
+                  {selectedCandidate ? formatVND(amount(selectedCandidate.quotation.totalAmount)) : '—'}
+                </p>
+              </div>
+              {selectedCandidate && lead ? (
+                <Button type="button" variant="ghost" className="w-full" onClick={() => setPreviewOpen(true)}>
+                  <Eye size={15} /> Xem trước dữ liệu
+                </Button>
+              ) : null}
+              <Button type="submit" className="w-full" disabled={!canWrite || !isReady || createMutation.isPending}>
+                <FileCheck2 size={15} />
+                {createMutation.isPending ? 'Đang tạo…' : 'Lưu hợp đồng nháp'}
+              </Button>
+              <p className="text-center text-[10px] leading-4 text-muted">
+                Khi lưu, API sẽ tạo hợp đồng nháp và gắn VIN với báo giá đã duyệt.
+              </p>
+            </div>
+          </Card>
+          <div className="rounded-xl border border-blue-100 bg-blue-50 p-3.5 text-[10.5px] leading-5 text-blue-900">
+            <p className="font-extrabold">Bảo vệ dữ liệu giao dịch</p>
+            <p className="mt-1">Không cho tạo trùng VIN hoặc dùng báo giá/giữ VIN đã hết hạn. Nếu API từ chối, hợp đồng sẽ không được tạo.</p>
+          </div>
+        </aside>
+      </form>
+
+      {previewOpen && selectedCandidate && lead ? (
+        <PreviewDialog
+          candidate={selectedCandidate}
+          customer={lead}
+          paymentMethod={paymentMethod}
+          onClose={() => setPreviewOpen(false)}
+        />
+      ) : null}
+      <div className="sr-only" aria-live="polite">
+        {leadIsEligible ? <Check /> : null}
+      </div>
+    </div>
+  );
+}

@@ -4,17 +4,11 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '@mekong/auth';
 import { Button, Card, EmptyState, PageHeader, buttonClass, formatVND } from '@mekong/ui';
 import { ArrowDownUp, CalendarDays, CarFront, FileCheck2, FilePlus2, RefreshCw, Search, Users } from 'lucide-react';
-import { listAllContracts, type SalesContract, type SalesContractStatus } from '../../features/sales/services/contracts';
+import { listAllContracts, type SalesContract } from '../../features/sales/services/contracts';
 
 const PAGE_SIZE = 10;
 
-const statusLabels: Record<SalesContractStatus, string> = {
-  DRAFT: 'Bản nháp',
-  DEPOSITED: 'Đã đặt cọc',
-  DISBURSED: 'Đã giải ngân',
-  FULLY_PAID: 'Đã thanh toán đủ',
-  CANCELLED: 'Đã hủy',
-};
+type SignatureFilter = '' | 'WAITING' | 'SIGNED' | 'CANCELLED';
 
 function signatureLabel(contract: SalesContract): { label: string; tone: string } {
   if (contract.contractStatus === 'CANCELLED') {
@@ -23,6 +17,17 @@ function signatureLabel(contract: SalesContract): { label: string; tone: string 
   return contract.signedAt
     ? { label: 'Đã ký', tone: 'bg-emerald-50 text-emerald-700' }
     : { label: 'Chờ ký', tone: 'bg-amber-50 text-amber-700' };
+}
+
+function paymentLabel(contract: SalesContract): { label: string; tone: string } {
+  if (contract.contractStatus === 'CANCELLED') {
+    return { label: 'Đã dừng', tone: 'bg-slate-100 text-slate-600' };
+  }
+  const paid = Number(contract.paidAmount);
+  const total = Number(contract.totalPrice);
+  if (paid <= 0) return { label: 'Chưa thanh toán', tone: 'bg-slate-100 text-slate-600' };
+  if (paid >= total) return { label: 'Đã thanh toán đủ', tone: 'bg-emerald-50 text-emerald-700' };
+  return { label: 'Đã thanh toán một phần', tone: 'bg-blue-50 text-blue-700' };
 }
 
 function contractDate(contract: SalesContract): string {
@@ -50,7 +55,7 @@ export function ContractsPage() {
   });
   const contracts = contractsQuery.data ?? [];
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState<SalesContractStatus | ''>('');
+  const [signature, setSignature] = useState<SignatureFilter>('');
   const [createdFrom, setCreatedFrom] = useState('');
   const [createdTo, setCreatedTo] = useState('');
   const [page, setPage] = useState(1);
@@ -63,12 +68,17 @@ export function ContractsPage() {
         !term ||
         [contract.contractNumber, contract.customer?.fullName, contract.customer?.phone, contract.vin]
           .some((value) => value?.toLocaleLowerCase('vi').includes(term));
-      const matchesStatus = !status || contract.contractStatus === status;
+      const signatureStatus = contract.contractStatus === 'CANCELLED'
+        ? 'CANCELLED'
+        : contract.signedAt
+          ? 'SIGNED'
+          : 'WAITING';
+      const matchesStatus = !signature || signatureStatus === signature;
       const matchesFrom = !createdFrom || contractDateOnly >= createdFrom;
       const matchesTo = !createdTo || contractDateOnly <= createdTo;
       return matchesQuery && matchesStatus && matchesFrom && matchesTo;
     });
-  }, [contracts, createdFrom, createdTo, query, status]);
+  }, [contracts, createdFrom, createdTo, query, signature]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
@@ -81,7 +91,7 @@ export function ContractsPage() {
 
   const clearFilters = () => {
     setQuery('');
-    setStatus('');
+    setSignature('');
     setCreatedFrom('');
     setCreatedTo('');
     setPage(1);
@@ -147,18 +157,18 @@ export function ContractsPage() {
             />
           </label>
           <select
-            aria-label="Lọc trạng thái hợp đồng"
-            value={status}
+            aria-label="Lọc tình trạng ký"
+            value={signature}
             onChange={(event) => {
-              setStatus(event.target.value as SalesContractStatus | '');
+              setSignature(event.target.value as SignatureFilter);
               setPage(1);
             }}
             className="h-10 rounded-xl border border-line bg-white px-3 text-[12px] text-ink outline-none focus:border-brand-500"
           >
-            <option value="">Tất cả trạng thái</option>
-            {Object.entries(statusLabels).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
+            <option value="">Tất cả tình trạng ký</option>
+            <option value="WAITING">Chờ ký</option>
+            <option value="SIGNED">Đã ký</option>
+            <option value="CANCELLED">Đã hủy</option>
           </select>
           <label className="flex h-10 items-center gap-2 rounded-xl border border-line bg-white px-3 text-[11px] text-muted">
             <span>Từ</span>
@@ -225,6 +235,7 @@ export function ContractsPage() {
                 <tbody className="divide-y divide-line/70">
                   {pageRows.map((contract) => {
                     const signature = signatureLabel(contract);
+                    const payment = paymentLabel(contract);
                     return (
                       <tr key={contract.id} className="transition hover:bg-slate-50/80">
                         <td className="px-4 py-3">
@@ -249,7 +260,7 @@ export function ContractsPage() {
                           <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold ${signature.tone}`}>{signature.label}</span>
                         </td>
                         <td className="px-4 py-3">
-                          <span className="text-[11px] font-semibold text-ink">{statusLabels[contract.contractStatus]}</span>
+                          <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold ${payment.tone}`}>{payment.label}</span>
                         </td>
                         <td className="px-4 py-3 text-[11px] text-muted">{contractDate(contract)}</td>
                         <td className="px-4 py-3 text-right">
