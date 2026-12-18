@@ -1,4 +1,11 @@
-import { getSalesApi, patchSalesApi, postSalesApi, SalesApiError } from './sales-api';
+import {
+  getSalesApi,
+  getSalesApiFile,
+  patchSalesApi,
+  postMultipartSalesApi,
+  postSalesApi,
+  SalesApiError,
+} from './sales-api';
 import { getLead } from './leads';
 import { listQuotations } from './quotations';
 import type { LeadResponse, PaginationMeta, QuotationResponse } from '../types';
@@ -6,6 +13,49 @@ import type { LeadResponse, PaginationMeta, QuotationResponse } from '../types';
 export type SalesContractStatus = 'DRAFT' | 'DEPOSITED' | 'DISBURSED' | 'FULLY_PAID' | 'CANCELLED';
 export type SalesContractPaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'FINANCING' | 'OTHER';
 export type VinReservationStatus = 'PENDING_DEPOSIT' | 'LOCKED' | 'EXPIRED' | 'CANCELLED' | 'CONVERTED_CONTRACT';
+export type ContractWorkflowStatus =
+  | 'DRAFT'
+  | 'PENDING_REVIEW'
+  | 'CHANGES_REQUESTED'
+  | 'APPROVED'
+  | 'PENDING_SIGNATURE_VERIFICATION'
+  | 'VERIFIED';
+export type ContractWorkflowAction =
+  | 'CONTRACT_CREATED'
+  | 'SUBMITTED_FOR_REVIEW'
+  | 'APPROVED'
+  | 'CHANGES_REQUESTED'
+  | 'SIGNED_DOCUMENT_UPLOADED'
+  | 'DOCUMENT_RESUBMISSION_REQUESTED'
+  | 'SIGNATURE_VERIFIED';
+export type ContractSignedDocumentStatus = 'PENDING' | 'VERIFIED' | 'REJECTED';
+
+export interface ContractWorkflowEvent {
+  id: string;
+  action: ContractWorkflowAction;
+  previousStatus: ContractWorkflowStatus;
+  nextStatus: ContractWorkflowStatus;
+  actorId: string;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface ContractSignedDocument {
+  id: string;
+  contentType: 'application/pdf' | 'image/jpeg' | 'image/png';
+  sizeBytes: number;
+  status: ContractSignedDocumentStatus;
+  uploadedAt: string;
+  verifiedAt: string | null;
+  verificationNote: string | null;
+}
+
+export interface ContractWorkflow {
+  contractId: string;
+  status: ContractWorkflowStatus;
+  events: ContractWorkflowEvent[];
+  latestSignedDocument: ContractSignedDocument | null;
+}
 
 export interface SalesContractItem {
   id: string;
@@ -78,6 +128,65 @@ export function quotationDiscountBreakdown(quotation: QuotationResponse): {
     approvedDiscount: Number(quotation.discountAmount) - promotionDiscount,
     promotionDiscount,
   };
+}
+
+export async function getContractWorkflow(contractId: string, accessToken: string): Promise<ContractWorkflow> {
+  const payload = await getSalesApi<ContractWorkflow>(
+    `contracts/${encodeURIComponent(contractId)}/workflow`,
+    accessToken,
+  );
+  return payload.data;
+}
+
+export async function submitContractForReview(contractId: string, accessToken: string): Promise<ContractWorkflow> {
+  const payload = await postSalesApi<ContractWorkflow>(
+    `contracts/${encodeURIComponent(contractId)}/workflow/submit`,
+    accessToken,
+    {},
+  );
+  return payload.data;
+}
+
+export async function uploadSignedContractDocument(
+  contractId: string,
+  file: File,
+  accessToken: string,
+): Promise<ContractWorkflow> {
+  const body = new FormData();
+  body.append('file', file);
+  const payload = await postMultipartSalesApi<ContractWorkflow>(
+    `contracts/${encodeURIComponent(contractId)}/workflow/signed-document`,
+    accessToken,
+    new URLSearchParams(),
+    body,
+  );
+  return payload.data;
+}
+
+export async function requestContractChanges(
+  contractId: string,
+  note: string,
+  accessToken: string,
+): Promise<ContractWorkflow> {
+  const payload = await postSalesApi<ContractWorkflow>(
+    `contracts/${encodeURIComponent(contractId)}/workflow/signature-resubmission`,
+    accessToken,
+    { note },
+  );
+  return payload.data;
+}
+
+export async function downloadSignedContractDocument(
+  contractId: string,
+  documentId: string,
+  accessToken: string,
+): Promise<Blob> {
+  return getSalesApiFile(
+    `contracts/${encodeURIComponent(contractId)}/workflow/documents/${encodeURIComponent(documentId)}`,
+    accessToken,
+    'application/pdf,image/jpeg,image/png',
+    ['application/pdf', 'image/jpeg', 'image/png'],
+  );
 }
 
 interface PageResult<T> {
@@ -307,6 +416,18 @@ export function contractErrorMessage(error: unknown): string {
     DEPOSIT_NOT_CONFIRMED: 'Chưa thể ghi nhận ký: cần xác nhận tiền cọc và khóa VIN trước.',
     CONTRACT_RESERVATION_MISMATCH: 'Thông tin giữ VIN không khớp với hợp đồng.',
     HANDOVER_ALREADY_COMPLETED: 'Xe đã bàn giao, không thể thay đổi trạng thái ký.',
+    CONTRACT_NOT_SUBMITTABLE: 'Hợp đồng không ở trạng thái có thể gửi duyệt.',
+    CONTRACT_NOT_AWAITING_REVIEW: 'Hợp đồng không còn chờ quản lý kiểm tra.',
+    CONTRACT_NOT_AWAITING_SIGNATURE_VERIFICATION: 'Hợp đồng không còn chờ xác minh bản ký.',
+    CONTRACT_NOT_APPROVED_FOR_SIGNED_DOCUMENT: 'Chỉ được nộp bản đã ký sau khi hợp đồng được quản lý duyệt.',
+    CONTRACT_SIGNED_DOCUMENT_REQUIRED: 'Không có bản scan hợp lệ đang chờ xử lý.',
+    CONTRACT_SIGNED_DOCUMENT_NOT_FOUND: 'Không tìm thấy bản scan hợp đồng.',
+    CONTRACT_DOCUMENT_STORAGE_UNAVAILABLE: 'Kho tài liệu chưa sẵn sàng hoặc không truy cập được.',
+    CONTRACT_DOCUMENT_EMPTY: 'Chọn một file hợp đồng đã ký.',
+    CONTRACT_DOCUMENT_TOO_LARGE: 'Dung lượng file vượt quá 10 MB.',
+    CONTRACT_DOCUMENT_UNSUPPORTED_TYPE: 'Chỉ chấp nhận PDF, JPG hoặc PNG.',
+    CONTRACT_DOCUMENT_INVALID: 'File không đúng định dạng hoặc bị hỏng.',
+    CONTRACT_WORKFLOW_NOTE_REQUIRED: 'Cần nhập lý do cho thao tác này.',
   };
   return (error.code && messages[error.code]) || error.message;
 }

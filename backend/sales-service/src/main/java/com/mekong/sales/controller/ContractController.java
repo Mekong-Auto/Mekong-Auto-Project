@@ -141,7 +141,7 @@ public class ContractController {
         return ApiResponse.of(workflowService.verifySignature(parseId(id)));
     }
 
-    @PostMapping("/{id}/sign") @PreAuthorize(MANAGER)
+    @PostMapping("/{id}/sign") @PreAuthorize(WRITE)
     public ApiResponse<ContractResponse> sign(@PathVariable("id") String id, HttpServletRequest httpRequest) {
         requireEmptyOrEmptyObjectBody(httpRequest);
         workflowService.verifySignature(parseId(id));

@@ -33,6 +33,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class ContractService {
+    private static final String HAS_PENDING_SIGNED_DOCUMENT = """
+            SELECT EXISTS (
+                SELECT 1 FROM public.sales_contract_signed_documents
+                WHERE contract_id = ? AND document_status = 'PENDING'
+            )
+            """;
+
     private final ContractRepository contracts;
     private final ContractItemRepository items;
     private final QuotationRepository quotations;
@@ -196,8 +203,9 @@ public class ContractService {
     @Transactional
     public ContractResponse patch(UUID id, PatchContractRequest request) {
         var contract = find(id, true);
-        if (contract.getWorkflowStatus() != ContractWorkflowStatus.DRAFT
-                && contract.getWorkflowStatus() != ContractWorkflowStatus.CHANGES_REQUESTED) {
+        if (contract.getContractStatus() != ContractStatus.DRAFT
+                || (contract.getWorkflowStatus() != ContractWorkflowStatus.DRAFT
+                        && contract.getWorkflowStatus() != ContractWorkflowStatus.CHANGES_REQUESTED)) {
             throw new ContractException(422, "CONTRACT_NOT_EDITABLE");
         }
         var method = request.getPaymentMethodExpected();
@@ -236,9 +244,17 @@ public class ContractService {
         if (contract.getContractStatus() == ContractStatus.CANCELLED) {
             throw new ContractException(422, "CONTRACT_CANCELLED");
         }
+        if (contract.getWorkflowStatus() != ContractWorkflowStatus.PENDING_SIGNATURE_VERIFICATION) {
+            throw new ContractException(422, "CONTRACT_NOT_AWAITING_SIGNATURE_VERIFICATION");
+        }
         if (contract.getSignedAt() != null) {
             markLeadWon(contract, true);
             return detail(contract);
+        }
+        Boolean hasPendingDocument = jdbc.queryForObject(
+                HAS_PENDING_SIGNED_DOCUMENT, Boolean.class, contract.getId());
+        if (!Boolean.TRUE.equals(hasPendingDocument)) {
+            throw new ContractException(422, "CONTRACT_SIGNED_DOCUMENT_REQUIRED");
         }
         var handover = handovers.lockByContractId(contract.getId());
         if (handover.filter(row -> row.getStatus() == HandoverStatus.COMPLETED).isPresent()) {

@@ -2,11 +2,13 @@ package com.mekong.sales;
 
 import com.mekong.sales.dto.response.ContractItemResponse;
 import com.mekong.sales.dto.response.ContractResponse;
+import com.mekong.sales.dto.response.ContractWorkflowResponse;
 import com.mekong.sales.entity.ContractItemType;
 import com.mekong.sales.entity.ContractPaymentMethod;
 import com.mekong.sales.entity.ContractStatus;
 import com.mekong.sales.exception.ContractException;
 import com.mekong.sales.service.ContractService;
+import com.mekong.sales.service.ContractWorkflowService;
 import com.mekong.sales.security.CurrentActor;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -43,10 +45,12 @@ class ContractControllerTest {
     private static final String ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     @Autowired MockMvc mvc;
     @MockitoBean ContractService service;
+    @MockitoBean ContractWorkflowService workflowService;
 
     @Test void roleMatrixForEveryEndpoint() throws Exception {
         for (String role : CurrentActor.ALLOWED_ROLES) {
             boolean write = role.equals("CAR_SALES_STAFF") || role.equals("SALES_MANAGER");
+            boolean manager = role.equals("SALES_MANAGER");
             boolean read = write || role.equals("GENERAL_MANAGER") || role.equals("FINANCE_CASHIER");
             mvc.perform(get(BASE).headers(headers(role))).andExpect(status().is(read ? 200 : 403));
             mvc.perform(get(BASE + "/" + ID).headers(headers(role))).andExpect(status().is(read ? 200 : 403));
@@ -56,6 +60,13 @@ class ContractControllerTest {
                     .andExpect(status().is(write ? 200 : 403));
             mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers(role)))
                     .andExpect(status().is(write ? 200 : 403));
+            mvc.perform(get(BASE + "/review-queue").headers(headers(role)))
+                    .andExpect(status().is(manager ? 200 : 403));
+            mvc.perform(post(BASE + "/" + ID + "/workflow/submit").headers(headers(role)))
+                    .andExpect(status().is(write ? 200 : 403));
+            mvc.perform(post(BASE + "/" + ID + "/workflow/review").headers(headers(role))
+                            .contentType("application/json").content("{\"decision\":\"APPROVE\"}"))
+                    .andExpect(status().is(manager ? 200 : 403));
         }
     }
 
@@ -118,9 +129,12 @@ class ContractControllerTest {
                 UUID.randomUUID(), UUID.randomUUID(), null, contractId, "MR0BA8CD4N0024201",
                 new BigDecimal("1000.00"), new BigDecimal("0.00"), ContractStatus.DRAFT,
                 ContractPaymentMethod.CASH, signedAtUtc, false, snapshotItems, signedAtUtc, signedAtUtc);
-        when(service.sign(contractId)).thenReturn(response);
+        when(service.get(contractId)).thenReturn(response);
+        when(workflowService.verifySignature(contractId)).thenReturn(
+                new ContractWorkflowResponse(contractId,
+                        com.mekong.sales.entity.ContractWorkflowStatus.VERIFIED, List.of(), null));
 
-        mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers("CAR_SALES_STAFF")))
+        mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers("SALES_MANAGER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(ID))
                 .andExpect(jsonPath("$.data.signedAt").value("2026-12-01T04:30:00Z"))
@@ -132,7 +146,7 @@ class ContractControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.signedAt").value("2026-12-01T04:30:00Z"));
 
-        clearInvocations(service);
+        clearInvocations(service, workflowService);
 
         String oversized = "{\"extra\":\"" + "a".repeat(65536) + "\"}";
         for (String invalid : new String[]{
@@ -145,15 +159,15 @@ class ContractControllerTest {
                 "\"text\"",
                 "123"
         }) {
-            mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers("CAR_SALES_STAFF"))
+            mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers("SALES_MANAGER"))
                             .contentType("application/json").content(invalid))
                     .andExpect(status().isBadRequest());
         }
 
-        mvc.perform(post(BASE + "/not-a-uuid/sign").headers(headers("CAR_SALES_STAFF")))
+        mvc.perform(post(BASE + "/not-a-uuid/sign").headers(headers("SALES_MANAGER")))
                 .andExpect(status().isBadRequest());
 
-        verify(service, never()).sign(any());
+        verify(workflowService, never()).verifySignature(any());
     }
 
     @Test void signAllowsExactly4096ByteEmptyObject() throws Exception {
@@ -163,17 +177,20 @@ class ContractControllerTest {
                 UUID.randomUUID(), UUID.randomUUID(), null, contractId, "MR0BA8CD4N0024201",
                 new BigDecimal("1000.00"), new BigDecimal("0.00"), ContractStatus.DRAFT,
                 ContractPaymentMethod.CASH, signedAtUtc, false, List.of(), signedAtUtc, signedAtUtc);
-        when(service.sign(contractId)).thenReturn(response);
+        when(service.get(contractId)).thenReturn(response);
+        when(workflowService.verifySignature(contractId)).thenReturn(
+                new ContractWorkflowResponse(contractId,
+                        com.mekong.sales.entity.ContractWorkflowStatus.VERIFIED, List.of(), null));
 
         String exact4096 = "{}" + " ".repeat(4094);
         assertThat(exact4096.getBytes(StandardCharsets.UTF_8)).hasSize(4096);
 
-        mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers("CAR_SALES_STAFF"))
+        mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers("SALES_MANAGER"))
                         .contentType("application/json").content(exact4096))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.signedAt").value("2026-12-01T04:30:00Z"));
 
-        verify(service, times(1)).sign(contractId);
+        verify(workflowService, times(1)).verifySignature(contractId);
     }
 
     @Test void signRejectsOver4096BytesTrailingAndMalformedJsonWithoutCallingService() throws Exception {
@@ -189,18 +206,18 @@ class ContractControllerTest {
                 "{",
                 "{\"signedAt\":null}"
         }) {
-            mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers("CAR_SALES_STAFF"))
+            mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers("SALES_MANAGER"))
                             .contentType("application/json").content(invalid))
                     .andExpect(status().isBadRequest());
         }
 
-        verify(service, never()).sign(any());
+        verify(workflowService, never()).verifySignature(any());
     }
 
-    @Test void signWrongOwnerReturns404() throws Exception {
+    @Test void signEndpointReturnsMissingContractFromWorkflowService() throws Exception {
         UUID contractId = UUID.fromString(ID);
-        when(service.sign(contractId)).thenThrow(new ContractException(404, "CONTRACT_NOT_FOUND"));
-        mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers("CAR_SALES_STAFF")))
+        when(workflowService.verifySignature(contractId)).thenThrow(new ContractException(404, "CONTRACT_NOT_FOUND"));
+        mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers("SALES_MANAGER")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("CONTRACT_NOT_FOUND"));
     }

@@ -101,7 +101,12 @@ public final class MinioContractDocumentStorage implements ContractDocumentStora
         if (stat == null || stat.size() <= 0 || stat.size() > MAX_DOCUMENT_BYTES) {
             throw new StorageUnavailableException("Contract document metadata is invalid", null);
         }
-        String contentType = normalizeType(stat.contentType());
+        String contentType;
+        try {
+            contentType = normalizeType(stat.contentType());
+        } catch (IllegalArgumentException exception) {
+            throw new StorageUnavailableException("Contract document content type metadata is invalid", exception);
+        }
         Map<String, String> metadata = stat.userMetadata();
         if (metadata == null
                 || !contractId.toString().equals(metadata.get("contract-id"))

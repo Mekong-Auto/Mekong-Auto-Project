@@ -91,6 +91,7 @@ class CustomerControllerIntegrationTest {
     void contractPatchChecksActiveDossierWhenDossierEndpointsAreDisabled() throws Exception {
         var contract = mock(SalesContract.class);
         when(contract.getContractStatus()).thenReturn(ContractStatus.DRAFT);
+        when(contract.getWorkflowStatus()).thenReturn(com.mekong.sales.entity.ContractWorkflowStatus.DRAFT);
         when(contract.getPaymentMethodExpected()).thenReturn(ContractPaymentMethod.FINANCING);
         when(contracts.lockById(id)).thenReturn(Optional.of(contract));
         var closed = List.of(BankLoanDossierStatus.REJECTED, BankLoanDossierStatus.CANCELLED);

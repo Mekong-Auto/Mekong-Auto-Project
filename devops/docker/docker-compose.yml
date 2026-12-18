@@ -343,6 +343,8 @@ services:
       - SALES_LICENSE_STORAGE_ACCESS_KEY=${SALES_LICENSE_STORAGE_ACCESS_KEY:-}
       - SALES_LICENSE_STORAGE_SECRET_KEY=${SALES_LICENSE_STORAGE_SECRET_KEY:-}
       - SALES_LICENSE_STORAGE_PUBLIC_ORIGIN=${SALES_LICENSE_STORAGE_PUBLIC_ORIGIN:-}
+      # Tài liệu hợp đồng dùng prefix riêng; chỉ bật sau khi cấp quyền MinIO sales/contracts/*.
+      - SALES_CONTRACT_DOCUMENT_STORAGE_ENABLED=${SALES_CONTRACT_DOCUMENT_STORAGE_ENABLED:-false}
     depends_on:
       postgres:
         condition: service_healthy

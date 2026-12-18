@@ -9,11 +9,11 @@ import {
   CalendarClock,
   CarFront,
   CheckCircle2,
-  CircleAlert,
   Download,
   FileCheck2,
   Mail,
   Printer,
+  Upload,
   UserRound,
   Wallet,
 } from 'lucide-react';
@@ -22,10 +22,14 @@ import {
   contractErrorMessage,
   getContract,
   getContractLead,
-  getVinReservation,
+  getContractWorkflow,
+  downloadSignedContractDocument,
   quotationDiscountBreakdown,
-  signContract,
+  submitContractForReview,
+  uploadSignedContractDocument,
   updateContractPaymentMethod,
+  type ContractWorkflowAction,
+  type ContractWorkflowStatus,
   type SalesContract,
   type SalesContractPaymentMethod,
 } from '../../features/sales/services/contracts';
@@ -61,13 +65,16 @@ function maskedIdentity(value: string | null | undefined): string {
   return value.length <= 4 ? '••••' : `${'•'.repeat(Math.min(value.length - 4, 12))}${value.slice(-4)}`;
 }
 
-function signatureState(contract: SalesContract): { label: string; tone: string } {
+function signatureState(
+  contract: SalesContract,
+  workflowStatus?: ContractWorkflowStatus,
+): { label: string; tone: string } {
   if (contract.contractStatus === 'CANCELLED') {
     return { label: 'Đã hủy', tone: 'bg-slate-100 text-slate-700' };
   }
   return contract.signedAt
     ? { label: 'Đã ký', tone: 'bg-emerald-50 text-emerald-700' }
-    : contract.contractStatus === 'DRAFT'
+    : workflowStatus === 'DRAFT'
       ? { label: 'Nháp', tone: 'bg-amber-50 text-amber-800' }
       : { label: 'Chưa ký', tone: 'bg-amber-50 text-amber-800' };
 }
@@ -83,6 +90,19 @@ function paymentState(contract: SalesContract): { label: string; tone: string } 
   return { label: 'Đã thanh toán một phần', tone: 'bg-blue-50 text-blue-700' };
 }
 
+function workflowActionLabel(action: ContractWorkflowAction): string {
+  const labels: Record<ContractWorkflowAction, string> = {
+    CONTRACT_CREATED: 'Lưu hợp đồng nháp',
+    SUBMITTED_FOR_REVIEW: 'Gửi quản lý kiểm tra',
+    APPROVED: 'Quản lý duyệt hợp đồng',
+    CHANGES_REQUESTED: 'Yêu cầu chỉnh sửa hợp đồng',
+    SIGNED_DOCUMENT_UPLOADED: 'Tải lên bản scan đã ký',
+    DOCUMENT_RESUBMISSION_REQUESTED: 'Yêu cầu nộp lại bản scan',
+    SIGNATURE_VERIFIED: 'Quản lý xác minh chữ ký',
+  };
+  return labels[action];
+}
+
 export function ContractDetailPage() {
   const { contractId } = useParams();
   const { session, user } = useAuth();
@@ -90,6 +110,7 @@ export function ContractDetailPage() {
   const accessToken = session?.accessToken;
   const canWrite = user?.roles.some((role) => ['CAR_SALES_STAFF', 'SALES_MANAGER'].includes(role.replace(/^ROLE_/, ''))) ?? false;
   const [paymentMethod, setPaymentMethod] = useState<SalesContractPaymentMethod | ''>('');
+  const [signedFile, setSignedFile] = useState<File | null>(null);
 
   const contractQuery = useQuery({
     queryKey: ['sales', 'contract', contractId],
@@ -100,6 +121,14 @@ export function ContractDetailPage() {
     },
   });
   const contract = contractQuery.data;
+  const workflowQuery = useQuery({
+    queryKey: ['sales', 'contract-workflow', contract?.id],
+    enabled: Boolean(accessToken && contract?.id),
+    queryFn: () => {
+      if (!accessToken || !contract) throw new Error('Không có thông tin hợp đồng.');
+      return getContractWorkflow(contract.id, accessToken);
+    },
+  });
   const leadQuery = useQuery({
     queryKey: ['sales', 'contract-lead', contract?.leadId],
     enabled: Boolean(accessToken && contract?.leadId),
@@ -144,15 +173,6 @@ export function ContractDetailPage() {
     },
     staleTime: 5 * 60 * 1000,
   });
-  const reservationQuery = useQuery({
-    queryKey: ['sales', 'contract-reservation', contract?.reservationId],
-    enabled: Boolean(accessToken && contract?.reservationId && !contract.signedAt),
-    queryFn: () => {
-      if (!accessToken || !contract?.reservationId) throw new Error('Hợp đồng không liên kết lượt giữ VIN.');
-      return getVinReservation(contract.reservationId, accessToken);
-    },
-  });
-
   const paymentMutation = useMutation({
     mutationFn: () => {
       if (!accessToken || !contract || !paymentMethod) throw new Error('Chọn phương thức thanh toán hợp lệ.');
@@ -164,14 +184,46 @@ export function ContractDetailPage() {
       await queryClient.invalidateQueries({ queryKey: ['sales', 'contracts'] });
     },
   });
-  const signMutation = useMutation({
+  const submitMutation = useMutation({
     mutationFn: () => {
-      if (!accessToken || !contract) throw new Error('Không có thông tin hợp đồng.');
-      return signContract(contract.id, accessToken);
+      if (!accessToken || !contract) throw new Error('Không có thông tin hợp đồng để gửi duyệt.');
+      return submitContractForReview(contract.id, accessToken);
     },
-    onSuccess: async (updated) => {
-      queryClient.setQueryData(['sales', 'contract', updated.id], updated);
+    onSuccess: async (workflow) => {
+      queryClient.setQueryData(['sales', 'contract-workflow', workflow.contractId], workflow);
       await queryClient.invalidateQueries({ queryKey: ['sales', 'contracts'] });
+    },
+  });
+  const uploadMutation = useMutation({
+    mutationFn: () => {
+      if (!accessToken || !contract || !signedFile) throw new Error('Chọn bản scan hợp đồng đã ký trước.');
+      if (signedFile.size > 10 * 1024 * 1024) throw new Error('Dung lượng file vượt quá 10 MB.');
+      if (!['application/pdf', 'image/jpeg', 'image/png'].includes(signedFile.type)) {
+        throw new Error('Chỉ nhận file PDF, JPG hoặc PNG.');
+      }
+      return uploadSignedContractDocument(contract.id, signedFile, accessToken);
+    },
+    onSuccess: async (workflow) => {
+      queryClient.setQueryData(['sales', 'contract-workflow', workflow.contractId], workflow);
+      setSignedFile(null);
+      await queryClient.invalidateQueries({ queryKey: ['sales', 'contracts'] });
+    },
+  });
+  const downloadMutation = useMutation({
+    mutationFn: () => {
+      const document = workflowQuery.data?.latestSignedDocument;
+      if (!accessToken || !contract || !document) throw new Error('Chưa có bản scan để tải.');
+      return downloadSignedContractDocument(contract.id, document.id, accessToken);
+    },
+    onSuccess: (blob) => {
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      const contentType = workflowQuery.data?.latestSignedDocument?.contentType;
+      const extension = contentType === 'application/pdf' ? '.pdf' : contentType === 'image/jpeg' ? '.jpg' : '.png';
+      anchor.download = `${contract?.contractNumber ?? 'contract'}-signed${extension}`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     },
   });
 
@@ -190,21 +242,17 @@ export function ContractDetailPage() {
     );
   }
 
-  const signature = signatureState(contract);
+  const workflowStatus = workflowQuery.data?.status;
+  const signature = signatureState(contract, workflowStatus);
   const payment = paymentState(contract);
   const total = amount(contract.totalPrice);
   const paid = amount(contract.paidAmount);
   const remaining = Math.max(0, total - paid);
   const progress = total > 0 ? Math.min(100, Math.max(0, (paid / total) * 100)) : 0;
-  const canEditPayment = canWrite && contract.contractStatus === 'DRAFT' && !contract.signedAt;
-  const reservation = reservationQuery.data;
-  const canSign = Boolean(
-    canWrite &&
-      contract.contractStatus !== 'CANCELLED' &&
-      !contract.signedAt &&
-      reservation?.status === 'LOCKED' &&
-      reservation.depositId,
-  );
+  const canEditPayment = canWrite
+    && contract.contractStatus === 'DRAFT'
+    && (workflowStatus === 'DRAFT' || workflowStatus === 'CHANGES_REQUESTED')
+    && !contract.signedAt;
   const lead = leadQuery.data;
   const customer = customerQuery.data;
   const displayedCustomerName =
@@ -214,6 +262,14 @@ export function ContractDetailPage() {
   const quotationDiscount = quotationQuery.data
     ? quotationDiscountBreakdown(quotationQuery.data)
     : null;
+  const workflowLabels: Record<ContractWorkflowStatus, string> = {
+    DRAFT: 'Nháp',
+    PENDING_REVIEW: 'Chờ quản lý kiểm tra',
+    CHANGES_REQUESTED: 'Cần chỉnh sửa',
+    APPROVED: 'Đã duyệt · chờ ký với khách',
+    PENDING_SIGNATURE_VERIFICATION: 'Chờ quản lý xác minh bản ký',
+    VERIFIED: 'Đã xác minh bản ký',
+  };
 
   const printDocument = () => window.print();
 
@@ -249,14 +305,26 @@ export function ContractDetailPage() {
         <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10px] font-bold ${payment.tone}`}>
           <Wallet size={12} /> Thanh toán: {payment.label}
         </span>
+        {workflowStatus ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1.5 text-[10px] font-bold text-indigo-800">
+            <BadgeCheck size={12} /> Quy trình: {workflowLabels[workflowStatus]}
+          </span>
+        ) : null}
         <span className="rounded-full bg-slate-100 px-3 py-1.5 text-[10px] font-bold text-slate-600">
           Tạo lúc {dateTime(contract.createdAt)}
         </span>
       </div>
 
-      {paymentMutation.isError || signMutation.isError ? (
+      {paymentMutation.isError || submitMutation.isError || uploadMutation.isError || downloadMutation.isError ? (
         <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
-          {contractErrorMessage(paymentMutation.error ?? signMutation.error)}
+          {contractErrorMessage(
+            paymentMutation.error ?? submitMutation.error ?? uploadMutation.error ?? downloadMutation.error,
+          )}
+        </div>
+      ) : null}
+      {workflowQuery.isError ? (
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
+          Không tải được trạng thái quy trình hợp đồng: {contractErrorMessage(workflowQuery.error)}
         </div>
       ) : null}
       {leadQuery.isError ? (
@@ -512,29 +580,80 @@ export function ContractDetailPage() {
                 <CheckCircle2 size={15} className={contract.pdiPassedSnapshot ? 'text-emerald-600' : 'text-slate-400'} />
                 PDI tại thời điểm ghi nhận: {contract.pdiPassedSnapshot ? 'Đã đạt' : 'Chưa ghi nhận đạt'}
               </div>
-              {canWrite && !contract.signedAt && contract.contractStatus !== 'CANCELLED' ? (
+              {workflowQuery.isPending ? (
+                <p role="status" className="text-[10px] text-muted">Đang tải luồng duyệt hợp đồng…</p>
+              ) : null}
+              {canWrite && workflowStatus && !contract.signedAt && contract.contractStatus !== 'CANCELLED' ? (
                 <>
-                  <Button
-                    className="w-full"
-                    disabled={!canSign || signMutation.isPending || reservationQuery.isPending}
-                    onClick={() => {
-                      if (window.confirm('Xác nhận ghi nhận hợp đồng đã ký? Thao tác này cập nhật hồ sơ Lead.')) {
-                        signMutation.mutate();
-                      }
-                    }}
-                  >
-                    <FileCheck2 size={15} /> {signMutation.isPending ? 'Đang ghi nhận…' : 'Ghi nhận đã ký'}
-                  </Button>
-                  {!canSign ? (
-                    <p className="flex items-start gap-1.5 text-[10px] leading-4 text-amber-800">
-                      <CircleAlert size={12} className="mt-0.5 shrink-0" />
-                      Chỉ ghi nhận ký sau khi tiền cọc được xác nhận và VIN ở trạng thái khóa.
+                  {workflowStatus === 'DRAFT' || workflowStatus === 'CHANGES_REQUESTED' ? (
+                    <Button
+                      className="w-full"
+                      disabled={submitMutation.isPending}
+                      onClick={() => submitMutation.mutate()}
+                    >
+                      <FileCheck2 size={15} />
+                      {submitMutation.isPending ? 'Đang gửi…' : 'Gửi quản lý kiểm tra'}
+                    </Button>
+                  ) : null}
+                  {workflowStatus === 'PENDING_REVIEW' ? (
+                    <p role="status" className="rounded-xl bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">
+                      Hợp đồng đã chuyển vào hàng chờ SALES_MANAGER. Chỉ in và ký với khách sau khi được duyệt.
+                    </p>
+                  ) : null}
+                  {workflowStatus === 'APPROVED' ? (
+                    <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                      <label className="block text-[10px] font-bold text-emerald-900">
+                        Bản scan đã ký với khách (PDF/JPG/PNG, tối đa 10 MB)
+                        <input
+                          type="file"
+                          accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                          onChange={(event) => setSignedFile(event.target.files?.[0] ?? null)}
+                          className="mt-2 block w-full text-[10px] font-normal text-ink file:mr-2 file:rounded-lg file:border-0 file:bg-white file:px-2.5 file:py-1.5 file:text-[10px] file:font-bold"
+                        />
+                      </label>
+                      {signedFile ? <p className="break-all text-[9px] text-muted">{signedFile.name}</p> : null}
+                      <Button
+                        className="w-full"
+                        disabled={!signedFile || uploadMutation.isPending}
+                        onClick={() => uploadMutation.mutate()}
+                      >
+                        <Upload size={14} />
+                        {uploadMutation.isPending ? 'Đang tải lên…' : 'Tải lên & gửi xác minh'}
+                      </Button>
+                    </div>
+                  ) : null}
+                  {workflowStatus === 'PENDING_SIGNATURE_VERIFICATION' ? (
+                    <div className="space-y-2 rounded-xl bg-blue-50 p-3">
+                      <p role="status" className="text-[10px] leading-5 text-blue-900">
+                        Đã gửi bản scan vào hàng chờ xác minh của SALES_MANAGER. Hệ thống chỉ ghi nhận đã ký sau khi quản lý xác minh.
+                      </p>
+                      {workflowQuery.data?.latestSignedDocument ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="w-full"
+                          disabled={downloadMutation.isPending}
+                          onClick={() => downloadMutation.mutate()}
+                        >
+                          <Download size={13} /> {downloadMutation.isPending ? 'Đang tải…' : 'Tải bản scan đã nộp'}
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {workflowStatus === 'VERIFIED' ? (
+                    <p className="rounded-xl bg-emerald-50 p-3 text-[10px] leading-5 text-emerald-900">
+                      Người có thẩm quyền đã xác minh bản ký. Thời điểm ghi nhận: {dateTime(contract.signedAt)}.
+                    </p>
+                  ) : null}
+                  {workflowStatus === 'CHANGES_REQUESTED' ? (
+                    <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">
+                      Quản lý yêu cầu chỉnh sửa. Kiểm tra ghi chú lịch sử, cập nhật hồ sơ cần thiết rồi gửi lại để duyệt.
                     </p>
                   ) : null}
                 </>
               ) : null}
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">
-                Chưa có API gửi email/e-sign; thông tin pháp nhân bên bán, điều khoản được duyệt và mẫu hợp đồng pháp lý cũng chưa được cấu hình.
+                Quy trình duyệt và lưu bản ký đã được hỗ trợ. Hệ thống chưa có API gửi email/e-sign hoặc mẫu pháp lý/pháp nhân bên bán đã cấu hình; chức năng in vẫn là bản tóm tắt.
               </div>
             </div>
           </Card>
@@ -544,25 +663,21 @@ export function ContractDetailPage() {
               <h2 className="text-[13px] font-extrabold text-ink">Lịch sử ghi nhận</h2>
             </div>
             <ol className="space-y-3 p-4">
-              <li className="flex gap-2.5">
-                <span className="mt-1 size-2 shrink-0 rounded-full bg-brand-600" />
-                <div>
-                  <p className="text-[11px] font-bold text-ink">Tạo hợp đồng {contract.contractNumber}</p>
-                  <p className="mt-0.5 text-[10px] text-muted">{dateTime(contract.createdAt)}</p>
-                </div>
-              </li>
-              {contract.signedAt ? (
-                <li className="flex gap-2.5">
-                  <span className="mt-1 size-2 shrink-0 rounded-full bg-emerald-500" />
-                  <div>
-                    <p className="text-[11px] font-bold text-ink">Ghi nhận ký hợp đồng</p>
-                    <p className="mt-0.5 text-[10px] text-muted">{dateTime(contract.signedAt)}</p>
+              {(workflowQuery.data?.events ?? []).map((event) => (
+                <li key={event.id} className="flex gap-2.5">
+                  <span className={`mt-1 size-2 shrink-0 rounded-full ${
+                    event.action === 'SIGNATURE_VERIFIED' ? 'bg-emerald-500' : 'bg-brand-600'
+                  }`} />
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-ink">{workflowActionLabel(event.action)}</p>
+                    <p className="mt-0.5 text-[10px] text-muted">{dateTime(event.createdAt)} · Người xử lý {event.actorId}</p>
+                    {event.note ? <p className="mt-1 break-words text-[10px] text-amber-800">{event.note}</p> : null}
                   </div>
                 </li>
+              ))}
+              {workflowQuery.data?.events.length === 0 ? (
+                <li className="text-[10px] text-muted">Chưa có sự kiện quy trình.</li>
               ) : null}
-              <li className="border-t border-line pt-2 text-[10px] leading-4 text-muted">
-                API chưa cung cấp audit log chi tiết hoặc người thực hiện từng thay đổi.
-              </li>
             </ol>
           </Card>
         </aside>
