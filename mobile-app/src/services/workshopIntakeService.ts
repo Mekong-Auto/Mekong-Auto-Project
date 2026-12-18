@@ -95,6 +95,8 @@ const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
   JOB_CARD_FORBIDDEN: 'Bạn không có quyền truy cập phiếu sửa chữa này.',
   QUOTATION_INVALID_STATE: 'Chỉ báo giá ở trạng thái Bản nháp (DRAFT) mới được gửi cho khách hàng.',
   INSPECTION_RESULTS_REQUIRED: 'Cần hoàn tất kết quả kiểm tra trước khi gửi báo giá cho khách hàng.',
+  ITEM_DESCRIPTION_REQUIRED: 'Cần mô tả hạng mục yêu cầu trước khi lập phiếu tiếp nhận.',
+  PRELIMINARY_DIAGNOSIS_REQUIRED: 'Cần ghi chẩn đoán sơ bộ trước khi chốt và lập Lệnh sửa chữa.',
 };
 
 type RecallResponse = {
@@ -289,6 +291,7 @@ export type WorkshopReceptionSummary = {
 export type WorkshopReceptionPhoto = {
   id: string;
   url: string;
+  photoUrl?: string;
   contentType?: string | null;
   createdAt?: string | null;
 };
@@ -323,6 +326,9 @@ export type WorkshopReceptionDetail = {
   additionalDamageNote?: string | null;
   customerAcknowledged?: boolean;
   receivedAt?: string | null;
+  preliminarySymptoms?: string | null;
+  preliminaryFindings?: string | null;
+  preliminaryChecks?: string[] | null;
   items?: WorkshopReceptionItem[] | null;
   photos?: WorkshopReceptionPhoto[] | null;
 };
@@ -592,15 +598,18 @@ function buildPhotoFormData(photo: IntakePhoto): FormData {
   return files;
 }
 
+function normalizeReceptionPhoto(photo: WorkshopReceptionPhoto): WorkshopReceptionPhoto {
+  const rawUrl = photo.photoUrl ?? photo.url ?? '';
+  const resolved = rawUrl ? (workshopPhotoUrls([rawUrl])[0] ?? rawUrl) : '';
+  return { ...photo, url: resolved };
+}
+
 function normalizeReceptionDetail(reception: WorkshopReceptionDetail): WorkshopReceptionDetail {
   if (!reception || typeof reception.id !== 'string' || !isWorkshopId(reception.id)) {
     throw new Error('Workshop không trả về phiếu tiếp nhận hợp lệ.');
   }
   const photos = Array.isArray(reception.photos)
-    ? reception.photos.map((photo) => ({
-      ...photo,
-      url: workshopPhotoUrls([photo.url])[0] ?? photo.url,
-    }))
+    ? reception.photos.map(normalizeReceptionPhoto)
     : reception.photos;
   return { ...reception, photos };
 }
@@ -796,7 +805,7 @@ export const workshopIntakeService = {
         ...(draft.model?.trim() ? { model: draft.model.trim() } : {}),
         ...(draft.productionYear ? { productionYear: draft.productionYear } : {}),
         ...(draft.currentMileage != null ? { currentMileage: draft.currentMileage } : {}),
-        items: [{ itemType: 'DIAGNOSTIC', name: itemName }],
+        items: [{ itemType: 'DIAGNOSTIC', name: itemName, description: itemName }],
         ...(draft.note?.trim() ? { note: draft.note.trim() } : {}),
       },
     }));
@@ -833,7 +842,29 @@ export const workshopIntakeService = {
       data: {
         itemType,
         name: cleanName,
-        ...(description?.trim() ? { description: description.trim() } : {}),
+        description: description?.trim() || cleanName,
+      },
+    }));
+  },
+
+  async updateReceptionPreliminaryDiagnosis(
+    receptionId: string,
+    payload: { symptoms?: string; findings?: string; checks?: string[] },
+  ): Promise<WorkshopReceptionDetail> {
+    if (!isWorkshopId(receptionId)) throw new Error('Mã phiếu tiếp nhận Workshop không hợp lệ.');
+    const symptoms = payload.symptoms?.trim();
+    const findings = payload.findings?.trim();
+    const checks = (payload.checks ?? []).map((item) => item.trim()).filter(Boolean).slice(0, 20);
+    if (!symptoms && !findings && checks.length === 0) {
+      throw new Error('Vui lòng nhập triệu chứng hoặc đánh giá chẩn đoán sơ bộ.');
+    }
+    return normalizeReceptionDetail(await request<WorkshopReceptionDetail>({
+      method: 'PATCH',
+      url: `/services/receptions/${receptionId}/preliminary-diagnosis`,
+      data: {
+        ...(symptoms ? { symptoms } : {}),
+        ...(findings ? { findings } : {}),
+        ...(checks.length ? { checks } : {}),
       },
     }));
   },
@@ -848,9 +879,7 @@ export const workshopIntakeService = {
       headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 45000,
     });
-    return Array.isArray(uploaded)
-      ? uploaded.map((item) => ({ ...item, url: workshopPhotoUrls([item.url])[0] ?? item.url }))
-      : [];
+    return Array.isArray(uploaded) ? uploaded.map(normalizeReceptionPhoto) : [];
   },
 
   async finalizeReception(receptionId: string, draft: FinalizeReceptionDraft): Promise<WorkshopReceptionDetail> {

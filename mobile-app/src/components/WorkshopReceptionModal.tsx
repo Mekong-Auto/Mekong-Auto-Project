@@ -18,6 +18,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
 
 import {
+  WorkshopHttpError,
   workshopIntakeService,
   type WorkshopJobCard,
   type WorkshopReceptionDetail,
@@ -57,6 +58,7 @@ export function WorkshopReceptionModal({
   const [checklist, setChecklist] = useState<string[]>(['Cản trước']);
   const [interiorNote, setInteriorNote] = useState('');
   const [damageNote, setDamageNote] = useState('');
+  const [preliminarySymptoms, setPreliminarySymptoms] = useState('');
   const [safetyWarning, setSafetyWarning] = useState(false);
   const [safetyNote, setSafetyNote] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
@@ -82,6 +84,16 @@ export function WorkshopReceptionModal({
         if (loaded.exteriorChecklist?.length) setChecklist(loaded.exteriorChecklist);
         if (loaded.interiorNote) setInteriorNote(loaded.interiorNote);
         if (loaded.additionalDamageNote) setDamageNote(loaded.additionalDamageNote);
+        if (loaded.preliminarySymptoms) {
+          setPreliminarySymptoms(loaded.preliminarySymptoms);
+        } else {
+          const itemSummary = (loaded.items ?? [])
+            .filter((item) => item.approvalStatus !== 'CANCELLED')
+            .map((item) => item.description?.trim() || item.name?.trim())
+            .filter(Boolean)
+            .join('; ');
+          if (itemSummary) setPreliminarySymptoms(itemSummary);
+        }
         if (loaded.safetyWarningFlag) setSafetyWarning(true);
         if (loaded.safetyNote) setSafetyNote(loaded.safetyNote);
         if (loaded.customerAcknowledged) setAcknowledged(true);
@@ -146,8 +158,25 @@ export function WorkshopReceptionModal({
       setError('Vui lòng nhập số ODO tiếp nhận là số nguyên không âm.');
       return;
     }
-    await runAction('receive', () =>
-      workshopIntakeService.finalizeReception(detail.id, {
+    await runAction('receive', async () => {
+      const symptomText = preliminarySymptoms.trim()
+        || (detail.items ?? [])
+          .filter((item) => item.approvalStatus !== 'CANCELLED')
+          .map((item) => item.description?.trim() || item.name?.trim())
+          .filter(Boolean)
+          .join('; ')
+        || 'Kiểm tra tổng quát theo yêu cầu khách hàng';
+      try {
+        await workshopIntakeService.updateReceptionPreliminaryDiagnosis(detail.id, {
+          symptoms: symptomText,
+          ...(damageNote.trim() ? { findings: damageNote.trim() } : {}),
+        });
+      } catch (reason) {
+        if (!(reason instanceof WorkshopHttpError && reason.status === 404)) {
+          throw reason;
+        }
+      }
+      return workshopIntakeService.finalizeReception(detail.id, {
         handedOverBy,
         odometerAtReception: odometer,
         fuelLevel: fuelValue,
@@ -157,8 +186,8 @@ export function WorkshopReceptionModal({
         safetyWarningFlag: safetyWarning,
         safetyNote,
         customerAcknowledged: acknowledged,
-      }),
-    );
+      });
+    });
   };
 
   const handleCreateJobCard = async () => {
@@ -400,6 +429,17 @@ export function WorkshopReceptionModal({
                         );
                       })}
                     </View>
+
+                    <Text style={styles.label}>Triệu chứng / Chẩn đoán sơ bộ *</Text>
+                    <TextInput
+                      style={styles.input}
+                      accessibilityLabel="Triệu chứng hoặc chẩn đoán sơ bộ"
+                      placeholder="VD: Kiểm tra phanh trước, thay dầu định kỳ..."
+                      placeholderTextColor={COLORS.placeholder}
+                      value={preliminarySymptoms}
+                      onChangeText={setPreliminarySymptoms}
+                      editable={busyAction === null}
+                    />
 
                     <Text style={styles.label}>Ghi chú nội thất / vết trầy thêm</Text>
                     <TextInput

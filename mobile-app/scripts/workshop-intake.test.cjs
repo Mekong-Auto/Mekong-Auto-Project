@@ -873,6 +873,8 @@ test('runs full Workshop Reception lifecycle: check-in, walk-in, checking/waitin
     if (url === '/services/receptions/walk-ins') {
       assert.equal(data.vin, vin);
       assert.equal(data.items[0].itemType, 'DIAGNOSTIC');
+      assert.equal(data.items[0].name, 'Kiểm tra phanh');
+      assert.equal(data.items[0].description, 'Kiểm tra phanh');
       return { ...baseReception, receptionType: 'WALK_IN', status: 'CHECKING' };
     }
     if (url === `/services/receptions/${receptionId}/start-checking`) return { ...baseReception, status: 'CHECKING' };
@@ -880,11 +882,17 @@ test('runs full Workshop Reception lifecycle: check-in, walk-in, checking/waitin
     if (url === `/services/receptions/${receptionId}/items`) {
       assert.equal(data.itemType, 'DIAGNOSTIC');
       assert.equal(data.name, 'Kiểm tra gầm');
-      return { ...baseReception, status: 'CHECKING', items: [{ id: cardId, itemType: 'DIAGNOSTIC', name: data.name }] };
+      assert.equal(data.description, 'Kiểm tra gầm');
+      return { ...baseReception, status: 'CHECKING', items: [{ id: cardId, itemType: 'DIAGNOSTIC', name: data.name, description: data.description }] };
+    }
+    if (method === 'PATCH' && url === `/services/receptions/${receptionId}/preliminary-diagnosis`) {
+      assert.equal(data.symptoms, 'Phanh kêu khi rà phanh');
+      assert.equal(data.findings, 'Đĩa phanh trước mòn nhẹ');
+      return { ...baseReception, status: 'CHECKING', preliminarySymptoms: data.symptoms, preliminaryFindings: data.findings };
     }
     if (url === `/services/receptions/${receptionId}/intake-images`) {
       assert.equal(data.get('files').type, 'image/webp');
-      return [{ id: cardId, url: 'http://localhost:9000/workshop/rec.webp', contentType: 'image/webp' }];
+      return [{ id: cardId, photoUrl: 'http://localhost:9000/workshop/rec.webp', contentType: 'image/webp' }];
     }
     if (url === `/services/receptions/${receptionId}/received`) {
       assert.equal(data.handedOverBy, 'Nguyễn Văn An');
@@ -912,6 +920,11 @@ test('runs full Workshop Reception lifecycle: check-in, walk-in, checking/waitin
   assert.equal((await service.startReceptionChecking(receptionId)).status, 'CHECKING');
   assert.equal((await service.returnReceptionToWaiting(receptionId)).status, 'WAITING');
   assert.equal((await service.addReceptionItem(receptionId, 'Kiểm tra gầm')).items.length, 1);
+  const diagnosed = await service.updateReceptionPreliminaryDiagnosis(receptionId, {
+    symptoms: 'Phanh kêu khi rà phanh',
+    findings: 'Đĩa phanh trước mòn nhẹ',
+  });
+  assert.equal(diagnosed.preliminarySymptoms, 'Phanh kêu khi rà phanh');
 
   const webp = new File(['img'], 'rec.webp', { type: 'image/webp' });
   const photos = await service.uploadReceptionPhoto(receptionId, { uri: 'blob:rec.webp', fileName: 'rec.webp', mimeType: 'image/webp', file: webp });
@@ -929,7 +942,7 @@ test('runs full Workshop Reception lifecycle: check-in, walk-in, checking/waitin
   assert.equal(finalized.status, 'RECEIVED');
 
   assert.equal((await service.cancelReception(receptionId, 'Khách đổi lịch')).status, 'CANCELLED');
-  assert.equal(calls.length, 9);
+  assert.equal(calls.length, 10);
 });
 
 test('KTV updates technician notes with notes-only payload and Advisor sends DRAFT Workshop quotation with inspection fee', async () => {
