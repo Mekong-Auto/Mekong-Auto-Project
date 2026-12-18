@@ -92,7 +92,9 @@ public interface JobCardRepository extends JpaRepository<JobCard, UUID> {
                 or card.helperTechnicianId = :technicianId
                 or exists (
                   select task.id from JobTask task
-                  where task.jobCardId = card.id and task.technicianId = :technicianId
+                  where task.jobCardId = card.id
+                    and task.technicianId = :technicianId
+                    and task.status in ('DISPATCHED', 'IN_PROGRESS', 'PAUSED')
                 )
               )
             """)

@@ -35,6 +35,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.exception.InvalidRequestException;
+import com.mekong.workshop.util.QuotationLineEligibility;
 
 @Service
 public class ServiceQuotationService {
@@ -86,10 +87,7 @@ public class ServiceQuotationService {
         com.mekong.workshop.entity.JobCard jobCard = lockJobCardForQuotation(jobCardId);
         List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCardId);
         BigDecimal laborCost = tasks.stream()
-                .filter(task -> "CUSTOMER".equals(task.getBillingParty()))
-                .filter(task -> !"CANCELLED".equals(task.getStatus())
-                        && Set.of("APPROVED", "NOT_REQUIRED").contains(task.getApprovalStatus())
-                        && !"DIAGNOSIS".equals(task.getTaskType()))
+                .filter(QuotationLineEligibility::isEligibleTask)
                 .map(task -> task.getStandardLaborHours().multiply(task.getHourlyRate()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
@@ -275,9 +273,10 @@ public class ServiceQuotationService {
             }
         }
         recalculateQuotationTotals(quotation, tasks);
+        List<QuotationPart> reservableParts = QuotationLineEligibility.eligibleParts(quotationParts, tasks);
         boolean reserved = false;
-        if (!quotationParts.isEmpty()) {
-            List<PartsReservationItemDTO> items = quotationParts.stream()
+        if (!reservableParts.isEmpty()) {
+            List<PartsReservationItemDTO> items = reservableParts.stream()
                     .map(this::toReservationItem)
                     .toList();
             partsClient.reserveParts(quotation.getJobCardId(), new PartsReservationRequest(
@@ -359,7 +358,7 @@ public class ServiceQuotationService {
         BigDecimal taxRate = request.getTaxRate() == null ? BigDecimal.ZERO : request.getTaxRate();
         validateTaxRate(taxRate);
         List<QuotationPart> catalogPricedParts = request.getParts().stream()
-                .map(this::priceFromCatalog)
+                .map(part -> priceFromCatalog(jobCardId, part))
                 .toList();
         BigDecimal partsCost = catalogPricedParts.stream()
                 .map(this::partTotal)
@@ -376,12 +375,19 @@ public class ServiceQuotationService {
         }
     }
 
-    private QuotationPart priceFromCatalog(QuotationPart requestedPart) {
+    private QuotationPart priceFromCatalog(UUID jobCardId, QuotationPart requestedPart) {
         if (requestedPart == null || requestedPart.getPartNumber() == null
                 || requestedPart.getPartNumber().isBlank()
                 || requestedPart.getQuantity() == null || requestedPart.getQuantity() <= 0) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "QUOTATION_PARTS_INVALID",
                     "Mỗi phụ tùng cần mã hàng và số lượng lớn hơn 0.");
+        }
+        if (requestedPart.getTaskId() != null) {
+            jobTaskRepository.findById(requestedPart.getTaskId())
+                    .filter(task -> jobCardId.equals(task.getJobCardId()))
+                    .orElseThrow(() -> new BusinessException(HttpStatus.BAD_REQUEST,
+                            "QUOTATION_PARTS_INVALID",
+                            "Phụ tùng phải được liên kết với task thuộc phiếu sửa chữa hiện tại."));
         }
         String requestedPartNumber = requestedPart.getPartNumber().trim();
         PartsCatalogItemDTO catalogItem = partsClient.getPartCatalogItem(requestedPartNumber);
@@ -405,6 +411,7 @@ public class ServiceQuotationService {
         pricedPart.setPartName(catalogItem.partName());
         pricedPart.setQuantity(requestedPart.getQuantity());
         pricedPart.setUnitPrice(catalogItem.retailPrice().setScale(2, RoundingMode.HALF_UP));
+        pricedPart.setTaskId(requestedPart.getTaskId());
         return pricedPart;
     }
 
@@ -638,24 +645,32 @@ public class ServiceQuotationService {
     }
 
     private void recalculateQuotationTotals(ServiceQuotation quotation, List<JobTask> tasks) {
-        BigDecimal parts = quotation.getTotalPartsCost() == null ? BigDecimal.ZERO : quotation.getTotalPartsCost();
+        BigDecimal previousParts = quotation.getTotalPartsCost() == null
+                ? BigDecimal.ZERO : quotation.getTotalPartsCost();
+        BigDecimal parts = previousParts;
+        List<QuotationPart> quotationParts = readParts(quotation);
+        if (!quotationParts.isEmpty()) {
+            parts = QuotationLineEligibility.eligibleParts(quotationParts, tasks).stream()
+                    .map(this::partTotal)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)
+                    .setScale(2, RoundingMode.HALF_UP);
+        }
         BigDecimal inspectionFee = quotation.getTotalInspectionFee() == null
                 ? BigDecimal.ZERO : quotation.getTotalInspectionFee();
         BigDecimal oldSubtotal = (quotation.getTotalLaborCost() == null
-                ? BigDecimal.ZERO : quotation.getTotalLaborCost()).add(parts).add(inspectionFee);
+                ? BigDecimal.ZERO : quotation.getTotalLaborCost()).add(previousParts).add(inspectionFee);
         BigDecimal taxRate = oldSubtotal.signum() == 0 ? new BigDecimal("0.10")
-                : quotation.getTaxAmount().divide(oldSubtotal, 6, RoundingMode.HALF_UP);
+                : (quotation.getTaxAmount() == null ? BigDecimal.ZERO : quotation.getTaxAmount())
+                        .divide(oldSubtotal, 6, RoundingMode.HALF_UP);
         BigDecimal labor = tasks.stream()
-                .filter(task -> "CUSTOMER".equals(task.getBillingParty()))
-                .filter(task -> !"CANCELLED".equals(task.getStatus()))
-                .filter(task -> Set.of("APPROVED", "NOT_REQUIRED").contains(task.getApprovalStatus()))
-                .filter(task -> !"DIAGNOSIS".equals(task.getTaskType()))
+                .filter(QuotationLineEligibility::isEligibleTask)
                 .map(task -> task.getStandardLaborHours().multiply(task.getHourlyRate()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
         BigDecimal tax = labor.add(parts).add(inspectionFee).multiply(taxRate)
                 .setScale(2, RoundingMode.HALF_UP);
         quotation.setTotalLaborCost(labor);
+        quotation.setTotalPartsCost(parts.setScale(2, RoundingMode.HALF_UP));
         quotation.setTaxAmount(tax);
         quotation.setGrandTotal(labor.add(parts).add(inspectionFee).add(tax)
                 .setScale(2, RoundingMode.HALF_UP));

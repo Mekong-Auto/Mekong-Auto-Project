@@ -1,12 +1,14 @@
 package com.mekong.workshop.controller;
 
 import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.service.JobCardService;
 import com.mekong.workshop.service.JobTaskService;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
@@ -50,6 +52,23 @@ class JobTaskControllerTest {
 
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
         verifyNoInteractions(jobTaskService);
+    }
+
+    @Test
+    void statusEndpointPassesAuthenticationToTheAuthorizationAwareServiceMethod() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        Authentication authentication = new UsernamePasswordAuthenticationToken(
+                "tech.staff01", "password",
+                List.of(new SimpleGrantedAuthority("ROLE_TECHNICIAN")));
+        JobTask updated = new JobTask();
+        when(jobTaskService.updateStatus(jobCardId, taskId, "IN_PROGRESS", authentication))
+                .thenReturn(updated);
+
+        assertEquals(updated, controller.updateStatus(jobCardId, taskId, "IN_PROGRESS", authentication));
+
+        verify(jobTaskService).updateStatus(jobCardId, taskId, "IN_PROGRESS", authentication);
+        verify(jobTaskService, never()).updateStatus(jobCardId, taskId, "IN_PROGRESS");
     }
 
     private UsernamePasswordAuthenticationToken customerAuthentication(UUID customerId) {

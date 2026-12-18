@@ -13,6 +13,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -57,4 +58,16 @@ public class WarrantyClaim {
 
     @Column(name = "status_reason", length = 1000)
     private String statusReason;
+
+    @Column(name = "oem_ref", length = 120)
+    private String oemRef;
+
+    @Column(name = "approved_amount", precision = 15, scale = 2)
+    private java.math.BigDecimal approvedAmount;
+
+    @Column(name = "paid_at")
+    private OffsetDateTime paidAt;
+
+    @Column(name = "oem_submitted_at")
+    private OffsetDateTime oemSubmittedAt;
 }

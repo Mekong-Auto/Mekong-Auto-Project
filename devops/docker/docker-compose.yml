@@ -1,12 +1,9 @@
 # =============================================================================
 # MEKONG AUTO 3S - DOCKER COMPOSE (STAGING / LOCAL DEVELOPMENT)
-# Khởi chạy nhanh toàn bộ hạ tầng & các dịch vụ Backend/AI đã hoàn thiện:
+# Khởi chạy nhanh toàn bộ hạ tầng & 8 dịch vụ Backend/AI (7 Java + 1 FastAPI):
 #   docker compose -f devops/docker/docker-compose.yml up --build -d
-# Khởi chạy kèm 2 cổng Web Frontend (Customer 5173 + Staff 5174):
+# Khởi chạy kèm 3 cổng Web Frontend (Customer 5173 + Staff 5174 + Admin 5175):
 #   docker compose -f devops/docker/docker-compose.yml --profile frontend up --build -d
-# Lưu ý: 2 dịch vụ khung rỗng (vehicle-service, finance-service) đang gắn
-# profiles: ["pending"] để lệnh mặc định không bị lỗi thiếu Dockerfile.
-# Khi Dev hoàn thiện dịch vụ nào chỉ cần gỡ dòng profiles của dịch vụ đó.
 # =============================================================================
 
 x-java-common: &java-common
@@ -341,6 +338,10 @@ services:
       - SALES_JWT_AUDIENCE=${SALES_JWT_AUDIENCE:-mekong-sales}
       - SALES_JWT_ROLES_CLAIM=${SALES_JWT_ROLES_CLAIM:-roles}
       - AI_SERVICE_URL=${AI_SERVICE_URL:-http://ai-service:8000}
+      # Dùng HTTP adapter gọi vehicle-service thay vì đọc JDBC trực tiếp (tắt dev-jdbc của profile dev để tránh xung đột guard)
+      - SALES_VEHICLE_DEV_JDBC_ENABLED=${SALES_VEHICLE_DEV_JDBC_ENABLED:-false}
+      - SALES_VEHICLE_HTTP_ENABLED=${SALES_VEHICLE_HTTP_ENABLED:-true}
+      - VEHICLE_SERVICE_BASE_URL=${VEHICLE_SERVICE_BASE_URL:-http://vehicle-service:8083}
       # Lưu trữ ảnh GPLX riêng tư (P21) — mặc định tắt cho tới khi cấu hình đủ credential riêng & HTTPS origin trong devops/docker/.env
       - SALES_LICENSE_IMAGE_STORAGE_ENABLED=${SALES_LICENSE_IMAGE_STORAGE_ENABLED:-false}
       - SALES_LICENSE_STORAGE_ENDPOINT=${SALES_LICENSE_STORAGE_ENDPOINT:-http://minio:9000}
@@ -363,6 +364,8 @@ services:
         condition: service_healthy
       ai-service:
         condition: service_healthy
+      vehicle-service:
+        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "timeout 3 sh -c 'status=$$(printf \"GET /health HTTP/1.1\\r\\nHost: 127.0.0.1:8082\\r\\nConnection: close\\r\\n\\r\\n\" | nc -w 3 127.0.0.1 8082 | head -n 1 | tr -d \"\\r\"); case \"$$status\" in \"HTTP/1.1 200\"|\"HTTP/1.1 200 \"*|\"HTTP/1.0 200\"|\"HTTP/1.0 200 \"*) exit 0 ;; *) exit 1 ;; esac'"]
       interval: 15s
@@ -522,49 +525,81 @@ services:
       retries: 5
 
   # ===========================================================================
-  # 5. CÁC DỊCH VỤ BACKEND ĐANG CHỜ CODE (Gắn profile "pending")
+  # 5. DỊCH VỤ KHO XE & TÀI CHÍNH (SV03 vehicle-service + SV06 finance-service)
   # ===========================================================================
   vehicle-service:
     <<: *java-common
-    profiles: ["pending"]
     build:
       context: ../../backend
       dockerfile: vehicle-service/Dockerfile
     container_name: mekong-vehicle-service
+    mem_limit: 384m
     ports:
       - "8083:8083"
     environment:
-      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=70.0
       - TZ=Asia/Ho_Chi_Minh
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_vehicle
-      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
-      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+      - VEHICLE_DB_URL=jdbc:postgresql://postgres:5432/mekong_vehicle
+      - VEHICLE_DB_USERNAME=${POSTGRES_USER:-postgres}
+      - VEHICLE_DB_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+      - VEHICLE_SECURITY_DEV_AUTH_ENABLED=false
+      - VEHICLE_JWT_ISSUER=${VEHICLE_JWT_ISSUER:-http://identity-service:8081}
+      - VEHICLE_JWT_JWK_SET_URI=${VEHICLE_JWT_JWK_SET_URI:-http://identity-service:8081/.well-known/jwks.json}
+      - VEHICLE_JWT_AUDIENCE=${VEHICLE_JWT_AUDIENCE:-mekong-3s}
+      - VEHICLE_JWT_ROLES_CLAIM=${VEHICLE_JWT_ROLES_CLAIM:-roles}
+      - VEHICLE_CORS_ALLOWED_ORIGINS=${VEHICLE_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://localhost:5175}
     depends_on:
       postgres:
         condition: service_healthy
       database-init:
         condition: service_completed_successfully
+      identity-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 3 sh -c 'status=$$(printf \"GET /health HTTP/1.1\\r\\nHost: 127.0.0.1:8083\\r\\nConnection: close\\r\\n\\r\\n\" | nc -w 3 127.0.0.1 8083 | head -n 1 | tr -d \"\\r\"); case \"$$status\" in \"HTTP/1.1 200\"|\"HTTP/1.1 200 \"*|\"HTTP/1.0 200\"|\"HTTP/1.0 200 \"*) exit 0 ;; *) exit 1 ;; esac'"]
+      interval: 15s
+      timeout: 5s
+      start_period: 35s
+      retries: 5
 
   finance-service:
     <<: *java-common
-    profiles: ["pending"]
     build:
       context: ../../backend
       dockerfile: finance-service/Dockerfile
     container_name: mekong-finance-service
+    mem_limit: 384m
     ports:
       - "8086:8086"
     environment:
-      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=70.0
       - TZ=Asia/Ho_Chi_Minh
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mekong_finance
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-postgres}
       - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
+      - FINANCE_JWT_ISSUER=${FINANCE_JWT_ISSUER:-http://identity-service:8081}
+      - FINANCE_JWT_JWK_SET_URI=${FINANCE_JWT_JWK_SET_URI:-http://identity-service:8081/.well-known/jwks.json}
+      - FINANCE_JWT_AUDIENCE=${FINANCE_JWT_AUDIENCE:-mekong-3s}
+      - FINANCE_JWT_ROLES_CLAIM=${FINANCE_JWT_ROLES_CLAIM:-roles}
+      - FINANCE_SALES_ENABLED=${FINANCE_SALES_ENABLED:-true}
+      - SALES_SERVICE_URL=${SALES_SERVICE_URL:-http://sales-service:8082}
+      - FINANCE_WORKSHOP_BASE_URL=${FINANCE_WORKSHOP_BASE_URL:-http://workshop-service:8084}
+      - FINANCE_PARTS_BASE_URL=${FINANCE_PARTS_BASE_URL:-http://parts-service:8085}
     depends_on:
       postgres:
         condition: service_healthy
       database-init:
         condition: service_completed_successfully
+      identity-service:
+        condition: service_healthy
+      sales-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 3 sh -c 'status=$$(printf \"GET /health HTTP/1.1\\r\\nHost: 127.0.0.1:8086\\r\\nConnection: close\\r\\n\\r\\n\" | nc -w 3 127.0.0.1 8086 | head -n 1 | tr -d \"\\r\"); case \"$$status\" in \"HTTP/1.1 200\"|\"HTTP/1.1 200 \"*|\"HTTP/1.0 200\"|\"HTTP/1.0 200 \"*) exit 0 ;; *) exit 1 ;; esac'"]
+      interval: 15s
+      timeout: 5s
+      start_period: 35s
+      retries: 5
 
   # ===========================================================================
   # 6. FRONTEND PORTALS (React 19.3 + Vite + Nginx)
@@ -614,6 +649,8 @@ services:
     depends_on:
       api-gateway:
         condition: service_healthy
+      workshop-service:
+        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
       interval: 15s

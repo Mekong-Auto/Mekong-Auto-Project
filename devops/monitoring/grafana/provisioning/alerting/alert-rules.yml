@@ -7,15 +7,15 @@ groups:
     interval: 30s
     rules:
       - uid: mekong-core-container-down
-        title: Container cốt lõi dừng hoạt động (< 14 container)
+        title: Container cốt lõi dừng hoạt động (< 17 container)
         condition: C
         for: 30s
         noDataState: Alerting
         execErrState: Alerting
         annotations:
           summary: "Một hoặc nhiều container cốt lõi của Mekong Auto 3S đã ngừng chạy."
-          description: "Số container ứng dụng đang hoạt động giảm xuống còn {{ printf \"%.0f\" $values.B.Value }}/14."
-          resolved_summary: "Toàn bộ 14/14 container ứng dụng cốt lõi đã khởi động và hoạt động ổn định trở lại."
+          description: "Số container ứng dụng đang hoạt động giảm xuống còn {{ printf \"%.0f\" $values.B.Value }}/17."
+          resolved_summary: "Toàn bộ 17/17 container ứng dụng cốt lõi đã khởi động và hoạt động ổn định trở lại."
           action: "Đăng nhập Azure VM và chạy `docker ps -a` để xem container nào vừa dừng."
         labels:
           severity: critical
@@ -27,7 +27,7 @@ groups:
               to: 0
             datasourceUid: prometheus
             model:
-              expr: 'count(count by (name) ((time() - container_last_seen{name=~"mekong-(postgres-17|redis|minio|mockoon-oem|ai-service|identity-service|sales-service|parts-service|workshop-service|api-gateway|customer-portal|staff-portal|mobile-web|caddy)"}) < 30))'
+              expr: 'count(count by (name) ((time() - container_last_seen{name=~"mekong-(postgres-17|redis|minio|mockoon-oem|ai-service|identity-service|sales-service|vehicle-service|parts-service|workshop-service|finance-service|api-gateway|customer-portal|staff-portal|admin-portal|mobile-web|caddy)"}) < 30))'
               instant: true
               intervalMs: 10000
               maxDataPoints: 43200
@@ -51,7 +51,7 @@ groups:
               conditions:
                 - evaluator:
                     params:
-                      - 14
+                      - 17
                     type: lt
                   operator:
                     type: and
@@ -411,7 +411,7 @@ groups:
               conditions:
                 - evaluator:
                     params:
-                      - 14
+                      - 17
                     type: lt
                   operator:
                     type: and

@@ -10,7 +10,9 @@ on:
       - 'backend/common-library/**'
       - 'backend/identity-service/**'
       - 'backend/sales-service/**'
+      - 'backend/vehicle-service/**'
       - 'backend/workshop-service/**'
+      - 'backend/finance-service/**'
       - 'devops/scripts/detect-changed-services.py'
       - 'devops/scripts/mvn-ci.sh'
       - '.github/workflows/db-migration-ci.yml'
@@ -22,14 +24,16 @@ on:
       - 'backend/common-library/**'
       - 'backend/identity-service/**'
       - 'backend/sales-service/**'
+      - 'backend/vehicle-service/**'
       - 'backend/workshop-service/**'
+      - 'backend/finance-service/**'
       - 'devops/scripts/detect-changed-services.py'
       - 'devops/scripts/mvn-ci.sh'
       - '.github/workflows/db-migration-ci.yml'
   workflow_dispatch:
     inputs:
       validate_all_services:
-        description: 'Run Hibernate ddl-auto=validate for identity, sales and workshop services'
+        description: 'Run Hibernate ddl-auto=validate for identity, sales, vehicle, workshop and finance services'
         required: false
         default: true
         type: boolean
@@ -292,6 +296,20 @@ jobs:
               PROBE_URL="http://127.0.0.1:8082/health"
               EXPECTED_CODES="200"
               ;;
+            vehicle-service)
+              VEHICLE_PORT=8083 \
+              VEHICLE_DB_URL="jdbc:postgresql://127.0.0.1:5432/mekong_vehicle" \
+              VEHICLE_DB_USERNAME="postgres" \
+              VEHICLE_DB_PASSWORD="ci_pg17_password_2026" \
+              VEHICLE_SECURITY_DEV_AUTH_ENABLED=false \
+              VEHICLE_JWT_ISSUER="http://identity-service:8081" \
+              VEHICLE_JWT_JWK_SET_URI="http://identity-service:8081/.well-known/jwks.json" \
+              VEHICLE_JWT_AUDIENCE="mekong-3s" \
+              VEHICLE_CORS_ALLOWED_ORIGINS="http://localhost:5174" \
+              java -jar "$JAR_PATH" > /tmp/boot.log 2>&1 &
+              PROBE_URL="http://127.0.0.1:8083/health"
+              EXPECTED_CODES="200"
+              ;;
             workshop-service)
               SERVER_PORT=8084 \
               SPRING_DATASOURCE_URL="jdbc:postgresql://127.0.0.1:5432/mekong_workshop" \
@@ -301,6 +319,18 @@ jobs:
               java -jar "$JAR_PATH" > /tmp/boot.log 2>&1 &
               PROBE_URL="http://127.0.0.1:8084/"
               EXPECTED_CODES="200 401"
+              ;;
+            finance-service)
+              SERVER_PORT=8086 \
+              SPRING_DATASOURCE_URL="jdbc:postgresql://127.0.0.1:5432/mekong_finance" \
+              SPRING_DATASOURCE_USERNAME="postgres" \
+              SPRING_DATASOURCE_PASSWORD="ci_pg17_password_2026" \
+              FINANCE_JWT_ISSUER="http://identity-service:8081" \
+              FINANCE_JWT_JWK_SET_URI="http://identity-service:8081/.well-known/jwks.json" \
+              FINANCE_JWT_AUDIENCE="mekong-3s" \
+              java -jar "$JAR_PATH" > /tmp/boot.log 2>&1 &
+              PROBE_URL="http://127.0.0.1:8086/health"
+              EXPECTED_CODES="200"
               ;;
             *)
               echo "ERROR: Unsupported service ${SERVICE}" >&2

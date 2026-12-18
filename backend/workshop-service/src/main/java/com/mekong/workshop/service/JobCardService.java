@@ -49,6 +49,7 @@ import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.entity.WorkshopPersonnel;
 import com.mekong.workshop.entity.ServiceBay;
 import com.mekong.workshop.util.WorkshopPersonnelIdentity;
+import com.mekong.workshop.util.QuotationLineEligibility;
 import com.mekong.workshop.dto.InspectionPackageQuoteRequest;
 import com.mekong.workshop.dto.InspectionPackageQuoteResponse;
 import com.mekong.workshop.dto.InspectionSelectionRequest;
@@ -1911,7 +1912,7 @@ public class JobCardService {
         if (jobTaskRepository.existsByTechnicianIdAndStatusInAndJobCardIdNot(
                     technicianId, List.of("DISPATCHED", "IN_PROGRESS", "PAUSED"), currentJobCardId)
                 || jobCardRepository.countActiveJobCardsUsingTechnician(
-                    technicianId, currentJobCardId, List.of("DISPATCHED", "IN_PROGRESS", "QC_PENDING")) > 0) {
+                    technicianId, currentJobCardId, List.of("IN_PROGRESS")) > 0) {
             throw new BusinessException(HttpStatus.CONFLICT, "TECHNICIAN_BUSY",
                     "Kỹ thuật viên đang được điều phối cho xe khác.");
         }
@@ -1990,7 +1991,13 @@ public class JobCardService {
         try {
             List<QuotationPart> parts = objectMapper.readValue(quotation.getPartsItems(),
                     objectMapper.getTypeFactory().constructCollectionType(List.class, QuotationPart.class));
-            List<PartsIssueItemDTO> items = parts.stream()
+            List<JobTask> tasks = jobTaskRepository == null
+                    ? List.of() : jobTaskRepository.findByJobCardId(jobCard.getId());
+            List<QuotationPart> eligibleParts = QuotationLineEligibility.eligibleParts(parts, tasks);
+            if (eligibleParts.isEmpty()) {
+                return;
+            }
+            List<PartsIssueItemDTO> items = eligibleParts.stream()
                     .map(part -> new PartsIssueItemDTO(part.getPartNumber(), part.getQuantity()))
                     .toList();
             UUID requestId = UUID.nameUUIDFromBytes(

@@ -33,17 +33,10 @@ export const workshopHttp = axios.create({
 
 let workshopAccessToken: string | undefined;
 
-/** Gắn JWT của khách cho các API workshop; gọi lại khi đăng nhập/đăng xuất/refresh token. */
+/** Gắn JWT phiên hiện tại cho các API workshop (customer & staff); gọi lại khi đăng nhập/đăng xuất/refresh token. */
 export function setWorkshopAccessToken(token?: string | null): void {
   workshopAccessToken = token && !token.startsWith('demo') ? token : undefined;
 }
-
-workshopHttp.interceptors.request.use((config) => {
-  if (workshopAccessToken && !config.headers.Authorization) {
-    config.headers.Authorization = `Bearer ${workshopAccessToken}`;
-  }
-  return config;
-});
 
 /**
  * Client tra cứu công khai (chỉ triệu hồi).
@@ -58,14 +51,22 @@ export const publicWorkshopHttp = axios.create({
 
 /**
  * Client nghiệp vụ staff (cố vấn dịch vụ, chuyên viên bảo hành).
- * Base URL `/api/staff-workshop` — vite dev proxy chuyển tới
- * `http://localhost:8084/api/v1/services` và gắn Basic Auth của tài khoản staff.
+ * Base URL `/api/staff-workshop` — proxy chuyển tới `workshop-service` và gửi kèm JWT Bearer.
  */
 export const staffWorkshopHttp = axios.create({
   baseURL: '/api/staff-workshop',
   timeout: 15000,
   headers: { Accept: 'application/json' },
 });
+
+for (const client of [workshopHttp, staffWorkshopHttp]) {
+  client.interceptors.request.use((config) => {
+    if (workshopAccessToken && !config.headers.Authorization) {
+      config.headers.Authorization = `Bearer ${workshopAccessToken}`;
+    }
+    return config;
+  });
+}
 
 for (const client of [workshopHttp, publicWorkshopHttp, staffWorkshopHttp]) {
   client.interceptors.response.use(

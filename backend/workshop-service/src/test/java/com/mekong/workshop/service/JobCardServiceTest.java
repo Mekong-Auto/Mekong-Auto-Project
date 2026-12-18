@@ -276,7 +276,7 @@ class JobCardServiceTest {
         when(serviceQuotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
         when(serviceBayRepository.findActiveByIdForUpdate(bayId)).thenReturn(Optional.of(bay));
         when(jobCardRepository.countActiveJobCardsUsingTechnician(
-                technicianId, jobCardId, List.of("DISPATCHED", "IN_PROGRESS", "QC_PENDING")))
+                technicianId, jobCardId, List.of("IN_PROGRESS")))
                 .thenReturn(1L);
 
         BusinessException exception = assertThrows(BusinessException.class,
@@ -1679,6 +1679,59 @@ class JobCardServiceTest {
         assertEquals(quotation.getTotalLaborCost().add(quotation.getTotalPartsCost()), invoice.subtotal());
         assertEquals(jobCardId, invoice.jobCardId());
         verify(jobCardRepository).save(jobCard);
+    }
+
+    @Test
+    void startingJobCardIssuesOnlyPartsLinkedToEligibleTasksAndLegacyParts() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID validTaskId = UUID.randomUUID();
+        UUID rejectedTaskId = UUID.randomUUID();
+        UUID cancelledTaskId = UUID.randomUUID();
+        UUID diagnosisTaskId = UUID.randomUUID();
+        JobCard card = jobCard(jobCardId, "CUSTOMER_APPROVED");
+        ServiceQuotation quotation = approvedQuotation(jobCardId);
+        quotation.setPartsReservedAt(LocalDateTime.now());
+        quotation.setPartsItems("""
+                [
+                  {"partNumber":"VALID","quantity":1,"unitPrice":10,"taskId":"%s"},
+                  {"partNumber":"REJECTED","quantity":2,"unitPrice":20,"taskId":"%s"},
+                  {"partNumber":"CANCELLED","quantity":3,"unitPrice":30,"taskId":"%s"},
+                  {"partNumber":"DIAGNOSIS","quantity":4,"unitPrice":40,"taskId":"%s"},
+                  {"partNumber":"LEGACY","quantity":5,"unitPrice":50,"taskId":null}
+                ]
+                """.formatted(validTaskId, rejectedTaskId, cancelledTaskId, diagnosisTaskId));
+
+        JobTask validTask = eligibleIssueTask(jobCardId, validTaskId, "DISPATCHED", "APPROVED", "REPAIR");
+        JobTask rejectedTask = eligibleIssueTask(jobCardId, rejectedTaskId, "DISPATCHED", "REJECTED", "REPAIR");
+        JobTask cancelledTask = eligibleIssueTask(jobCardId, cancelledTaskId, "CANCELLED", "APPROVED", "REPAIR");
+        JobTask diagnosisTask = eligibleIssueTask(jobCardId, diagnosisTaskId, "DISPATCHED", "APPROVED", "DIAGNOSIS");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(jobTaskRepository.findByJobCardId(jobCardId))
+                .thenReturn(List.of(validTask, rejectedTask, cancelledTask, diagnosisTask));
+        when(serviceQuotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED"))
+                .thenReturn(List.of(quotation));
+
+        jobCardService.updateStatus(jobCardId, "IN_PROGRESS", "advisor");
+
+        var issueCaptor = org.mockito.ArgumentCaptor.forClass(
+                com.mekong.workshop.dto.PartsIssueRequest.class);
+        verify(partsClient).issueParts(eq(jobCardId), issueCaptor.capture());
+        assertEquals(List.of(
+                new com.mekong.workshop.dto.PartsIssueItemDTO("VALID", 1),
+                new com.mekong.workshop.dto.PartsIssueItemDTO("LEGACY", 5)),
+                issueCaptor.getValue().items());
+    }
+
+    private JobTask eligibleIssueTask(
+            UUID jobCardId, UUID taskId, String status, String approvalStatus, String taskType) {
+        JobTask task = new JobTask();
+        task.setId(taskId);
+        task.setJobCardId(jobCardId);
+        task.setBillingParty("CUSTOMER");
+        task.setStatus(status);
+        task.setApprovalStatus(approvalStatus);
+        task.setTaskType(taskType);
+        return task;
     }
 
     @Test

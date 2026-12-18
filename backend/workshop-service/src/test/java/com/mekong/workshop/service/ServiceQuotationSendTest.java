@@ -518,7 +518,13 @@ class ServiceQuotationSendTest {
         requestedPart.setPartNumber(" PT-000001 ");
         requestedPart.setPartName("Forged name");
         requestedPart.setQuantity(2);
+        UUID taskId = UUID.randomUUID();
+        requestedPart.setTaskId(taskId);
         requestedPart.setUnitPrice(new BigDecimal("0.01"));
+        JobTask linkedTask = new JobTask();
+        linkedTask.setId(taskId);
+        linkedTask.setJobCardId(jobCardId);
+        when(tasks.findById(taskId)).thenReturn(Optional.of(linkedTask));
         GenerateQuotationRequest request = new GenerateQuotationRequest();
         request.setParts(List.of(requestedPart));
         request.setTaxRate(BigDecimal.ZERO);
@@ -532,9 +538,135 @@ class ServiceQuotationSendTest {
         var savedParts = new ObjectMapper().readTree(quotation.getPartsItems()).get(0);
         assertEquals("PT-000001", savedParts.get("partNumber").asText());
         assertEquals("Catalog oil filter", savedParts.get("partName").asText());
+        assertEquals(taskId.toString(), savedParts.get("taskId").asText());
         assertEquals(0, new BigDecimal("125000.00").compareTo(savedParts.get("unitPrice").decimalValue()));
         assertEquals(new BigDecimal("0.01"), requestedPart.getUnitPrice());
         verify(parts).getPartCatalogItem("PT-000001");
+    }
+
+    @Test
+    void quotationRejectsPartTaskThatDoesNotBelongToRequestedJobCard() {
+        JobCardRepository cards = mock(JobCardRepository.class);
+        JobTaskRepository tasks = mock(JobTaskRepository.class);
+        PartsClient parts = mock(PartsClient.class);
+        ServiceQuotationRepository quotations = mock(ServiceQuotationRepository.class);
+        UUID jobCardId = UUID.randomUUID();
+        UUID otherJobCardId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        JobTask foreignTask = new JobTask();
+        foreignTask.setId(taskId);
+        foreignTask.setJobCardId(otherJobCardId);
+        when(cards.existsById(jobCardId)).thenReturn(true);
+        when(tasks.findById(taskId)).thenReturn(Optional.of(foreignTask));
+
+        QuotationPart part = new QuotationPart();
+        part.setPartNumber("PT-000001");
+        part.setQuantity(1);
+        part.setTaskId(taskId);
+        GenerateQuotationRequest request = new GenerateQuotationRequest();
+        request.setParts(List.of(part));
+        ServiceQuotationService quotationService = new ServiceQuotationService(
+                quotations, tasks, cards, new ObjectMapper(), parts,
+                mock(JobCardStatusHistoryRepository.class), mock(WorkshopPersonnelRepository.class),
+                mock(IdentityCustomerClient.class));
+
+        BusinessException exception = assertThrows(
+                BusinessException.class, () -> quotationService.generate(jobCardId, request));
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("QUOTATION_PARTS_INVALID", exception.getCode());
+        verify(parts, never()).getPartCatalogItem(any());
+        verify(quotations, never()).save(any());
+    }
+
+    @Test
+    void finalQuotationApprovalReservesOnlyEligiblePartsAndKeepsJsonLines() throws Exception {
+        UUID quotationId = UUID.randomUUID();
+        UUID jobCardId = UUID.randomUUID();
+        UUID validTaskId = UUID.randomUUID();
+        UUID rejectedTaskId = UUID.randomUUID();
+        UUID cancelledTaskId = UUID.randomUUID();
+        UUID diagnosisTaskId = UUID.randomUUID();
+        ServiceQuotation quotation = quotationWithParts(quotationId, jobCardId);
+        quotation.setPartsItems("""
+                [
+                  {"partNumber":"VALID","quantity":1,"unitPrice":20,"taskId":"%s"},
+                  {"partNumber":"REJECTED","quantity":1,"unitPrice":30,"taskId":"%s"},
+                  {"partNumber":"CANCELLED","quantity":1,"unitPrice":40,"taskId":"%s"},
+                  {"partNumber":"DIAGNOSIS","quantity":1,"unitPrice":50,"taskId":"%s"},
+                  {"partNumber":"LEGACY","quantity":1,"unitPrice":10,"taskId":null}
+                ]
+                """.formatted(validTaskId, rejectedTaskId, cancelledTaskId, diagnosisTaskId));
+        quotation.setTotalLaborCost(new BigDecimal("150.00"));
+        quotation.setTotalPartsCost(new BigDecimal("150.00"));
+        quotation.setTaxAmount(new BigDecimal("30.00"));
+        quotation.setGrandTotal(new BigDecimal("330.00"));
+        JobCard card = activeJobCard(jobCardId);
+        card.setStatus("QUOTED");
+
+        JobTask validTask = quotationTask(validTaskId, jobCardId, "PENDING", "PENDING_APPROVAL", "REPAIR");
+        validTask.setStandardLaborHours(BigDecimal.ONE);
+        validTask.setHourlyRate(new BigDecimal("100.00"));
+        JobTask rejectedTask = quotationTask(rejectedTaskId, jobCardId, "PENDING", "REJECTED", "REPAIR");
+        JobTask cancelledTask = quotationTask(cancelledTaskId, jobCardId, "CANCELLED", "APPROVED", "REPAIR");
+        JobTask diagnosisTask = quotationTask(diagnosisTaskId, jobCardId, "PENDING", "PENDING_APPROVAL", "DIAGNOSIS");
+        when(quotationRepository.findById(quotationId)).thenReturn(Optional.of(quotation));
+        when(quotationRepository.findByIdForUpdate(quotationId)).thenReturn(Optional.of(quotation));
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(quotation));
+        when(quotationRepository.saveAndFlush(quotation)).thenReturn(quotation);
+        when(jobCards.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(jobCards.save(card)).thenReturn(card);
+        when(jobTasks.findByJobCardId(jobCardId))
+                .thenReturn(List.of(validTask, rejectedTask, cancelledTask, diagnosisTask));
+        when(jobTasks.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(quotationRepository.save(any(ServiceQuotation.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.approveAsActor(quotationId, advisorAuthentication(), "Bearer token");
+
+        var reservationCaptor = org.mockito.ArgumentCaptor.forClass(PartsReservationRequest.class);
+        verify(partsClient).reserveParts(org.mockito.ArgumentMatchers.eq(jobCardId), reservationCaptor.capture());
+        assertEquals(List.of(
+                new PartsReservationItemDTO("VALID", 1),
+                new PartsReservationItemDTO("LEGACY", 1)), reservationCaptor.getValue().items());
+        assertEquals("APPROVED", quotation.getStatus());
+        assertEquals(new BigDecimal("30.00"), quotation.getTotalPartsCost());
+        assertEquals(new BigDecimal("100.00"), quotation.getTotalLaborCost());
+        assertEquals(new BigDecimal("13.00"), quotation.getTaxAmount());
+        assertEquals(new BigDecimal("143.00"), quotation.getGrandTotal());
+        assertNotNull(quotation.getPartsReservedAt());
+        assertEquals(5, new ObjectMapper().readTree(quotation.getPartsItems()).size());
+    }
+
+    @Test
+    void finalQuotationApprovalSkipsPartsReservationWhenNoEligiblePartsRemain() {
+        UUID quotationId = UUID.randomUUID();
+        UUID jobCardId = UUID.randomUUID();
+        UUID rejectedTaskId = UUID.randomUUID();
+        ServiceQuotation quotation = quotationWithParts(quotationId, jobCardId);
+        quotation.setPartsItems("[{\"partNumber\":\"REJECTED\",\"quantity\":1,"
+                + "\"unitPrice\":50,\"taskId\":\"" + rejectedTaskId + "\"}]");
+        quotation.setTotalPartsCost(new BigDecimal("50.00"));
+        JobCard card = activeJobCard(jobCardId);
+        card.setStatus("QUOTED");
+        JobTask rejectedTask = quotationTask(rejectedTaskId, jobCardId, "PENDING", "REJECTED", "REPAIR");
+        when(quotationRepository.findById(quotationId)).thenReturn(Optional.of(quotation));
+        when(quotationRepository.findByIdForUpdate(quotationId)).thenReturn(Optional.of(quotation));
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(quotation));
+        when(quotationRepository.saveAndFlush(quotation)).thenReturn(quotation);
+        when(jobCards.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(jobCards.save(card)).thenReturn(card);
+        when(jobTasks.findByJobCardId(jobCardId)).thenReturn(List.of(rejectedTask));
+        when(jobTasks.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(quotationRepository.save(any(ServiceQuotation.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.approveAsActor(quotationId, advisorAuthentication(), "Bearer token");
+
+        verify(partsClient, never()).reserveParts(any(), any());
+        assertNull(quotation.getPartsReservedAt());
+        assertEquals("APPROVED", quotation.getStatus());
+        assertEquals(BigDecimal.ZERO.setScale(2), quotation.getTotalPartsCost());
     }
 
     @Test
@@ -585,6 +717,20 @@ class ServiceQuotationSendTest {
         card.setId(jobCardId);
         card.setStatus("INTAKE");
         return card;
+    }
+
+    private JobTask quotationTask(
+            UUID taskId, UUID jobCardId, String taskStatus, String approvalStatus, String taskType) {
+        JobTask task = new JobTask();
+        task.setId(taskId);
+        task.setJobCardId(jobCardId);
+        task.setStatus(taskStatus);
+        task.setApprovalStatus(approvalStatus);
+        task.setTaskType(taskType);
+        task.setBillingParty("CUSTOMER");
+        task.setStandardLaborHours(BigDecimal.ZERO);
+        task.setHourlyRate(BigDecimal.ZERO);
+        return task;
     }
 
     private UsernamePasswordAuthenticationToken advisorAuthentication() {
