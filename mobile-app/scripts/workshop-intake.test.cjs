@@ -1103,9 +1103,46 @@ test('Workshop technician maps enriched BE-16-06 task list fields, skips redunda
   assert.equal(started.vehicle_model, 'Toyota Corolla Cross 1.8HEV');
   assert.equal(started.job_card_number, 'JC-2026-0888');
   assert.equal(started.customer_name, 'Nguyễn Minh Quân');
+  assert.equal(started.bay_number, 'BAY-04');
 
   const noted = await tech.updateTaskNotes(started, 'Đã vệ sinh cụm phanh');
   assert.equal(noted.notes, 'Đã vệ sinh cụm phanh');
   assert.equal(noted.license_plate, '51A-888.99');
   assert.equal(noted.vehicle_model, 'Toyota Corolla Cross 1.8HEV');
+  assert.equal(noted.bay_number, 'BAY-04');
+});
+
+test('Workshop surfaces Vietnamese message for PR #200 JOB_TASK_ASSIGNMENT_REQUIRED conflict', async () => {
+  const localTechId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const taskId = '22222222-2222-4222-8222-222222222209';
+  const { workshopTechnicianService: tech } = loadServiceModule('workshopTechnicianService', ({ method, url }) => {
+    if (url === '/services/job-cards/technician-tasks') {
+      return [{
+        id: taskId,
+        jobCardId: cardId,
+        technicianId: localTechId,
+        bayId: null,
+        taskName: 'Thay lọc gió điều hoà',
+        operationCode: 'CABIN_AIR_FILTER_REPLACEMENT',
+        standardLaborHours: 0.3,
+        hourlyRate: 350000,
+        status: 'DISPATCHED',
+      }];
+    }
+    if (method === 'PATCH' && url === `/services/job-cards/${cardId}/tasks/${taskId}/status`) {
+      const error = new Error('Conflict');
+      error.isAxiosError = true;
+      error.response = { status: 409, data: { code: 'JOB_TASK_ASSIGNMENT_REQUIRED' } };
+      throw error;
+    }
+    assert.fail(`Unexpected request ${method ?? 'GET'} ${url}`);
+  }, { technicianId: localTechId });
+
+  await tech.signIn('technician', 'tech-test-password');
+  const [unassignedBayTask] = await tech.getTechnicianTasks();
+  assert.equal(unassignedBayTask.bay_id, null);
+  await assert.rejects(
+    tech.updateTaskStatus(unassignedBayTask, 'IN_PROGRESS'),
+    /phân công đủ kỹ thuật viên và khoang xưởng/i,
+  );
 });

@@ -47,6 +47,7 @@ function mapTask(task: WorkshopJobTask): TechnicianJobTask {
   if (!isWorkshopJobTask(task)) {
     throw new Error('Workshop trả về công việc không hợp lệ.');
   }
+  const bayNumber = cleanOptional(task.bayNumber);
   const jobCardNumber = cleanOptional(task.jobCardNumber);
   const vin = cleanOptional(task.vin);
   const licensePlate = cleanOptional(task.licensePlate);
@@ -57,7 +58,7 @@ function mapTask(task: WorkshopJobTask): TechnicianJobTask {
     job_card_id: task.jobCardId,
     technician_id: task.technicianId,
     bay_id: task.bayId ?? null,
-    bay_number: task.bayNumber ?? undefined,
+    ...(bayNumber ? { bay_number: bayNumber } : {}),
     task_name: task.taskName,
     task_type: cleanOptional(task.taskType),
     approval_status: task.approvalStatus,

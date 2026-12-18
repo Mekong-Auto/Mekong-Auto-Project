@@ -213,6 +213,136 @@ export type SalesPromotion = {
   discountValue: number;
 };
 
+type InventoryApiItem = {
+  vin?: unknown;
+  modelId?: unknown;
+  model_id?: unknown;
+  modelName?: unknown;
+  model_name?: unknown;
+  variantId?: unknown;
+  variant_id?: unknown;
+  variantName?: unknown;
+  variant_name?: unknown;
+  listedPrice?: unknown;
+  listed_price?: unknown;
+  engineNumber?: unknown;
+  engine_number?: unknown;
+  color?: unknown;
+  status?: unknown;
+  pdiStatus?: unknown;
+  pdi_status?: unknown;
+  location?: unknown;
+  hasActiveReservation?: unknown;
+  hasContract?: unknown;
+  canReserveStockHold?: unknown;
+  canReservePreOrder?: unknown;
+  imageUrl?: unknown;
+  image_url?: unknown;
+  variant?: {
+    variant_name?: unknown;
+    listed_price?: unknown;
+    model?: { model_name?: unknown };
+  };
+};
+
+const VALID_INVENTORY_STATUSES = new Set<VehicleInventoryItem['status']>([
+  'INCOMING',
+  'IN_WAREHOUSE',
+  'DISPLAY',
+  'TEST_DRIVE',
+  'HOLD',
+  'SOLD',
+  'DELIVERED',
+]);
+
+const VALID_PDI_STATUSES = new Set<VehicleInventoryItem['pdi_status']>([
+  'PENDING',
+  'PASSED',
+  'FAILED',
+]);
+
+function cleanNonEmptyText(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function positiveIntOrUndefined(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+function nonNegativeNumberOrUndefined(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return Math.round(value);
+  if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) {
+    const parsed = Number(value);
+    if (parsed >= 0) return Math.round(parsed);
+  }
+  return undefined;
+}
+
+function isInventoryFallbackError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const status = 'status' in error && typeof error.status === 'number'
+    ? error.status
+    : 'response' in error && typeof (error as { response?: { status?: unknown } }).response?.status === 'number'
+      ? (error as { response: { status: number } }).response.status
+      : 0;
+  return status === 404 || status === 503;
+}
+
+function mapVehicleInventoryResponse(payload: unknown): VehicleInventoryItem[] {
+  const rows = Array.isArray(payload)
+    ? payload
+    : payload && typeof payload === 'object' && Array.isArray((payload as { data?: unknown }).data)
+      ? (payload as { data: unknown[] }).data
+      : null;
+  if (!rows) {
+    throw new Error('Kho xe trả về danh sách VIN không hợp lệ.');
+  }
+  return rows.map((entry) => {
+    const raw = (entry ?? {}) as InventoryApiItem;
+    const vin = cleanNonEmptyText(raw.vin)?.toUpperCase();
+    const variantId = positiveIntOrUndefined(raw.variantId ?? raw.variant_id);
+    const rawStatus = cleanNonEmptyText(raw.status)?.toUpperCase();
+    if (!vin || !variantId || !rawStatus || !VALID_INVENTORY_STATUSES.has(rawStatus as VehicleInventoryItem['status'])) {
+      throw new Error('Kho xe trả về thông tin số VIN hoặc trạng thái không hợp lệ.');
+    }
+    const modelId = positiveIntOrUndefined(raw.modelId ?? raw.model_id);
+    const rawPdi = cleanNonEmptyText(raw.pdiStatus ?? raw.pdi_status)?.toUpperCase();
+    const pdiStatus: VehicleInventoryItem['pdi_status'] =
+      rawPdi && VALID_PDI_STATUSES.has(rawPdi as VehicleInventoryItem['pdi_status'])
+        ? (rawPdi as VehicleInventoryItem['pdi_status'])
+        : 'PENDING';
+    const imageUrl = cleanNonEmptyText(raw.imageUrl ?? raw.image_url);
+    return {
+      vin,
+      ...(modelId !== undefined ? { model_id: modelId } : {}),
+      variant_id: variantId,
+      model_name:
+        cleanNonEmptyText(raw.modelName) ??
+        cleanNonEmptyText(raw.model_name) ??
+        cleanNonEmptyText(raw.variant?.model?.model_name) ??
+        resolveInterestedModelName(modelId) ??
+        'Mekong Motors',
+      variant_name:
+        cleanNonEmptyText(raw.variantName) ??
+        cleanNonEmptyText(raw.variant_name) ??
+        cleanNonEmptyText(raw.variant?.variant_name) ??
+        `Phiên bản #${variantId}`,
+      listed_price:
+        nonNegativeNumberOrUndefined(raw.listedPrice ?? raw.listed_price ?? raw.variant?.listed_price) ?? 0,
+      engine_number: cleanNonEmptyText(raw.engineNumber) ?? cleanNonEmptyText(raw.engine_number) ?? '',
+      color: cleanNonEmptyText(raw.color) ?? 'Tiêu chuẩn',
+      status: rawStatus as VehicleInventoryItem['status'],
+      location: cleanNonEmptyText(raw.location) ?? 'Kho đại lý',
+      pdi_status: pdiStatus,
+      ...(typeof raw.hasActiveReservation === 'boolean' ? { has_active_reservation: raw.hasActiveReservation } : {}),
+      ...(typeof raw.hasContract === 'boolean' ? { has_contract: raw.hasContract } : {}),
+      ...(typeof raw.canReserveStockHold === 'boolean' ? { can_reserve_stock_hold: raw.canReserveStockHold } : {}),
+      ...(typeof raw.canReservePreOrder === 'boolean' ? { can_reserve_pre_order: raw.canReservePreOrder } : {}),
+      ...(imageUrl ? { image_url: imageUrl, imageUrl } : {}),
+    };
+  });
+}
+
 type VinReservationResponse = {
   id: string;
   vin: string;
@@ -1040,30 +1170,31 @@ export const salesService = {
     return { models, variants };
   },
 
-  // Lấy danh sách kho xe theo VIN (Bảng vehicle_inventory - mekong_vehicle SV03)
-  async getVehicleInventory(): Promise<VehicleInventoryItem[]> {
+  // Lấy danh sách kho xe theo VIN — ưu tiên Sales (/sales/vin-reservations/inventory) để nhận đủ cờ giữ xe/hợp đồng,
+  // dự phòng sang Vehicle (/vehicles/inventory) khi cổng Sales chưa bật tính năng giữ VIN.
+  async getVehicleInventory(signal?: AbortSignal): Promise<VehicleInventoryItem[]> {
     if (USE_MOCK_API) {
       await new Promise((r) => setTimeout(r, 300));
       return [...MOCK_INVENTORY];
     }
-    const url = resolveServiceUrl('vehicle', '/vehicles/inventory');
-    const res = await axiosClient.get<
-      (VehicleInventoryItem & {
-        variant?: {
-          variant_name?: string;
-          listed_price?: number;
-          model?: { model_name?: string };
-        };
-      })[]
-    >(url);
-    return res.data.map((car) => ({
-      ...car,
-      model_name:
-        car.model_name ?? car.variant?.model?.model_name ?? 'Mekong Motors',
-      variant_name:
-        car.variant_name ?? car.variant?.variant_name ?? `Phiên bản #${car.variant_id}`,
-      listed_price: car.listed_price ?? car.variant?.listed_price ?? 0,
-    }));
+    const salesInventoryUrl = resolveServiceUrl('sales', '/sales/vin-reservations/inventory');
+    try {
+      const res = await axiosClient.get<SalesResponse<InventoryApiItem[]> | InventoryApiItem[]>(
+        salesInventoryUrl,
+        { signal },
+      );
+      return mapVehicleInventoryResponse(res.data);
+    } catch (error) {
+      if (signal?.aborted || !isInventoryFallbackError(error)) {
+        throw error;
+      }
+      const vehicleInventoryUrl = resolveServiceUrl('vehicle', '/vehicles/inventory');
+      const res = await axiosClient.get<SalesResponse<InventoryApiItem[]> | InventoryApiItem[]>(
+        vehicleInventoryUrl,
+        { signal },
+      );
+      return mapVehicleInventoryResponse(res.data);
+    }
   },
 
   // Giữ xe theo VIN (Bảng vin_reservations - Chống trùng giữ xe đồng thời TH1)
@@ -1127,8 +1258,14 @@ export const salesService = {
   async findIncomingVinAlternative(vin: string, variantId: number, excludedVins: readonly string[]) {
     const inventory = await salesService.getVehicleInventory();
     return inventory.find((car) =>
-      car.status === 'INCOMING' && car.variant_id === variantId && reservableVinPattern.test(car.vin) &&
-      car.vin !== vin && !excludedVins.includes(car.vin));
+      car.status === 'INCOMING' &&
+      car.variant_id === variantId &&
+      !car.has_active_reservation &&
+      !car.has_contract &&
+      car.can_reserve_pre_order !== false &&
+      reservableVinPattern.test(car.vin) &&
+      car.vin !== vin &&
+      !excludedVins.includes(car.vin));
   },
 
   async reserveVinWithQuotation(

@@ -111,6 +111,7 @@ export function getTechnicianTaskBlockReason(task: {
   status: JobTaskStatus;
   approval_status?: JobTaskApprovalStatus;
   job_card_status?: string;
+  bay_id?: number | null;
 }): string | null {
   if (task.status === 'CANCELLED') {
     return 'Hạng mục đã bị hủy, không thể thao tác.';
@@ -126,6 +127,9 @@ export function getTechnicianTaskBlockReason(task: {
   }
   if (task.approval_status === 'REJECTED') {
     return 'Khách hàng đã từ chối hạng mục này, không thể thực hiện.';
+  }
+  if (task.status !== 'FINISHED' && task.bay_id === null) {
+    return 'Hạng mục chưa được Quản đốc gán khoang xưởng, chưa thể bắt đầu hoặc hoàn thành.';
   }
   return null;
 }

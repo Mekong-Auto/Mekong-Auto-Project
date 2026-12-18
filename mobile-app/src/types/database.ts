@@ -179,15 +179,20 @@ export type VehicleInventoryStatus =
 
 export interface VehicleInventoryItem {
   vin: string;
+  model_id?: number;
   variant_id: number;
   model_name?: string;
   variant_name?: string;
   listed_price?: number;
-  engine_number: string;
+  engine_number?: string;
   color: string;
   status: VehicleInventoryStatus;
   location: string;
   pdi_status: 'PENDING' | 'PASSED' | 'FAILED';
+  has_active_reservation?: boolean;
+  has_contract?: boolean;
+  can_reserve_stock_hold?: boolean;
+  can_reserve_pre_order?: boolean;
   image_url?: string;  // URL ảnh xe từ Backend (nếu có)
   imageUrl?: string;   // Tương thích chuẩn camelCase từ @mekong/types 
 }

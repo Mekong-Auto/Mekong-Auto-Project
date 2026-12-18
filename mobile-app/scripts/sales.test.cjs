@@ -636,25 +636,32 @@ test('uses the Sales JWT for private image calls and preserves a denied read', a
   await assert.rejects(sales.getTestDriveLicense(leadId, licenseId), { status: 403 });
 });
 
-test('looks up an incoming VIN from fresh inventory for the same variant', async () => {
+test('looks up an incoming VIN from fresh Sales inventory for the same variant and skips reserved/contracted VINs', async () => {
   const alternateVin = 'RL4BZ3CDX00000005';
   let requests = 0;
   const sales = loadSales({
     get: async (url) => {
       requests++;
-      assert.equal(url, '/vehicles/inventory');
-      return { data: [
-        { vin, variant_id: 12, status: 'INCOMING' },
-        { vin: 'RL4BZ3CDX00000002', variant_id: 13, status: 'INCOMING' },
-        { vin: 'RL4BZ3CDX00000003', variant_id: 12, status: 'HOLD' },
-        { vin: 'RKL-DEMO', variant_id: 12, status: 'INCOMING' },
-        { vin: 'RL4BZ3CDX00000004', variant_id: 12, status: 'INCOMING' },
-        { vin: alternateVin, variant_id: 12, status: 'INCOMING' },
-      ] };
+      assert.equal(url, '/sales/vin-reservations/inventory');
+      return { data: { data: [
+        { vin, modelId: 1, modelName: 'Toyota Corolla Cross', variantId: 12, variantName: '1.8HEV', color: 'Trắng', status: 'INCOMING', pdiStatus: 'PENDING', location: 'Cảng', hasActiveReservation: false, hasContract: false, canReserveStockHold: false, canReservePreOrder: true },
+        { vin: 'RL4BZ3CDX00000002', modelId: 1, modelName: 'Toyota Corolla Cross', variantId: 13, variantName: '1.8V', color: 'Đen', status: 'INCOMING', pdiStatus: 'PENDING', location: 'Cảng', hasActiveReservation: false, hasContract: false, canReserveStockHold: false, canReservePreOrder: true },
+        { vin: 'RL4BZ3CDX00000003', modelId: 1, modelName: 'Toyota Corolla Cross', variantId: 12, variantName: '1.8HEV', color: 'Đỏ', status: 'HOLD', pdiStatus: 'PASSED', location: 'Kho A', hasActiveReservation: true, hasContract: false, canReserveStockHold: false, canReservePreOrder: false },
+        { vin: 'RL4BZ3CDX00000006', modelId: 1, modelName: 'Toyota Corolla Cross', variantId: 12, variantName: '1.8HEV', color: 'Bạc', status: 'INCOMING', pdiStatus: 'PENDING', location: 'Cảng', hasActiveReservation: true, hasContract: false, canReserveStockHold: false, canReservePreOrder: false },
+        { vin: 'RL4BZ3CDX00000007', modelId: 1, modelName: 'Toyota Corolla Cross', variantId: 12, variantName: '1.8HEV', color: 'Bạc', status: 'INCOMING', pdiStatus: 'PENDING', location: 'Cảng', hasActiveReservation: false, hasContract: true, canReserveStockHold: false, canReservePreOrder: false },
+        { vin: 'RKL-DEMO', modelId: 1, modelName: 'Toyota Corolla Cross', variantId: 12, variantName: '1.8HEV', color: 'Đỏ', status: 'INCOMING', pdiStatus: 'PENDING', location: 'Cảng', hasActiveReservation: false, hasContract: false, canReserveStockHold: false, canReservePreOrder: true },
+        { vin: 'RL4BZ3CDX00000004', modelId: 1, modelName: 'Toyota Corolla Cross', variantId: 12, variantName: '1.8HEV', color: 'Đỏ', status: 'INCOMING', pdiStatus: 'PENDING', location: 'Cảng', hasActiveReservation: false, hasContract: false, canReserveStockHold: false, canReservePreOrder: true },
+        { vin: alternateVin, modelId: 1, modelName: 'Toyota Corolla Cross', variantId: 12, variantName: '1.8HEV', color: 'Trắng Ngọc Trai', status: 'INCOMING', pdiStatus: 'PENDING', location: 'Đang về kho', hasActiveReservation: false, hasContract: false, canReserveStockHold: false, canReservePreOrder: true },
+      ] } };
     },
   });
   const exclude = ['RL4BZ3CDX00000004'];
-  assert.equal((await sales.findIncomingVinAlternative(vin, 12, exclude))?.vin, alternateVin);
+  const found = await sales.findIncomingVinAlternative(vin, 12, exclude);
+  assert.equal(found?.vin, alternateVin);
+  assert.equal(found?.model_id, 1);
+  assert.equal(found?.model_name, 'Toyota Corolla Cross');
+  assert.equal(found?.pdi_status, 'PENDING');
+  assert.equal(found?.can_reserve_pre_order, true);
   assert.equal(await sales.findIncomingVinAlternative(vin, 12, [...exclude, alternateVin]), undefined);
   assert.equal(requests, 2);
 });
@@ -666,11 +673,11 @@ test('supports MHF Toyota VINs for Innova Cross and Fortuner CBU reservations an
   const expiresAt = '2096-03-01T09:00:00+07:00';
   const sales = loadSales({
     get: async (url) => {
-      assert.equal(url, '/vehicles/inventory');
-      return { data: [
-        { vin: mhfVin, variant_id: 25, status: 'IN_WAREHOUSE' },
-        { vin: mhfAlt, variant_id: 25, status: 'INCOMING' },
-      ] };
+      assert.equal(url, '/sales/vin-reservations/inventory');
+      return { data: { data: [
+        { vin: mhfVin, modelId: 7, modelName: 'Toyota Innova Cross', variantId: 25, variantName: '2.0V', color: 'Trắng', status: 'IN_WAREHOUSE', pdiStatus: 'PASSED', location: 'Kho B', hasActiveReservation: false, hasContract: false, canReserveStockHold: true, canReservePreOrder: false },
+        { vin: mhfAlt, modelId: 7, modelName: 'Toyota Innova Cross', variantId: 25, variantName: '2.0V', color: 'Bạc', status: 'INCOMING', pdiStatus: 'PENDING', location: 'Đang vận chuyển', hasActiveReservation: false, hasContract: false, canReserveStockHold: false, canReservePreOrder: true },
+      ] } };
     },
     post: async (url, body) => {
       assert.equal(url, '/sales/vin-reservations');
@@ -688,6 +695,54 @@ test('supports MHF Toyota VINs for Innova Cross and Fortuner CBU reservations an
   assert.equal(reserved.vin, mhfVin);
   const alt = await sales.findIncomingVinAlternative(mhfVin, 25, []);
   assert.equal(alt?.vin, mhfAlt);
+});
+
+test('falls back to vehicle-service /vehicles/inventory envelope when Sales inventory endpoint is unavailable (503/404) and does not mask 403', async () => {
+  const calls = [];
+  const salesWithFallback = loadSales({
+    get: async (url) => {
+      calls.push(url);
+      if (url === '/sales/vin-reservations/inventory') {
+        throw Object.assign(new Error('Feature realigning'), { status: 503 });
+      }
+      assert.equal(url, '/vehicles/inventory');
+      return { data: { data: [
+        {
+          vin: 'MR2KUAAG4N0040869',
+          modelId: 1,
+          modelName: 'Toyota Corolla Cross',
+          variantId: 1,
+          variantName: 'Corolla Cross 1.8HEV Hybrid (2026) - Trắng Ngọc Trai',
+          color: null,
+          status: 'TEST_DRIVE',
+          pdiStatus: 'PASSED',
+          location: null,
+        },
+      ] } };
+    },
+  });
+
+  const cars = await salesWithFallback.getVehicleInventory();
+  assert.deepEqual(calls, ['/sales/vin-reservations/inventory', '/vehicles/inventory']);
+  assert.equal(cars.length, 1);
+  assert.equal(cars[0].vin, 'MR2KUAAG4N0040869');
+  assert.equal(cars[0].model_id, 1);
+  assert.equal(cars[0].variant_id, 1);
+  assert.equal(cars[0].model_name, 'Toyota Corolla Cross');
+  assert.equal(cars[0].pdi_status, 'PASSED');
+  assert.equal(cars[0].color, 'Tiêu chuẩn');
+  assert.equal(cars[0].location, 'Kho đại lý');
+  assert.equal(cars[0].status, 'TEST_DRIVE');
+
+  const deniedCalls = [];
+  const salesDenied = loadSales({
+    get: async (url) => {
+      deniedCalls.push(url);
+      throw Object.assign(new Error('Forbidden'), { status: 403 });
+    },
+  });
+  await assert.rejects(salesDenied.getVehicleInventory(), { status: 403 });
+  assert.deepEqual(deniedCalls, ['/sales/vin-reservations/inventory']);
 });
 
 test('maps AI scoring metadata, standalone lead contacts, 8 Toyota models and optional test-drive customerId', async () => {

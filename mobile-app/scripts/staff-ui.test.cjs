@@ -122,6 +122,9 @@ test('Workshop display helpers describe new statuses, punctuality, recall remedi
   assert.match(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', approval_status: 'PENDING_APPROVAL' }), /phê duyệt/i);
   assert.match(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', approval_status: 'REJECTED' }), /từ chối/i);
   assert.match(display.getTechnicianTaskBlockReason({ status: 'CANCELLED' }), /hủy/i);
+  assert.match(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', approval_status: 'APPROVED', job_card_status: 'IN_PROGRESS', bay_id: null }), /khoang xưởng/i);
+  assert.equal(display.getTechnicianTaskBlockReason({ status: 'FINISHED', bay_id: null }), null);
+  assert.equal(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', approval_status: 'APPROVED', job_card_status: 'IN_PROGRESS', bay_id: 3 }), null);
   assert.equal(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', approval_status: 'APPROVED', job_card_status: 'IN_PROGRESS' }), null);
 });
 

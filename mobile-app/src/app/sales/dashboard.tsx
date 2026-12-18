@@ -249,9 +249,26 @@ function SalesWorkScreen() {
   const [registrationInput, setRegistrationInput] = useState('');
   const [submittingQuote, setSubmittingQuote] = useState(false);
   const quoteRequestInProgress = useRef(false);
+  const [selectedTestDriveVin, setSelectedTestDriveVin] = useState<string | null>(null);
   const licenseDraft = licensePhoto?.leadId === selectedLead?.lead_id ? licensePhoto : null;
   const licenseUri = licenseDraft?.asset.uri;
-  const testDriveCar = inventory.find((car) => car.status === 'TEST_DRIVE');
+  const testDriveCars = useMemo(
+    () => inventory.filter((car) => car.status === 'TEST_DRIVE'),
+    [inventory],
+  );
+  const preferredTestDriveModelId = selectedLead?.interested_model_id;
+  const testDriveCar = useMemo(() => {
+    if (!testDriveCars.length) return undefined;
+    if (selectedTestDriveVin) {
+      const explicit = testDriveCars.find((car) => car.vin === selectedTestDriveVin);
+      if (explicit) return explicit;
+    }
+    if (preferredTestDriveModelId) {
+      const matchedModel = testDriveCars.find((car) => car.model_id === preferredTestDriveModelId);
+      if (matchedModel) return matchedModel;
+    }
+    return testDriveCars[0];
+  }, [preferredTestDriveModelId, selectedTestDriveVin, testDriveCars]);
 
   const scrollToTop = () => {
     resetDock();
@@ -355,13 +372,24 @@ function SalesWorkScreen() {
       const vinRequestAtRefresh = vinSelectionRequest.current;
       return Promise.allSettled([
         salesService.getAssignedLeads(),
-        salesService.getVehicleInventory(),
+        salesService.getVehicleInventory(signal),
         USE_MOCK_API
           ? Promise.resolve<{ models: SalesCatalogModel[]; variants: SalesCatalogVariant[] }>({ models: [], variants: [] })
           : salesService.getVehicleCatalog(signal),
       ]).then(([leadsData, invData, catalogData]) => {
         if (signal?.aborted) return;
-        const availableCars = invData.status === 'fulfilled' ? invData.value : [];
+        const catalogPriceByVariant = new Map<number, number>(
+          catalogData.status === 'fulfilled'
+            ? catalogData.value.variants.map((variant) => [variant.variant_id, variant.listed_price] as const)
+            : [],
+        );
+        const availableCars = invData.status === 'fulfilled'
+          ? invData.value.map((car) => {
+            if (car.listed_price && car.listed_price > 0) return car;
+            const catalogPrice = catalogPriceByVariant.get(car.variant_id);
+            return catalogPrice ? { ...car, listed_price: catalogPrice } : car;
+          })
+          : [];
         const now = Date.now();
         setInventoryError(invData.status === 'rejected');
         setInventory(availableCars);
@@ -798,6 +826,11 @@ function SalesWorkScreen() {
         car.vin, quote, car.status === 'INCOMING' ? 'PRE_ORDER_INCOMING' : 'STOCK_HOLD',
       );
       setHeldUntil((current) => ({ ...current, [reservation.vin]: reservation.expires_at }));
+      setInventory((current) => current.map((item) =>
+        item.vin === reservation.vin
+          ? { ...item, has_active_reservation: true, can_reserve_stock_hold: false, can_reserve_pre_order: false }
+          : item
+      ));
       if (request !== vinSelectionRequest.current) return;
       setVinHoldSelection(null);
       showModal({
@@ -1148,6 +1181,8 @@ function SalesWorkScreen() {
         (car) =>
           !unavailableVins.has(car.vin) &&
           !heldUntil[car.vin] &&
+          !car.has_active_reservation &&
+          !car.has_contract &&
           ['IN_WAREHOUSE', 'DISPLAY'].includes(car.status),
       ).length,
     [heldUntil, inventory, unavailableVins],
@@ -1321,9 +1356,39 @@ function SalesWorkScreen() {
                   />
                   <View style={styles.featuredFloorLine} />
                 </View>
+                {testDriveCars.length > 1 && (
+                  <View style={styles.testDriveSwitcherRow}>
+                    {testDriveCars.map((car) => {
+                      const active = car.vin === testDriveCar.vin;
+                      const shortName = (car.model_name ?? car.vin).replace(/^Toyota\s+/i, '');
+                      return (
+                        <TouchableOpacity
+                          key={car.vin}
+                          style={[styles.testDriveChip, active && styles.testDriveChipActive]}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          onPress={() => {
+                            hapticSelection();
+                            setSelectedTestDriveVin(car.vin);
+                          }}
+                        >
+                          <Text
+                            numberOfLines={1}
+                            maxFontSizeMultiplier={MOTION.maxFontScale}
+                            style={[styles.testDriveChipText, active && styles.testDriveChipTextActive]}
+                          >
+                            {shortName} · …{car.vin.slice(-4)}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                )}
                 <View style={styles.featuredFooter}>
                   <Text style={styles.featuredPrice}>
-                    {(testDriveCar.listed_price ?? 0).toLocaleString('vi-VN')} đ
+                    {testDriveCar.listed_price && testDriveCar.listed_price > 0
+                      ? `${testDriveCar.listed_price.toLocaleString('vi-VN')} đ`
+                      : 'Xe lái thử đại lý'}
                   </Text>
                   <MotionPressable
                     haptic="light"
@@ -2007,6 +2072,36 @@ const styles = StyleSheet.create({
     borderRadius: 1,
     backgroundColor: 'rgba(0, 95, 105, 0.14)',
     marginTop: -4,
+  },
+  testDriveSwitcherRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    paddingHorizontal: SPACING.lg,
+    paddingBottom: SPACING.sm,
+  },
+  testDriveChip: {
+    minHeight: 40,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.surfaceSubtle,
+    justifyContent: 'center',
+  },
+  testDriveChipActive: {
+    backgroundColor: COLORS.seaGlassSoft,
+    borderColor: COLORS.seaGlass,
+  },
+  testDriveChipText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    color: COLORS.muted,
+  },
+  testDriveChipTextActive: {
+    fontFamily: FONTS.bold,
+    color: COLORS.peacockDark,
   },
   featuredFooter: {
     flexDirection: 'row',

@@ -44,13 +44,28 @@ const formatInventoryStatusVi = (status: VehicleInventoryStatus): string => {
       return 'Xe lái thử';
     case 'DISPLAY':
       return 'Trưng bày';
+    case 'SOLD':
+      return 'Đã bán';
+    case 'DELIVERED':
+      return 'Đã bàn giao';
     default:
       return status;
   }
 };
 
-const getColorSwatchHex = (colorName: string): string => {
-  const norm = colorName
+const formatPdiStatusVi = (status: VehicleInventoryItem['pdi_status']): { label: string; color: string; bg: string } => {
+  switch (status) {
+    case 'PASSED':
+      return { label: 'PDI đạt', color: COLORS.success, bg: COLORS.successSoft };
+    case 'FAILED':
+      return { label: 'PDI chưa đạt', color: COLORS.error, bg: COLORS.errorSoft };
+    default:
+      return { label: 'Chờ PDI', color: COLORS.warning, bg: COLORS.warningSoft };
+  }
+};
+
+const getColorSwatchHex = (colorName?: string): string => {
+  const norm = (colorName ?? '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/đ/g, 'd')
@@ -125,22 +140,39 @@ export function SalesInventoryList({
 
   const renderItem = useCallback(
     ({ item: car, index }: { item: VehicleInventoryItem; index: number }) => {
-      const isHeld = car.status === 'HOLD' || Boolean(heldUntil[car.vin]);
+      const isContracted = Boolean(car.has_contract) || car.status === 'SOLD' || car.status === 'DELIVERED';
+      const isHeld =
+        !isContracted &&
+        (car.status === 'HOLD' || Boolean(car.has_active_reservation) || Boolean(heldUntil[car.vin]));
       const isUnavailable = unavailableVins.has(car.vin);
       const isIncoming = car.status === 'INCOMING';
+      const hasSalesReserveFlags =
+        car.can_reserve_stock_hold !== undefined || car.can_reserve_pre_order !== undefined;
       const canHold =
+        !isContracted &&
         !isHeld &&
         !isUnavailable &&
         (useMockApi
           ? car.status !== 'TEST_DRIVE'
-          : ['INCOMING', 'IN_WAREHOUSE', 'DISPLAY'].includes(car.status));
-      const swatchColor = getColorSwatchHex(car.color);
+          : hasSalesReserveFlags
+            ? Boolean(car.can_reserve_stock_hold || car.can_reserve_pre_order)
+            : ['INCOMING', 'IN_WAREHOUSE', 'DISPLAY'].includes(car.status));
+      const colorLabel = car.color || 'Tiêu chuẩn';
+      const locationLabel = car.location || 'Kho đại lý';
+      const swatchColor = getColorSwatchHex(colorLabel);
       const statusDotColor =
-        isHeld || isUnavailable
+        isContracted || isHeld || isUnavailable
           ? COLORS.error
           : isIncoming
           ? COLORS.warningBright
           : COLORS.success;
+      const statusLabel = isUnavailable
+        ? 'Không khả dụng'
+        : car.has_contract && car.status !== 'SOLD' && car.status !== 'DELIVERED'
+        ? 'Đã ký hợp đồng'
+        : formatInventoryStatusVi(isHeld ? 'HOLD' : car.status);
+      const pdiInfo = formatPdiStatusVi(car.pdi_status);
+      const hasListedPrice = typeof car.listed_price === 'number' && car.listed_price > 0;
 
       return (
         <StaggeredEntrance delay={index < 5 ? index * 32 : 0}>
@@ -150,7 +182,7 @@ export function SalesInventoryList({
               <View style={styles.colorTag}>
                 <View style={[styles.colorSwatchDot, { backgroundColor: swatchColor }]} />
                 <Text style={styles.colorTagText} maxFontSizeMultiplier={MOTION.maxFontScale} numberOfLines={1}>
-                  {car.color}
+                  {colorLabel}
                 </Text>
               </View>
               <View style={styles.statusPill}>
@@ -159,9 +191,7 @@ export function SalesInventoryList({
                   maxFontSizeMultiplier={MOTION.maxFontScale}
                   style={styles.statusPillText}
                 >
-                  {isUnavailable
-                    ? 'Không khả dụng'
-                    : formatInventoryStatusVi(isHeld ? 'HOLD' : car.status)}
+                  {statusLabel}
                 </Text>
               </View>
             </View>
@@ -170,7 +200,7 @@ export function SalesInventoryList({
               <VehicleThumbnail
                 imageUrl={car.image_url ?? car.imageUrl}
                 modelName={`${car.model_name} ${car.variant_name}`}
-                color={car.color}
+                color={colorLabel}
                 style={styles.vinCarThumb}
               />
               <View style={styles.stageFloorLine} />
@@ -184,7 +214,7 @@ export function SalesInventoryList({
             <View style={styles.locationInline}>
               <Ionicons name="location-outline" size={13} color={COLORS.muted} accessible={false} />
               <Text style={styles.locationText} maxFontSizeMultiplier={MOTION.maxFontScale} numberOfLines={1}>
-                {car.location}
+                {locationLabel}
               </Text>
             </View>
           </View>
@@ -194,10 +224,16 @@ export function SalesInventoryList({
             <Text style={styles.carVariant}>{car.variant_name}</Text>
 
             <View style={styles.carPriceRow}>
-              <View>
+              <View style={styles.carPriceCol}>
                 <Text style={styles.carPriceLabel}>GIÁ NIÊM YẾT</Text>
-                <Text style={styles.carPrice}>
-                  {(car.listed_price ?? 0).toLocaleString('vi-VN')} đ
+                <Text style={hasListedPrice ? styles.carPrice : styles.carPricePending}>
+                  {hasListedPrice ? `${car.listed_price!.toLocaleString('vi-VN')} đ` : 'Xem tại Báo giá'}
+                </Text>
+              </View>
+              <View style={[styles.pdiBadge, { backgroundColor: pdiInfo.bg }]}>
+                <View style={[styles.statusDot, { backgroundColor: pdiInfo.color }]} />
+                <Text style={[styles.pdiBadgeText, { color: pdiInfo.color }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                  {pdiInfo.label}
                 </Text>
               </View>
             </View>
@@ -583,10 +619,18 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(0,0,0,0.18)',
   },
   carPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
     marginTop: SPACING.md,
     paddingTop: SPACING.md,
     borderTopWidth: 1,
     borderTopColor: COLORS.line,
+  },
+  carPriceCol: {
+    flex: 1,
+    minWidth: 0,
   },
   carPriceLabel: {
     fontFamily: FONTS.bold,
@@ -602,6 +646,24 @@ const styles = StyleSheet.create({
     letterSpacing: -0.6,
     fontVariant: ['tabular-nums'],
     color: COLORS.ink,
+  },
+  carPricePending: {
+    fontFamily: FONTS.bold,
+    fontSize: 15,
+    lineHeight: 22,
+    color: COLORS.muted,
+  },
+  pdiBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+  },
+  pdiBadgeText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
   },
   holdBtnRow: {
     flexDirection: 'row',
