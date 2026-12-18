@@ -57,9 +57,7 @@ import type {
   TestDriveStatus,
 } from '../../features/sales/types';
 import {
-  formatTestDriveDateTime,
   parseTestDriveDateAndTime,
-  parseTestDriveDateTime,
 } from '../../features/sales/lib/test-drive-date-time';
 import { TestDriveManagerDashboard } from './TestDriveManagerDashboard';
 
@@ -113,6 +111,8 @@ const localDateKey = (date: Date) => {
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 };
+const localTimeKey = (date: Date) =>
+  `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 
 function isWithinBusinessHours(date: Date): boolean {
   const minutes = date.getHours() * 60 + date.getMinutes();
@@ -213,11 +213,13 @@ function hasTestDriveConflict(
   vin: string,
   salesStaffId: string | null | undefined,
   durationMinutes: number,
+  excludedAppointmentId?: string,
 ): boolean {
   const normalizedVin = vin.trim().toUpperCase();
   const end = start.getTime() + durationMinutes * 60_000;
 
   return rows.some((row) => {
+    if (row.id === excludedAppointmentId) return false;
     if (row.status !== 'SCHEDULED') return false;
     if (
       (!normalizedVin || row.vin.toUpperCase() !== normalizedVin) &&
@@ -242,6 +244,7 @@ function firstAvailableTestDriveTime(
   vin: string,
   salesStaffId: string | null | undefined,
   durationMinutes: number,
+  excludedAppointmentId?: string,
 ): string {
   return (
     TEST_DRIVE_TIME_SLOTS.find((time) => {
@@ -249,7 +252,7 @@ function firstAvailableTestDriveTime(
       return (
         start !== null &&
         start > new Date() &&
-        !hasTestDriveConflict(rows, start, vin, salesStaffId, durationMinutes)
+        !hasTestDriveConflict(rows, start, vin, salesStaffId, durationMinutes, excludedAppointmentId)
       );
     }) ?? ''
   );
@@ -311,7 +314,7 @@ export function TestDrivesPage() {
   const [managerToDate, setManagerToDate] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const [editForm, setEditForm] = useState({ vin: '', appointmentDate: '' });
+  const [editForm, setEditForm] = useState({ vin: '', appointmentDate: '', appointmentTime: '' });
   const [editError, setEditError] = useState('');
   const [form, setForm] = useState<TestDriveForm>(() => initialForm(searchParams.get('leadId') ?? ''));
   const [formError, setFormError] = useState('');
@@ -435,6 +438,18 @@ export function TestDrivesPage() {
     const staffId = eligibleLeads.find((lead) => lead.id === leadId)?.assignedSalesStaffId;
     return firstAvailableTestDriveTime(date, rows, vin, staffId, slotDurationMinutes);
   }, [eligibleLeads, rows, slotDurationMinutes]);
+  const getEditAvailableTime = useCallback(
+    (date: string, vin: string) =>
+      firstAvailableTestDriveTime(
+        date,
+        rows,
+        vin,
+        selectedRow?.salesStaffId,
+        slotDurationMinutes,
+        selectedRow?.id,
+      ),
+    [rows, selectedRow?.id, selectedRow?.salesStaffId, slotDurationMinutes],
+  );
 
   const moveCalendar = (direction: -1 | 1) => {
     if (calendarScale === 'DAY') {
@@ -564,9 +579,11 @@ export function TestDrivesPage() {
   };
 
   const openEdit = (row: TestDriveResponse) => {
+    const appointmentDate = new Date(row.appointmentDate);
     setEditForm({
       vin: row.vin,
-      appointmentDate: formatTestDriveDateTime(new Date(row.appointmentDate)),
+      appointmentDate: localDateKey(appointmentDate),
+      appointmentTime: localTimeKey(appointmentDate),
     });
     setEditError('');
     resetPatchMutation();
@@ -575,17 +592,30 @@ export function TestDrivesPage() {
 
   const saveEdit = () => {
     if (!selectedRow) return;
-    const appointmentDate = parseTestDriveDateTime(editForm.appointmentDate);
+    const appointmentDate = parseTestDriveDateAndTime(editForm.appointmentDate, editForm.appointmentTime);
     if (!VIN_PATTERN.test(editForm.vin.trim().toUpperCase())) {
       setEditError('VIN chưa đúng định dạng 17 ký tự được hệ thống hỗ trợ.');
       return;
     }
     if (!appointmentDate || appointmentDate <= new Date()) {
-      setEditError('Thời gian phải đúng định dạng dd/MM/yyyy HH:mm và ở trong tương lai.');
+      setEditError('Vui lòng chọn ngày và giờ hợp lệ trong tương lai.');
       return;
     }
     if (!isWithinBusinessHours(appointmentDate)) {
       setEditError(BUSINESS_HOURS_ERROR);
+      return;
+    }
+    if (
+      hasTestDriveConflict(
+        rows,
+        appointmentDate,
+        editForm.vin,
+        selectedRow.salesStaffId,
+        slotDurationMinutes,
+        selectedRow.id,
+      )
+    ) {
+      setEditError('Xe hoặc nhân viên phụ trách đã có lịch trong khung giờ này. Vui lòng chọn giờ khác.');
       return;
     }
     setEditError('');
@@ -1331,15 +1361,78 @@ export function TestDrivesPage() {
               autoComplete="off"
             />
           </Field>
-          <Field label="Ngày và giờ hẹn" required>
+          <Field label="Ngày lái thử" required>
             <Input
-              type="text"
-              inputMode="numeric"
-              placeholder="dd/MM/yyyy HH:mm"
+              type="date"
+              min={localDateKey(new Date())}
               value={editForm.appointmentDate}
-              onChange={(event) => setEditForm((current) => ({ ...current, appointmentDate: event.target.value }))}
+              onChange={(event) => {
+                const appointmentDate = event.target.value;
+                setEditForm((current) => ({
+                  ...current,
+                  appointmentDate,
+                  appointmentTime: getEditAvailableTime(appointmentDate, current.vin),
+                }));
+                setEditError('');
+              }}
             />
           </Field>
+          <Field label="Giờ lái thử" required hint="Nhập giờ hoặc chọn một khung giờ gợi ý bên dưới.">
+            <Input
+              type="time"
+              step={60}
+              min="08:00"
+              max="17:59"
+              value={editForm.appointmentTime}
+              onChange={(event) => {
+                setEditForm((current) => ({ ...current, appointmentTime: event.target.value }));
+                setEditError('');
+              }}
+            />
+          </Field>
+          <div className="space-y-2">
+            <p className="text-[11.5px] font-bold text-ink">Khung giờ gợi ý</p>
+            <div className="grid max-h-64 grid-cols-2 gap-3 overflow-y-auto pr-1">
+              {TEST_DRIVE_TIME_SLOTS.map((time) => {
+                const candidate = parseTestDriveDateAndTime(editForm.appointmentDate, time);
+                const disabled =
+                  !candidate ||
+                  candidate <= new Date() ||
+                  hasTestDriveConflict(
+                    rows,
+                    candidate,
+                    editForm.vin,
+                    selectedRow?.salesStaffId,
+                    slotDurationMinutes,
+                    selectedRow?.id,
+                  );
+                const endMinutes = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + slotDurationMinutes;
+                const label = `${time} – ${String(Math.floor(endMinutes / 60)).padStart(2, '0')}:${String(endMinutes % 60).padStart(2, '0')}`;
+                return (
+                  <button
+                    key={time}
+                    type="button"
+                    aria-pressed={editForm.appointmentTime === time}
+                    disabled={disabled}
+                    onClick={() => {
+                      setEditForm((current) => ({ ...current, appointmentTime: time }));
+                      setEditError('');
+                    }}
+                    className={`min-h-14 rounded-2xl border px-2 py-3 text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                      editForm.appointmentTime === time
+                        ? 'border-brand-500 bg-brand-50 text-brand-700'
+                        : 'border-line bg-white text-ink hover:border-brand-300'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-muted">
+              Mỗi khung giờ kéo dài {slotDurationMinutes} phút. Khung giờ đã có lịch hoặc nằm ngoài giờ làm việc sẽ bị khóa.
+            </p>
+          </div>
         </div>
       </Modal>
 
