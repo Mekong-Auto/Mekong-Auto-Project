@@ -5,8 +5,10 @@ import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.entity.JobCardStatusHistory;
 import com.mekong.workshop.entity.JobCardChangeLog;
+import com.mekong.workshop.entity.JobCardIntakePhoto;
 import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.Reception;
+import com.mekong.workshop.entity.ReceptionIntakePhoto;
 import com.mekong.workshop.entity.ServiceRequestItem;
 import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.entity.WarrantyClaim;
@@ -32,10 +34,12 @@ import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.JobCardChangeLogRepository;
+import com.mekong.workshop.repository.JobCardIntakePhotoRepository;
 import com.mekong.workshop.repository.QcInspectionRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ReceptionRepository;
+import com.mekong.workshop.repository.ReceptionIntakePhotoRepository;
 import com.mekong.workshop.repository.ServiceRequestItemRepository;
 import com.mekong.workshop.repository.MaintenancePackageRepository;
 import com.mekong.workshop.repository.MaintenancePackageOperationRepository;
@@ -106,6 +110,9 @@ public class JobCardService {
     private JobTaskRepository jobTaskRepository;
     private WorkshopPersonnelRepository workshopPersonnelRepository;
     private ReceptionRepository receptionRepository;
+    private ReceptionIntakePhotoRepository receptionIntakePhotoRepository;
+    private JobCardIntakePhotoRepository jobCardIntakePhotoRepository;
+    private MinioStorageService minioStorageService;
     private ServiceRequestItemRepository serviceRequestItemRepository;
     private JobCardChangeLogRepository changeLogRepository;
     private ServiceBayRepository serviceBayRepository;
@@ -189,6 +196,16 @@ public class JobCardService {
     @Autowired
     public void setReceptionRepository(ReceptionRepository repository) {
         this.receptionRepository = repository;
+    }
+
+    @Autowired
+    public void setIntakePhotoDependencies(
+            ReceptionIntakePhotoRepository receptionIntakePhotoRepository,
+            JobCardIntakePhotoRepository jobCardIntakePhotoRepository,
+            MinioStorageService minioStorageService) {
+        this.receptionIntakePhotoRepository = receptionIntakePhotoRepository;
+        this.jobCardIntakePhotoRepository = jobCardIntakePhotoRepository;
+        this.minioStorageService = minioStorageService;
     }
 
     @Autowired
@@ -549,6 +566,7 @@ public class JobCardService {
         Reception reception = receptionRepository == null ? null
                 : receptionRepository.findFirstByAppointmentIdAndStatusNotOrderByCreatedAtDesc(
                         appointmentId, "CANCELLED").orElse(null);
+        List<ReceptionIntakePhoto> receptionPhotos = List.of();
         if (reception != null) {
             jobCard.setReceptionId(reception.getId());
             if (jobCard.getIntakeOdometer() == null) {
@@ -559,6 +577,10 @@ public class JobCardService {
             }
             jobCard.setInitialSymptoms(appendReceptionNotes(
                     jobCard.getInitialSymptoms(), reception));
+            receptionPhotos = loadReceptionIntakePhotos(reception.getId());
+            if (!receptionPhotos.isEmpty()) {
+                jobCard.setIntakeImages(serializeIntakeImageUrls(receptionPhotos, jobCard.getIntakeImages()));
+            }
         }
         validateFuelLevel(jobCard.getFuelLevel());
         jobCard.setServiceAdvisorId(resolveIntakeServiceAdvisor(
@@ -580,6 +602,7 @@ public class JobCardService {
         jobCard.setHandedOffBy(resolveHandedOffBy(changedBy, jobCard.getServiceAdvisorId(), authentication));
         JobCard saved = createWithStatus(jobCard, changedBy, "INTAKE", authentication);
         if (reception != null) {
+            copyReceptionIntakePhotos(saved.getId(), receptionPhotos);
             createTasksFromReception(saved, reception, appointment.getServiceType(), changedBy);
             recordChange(saved, null, "CREATED_FROM_RECEPTION", "reception_id", null,
                     reception.getId().toString(), "Gắn Reception khi tạo Job Card từ lịch hẹn.", changedBy);
@@ -654,6 +677,7 @@ public class JobCardService {
                     "Cần ghi chẩn đoán sơ bộ trước khi bàn giao sửa chữa chung.");
         }
 
+        List<ReceptionIntakePhoto> receptionPhotos = loadReceptionIntakePhotos(reception.getId());
         JobCard jobCard = new JobCard();
         jobCard.setReceptionId(reception.getId());
         jobCard.setVin(reception.getVin());
@@ -663,7 +687,7 @@ public class JobCardService {
                 request == null ? null : request.foremanId(), changedBy, authentication));
         jobCard.setIntakeOdometer(reception.getOdometerAtReception());
         jobCard.setFuelLevel(reception.getFuelLevel());
-        jobCard.setIntakeImages("[]");
+        jobCard.setIntakeImages(serializeIntakeImageUrls(receptionPhotos, null));
         jobCard.setInitialSymptoms(appendReceptionNotes(null, reception));
         jobCard.setServiceType(serviceType);
         if (request != null) {
@@ -682,10 +706,88 @@ public class JobCardService {
         }
 
         JobCard saved = createWithStatus(jobCard, changedBy, "INTAKE", authentication);
+        copyReceptionIntakePhotos(saved.getId(), receptionPhotos);
         createTasksFromReception(saved, reception, serviceType, changedBy, requestItems);
         recordChange(saved, null, "CREATED_FROM_RECEPTION", "reception_id", null,
                 reception.getId().toString(), "Tạo Job Card từ Reception RECEIVED.", changedBy);
         return new JobCardIntakeResult(saved, true);
+    }
+
+    private List<ReceptionIntakePhoto> loadReceptionIntakePhotos(UUID receptionId) {
+        if (receptionIntakePhotoRepository == null || receptionId == null) {
+            return List.of();
+        }
+        List<ReceptionIntakePhoto> photos =
+                receptionIntakePhotoRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId);
+        return photos == null ? List.of() : photos;
+    }
+
+    private String resolvePhotoUrl(ReceptionIntakePhoto photo) {
+        if (photo == null) {
+            return null;
+        }
+        if (minioStorageService != null && hasText(photo.getObjectKey())) {
+            return minioStorageService.publicUrlForObject(photo.getObjectKey());
+        }
+        return hasText(photo.getPhotoUrl()) ? photo.getPhotoUrl().trim() : null;
+    }
+
+    private String serializeIntakeImageUrls(
+            List<ReceptionIntakePhoto> receptionPhotos, String existingIntakeImagesJson) {
+        java.util.LinkedHashSet<String> urls = new java.util.LinkedHashSet<>();
+        if (hasText(existingIntakeImagesJson) && !"[]".equals(existingIntakeImagesJson.trim())) {
+            try {
+                List<String> existing = objectMapper.readValue(
+                        existingIntakeImagesJson,
+                        objectMapper.getTypeFactory().constructCollectionType(List.class, String.class));
+                if (existing != null) {
+                    existing.stream().filter(this::hasText).map(String::trim).forEach(urls::add);
+                }
+            } catch (Exception ignored) {
+                // Ignore malformed legacy intake_images JSON and rebuild cleanly from reception photos.
+            }
+        }
+        if (receptionPhotos != null) {
+            for (ReceptionIntakePhoto photo : receptionPhotos) {
+                String url = resolvePhotoUrl(photo);
+                if (hasText(url)) {
+                    urls.add(url);
+                }
+            }
+        }
+        if (urls.isEmpty()) {
+            return "[]";
+        }
+        return writeJson(new ArrayList<>(urls));
+    }
+
+    private void copyReceptionIntakePhotos(UUID jobCardId, List<ReceptionIntakePhoto> receptionPhotos) {
+        if (jobCardIntakePhotoRepository == null || jobCardId == null
+                || receptionPhotos == null || receptionPhotos.isEmpty()) {
+            return;
+        }
+        List<JobCardIntakePhoto> copied = new ArrayList<>(receptionPhotos.size());
+        for (ReceptionIntakePhoto source : receptionPhotos) {
+            if (source == null || !hasText(source.getObjectKey())) {
+                continue;
+            }
+            String photoUrl = resolvePhotoUrl(source);
+            if (!hasText(photoUrl)) {
+                continue;
+            }
+            JobCardIntakePhoto target = new JobCardIntakePhoto(
+                    jobCardId,
+                    source.getObjectKey(),
+                    photoUrl,
+                    hasText(source.getContentType()) ? source.getContentType() : "image/jpeg");
+            if (source.getCreatedAt() != null) {
+                target.setCreatedAt(source.getCreatedAt().atZone(VIETNAM_ZONE).toOffsetDateTime());
+            }
+            copied.add(target);
+        }
+        if (!copied.isEmpty()) {
+            jobCardIntakePhotoRepository.saveAll(copied);
+        }
     }
 
     private UUID resolveReceptionServiceAdvisor(

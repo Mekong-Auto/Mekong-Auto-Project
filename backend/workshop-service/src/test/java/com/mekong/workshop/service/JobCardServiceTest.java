@@ -2,6 +2,7 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobCardChangeLog;
+import com.mekong.workshop.entity.JobCardIntakePhoto;
 import com.mekong.workshop.entity.Appointment;
 import com.mekong.workshop.entity.WorkshopPersonnel;
 import com.mekong.workshop.exception.BusinessException;
@@ -11,6 +12,7 @@ import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.ServiceBay;
 import com.mekong.workshop.entity.Reception;
+import com.mekong.workshop.entity.ReceptionIntakePhoto;
 import com.mekong.workshop.entity.ServiceRequestItem;
 import com.mekong.workshop.entity.RecallCampaignEntity;
 import com.mekong.workshop.entity.RecallCampaignVin;
@@ -33,10 +35,12 @@ import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.JobCardChangeLogRepository;
+import com.mekong.workshop.repository.JobCardIntakePhotoRepository;
 import com.mekong.workshop.repository.QcInspectionRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ReceptionRepository;
+import com.mekong.workshop.repository.ReceptionIntakePhotoRepository;
 import com.mekong.workshop.repository.ServiceRequestItemRepository;
 import com.mekong.workshop.repository.RecallCampaignRepository;
 import com.mekong.workshop.repository.RecallCampaignVinRepository;
@@ -166,12 +170,20 @@ class JobCardServiceTest {
     @Mock
     private InspectionCatalogService inspectionCatalogService;
 
+    @Mock
+    private ReceptionIntakePhotoRepository receptionIntakePhotoRepository;
+
+    @Mock
+    private JobCardIntakePhotoRepository jobCardIntakePhotoRepository;
+
     @InjectMocks
     private JobCardService jobCardService;
 
     @BeforeEach
     void setUp() {
         jobCardService.setReceptionRepository(receptionRepository);
+        jobCardService.setIntakePhotoDependencies(
+                receptionIntakePhotoRepository, jobCardIntakePhotoRepository, null);
         jobCardService.setServiceRequestItemRepository(serviceRequestItemRepository);
         jobCardService.setChangeLogRepository(changeLogRepository);
         jobCardService.setWorkshopPersonnelRepository(workshopPersonnelRepository);
@@ -585,6 +597,175 @@ class JobCardServiceTest {
         String taskJpql = taskQueryMethod.getAnnotation(org.springframework.data.jpa.repository.Query.class).value();
         assertTrue(taskJpql.contains("card.handedOffAt is not null"));
         assertTrue(taskJpql.contains("card.status in ('COMPLETED', 'CLOSED') and task.status = 'FINISHED'"));
+    }
+
+    @Test
+    void createFromReceptionCopiesReceptionPhotosToJobCardTableAndIntakeImagesJson() throws Exception {
+        UUID receptionId = UUID.randomUUID();
+        Reception reception = new Reception();
+        reception.setId(receptionId);
+        reception.setStatus("RECEIVED");
+        reception.setVin("RL4BZ3CDX00000001");
+        reception.setCustomerId(UUID.randomUUID());
+        reception.setCreatedBy("service.advisor");
+        reception.setOdometerAtReception(12500);
+        reception.setFuelLevel("HALF");
+        reception.setPreliminarySymptoms("Kiểm tra phanh");
+        reception.setPreliminaryFindings("Má phanh mòn");
+
+        ReceptionIntakePhoto first = new ReceptionIntakePhoto(
+                receptionId,
+                "receptions/" + receptionId + "/intake/photo-1.jpg",
+                "http://localhost:9000/mekong-workshop/receptions/" + receptionId + "/intake/photo-1.jpg",
+                "image/jpeg");
+        first.setCreatedAt(LocalDateTime.of(2026, 12, 18, 9, 0, 0));
+        ReceptionIntakePhoto second = new ReceptionIntakePhoto(
+                receptionId,
+                "receptions/" + receptionId + "/intake/photo-2.png",
+                "http://localhost:9000/mekong-workshop/receptions/" + receptionId + "/intake/photo-2.png",
+                "image/png");
+        second.setCreatedAt(LocalDateTime.of(2026, 12, 18, 9, 1, 0));
+
+        when(receptionRepository.findByIdForUpdate(receptionId)).thenReturn(Optional.of(reception));
+        when(serviceRequestItemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId))
+                .thenReturn(List.of());
+        when(receptionIntakePhotoRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId))
+                .thenReturn(List.of(first, second));
+        when(customerVehicleRepository.existsById(reception.getVin())).thenReturn(true);
+        when(workshopPersonnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue(
+                "service.advisor", "SERVICE_ADVISOR"))
+                .thenReturn(Optional.of(personnel(UUID.randomUUID(), "SERVICE_ADVISOR")));
+        when(workshopPersonnelRepository.findFirstByRoleCodeAndActiveTrueOrderByIdAsc("FOREMAN_QC"))
+                .thenReturn(Optional.of(personnel(UUID.randomUUID(), "FOREMAN_QC")));
+        when(jobTaskRepository.save(any(JobTask.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var result = jobCardService.createFromReception(receptionId, null, "service.advisor");
+
+        List<String> parsedUrls = objectMapper.readValue(
+                result.jobCard().getIntakeImages(),
+                objectMapper.getTypeFactory().constructCollectionType(List.class, String.class));
+        assertEquals(List.of(first.getPhotoUrl(), second.getPhotoUrl()), parsedUrls);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<JobCardIntakePhoto>> photosCaptor = ArgumentCaptor.forClass(List.class);
+        verify(jobCardIntakePhotoRepository).saveAll(photosCaptor.capture());
+        List<JobCardIntakePhoto> savedPhotos = photosCaptor.getValue();
+        assertEquals(2, savedPhotos.size());
+        assertEquals(result.jobCard().getId(), savedPhotos.get(0).getJobCardId());
+        assertEquals(first.getObjectKey(), savedPhotos.get(0).getObjectKey());
+        assertEquals(first.getPhotoUrl(), savedPhotos.get(0).getPhotoUrl());
+        assertEquals("image/jpeg", savedPhotos.get(0).getContentType());
+        assertEquals(first.getCreatedAt().atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).toOffsetDateTime(),
+                savedPhotos.get(0).getCreatedAt());
+        assertEquals(result.jobCard().getId(), savedPhotos.get(1).getJobCardId());
+        assertEquals(second.getObjectKey(), savedPhotos.get(1).getObjectKey());
+        assertEquals(second.getPhotoUrl(), savedPhotos.get(1).getPhotoUrl());
+        assertEquals("image/png", savedPhotos.get(1).getContentType());
+        assertEquals(second.getCreatedAt().atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).toOffsetDateTime(),
+                savedPhotos.get(1).getCreatedAt());
+    }
+
+    @Test
+    void createFromReceptionWithNoPhotosKeepsEmptyJsonArrayAndSkipsPhotoTableInsert() {
+        UUID receptionId = UUID.randomUUID();
+        Reception reception = new Reception();
+        reception.setId(receptionId);
+        reception.setStatus("RECEIVED");
+        reception.setVin("RL4BZ3CDX00000001");
+        reception.setCustomerId(UUID.randomUUID());
+        reception.setCreatedBy("service.advisor");
+        reception.setOdometerAtReception(12500);
+        reception.setFuelLevel("HALF");
+        reception.setPreliminarySymptoms("Kiểm tra tổng quát");
+
+        when(receptionRepository.findByIdForUpdate(receptionId)).thenReturn(Optional.of(reception));
+        when(serviceRequestItemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId))
+                .thenReturn(List.of());
+        when(receptionIntakePhotoRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId))
+                .thenReturn(List.of());
+        when(customerVehicleRepository.existsById(reception.getVin())).thenReturn(true);
+        when(workshopPersonnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue(
+                "service.advisor", "SERVICE_ADVISOR"))
+                .thenReturn(Optional.of(personnel(UUID.randomUUID(), "SERVICE_ADVISOR")));
+        when(workshopPersonnelRepository.findFirstByRoleCodeAndActiveTrueOrderByIdAsc("FOREMAN_QC"))
+                .thenReturn(Optional.of(personnel(UUID.randomUUID(), "FOREMAN_QC")));
+        when(jobTaskRepository.save(any(JobTask.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var result = jobCardService.createFromReception(receptionId, null, "service.advisor");
+
+        assertEquals("[]", result.jobCard().getIntakeImages());
+        verify(jobCardIntakePhotoRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void createFromAppointmentWithReceptionCopiesReceptionPhotosAndPreservesOrder() throws Exception {
+        UUID appointmentId = UUID.randomUUID();
+        UUID receptionId = UUID.randomUUID();
+        UUID advisorId = UUID.randomUUID();
+        UUID foremanId = UUID.randomUUID();
+        Appointment appointment = new Appointment();
+        appointment.setId(appointmentId);
+        appointment.setVin("RL4BZ3CDX00000001");
+        appointment.setCustomerId(UUID.randomUUID());
+        appointment.setServiceType("PERIODIC_MAINTENANCE");
+        appointment.setStatus("ARRIVED");
+
+        Reception reception = new Reception();
+        reception.setId(receptionId);
+        reception.setAppointmentId(appointmentId);
+        reception.setStatus("RECEIVED");
+        reception.setVin(appointment.getVin());
+        reception.setCustomerId(appointment.getCustomerId());
+        reception.setOdometerAtReception(10000);
+        reception.setFuelLevel("FULL");
+
+        ReceptionIntakePhoto p1 = new ReceptionIntakePhoto(
+                receptionId,
+                "receptions/" + receptionId + "/intake/1.jpg",
+                "http://localhost:9000/mekong-workshop/receptions/" + receptionId + "/intake/1.jpg",
+                "image/jpeg");
+        ReceptionIntakePhoto p2 = new ReceptionIntakePhoto(
+                receptionId,
+                "receptions/" + receptionId + "/intake/2.jpg",
+                "http://localhost:9000/mekong-workshop/receptions/" + receptionId + "/intake/2.jpg",
+                "image/jpeg");
+
+        when(appointmentRepository.findByIdForUpdate(appointmentId)).thenReturn(Optional.of(appointment));
+        when(jobCardRepository.findByAppointmentId(appointmentId)).thenReturn(Optional.empty());
+        when(receptionRepository.findFirstByAppointmentIdAndStatusNotOrderByCreatedAtDesc(
+                appointmentId, "CANCELLED")).thenReturn(Optional.of(reception));
+        when(receptionIntakePhotoRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId))
+                .thenReturn(List.of(p1, p2));
+        when(serviceRequestItemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId))
+                .thenReturn(List.of());
+        when(customerVehicleRepository.existsById(appointment.getVin())).thenReturn(true);
+        when(workshopPersonnelRepository.findByIdAndRoleCodeAndActiveTrue(advisorId, "SERVICE_ADVISOR"))
+                .thenReturn(Optional.of(personnel(advisorId, "SERVICE_ADVISOR")));
+        when(workshopPersonnelRepository.findByIdAndRoleCodeAndActiveTrue(foremanId, "FOREMAN_QC"))
+                .thenReturn(Optional.of(personnel(foremanId, "FOREMAN_QC")));
+
+        JobCard requestCard = new JobCard();
+        requestCard.setServiceAdvisorId(advisorId);
+        requestCard.setForemanId(foremanId);
+        requestCard.setInitialSymptoms("Bảo dưỡng 10.000 km");
+        requestCard.setIntakeImages("[\"http://localhost:9000/mekong-workshop/existing.jpg\"]");
+
+        var result = jobCardService.createFromAppointmentResult(appointmentId, requestCard, "service.advisor");
+
+        List<String> parsedUrls = objectMapper.readValue(
+                result.jobCard().getIntakeImages(),
+                objectMapper.getTypeFactory().constructCollectionType(List.class, String.class));
+        assertEquals(List.of(
+                "http://localhost:9000/mekong-workshop/existing.jpg",
+                p1.getPhotoUrl(),
+                p2.getPhotoUrl()), parsedUrls);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<JobCardIntakePhoto>> photosCaptor = ArgumentCaptor.forClass(List.class);
+        verify(jobCardIntakePhotoRepository).saveAll(photosCaptor.capture());
+        assertEquals(2, photosCaptor.getValue().size());
+        assertEquals(p1.getObjectKey(), photosCaptor.getValue().get(0).getObjectKey());
+        assertEquals(p2.getObjectKey(), photosCaptor.getValue().get(1).getObjectKey());
     }
 
     @Test
