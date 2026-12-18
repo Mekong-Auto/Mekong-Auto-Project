@@ -70,6 +70,8 @@ public class SecurityConfig {
                         .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "WAREHOUSE_STAFF", "FINANCE_CASHIER", "GENERAL_MANAGER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/finance/invoices/*/payments")
                         .hasRole("FINANCE_CASHIER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/finance/reports/collections")
+                        .hasRole("GENERAL_MANAGER")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .authenticationEntryPoint(financeAuthenticationEntryPoint)
