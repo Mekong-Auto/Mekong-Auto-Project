@@ -141,6 +141,7 @@ function TechnicianWorkScreen() {
   const [viewerTitle, setViewerTitle] = useState<string>('');
   const [notesTask, setNotesTask] = useState<TechnicianJobTask | null>(null);
   const [notesDraft, setNotesDraft] = useState<string>('');
+  const [notesError, setNotesError] = useState<string>('');
   const [savingNotes, setSavingNotes] = useState<boolean>(false);
 
   // State kết nối WebSocket & hiệu ứng Realtime
@@ -162,12 +163,14 @@ function TechnicianWorkScreen() {
 
   const openNotesModal = (task: TechnicianJobTask) => {
     hapticSelection();
+    setNotesError('');
     setNotesTask(task);
     setNotesDraft(task.notes ?? '');
   };
 
   const closeNotesModal = () => {
     if (savingNotes) return;
+    setNotesError('');
     setNotesTask(null);
     setNotesDraft('');
   };
@@ -176,13 +179,10 @@ function TechnicianWorkScreen() {
     if (!notesTask || savingNotes) return;
     const cleanNotes = notesDraft.trim();
     if (cleanNotes.length > 4000) {
-      showModal({
-        type: 'error',
-        title: 'Ghi chú quá dài',
-        message: 'Ghi chú kỹ thuật tối đa 4.000 ký tự.',
-      });
+      setNotesError('Ghi chú kỹ thuật tối đa 4.000 ký tự.');
       return;
     }
+    setNotesError('');
     setSavingNotes(true);
     try {
       const updated = USE_WORKSHOP_TECH_API
@@ -205,11 +205,7 @@ function TechnicianWorkScreen() {
       setNotesTask(null);
       setNotesDraft('');
     } catch (error) {
-      showModal({
-        type: 'error',
-        title: 'Không lưu được ghi chú kỹ thuật',
-        message: error instanceof Error ? error.message : 'Vui lòng thử lại.',
-      });
+      setNotesError(error instanceof Error ? error.message : 'Không lưu được ghi chú kỹ thuật. Vui lòng thử lại.');
     } finally {
       setSavingNotes(false);
     }
@@ -1277,6 +1273,11 @@ function TechnicianWorkScreen() {
               accessibilityLabel="Nội dung ghi chú kỹ thuật"
             />
             <Text style={styles.notesCounter}>{notesDraft.trim().length}/4.000 ký tự</Text>
+            {!!notesError && (
+              <Text style={styles.notesErrorText} accessibilityLiveRegion="polite">
+                {notesError}
+              </Text>
+            )}
 
             <View style={styles.notesModalActions}>
               <TouchableOpacity
@@ -1722,6 +1723,12 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
     textAlign: 'right',
     marginTop: -6,
+  },
+  notesErrorText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 13,
+    color: COLORS.error,
+    marginTop: -2,
   },
   notesModalActions: {
     flexDirection: 'row',

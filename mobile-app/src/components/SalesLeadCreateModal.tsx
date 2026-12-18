@@ -48,10 +48,12 @@ export function SalesLeadCreateModal({
   visible,
   onClose,
   onCreated,
+  onDismiss,
 }: {
   visible: boolean;
   onClose: () => void;
   onCreated: (lead: Lead) => void;
+  onDismiss?: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const [fullName, setFullName] = useState('');
@@ -125,6 +127,7 @@ export function SalesLeadCreateModal({
       animationType="slide"
       statusBarTranslucent
       navigationBarTranslucent
+      onDismiss={Platform.OS === 'ios' ? onDismiss : undefined}
       onRequestClose={handleClose}
     >
       <View style={styles.screen} accessibilityViewIsModal>

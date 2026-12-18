@@ -184,6 +184,8 @@ export default function ServiceAdvisorIntakeScreen() {
   const [viewer, setViewer] = useState<{ images: string[]; index: number; title: string } | null>(null);
   const lookupLock = useRef(false);
   const scannerActive = useRef(false);
+  const pendingScannedVinRef = useRef<string | null>(null);
+  const scannerDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const submitLock = useRef(false);
   const pickerLock = useRef(false);
   const draftCardNumber = useRef<string | null>(null);
@@ -401,6 +403,21 @@ export default function ServiceAdvisorIntakeScreen() {
     scannerActive.current = false;
     setIsScanning(false);
   };
+
+  const flushPendingScannedVin = () => {
+    if (scannerDismissTimerRef.current) {
+      clearTimeout(scannerDismissTimerRef.current);
+      scannerDismissTimerRef.current = null;
+    }
+    const vin = pendingScannedVinRef.current;
+    if (!vin) return;
+    pendingScannedVinRef.current = null;
+    void handleLookupVin(vin);
+  };
+
+  useEffect(() => () => {
+    if (scannerDismissTimerRef.current) clearTimeout(scannerDismissTimerRef.current);
+  }, []);
 
   const handlePickPhoto = async (camera: boolean) => {
     if (submitLock.current || lookupLock.current || pickerLock.current || intakeComplete) return;
@@ -1228,8 +1245,12 @@ export default function ServiceAdvisorIntakeScreen() {
               </Text>
             ) : (
               receptions.slice(0, 5).map((reception) => {
+                const openVinCard = savedCards.find(
+                  (card) => !['COMPLETED', 'CLOSED', 'CANCELLED'].includes(card.status),
+                );
                 const canCreateCard = reception.status === 'RECEIVED';
                 const busyReception = creatingFromReceptionId === reception.id;
+                const busyOpeningCard = Boolean(openVinCard && openingCardId === openVinCard.id);
                 return (
                   <View key={reception.id} style={styles.receptionItem}>
                     <TouchableOpacity
@@ -1251,17 +1272,29 @@ export default function ServiceAdvisorIntakeScreen() {
                     {canCreateCard && (
                       <TouchableOpacity
                         style={styles.receptionActionBtn}
-                        onPress={() => void handleCreateCardFromReception(reception)}
-                        disabled={busyReception || submitting || loading}
+                        onPress={() =>
+                          openVinCard
+                            ? void openSavedCard(openVinCard.id)
+                            : void handleCreateCardFromReception(reception)
+                        }
+                        disabled={busyReception || busyOpeningCard || submitting || loading}
                         accessibilityRole="button"
-                        accessibilityLabel={`Lập Lệnh sửa chữa từ ${reception.receptionNumber}`}
+                        accessibilityLabel={
+                          openVinCard
+                            ? `Mở Lệnh sửa chữa đang mở ${openVinCard.jobCardNumber}`
+                            : `Lập Lệnh sửa chữa từ ${reception.receptionNumber}`
+                        }
                       >
-                        {busyReception ? (
+                        {busyReception || busyOpeningCard ? (
                           <ActivityIndicator size="small" color={COLORS.white} />
                         ) : (
                           <>
                             <Ionicons name="document-text-outline" size={15} color={COLORS.white} />
-                            <Text style={styles.receptionActionText}>Lập Lệnh sửa chữa từ phiếu tiếp nhận</Text>
+                            <Text style={styles.receptionActionText}>
+                              {openVinCard
+                                ? `Mở lệnh đang mở (${openVinCard.jobCardNumber})`
+                                : 'Lập Lệnh sửa chữa từ phiếu tiếp nhận'}
+                            </Text>
                           </>
                         )}
                       </TouchableOpacity>
@@ -1782,8 +1815,13 @@ export default function ServiceAdvisorIntakeScreen() {
         onClose={() => setViewer(null)}
       />
 
-      {isScanning && (
-        <Modal visible animationType="slide" onRequestClose={closeScanner}>
+      <Modal
+        visible={isScanning}
+        animationType="slide"
+        onDismiss={Platform.OS === 'ios' ? flushPendingScannedVin : undefined}
+        onRequestClose={closeScanner}
+      >
+        {isScanning && (
           <SafeAreaView style={styles.scannerContainer}>
             <View style={styles.scannerHeader}>
               <Text style={styles.scannerTitle}>Đưa mã vạch / QR số VIN vào khung</Text>
@@ -1802,15 +1840,21 @@ export default function ServiceAdvisorIntakeScreen() {
               barcodeScannerSettings={Platform.OS === 'web' ? webVinScanner : undefined}
               onBarcodeScanned={({ data }) => {
                 if (!scannerActive.current || !data.trim()) return;
-                closeScanner();
                 const vin = data.trim().toUpperCase();
                 setVinInput(vin);
+                if (Platform.OS === 'ios') {
+                  pendingScannedVinRef.current = vin;
+                  closeScanner();
+                  scannerDismissTimerRef.current = setTimeout(flushPendingScannedVin, 700);
+                  return;
+                }
+                closeScanner();
                 void handleLookupVin(vin);
               }}
             />
           </SafeAreaView>
-        </Modal>
-      )}
+        )}
+      </Modal>
       {quotationCard && (
         <WorkshopQuotationsScreen key={quotationCard.id} card={quotationCard} onClose={() => setQuotationCard(null)} />
       )}

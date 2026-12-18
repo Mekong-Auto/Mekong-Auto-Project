@@ -509,11 +509,10 @@ function SalesWorkScreen() {
     setLeadFilter((prev) => (prev === target ? 'ALL' : target));
   };
 
-  const handleLeadCreated = (created: Lead) => {
-    setCreateLeadOpen(false);
-    setLeads((current) => [created, ...current.filter((item) => item.lead_id !== created.lead_id)]);
-    setSelectedLead(created);
-    setLeadFilter('ALL');
+  const pendingCreatedLeadRef = useRef<Lead | null>(null);
+  const createdLeadDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showCreatedLeadReceipt = useCallback((created: Lead) => {
     const aiSummary = created.ai_classification && created.ai_score !== null
       ? `${created.ai_classification === 'HOT' ? 'Nóng' : created.ai_classification === 'WARM' ? 'Ấm' : 'Lạnh'} · ${created.ai_score} điểm`
       : created.ai_scoring_status === 'UNSUPPORTED_INPUT'
@@ -539,6 +538,34 @@ function SalesWorkScreen() {
         ],
       },
     });
+  }, [showModal]);
+
+  const flushPendingCreatedLead = useCallback(() => {
+    if (createdLeadDismissTimerRef.current) {
+      clearTimeout(createdLeadDismissTimerRef.current);
+      createdLeadDismissTimerRef.current = null;
+    }
+    const created = pendingCreatedLeadRef.current;
+    if (!created) return;
+    pendingCreatedLeadRef.current = null;
+    showCreatedLeadReceipt(created);
+  }, [showCreatedLeadReceipt]);
+
+  useEffect(() => () => {
+    if (createdLeadDismissTimerRef.current) clearTimeout(createdLeadDismissTimerRef.current);
+  }, []);
+
+  const handleLeadCreated = (created: Lead) => {
+    setCreateLeadOpen(false);
+    setLeads((current) => [created, ...current.filter((item) => item.lead_id !== created.lead_id)]);
+    setSelectedLead(created);
+    setLeadFilter('ALL');
+    if (Platform.OS === 'ios') {
+      pendingCreatedLeadRef.current = created;
+      createdLeadDismissTimerRef.current = setTimeout(flushPendingCreatedLead, 700);
+      return;
+    }
+    showCreatedLeadReceipt(created);
   };
 
   const handleUpdateTestDriveStatus = async (appointmentId: string, nextStatus: 'COMPLETED' | 'CANCELLED') => {
@@ -1901,6 +1928,7 @@ function SalesWorkScreen() {
         visible={createLeadOpen}
         onClose={() => setCreateLeadOpen(false)}
         onCreated={handleLeadCreated}
+        onDismiss={flushPendingCreatedLead}
       />
       {appointmentPickerOpen && (
         <SalesAppointmentPicker

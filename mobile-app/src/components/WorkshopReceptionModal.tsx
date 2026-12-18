@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -64,6 +64,24 @@ export function WorkshopReceptionModal({
   const [acknowledged, setAcknowledged] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [showCancelForm, setShowCancelForm] = useState(false);
+  const [modalVisible, setModalVisible] = useState(true);
+  const pendingCreatedRef = useRef<{ card: WorkshopJobCard; receptionCode: string } | null>(null);
+  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flushPendingCreated = useCallback(() => {
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
+    const pending = pendingCreatedRef.current;
+    if (!pending) return;
+    pendingCreatedRef.current = null;
+    onJobCardCreated(pending.card, pending.receptionCode);
+  }, [onJobCardCreated]);
+
+  useEffect(() => () => {
+    if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
+  }, []);
 
   const reloadDetail = useCallback(() => {
     setLoading(true);
@@ -196,6 +214,12 @@ export function WorkshopReceptionModal({
     setError('');
     try {
       const card = await workshopIntakeService.createJobCardFromReception(detail.id);
+      if (Platform.OS === 'ios') {
+        pendingCreatedRef.current = { card, receptionCode: detail.receptionCode };
+        setModalVisible(false);
+        dismissTimerRef.current = setTimeout(flushPendingCreated, 700);
+        return;
+      }
       onJobCardCreated(card, detail.receptionCode);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Chưa lập được Lệnh sửa chữa từ phiếu này.');
@@ -212,7 +236,12 @@ export function WorkshopReceptionModal({
   const photos = detail?.photos ?? [];
 
   return (
-    <Modal visible animationType="slide" onRequestClose={busyAction ? undefined : onClose}>
+    <Modal
+      visible={modalVisible}
+      animationType="slide"
+      onDismiss={Platform.OS === 'ios' ? flushPendingCreated : undefined}
+      onRequestClose={busyAction ? undefined : onClose}
+    >
       <SafeAreaView style={styles.screen} accessibilityViewIsModal>
         <View style={styles.header}>
           <Pressable
