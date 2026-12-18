@@ -23,6 +23,8 @@ public class ResourceAvailabilityService {
     private static final List<String> OCCUPYING_STATUSES = List.of("DISPATCHED", "IN_PROGRESS", "PAUSED");
     private static final List<String> OCCUPYING_JOB_CARD_STATUSES =
             List.of("IN_PROGRESS", "QC_PENDING", "QC_PASSED");
+    private static final List<String> OCCUPYING_TECHNICIAN_JOB_CARD_STATUSES =
+            List.of("IN_PROGRESS");
 
     private final JobCardRepository jobCardRepository;
     private final ServiceBayRepository serviceBayRepository;
@@ -72,7 +74,7 @@ public class ResourceAvailabilityService {
 
     public List<TechnicianAvailabilityDTO> getTechnicians(UUID excludeJobCardId) {
         Set<UUID> busyTechnicianIds = new HashSet<>();
-        List<JobCard> occupyingCards = occupyingJobCards(excludeJobCardId);
+        List<JobCard> occupyingCards = occupyingTechnicianJobCards(excludeJobCardId);
         for (JobCard card : occupyingCards) {
             if (card.getLeadTechnicianId() != null) {
                 busyTechnicianIds.add(card.getLeadTechnicianId());
@@ -82,7 +84,7 @@ public class ResourceAvailabilityService {
             }
         }
         for (JobTask task : tasksFor(occupyingCards)) {
-            if (task.getTechnicianId() != null) {
+            if (task.getTechnicianId() != null && OCCUPYING_STATUSES.contains(task.getStatus())) {
                 busyTechnicianIds.add(task.getTechnicianId());
             }
         }
@@ -114,6 +116,12 @@ public class ResourceAvailabilityService {
 
     private List<JobCard> occupyingJobCards(UUID excludeJobCardId) {
         return jobCardRepository.findByStatusIn(OCCUPYING_JOB_CARD_STATUSES).stream()
+                .filter(card -> excludeJobCardId == null || !excludeJobCardId.equals(card.getId()))
+                .toList();
+    }
+
+    private List<JobCard> occupyingTechnicianJobCards(UUID excludeJobCardId) {
+        return jobCardRepository.findByStatusIn(OCCUPYING_TECHNICIAN_JOB_CARD_STATUSES).stream()
                 .filter(card -> excludeJobCardId == null || !excludeJobCardId.equals(card.getId()))
                 .toList();
     }

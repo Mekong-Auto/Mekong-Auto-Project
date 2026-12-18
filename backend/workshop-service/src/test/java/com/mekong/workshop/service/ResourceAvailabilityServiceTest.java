@@ -86,24 +86,24 @@ class ResourceAvailabilityServiceTest {
     }
 
     @Test
-    void marksResourcesBusyForAnotherQcPendingCardEvenWhenItsTasksAreFinished() {
+    void keepsBayBusyButReleasesTechnicianAfterJobCardPassesQc() {
         UUID jobCardId = UUID.randomUUID();
         UUID technicianId = UUID.randomUUID();
         ServiceBay bay = bay((short) 6, "BAY-06", true);
         WorkshopPersonnel technician = personnel(technicianId, "KTV 6", "TECHNICIAN");
-        JobCard qcPendingCard = new JobCard();
-        qcPendingCard.setId(UUID.randomUUID());
-        qcPendingCard.setStatus("QC_PENDING");
-        qcPendingCard.setPrimaryBayId((short) 6);
-        qcPendingCard.setLeadTechnicianId(technicianId);
+        JobCard qcPassedCard = new JobCard();
+        qcPassedCard.setId(UUID.randomUUID());
+        qcPassedCard.setStatus("QC_PASSED");
+        qcPassedCard.setPrimaryBayId((short) 6);
         JobTask finishedTask = new JobTask();
-        finishedTask.setJobCardId(qcPendingCard.getId());
+        finishedTask.setJobCardId(qcPassedCard.getId());
         finishedTask.setBayId((short) 6);
         finishedTask.setTechnicianId(technicianId);
         finishedTask.setStatus("FINISHED");
         when(jobCardRepository.findByStatusIn(List.of("IN_PROGRESS", "QC_PENDING", "QC_PASSED")))
-                .thenReturn(List.of(qcPendingCard));
-        when(jobTaskRepository.findByJobCardIdIn(List.of(qcPendingCard.getId())))
+                .thenReturn(List.of(qcPassedCard));
+        when(jobCardRepository.findByStatusIn(List.of("IN_PROGRESS"))).thenReturn(List.of());
+        when(jobTaskRepository.findByJobCardIdIn(List.of(qcPassedCard.getId())))
                 .thenReturn(List.of(finishedTask));
         when(jobTaskRepository.findByStatusIn(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED")))
                 .thenReturn(List.of());
@@ -111,7 +111,7 @@ class ResourceAvailabilityServiceTest {
         when(personnelRepository.findAll()).thenReturn(List.of(technician));
 
         assertEquals("BUSY", service.getServiceBays(jobCardId).get(0).status());
-        assertEquals("BUSY", service.getTechnicians(jobCardId).get(0).status());
+        assertEquals("AVAILABLE", service.getTechnicians(jobCardId).get(0).status());
     }
 
     @Test
@@ -124,6 +124,7 @@ class ResourceAvailabilityServiceTest {
         dispatched.setLeadTechnicianId(UUID.randomUUID());
         when(jobCardRepository.findByStatusIn(List.of("IN_PROGRESS", "QC_PENDING", "QC_PASSED")))
                 .thenReturn(List.of());
+        when(jobCardRepository.findByStatusIn(List.of("IN_PROGRESS"))).thenReturn(List.of());
         when(jobTaskRepository.findByStatusIn(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED")))
                 .thenReturn(List.of());
         when(serviceBayRepository.findAll()).thenReturn(List.of(bay((short) 6, "BAY-06", true)));
