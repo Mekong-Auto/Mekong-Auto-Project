@@ -54,6 +54,8 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/health", "/api/v1/vehicles/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/vehicles/inventory/summary")
+                        .hasRole("GENERAL_MANAGER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/vehicles/inventory")
                         .hasAnyRole("VEHICLE_WAREHOUSE", "CAR_SALES_STAFF", "SALES_MANAGER",
                                 "GENERAL_MANAGER", "FINANCE_CASHIER", "SERVICE_ADVISOR", "FOREMAN_QC")

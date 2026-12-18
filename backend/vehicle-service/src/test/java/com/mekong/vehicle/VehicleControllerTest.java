@@ -44,6 +44,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Date;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -393,6 +394,43 @@ class VehicleControllerTest {
                         .contentType("application/json")
                         .content("{\"pdiType\":\"PRE_DELIVERY_PDI\",\"overallResult\":\"PASSED\"}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void inventorySummaryIsGeneralManagerOnlyAndReturnsAllZeroGroupsWhenNoMatch() throws Exception {
+        Map<VehicleInventoryStatus, Long> invMap = new EnumMap<>(VehicleInventoryStatus.class);
+        for (VehicleInventoryStatus s : VehicleInventoryStatus.values()) {
+            invMap.put(s, 0L);
+        }
+        Map<PdiStatus, Long> pdiMap = new EnumMap<>(PdiStatus.class);
+        for (PdiStatus p : PdiStatus.values()) {
+            pdiMap.put(p, 0L);
+        }
+        when(catalogQueryService.summarizeInventory(8, 99)).thenReturn(
+                new VehicleCatalogQueryService.InventorySummary(8, 99, "VIN", 0L, invMap, pdiMap));
+
+        mvc.perform(get(BASE + "/inventory/summary")).andExpect(status().isUnauthorized());
+
+        for (String role : List.of(
+                "ROLE_VEHICLE_WAREHOUSE", "ROLE_CAR_SALES_STAFF", "ROLE_SALES_MANAGER",
+                "ROLE_FINANCE_CASHIER", "ROLE_SERVICE_ADVISOR", "ROLE_FOREMAN_QC", "ROLE_SYSTEM_ADMIN")) {
+            mvc.perform(get(BASE + "/inventory/summary")
+                            .header("Authorization", "Bearer " + sign(OTHER_USER, List.of(role))))
+                    .andExpect(status().isForbidden());
+        }
+
+        String gmToken = sign(OTHER_USER, List.of("ROLE_GENERAL_MANAGER"));
+        mvc.perform(get(BASE + "/inventory/summary")
+                        .param("modelId", "8")
+                        .param("variantId", "99")
+                        .header("Authorization", "Bearer " + gmToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.unit").value("VIN"))
+                .andExpect(jsonPath("$.data.totalVins").value(0))
+                .andExpect(jsonPath("$.data.byInventoryStatus.IN_WAREHOUSE").value(0))
+                .andExpect(jsonPath("$.data.byInventoryStatus.DELIVERED").value(0))
+                .andExpect(jsonPath("$.data.byPdiStatus.PENDING").value(0))
+                .andExpect(jsonPath("$.data.byPdiStatus.FAILED").value(0));
     }
 
     private static String sign(UUID subject, List<String> roles) throws Exception {

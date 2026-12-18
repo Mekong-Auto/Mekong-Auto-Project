@@ -2,11 +2,14 @@ package com.mekong.vehicle.service;
 
 import com.mekong.vehicle.entity.PdiStatus;
 import com.mekong.vehicle.entity.VehicleInventoryStatus;
+import com.mekong.vehicle.exception.VehicleException;
 import com.mekong.vehicle.repository.VehicleInventoryRepository;
+import com.mekong.vehicle.repository.VehicleInventoryRepository.StatusPdiCountRow;
 import com.mekong.vehicle.repository.VehicleModelRepository;
 import com.mekong.vehicle.repository.VehicleVariantRepository;
 import java.math.BigDecimal;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +64,40 @@ public class VehicleCatalogQueryService {
     @Transactional(readOnly = true)
     public List<InventoryItemSummary> listInventory() {
         return inventory.findAllInventorySummaries();
+    }
+
+    @Transactional(readOnly = true)
+    public InventorySummary summarizeInventory(Integer modelId, Integer variantId) {
+        if ((modelId != null && modelId <= 0) || (variantId != null && variantId <= 0)) {
+            throw new VehicleException(400, "INVALID_REQUEST", "modelId and variantId must be positive");
+        }
+        Map<VehicleInventoryStatus, Long> byInventoryStatus = new LinkedHashMap<>();
+        for (VehicleInventoryStatus status : VehicleInventoryStatus.values()) {
+            byInventoryStatus.put(status, 0L);
+        }
+        Map<PdiStatus, Long> byPdiStatus = new LinkedHashMap<>();
+        for (PdiStatus pdiStatus : PdiStatus.values()) {
+            byPdiStatus.put(pdiStatus, 0L);
+        }
+
+        long totalVins = 0L;
+        for (StatusPdiCountRow row : inventory.countGroupedByStatusAndPdi(modelId, variantId)) {
+            long count = row.getVinCount();
+            totalVins += count;
+            if (row.getInventoryStatus() != null) {
+                byInventoryStatus.merge(row.getInventoryStatus(), count, Long::sum);
+            }
+            if (row.getPdiStatus() != null) {
+                byPdiStatus.merge(row.getPdiStatus(), count, Long::sum);
+            }
+        }
+        return new InventorySummary(
+                modelId,
+                variantId,
+                "VIN",
+                totalVins,
+                Collections.unmodifiableMap(byInventoryStatus),
+                Collections.unmodifiableMap(byPdiStatus));
     }
 
     @Transactional(readOnly = true)
@@ -142,6 +179,16 @@ public class VehicleCatalogQueryService {
             String modelName,
             Integer variantId,
             String variantName
+    ) {
+    }
+
+    public record InventorySummary(
+            Integer modelId,
+            Integer variantId,
+            String unit,
+            long totalVins,
+            Map<VehicleInventoryStatus, Long> byInventoryStatus,
+            Map<PdiStatus, Long> byPdiStatus
     ) {
     }
 }

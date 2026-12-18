@@ -20,6 +20,7 @@ import com.mekong.vehicle.service.VehicleCatalogQueryService;
 import com.mekong.vehicle.service.VehicleCatalogQueryService.CatalogModelSummary;
 import com.mekong.vehicle.service.VehicleCatalogQueryService.CatalogVariantSummary;
 import com.mekong.vehicle.service.VehicleCatalogQueryService.InventoryItemSummary;
+import com.mekong.vehicle.service.VehicleCatalogQueryService.InventorySummary;
 import com.mekong.vehicle.service.VehicleCatalogQueryService.VariantDetail;
 import com.mekong.vehicle.service.VehicleCatalogQueryService.VinDisplaySummary;
 import com.mekong.vehicle.service.VehicleInventoryService;
@@ -42,6 +43,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -95,6 +97,14 @@ public class VehicleController {
     @PreAuthorize(INVENTORY_READ)
     public ApiResponse<List<InventoryItemSummary>> listInventory() {
         return ApiResponse.of(catalogQueryService.listInventory());
+    }
+
+    @GetMapping("/inventory/summary")
+    @PreAuthorize("hasRole('GENERAL_MANAGER')")
+    public ApiResponse<InventorySummary> summarizeInventory(
+            @RequestParam(value = "modelId", required = false) Integer modelId,
+            @RequestParam(value = "variantId", required = false) Integer variantId) {
+        return ApiResponse.of(catalogQueryService.summarizeInventory(modelId, variantId));
     }
 
     @PostMapping("/batch-lookup")

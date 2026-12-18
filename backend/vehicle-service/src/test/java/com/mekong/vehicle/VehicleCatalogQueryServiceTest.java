@@ -5,12 +5,14 @@ import com.mekong.vehicle.entity.VehicleInventoryStatus;
 import com.mekong.vehicle.entity.VehicleModel;
 import com.mekong.vehicle.exception.VehicleException;
 import com.mekong.vehicle.repository.VehicleInventoryRepository;
+import com.mekong.vehicle.repository.VehicleInventoryRepository.StatusPdiCountRow;
 import com.mekong.vehicle.repository.VehicleModelRepository;
 import com.mekong.vehicle.repository.VehicleVariantRepository;
 import com.mekong.vehicle.service.VehicleCatalogQueryService;
 import com.mekong.vehicle.service.VehicleCatalogQueryService.CatalogModelSummary;
 import com.mekong.vehicle.service.VehicleCatalogQueryService.CatalogVariantSummary;
 import com.mekong.vehicle.service.VehicleCatalogQueryService.InventoryItemSummary;
+import com.mekong.vehicle.service.VehicleCatalogQueryService.InventorySummary;
 import com.mekong.vehicle.service.VehicleCatalogQueryService.VariantDetail;
 import com.mekong.vehicle.service.VehicleCatalogQueryService.VinDisplaySummary;
 import java.math.BigDecimal;
@@ -93,5 +95,56 @@ class VehicleCatalogQueryServiceTest {
                     assertThat(ex.getStatus()).isEqualTo(400);
                     assertThat(ex.getCode()).isEqualTo("INVALID_VIN");
                 });
+    }
+
+    @Test
+    void summarizeInventoryUsesSingleGroupedQueryAndReturnsAllSevenAndThreeKeysIncludingZeros() {
+        when(inventory.countGroupedByStatusAndPdi(8, null)).thenReturn(List.of(
+                row(VehicleInventoryStatus.IN_WAREHOUSE, PdiStatus.PASSED, 2L),
+                row(VehicleInventoryStatus.IN_WAREHOUSE, PdiStatus.PENDING, 1L),
+                row(VehicleInventoryStatus.HOLD, PdiStatus.PASSED, 1L)));
+
+        InventorySummary summary = service.summarizeInventory(8, null);
+
+        verify(inventory).countGroupedByStatusAndPdi(8, null);
+        assertThat(summary.totalVins()).isEqualTo(4L);
+        assertThat(summary.unit()).isEqualTo("VIN");
+        assertThat(summary.byInventoryStatus()).containsKeys(VehicleInventoryStatus.values());
+        assertThat(summary.byInventoryStatus().get(VehicleInventoryStatus.IN_WAREHOUSE)).isEqualTo(3L);
+        assertThat(summary.byInventoryStatus().get(VehicleInventoryStatus.HOLD)).isEqualTo(1L);
+        assertThat(summary.byInventoryStatus().get(VehicleInventoryStatus.SOLD)).isEqualTo(0L);
+        assertThat(summary.byPdiStatus()).containsKeys(PdiStatus.values());
+        assertThat(summary.byPdiStatus().get(PdiStatus.PASSED)).isEqualTo(3L);
+        assertThat(summary.byPdiStatus().get(PdiStatus.PENDING)).isEqualTo(1L);
+        assertThat(summary.byPdiStatus().get(PdiStatus.FAILED)).isEqualTo(0L);
+
+        when(inventory.countGroupedByStatusAndPdi(8, 999)).thenReturn(List.of());
+        InventorySummary empty = service.summarizeInventory(8, 999);
+        assertThat(empty.totalVins()).isZero();
+        assertThat(empty.byInventoryStatus().values()).containsOnly(0L);
+        assertThat(empty.byPdiStatus().values()).containsOnly(0L);
+
+        assertThatThrownBy(() -> service.summarizeInventory(0, null))
+                .isInstanceOfSatisfying(VehicleException.class, ex -> assertThat(ex.getStatus()).isEqualTo(400));
+    }
+
+    private static StatusPdiCountRow row(
+            VehicleInventoryStatus invStatus, PdiStatus pdiStatus, long count) {
+        return new StatusPdiCountRow() {
+            @Override
+            public VehicleInventoryStatus getInventoryStatus() {
+                return invStatus;
+            }
+
+            @Override
+            public PdiStatus getPdiStatus() {
+                return pdiStatus;
+            }
+
+            @Override
+            public long getVinCount() {
+                return count;
+            }
+        };
     }
 }
