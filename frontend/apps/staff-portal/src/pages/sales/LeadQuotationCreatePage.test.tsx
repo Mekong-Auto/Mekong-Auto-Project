@@ -2,8 +2,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { LeadQuotationCreatePage } from './LeadQuotationCreatePage';
 import { LeadWorkflowPanel } from './LeadWorkflowPanel';
+import { QuotesPage } from './QuotesPage';
 import type { LeadResponse } from '../../features/sales/types';
 
 const mockHooks = vi.hoisted(() => ({
@@ -118,15 +118,7 @@ describe('Lead quotation creation navigation', () => {
               </>
             }
           />
-          <Route
-            path="/staff/sales/quotes/new"
-            element={
-              <>
-                <LeadQuotationCreatePage />
-                <CurrentRoute />
-              </>
-            }
-          />
+          <Route path="/staff/sales/quotes" element={<><QuotesPage /><CurrentRoute /></>} />
         </Routes>
       </MemoryRouter>,
     );
@@ -134,7 +126,7 @@ describe('Lead quotation creation navigation', () => {
     fireEvent.click(screen.getByRole('button', { name: /Báo giá/ }));
 
     expect(screen.getByTestId('current-route').textContent).toBe(
-      '/staff/sales/quotes/new?leadId=lead-1',
+      '/staff/sales/quotes?leadId=lead-1&new=1',
     );
     expect(screen.getByText('Nguyễn Văn An')).toBeTruthy();
     expect(screen.getByText('LD-2026-1009')).toBeTruthy();

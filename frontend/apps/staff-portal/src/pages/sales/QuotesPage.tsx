@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react';
 import { FilePlus2, Send } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { quotes as seed } from '../../data/mock';
 import { Badge, Button, Card, DataTable, PageHeader, SearchInput, Segmented } from '@mekong/ui';
 import { formatCompact, formatDate, formatVND } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
+import { LeadQuotationCreatePage } from './LeadQuotationCreatePage';
 
 type Filter = 'ALL' | 'DRAFT' | 'SENT' | 'APPROVED' | 'EXPIRED';
 
 export function QuotesPage() {
+  const [searchParams] = useSearchParams();
   const [rows] = useState(seed);
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
@@ -23,6 +26,9 @@ export function QuotesPage() {
   );
 
   const total = filtered.reduce((sum, row) => sum + row.total, 0);
+  if (searchParams.get('new') === '1' && searchParams.has('leadId')) {
+    return <LeadQuotationCreatePage />;
+  }
 
   return (
     <div className="flex flex-col gap-5">

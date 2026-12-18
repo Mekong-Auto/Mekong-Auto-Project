@@ -179,7 +179,7 @@ export function LeadWorkflowPanel({
             className="h-12"
             disabled={!canUseActiveLeadActions}
             onClick={() =>
-              navigate(`/staff/sales/quotes/new?leadId=${encodeURIComponent(lead.id)}`)
+              navigate(`/staff/sales/quotes?leadId=${encodeURIComponent(lead.id)}&new=1`)
             }
           >
             <FilePlus2 size={14} /> Báo giá
