@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { LeadQuotationCreatePage } from './LeadQuotationCreatePage';
 import { LeadWorkflowPanel } from './LeadWorkflowPanel';
+import type { LeadResponse } from '../../features/sales/types';
 
 const mockHooks = vi.hoisted(() => ({
   auth: {
@@ -24,7 +25,7 @@ const mockHooks = vi.hoisted(() => ({
     contactEmail: null,
     assignedSalesStaffId: 'staff-1',
     interestedModelId: 1,
-    source: 'WEBSITE',
+    source: 'WEB_PORTAL',
     status: 'CONTACTED',
     score: null,
     temperature: null,
@@ -40,7 +41,7 @@ const mockHooks = vi.hoisted(() => ({
     createdBy: 'staff-1',
     customerConvertedAt: null,
     customerConvertedBy: null,
-  },
+  } as LeadResponse,
   leadQuery: {
     data: null as unknown,
     isPending: false,
@@ -106,7 +107,7 @@ describe('Lead quotation creation navigation', () => {
             element={
               <>
                 <LeadWorkflowPanel
-                  lead={mockHooks.lead as never}
+                  lead={mockHooks.lead}
                   demoMode={false}
                   canWrite
                   canViewCustomer
