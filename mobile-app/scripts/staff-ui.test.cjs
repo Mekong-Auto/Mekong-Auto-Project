@@ -140,6 +140,7 @@ test('PaginationBar builds compact numbered page tokens with ellipsis for large 
   const { buildPaginationTokens } = load('components/PaginationBar.tsx', (name) => {
     if (name === 'react-native') return { StyleSheet: { create: (styles) => styles } };
     if (name === '../theme/tokens') return { AUTOMOTIVE: {}, COLORS: {}, FONTS: {}, MOTION: {}, RADIUS: {}, SHADOWS: {}, SPACING: {}, STAFF_CONTENT: {} };
+    if (name === '../theme/RoleThemeContext') return { useRoleTheme: () => ({}) };
     return {};
   });
   assert.deepEqual([...buildPaginationTokens(1, 5)], [1, 2, 3, 4, 5]);

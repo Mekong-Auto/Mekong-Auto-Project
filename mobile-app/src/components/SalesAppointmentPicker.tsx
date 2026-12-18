@@ -15,6 +15,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import Animated, { Easing, FadeInDown, useReducedMotion } from 'react-native-reanimated';
 
 import { COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import { useRoleTheme } from '../theme/RoleThemeContext';
 import { hapticSelection } from '../utils/haptics';
 import {
   formatSalesCalendarDay,
@@ -29,6 +30,7 @@ const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const monthStart = (day: Date, offset = 0) => new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + offset, 1));
 
 export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
+  const theme = useRoleTheme();
   const reducedMotion = useReducedMotion();
   const [initial] = useState(() => salesCalendarSelection(value));
   const [today] = useState(salesCalendarToday);
@@ -68,21 +70,21 @@ export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
         >
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
             <View style={styles.headerRow}>
-              <Text style={styles.title} accessibilityRole="header">Chọn ngày giờ lái thử</Text>
+              <Text style={[styles.title, { color: theme.ink }]} accessibilityRole="header">Chọn ngày giờ lái thử</Text>
               <TouchableOpacity
-                style={styles.closeBtn}
+                style={[styles.closeBtn, { backgroundColor: theme.mist }]}
                 onPress={onClose}
                 hitSlop={HIT_SLOP}
                 accessibilityRole="button"
                 accessibilityLabel="Đóng"
               >
-                <Ionicons name="close" size={19} color={COLORS.muted} />
+                <Ionicons name="close" size={19} color={theme.muted} />
               </TouchableOpacity>
             </View>
 
             <View style={styles.monthBar}>
               <TouchableOpacity
-                style={[styles.navButton, !canGoBack && styles.disabled]}
+                style={[styles.navButton, { backgroundColor: theme.mist }, !canGoBack && styles.disabled]}
                 disabled={!canGoBack}
                 onPress={() => {
                   hapticSelection();
@@ -91,11 +93,11 @@ export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
                 accessibilityRole="button"
                 accessibilityLabel="Tháng trước"
               >
-                <Ionicons name="chevron-back" size={20} color={COLORS.ink} />
+                <Ionicons name="chevron-back" size={20} color={theme.ink} />
               </TouchableOpacity>
-              <Text style={styles.month} accessibilityLiveRegion="polite">Tháng {monthIndex + 1}, {year}</Text>
+              <Text style={[styles.month, { color: theme.ink }]} accessibilityLiveRegion="polite">Tháng {monthIndex + 1}, {year}</Text>
               <TouchableOpacity
-                style={styles.navButton}
+                style={[styles.navButton, { backgroundColor: theme.mist }]}
                 onPress={() => {
                   hapticSelection();
                   setMonth((current) => monthStart(current, 1));
@@ -103,13 +105,13 @@ export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
                 accessibilityRole="button"
                 accessibilityLabel="Tháng sau"
               >
-                <Ionicons name="chevron-forward" size={20} color={COLORS.ink} />
+                <Ionicons name="chevron-forward" size={20} color={theme.ink} />
               </TouchableOpacity>
             </View>
 
             <View style={styles.grid}>
               {WEEKDAYS.map((label) => (
-                <Text key={label} style={styles.weekday} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                <Text key={label} style={[styles.weekday, { color: theme.muted }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
                   {label}
                 </Text>
               ))}
@@ -133,8 +135,8 @@ export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
                     accessibilityState={{ selected, disabled: past }}
                   >
                     {selected ? (
-                      <View style={styles.selectedHalo}>
-                        <View style={styles.selectedCircle}>
+                      <View style={[styles.selectedHalo, { backgroundColor: theme.softActive }]}>
+                        <View style={[styles.selectedCircle, { backgroundColor: theme.primary }]}>
                           <Text style={styles.selectedText} maxFontSizeMultiplier={MOTION.maxFontScale}>
                             {number}
                           </Text>
@@ -142,7 +144,7 @@ export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
                       </View>
                     ) : (
                       <Text
-                        style={[styles.dayText, past && styles.disabled]}
+                        style={[styles.dayText, { color: theme.ink }, past && styles.disabled]}
                         maxFontSizeMultiplier={MOTION.maxFontScale}
                       >
                         {number}
@@ -153,30 +155,30 @@ export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
               })}
             </View>
 
-            <View style={styles.timeRow}>
+            <View style={[styles.timeRow, { borderTopColor: theme.line }]}>
               <View style={styles.timeLabel}>
-                <Text style={styles.caption}>Giờ lái thử</Text>
-                <Text style={styles.hint}>{formatSalesCalendarDay(day)} · Giờ Việt Nam</Text>
+                <Text style={[styles.caption, { color: theme.ink }]}>Giờ lái thử</Text>
+                <Text style={[styles.hint, { color: theme.muted }]}>{formatSalesCalendarDay(day)} · Giờ Việt Nam</Text>
               </View>
               <TextInput
-                style={styles.timeInput}
+                style={[styles.timeInput, { backgroundColor: theme.mist, color: theme.ink, borderColor: theme.line }]}
                 accessibilityLabel="Giờ lái thử"
                 value={time}
                 onChangeText={changeTime}
                 keyboardType="number-pad"
                 inputMode="numeric"
                 placeholder="HH:mm"
-                placeholderTextColor={COLORS.placeholder}
+                placeholderTextColor={theme.muted}
                 maxLength={5}
               />
             </View>
-            <Text style={styles.hint}>Showroom nhận lịch từ 08:00 đến trước 18:00.</Text>
+            <Text style={[styles.hint, { color: theme.muted }]}>Showroom nhận lịch từ 08:00 đến trước 18:00.</Text>
             {!!error && <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text>}
             <View style={styles.actions}>
-              <TouchableOpacity style={[styles.action, styles.cancel]} onPress={onClose} accessibilityRole="button">
-                <Text style={styles.cancelText}>Hủy</Text>
+              <TouchableOpacity style={[styles.action, styles.cancel, { backgroundColor: theme.mist, borderColor: theme.line }]} onPress={onClose} accessibilityRole="button">
+                <Text style={[styles.cancelText, { color: theme.ink }]}>Hủy</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.action, styles.apply]} onPress={apply} accessibilityRole="button">
+              <TouchableOpacity style={[styles.action, styles.apply, { backgroundColor: theme.primary }]} onPress={apply} accessibilityRole="button">
                 <Text style={styles.applyText}>Áp dụng</Text>
               </TouchableOpacity>
             </View>

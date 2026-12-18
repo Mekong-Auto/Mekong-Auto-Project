@@ -13,6 +13,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AUTOMOTIVE, COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SPACING, STAFF_CONTENT } from '../theme/tokens';
+import { useRoleTheme } from '../theme/RoleThemeContext';
 import { hapticLight } from '../utils/haptics';
 import type { DockScrollSlackBridge } from './AutomotiveSurface';
 
@@ -62,6 +63,7 @@ export function StaffHeader({
   compactSubtitle?: string;
   rightAction?: ReactNode;
 }) {
+  const theme = useRoleTheme();
   const insets = useSafeAreaInsets();
   const hasCollapsible = Boolean(scrollY && compactTitle);
 
@@ -120,7 +122,7 @@ export function StaffHeader({
   return (
     <Animated.View style={[styles.header, { paddingTop: insets.top }, collapsedShellStyle]}>
       <StatusBar style="dark" />
-      <Animated.View pointerEvents="none" style={[styles.headerFrostedBg, headerFrostedStyle]} />
+      <Animated.View pointerEvents="none" style={[styles.headerFrostedBg, { backgroundColor: theme.headerFrosted }, headerFrostedStyle]} />
       <View style={styles.headerInner}>
         {/* Left slot: Full on-light logo crossfades into compact Mekong Emblem when collapsed */}
         <View style={styles.leftSlot}>
@@ -129,7 +131,7 @@ export function StaffHeader({
           </Animated.View>
           {hasCollapsible && (
             <Animated.View style={[styles.compactEmblemWrap, compactEmblemStyle]} pointerEvents="none">
-              <View style={styles.compactEmblemCircle}>
+              <View style={[styles.compactEmblemCircle, { backgroundColor: theme.soft, borderColor: theme.border }]}>
                 <Image source={emblemLight} style={styles.compactEmblemImg} contentFit="contain" accessible={false} />
               </View>
             </Animated.View>
@@ -139,11 +141,11 @@ export function StaffHeader({
         {/* Center slot: Collapses in cleanly with crisp Title + tabular KPI readout */}
         {hasCollapsible && (
           <Animated.View style={[styles.compactCenter, compactCenterStyle]} pointerEvents="none">
-            <Text style={styles.compactTitle} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+            <Text style={[styles.compactTitle, { color: theme.ink }]} numberOfLines={1} maxFontSizeMultiplier={1.15}>
               {compactTitle}
             </Text>
             {!!compactSubtitle && (
-              <Text style={styles.compactSubtitle} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+              <Text style={[styles.compactSubtitle, { color: theme.muted }]} numberOfLines={1} maxFontSizeMultiplier={1.15}>
                 {compactSubtitle}
               </Text>
             )}
@@ -163,16 +165,20 @@ export function StaffHeader({
               hapticLight();
               onLogout();
             }}
-            style={({ pressed }) => [styles.logout, (pressed || disabled) && styles.dimmed]}
+            style={({ pressed }) => [
+              styles.logout,
+              { backgroundColor: theme.glassSoft, borderColor: theme.glassBorder },
+              (pressed || disabled) && styles.dimmed,
+            ]}
           >
-            <Ionicons name="log-out-outline" size={15} color={COLORS.peacockDark} accessible={false} />
-            <Text style={styles.logoutText} maxFontSizeMultiplier={1.2}>
+            <Ionicons name="log-out-outline" size={15} color={theme.primaryDark} accessible={false} />
+            <Text style={[styles.logoutText, { color: theme.primaryDark }]} maxFontSizeMultiplier={1.2}>
               Thoát
             </Text>
           </Pressable>
         </View>
       </View>
-      <Animated.View pointerEvents="none" style={[styles.collapsedRim, collapsedRimStyle]} />
+      <Animated.View pointerEvents="none" style={[styles.collapsedRim, { backgroundColor: theme.canopyBorder }, collapsedRimStyle]} />
     </Animated.View>
   );
 }
@@ -280,6 +286,7 @@ export function StaffOverview({
   onHeightMeasured?: (height: number) => void;
   children?: ReactNode;
 }) {
+  const theme = useRoleTheme();
   const heroInnerStyle = useAnimatedStyle(() => {
     if (!scrollY) return { opacity: 1 };
     const threshold = canopyHeight ? Math.max(120, canopyHeight.get()) : 216;
@@ -311,7 +318,7 @@ export function StaffOverview({
     >
       <Animated.View style={[styles.canopyInner, heroInnerStyle]}>
         <View style={styles.contextRow}>
-          <Text style={styles.context} maxFontSizeMultiplier={MOTION.maxFontScale}>
+          <Text style={[styles.context, { color: theme.primaryDark }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
             {context}
           </Text>
           {status && (
@@ -342,7 +349,7 @@ export function StaffOverview({
         <View style={styles.titleRow}>
           <Text
             accessibilityRole="header"
-            style={styles.title}
+            style={[styles.title, { color: theme.ink }]}
             maxFontSizeMultiplier={MOTION.maxFontScale}
           >
             {title}

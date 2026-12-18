@@ -41,6 +41,7 @@ import {
   workshopIntakeService,
 } from '../../services/workshopIntakeService';
 import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
+import { RoleThemeProvider } from '../../theme/RoleThemeContext';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
@@ -882,7 +883,8 @@ export default function ServiceAdvisorIntakeScreen() {
   const advisorCompactSubtitle = `${vehicle ? vehicle.license_plate : 'Chờ tra VIN'} · ${recallAlerts.length} triệu hồi`;
 
   return (
-    <SafeAreaView edges={['left', 'right']} style={styles.safeArea}>
+    <RoleThemeProvider role="SERVICE_ADVISOR">
+      <SafeAreaView edges={['left', 'right']} style={styles.safeArea}>
       <AutomotiveBackdrop scrollY={scrollY} refreshing={refreshing} />
       <StaffHeader
         onLogout={handleConfirmLogout}
@@ -1887,6 +1889,7 @@ export default function ServiceAdvisorIntakeScreen() {
         />
       )}
     </SafeAreaView>
+    </RoleThemeProvider>
   );
 }
 

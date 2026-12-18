@@ -31,6 +31,7 @@ import { EmptyStateCard } from './EmptyStateCard';
 import { MotionPressable, StaggeredEntrance } from './MotionPrimitives';
 import { useCanopyScrollSlack } from './StaffShell';
 import { VehicleThumbnail } from './VehicleThumbnail';
+import { useRoleTheme } from '../theme/RoleThemeContext';
 
 const formatInventoryStatusVi = (status: VehicleInventoryStatus): string => {
   switch (status) {
@@ -131,6 +132,7 @@ export function SalesInventoryList({
   dockSlackBridge,
   onScroll,
 }: SalesInventoryListProps) {
+  const theme = useRoleTheme();
   const showDevConflictSimulator = Boolean(typeof __DEV__ !== 'undefined' && __DEV__ && useMockApi);
   const dockBottomInset = useDockBottomInset();
   const { spacerHeight, onScrollViewLayout, onContentSizeChange } = useCanopyScrollSlack(
@@ -176,20 +178,20 @@ export function SalesInventoryList({
 
       return (
         <StaggeredEntrance delay={index < 5 ? index * 32 : 0}>
-        <View style={styles.vinCard}>
-          <View style={styles.vinStage}>
+        <View style={[styles.vinCard, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
+          <View style={[styles.vinStage, { backgroundColor: theme.stage }]}>
             <View style={styles.stageTopRow}>
-              <View style={styles.colorTag}>
+              <View style={[styles.colorTag, { borderColor: theme.line }]}>
                 <View style={[styles.colorSwatchDot, { backgroundColor: swatchColor }]} />
-                <Text style={styles.colorTagText} maxFontSizeMultiplier={MOTION.maxFontScale} numberOfLines={1}>
+                <Text style={[styles.colorTagText, { color: theme.ink }]} maxFontSizeMultiplier={MOTION.maxFontScale} numberOfLines={1}>
                   {colorLabel}
                 </Text>
               </View>
-              <View style={styles.statusPill}>
+              <View style={[styles.statusPill, { borderColor: theme.line }]}>
                 <View style={[styles.statusDot, { backgroundColor: statusDotColor }]} />
                 <Text
                   maxFontSizeMultiplier={MOTION.maxFontScale}
-                  style={styles.statusPillText}
+                  style={[styles.statusPillText, { color: theme.ink }]}
                 >
                   {statusLabel}
                 </Text>
@@ -207,26 +209,26 @@ export function SalesInventoryList({
             </View>
           </View>
 
-          <View style={styles.vinMetaBar}>
-            <Text selectable style={styles.vinCode} numberOfLines={1}>
+          <View style={[styles.vinMetaBar, { backgroundColor: theme.mist, borderColor: theme.line }]}>
+            <Text selectable style={[styles.vinCode, { color: theme.ink }]} numberOfLines={1}>
               VIN · {car.vin}
             </Text>
             <View style={styles.locationInline}>
-              <Ionicons name="location-outline" size={13} color={COLORS.muted} accessible={false} />
-              <Text style={styles.locationText} maxFontSizeMultiplier={MOTION.maxFontScale} numberOfLines={1}>
+              <Ionicons name="location-outline" size={13} color={theme.muted} accessible={false} />
+              <Text style={[styles.locationText, { color: theme.muted }]} maxFontSizeMultiplier={MOTION.maxFontScale} numberOfLines={1}>
                 {locationLabel}
               </Text>
             </View>
           </View>
 
           <View style={styles.vinDetails}>
-            <Text style={styles.carTitle}>{car.model_name}</Text>
-            <Text style={styles.carVariant}>{car.variant_name}</Text>
+            <Text style={[styles.carTitle, { color: theme.ink }]}>{car.model_name}</Text>
+            <Text style={[styles.carVariant, { color: theme.muted }]}>{car.variant_name}</Text>
 
-            <View style={styles.carPriceRow}>
+            <View style={[styles.carPriceRow, { borderTopColor: theme.line }]}>
               <View style={styles.carPriceCol}>
-                <Text style={styles.carPriceLabel}>GIÁ NIÊM YẾT</Text>
-                <Text style={hasListedPrice ? styles.carPrice : styles.carPricePending}>
+                <Text style={[styles.carPriceLabel, { color: theme.muted }]}>GIÁ NIÊM YẾT</Text>
+                <Text style={hasListedPrice ? [styles.carPrice, { color: theme.primaryDark }] : [styles.carPricePending, { color: theme.muted }]}>
                   {hasListedPrice ? `${car.listed_price!.toLocaleString('vi-VN')} đ` : 'Xem tại Báo giá'}
                 </Text>
               </View>
@@ -243,7 +245,7 @@ export function SalesInventoryList({
                 <MotionPressable
                   haptic="medium"
                   style={styles.holdBtnFlex}
-                  contentStyle={styles.holdBtn}
+                  contentStyle={[styles.holdBtn, { backgroundColor: theme.primary }]}
                   disabled={workingVin}
                   accessibilityLabel={isIncoming ? `Giữ xe đang về ${car.model_name}` : `Khóa giữ VIN ${car.vin}`}
                   onPress={() => onHoldVin(car, false)}
@@ -276,70 +278,70 @@ export function SalesInventoryList({
         </StaggeredEntrance>
       );
     },
-    [heldUntil, onHoldVin, showDevConflictSimulator, unavailableVins, useMockApi, workingVin],
+    [heldUntil, onHoldVin, showDevConflictSimulator, theme, unavailableVins, useMockApi, workingVin],
   );
 
   const listHeader = (
     <View>
       {header}
       <View style={styles.inventoryHeader}>
-        <Text style={styles.sectionTitle}>Tồn kho theo số khung (VIN)</Text>
-        <Text style={styles.subHint}>
+        <Text style={[styles.sectionTitle, { color: theme.ink }]}>Tồn kho theo số khung (VIN)</Text>
+        <Text style={[styles.subHint, { color: theme.muted }]}>
           Khách hàng đang chọn:{' '}
-          <Text style={styles.highlightLead}>
+          <Text style={[styles.highlightLead, { color: theme.ink }]}>
             {selectedLead?.customer_name ?? 'Chưa chọn khách hàng'}
           </Text>
         </Text>
 
         {workingVin && (
           <ActivityIndicator
-            color={COLORS.ink}
+            color={theme.primary}
             style={{ marginBottom: SPACING.sm }}
             accessibilityLabel="Đang xử lý yêu cầu giữ VIN"
           />
         )}
 
         {vinHoldSelection && vinHoldSelection.lead.lead_id === selectedLead?.lead_id && (
-          <View style={styles.vinHoldCard}>
-            <Text style={styles.fieldLabel}>Chọn báo giá để giữ VIN</Text>
-            <Text style={styles.subHint}>
+          <View style={[styles.vinHoldCard, { borderColor: theme.accent, backgroundColor: theme.cardGlass }]}>
+            <Text style={[styles.fieldLabel, { color: theme.ink }]}>Chọn báo giá để giữ VIN</Text>
+            <Text style={[styles.subHint, { color: theme.muted }]}>
               {vinHoldSelection.car.vin} · {vinHoldSelection.lead.customer_name}
             </Text>
             {vinHoldSelection.quotations.map((quote) => (
               <TouchableOpacity
                 key={quote.quotation_id}
-                style={styles.variantSelectBtn}
+                style={[styles.variantSelectBtn, { borderColor: theme.border, backgroundColor: theme.canvas }]}
                 accessibilityRole="button"
                 accessibilityState={{ disabled: workingVin }}
                 disabled={workingVin}
                 onPress={() => onConfirmVinHold(vinHoldSelection, quote)}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.variantSelectText}>
+                  <Text style={[styles.variantSelectText, { color: theme.ink }]}>
                     Giữ VIN với {quote.quotation_code ?? quote.quotation_id}
                   </Text>
-                  <Text style={styles.variantSelectSub}>{formatMoney(quote.total_amount)}</Text>
+                  <Text style={[styles.variantSelectSub, { color: theme.muted }]}>{formatMoney(quote.total_amount)}</Text>
                 </View>
-                <Ionicons name="chevron-forward" size={16} color={COLORS.muted} accessible={false} />
+                <Ionicons name="chevron-forward" size={16} color={theme.muted} accessible={false} />
               </TouchableOpacity>
             ))}
             <MotionPressable
               haptic="light"
               disabled={workingVin}
               onPress={onCancelVinHold}
-              contentStyle={styles.resetFilterBtn}
+              contentStyle={[styles.resetFilterBtn, { backgroundColor: theme.soft, borderColor: theme.accent }]}
             >
-              <Text style={styles.resetFilterBtnText}>Hủy chọn báo giá</Text>
+              <Text style={[styles.resetFilterBtnText, { color: theme.primaryDark }]}>Hủy chọn báo giá</Text>
             </MotionPressable>
           </View>
         )}
 
-        <View style={styles.searchBarWrap}>
-          <Ionicons name="search-outline" size={18} color={COLORS.muted} accessible={false} />
+        <View style={[styles.searchBarWrap, { backgroundColor: theme.cardGlass, borderColor: theme.border }]}>
+          <Ionicons name="search-outline" size={18} color={theme.muted} accessible={false} />
           <TextInput
-            style={styles.searchInput}
+            style={[styles.searchInput, { color: theme.ink }]}
             placeholder="Tìm VIN, dòng xe, màu xe"
-            placeholderTextColor={COLORS.placeholder}
+            placeholderTextColor={theme.muted}
             value={searchQuery}
             onChangeText={onSearchChange}
             autoCapitalize="none"
@@ -354,7 +356,7 @@ export function SalesInventoryList({
               hitSlop={HIT_SLOP}
               style={styles.clearBtn}
             >
-              <Ionicons name="close-circle" size={19} color={COLORS.muted} accessible={false} />
+              <Ionicons name="close-circle" size={19} color={theme.muted} accessible={false} />
             </TouchableOpacity>
           )}
         </View>
@@ -410,11 +412,11 @@ export function SalesInventoryList({
         <RefreshControl
           refreshing={refreshing}
           onRefresh={onRefresh}
-          colors={[COLORS.peacock]}
+          colors={[theme.primary]}
           progressBackgroundColor={COLORS.white}
-          tintColor={COLORS.peacock}
+          tintColor={theme.primary}
           title="Đang đồng bộ danh sách kho VIN…"
-          titleColor={COLORS.muted}
+          titleColor={theme.muted}
         />
       }
     />

@@ -40,7 +40,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
-import { AUTOMOTIVE, COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SHADOWS } from '../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, ROLE_THEMES, SHADOWS } from '../theme/tokens';
 import { BrandIntro } from '../components/BrandIntro';
 import { MotionPressable } from '../components/MotionPrimitives';
 import { useLuxuryModal } from '../components/LuxuryModal';
@@ -178,6 +178,7 @@ function LiquidGlassRoleTray({
 }) {
   const selectedIndex = staffRoles.findIndex((item) => item.role === selectedRole);
   const hasSelection = selectedIndex >= 0;
+  const activeTheme = selectedRole ? ROLE_THEMES[selectedRole] : undefined;
   const prevIndexRef = useRef(selectedIndex);
 
   const lensY = useSharedValue(hasSelection ? selectedIndex * ROLE_STEP : 0);
@@ -306,8 +307,11 @@ function LiquidGlassRoleTray({
               isInteractive
               colorScheme="light"
               glassEffectStyle={{ style: 'regular', animate: !reducedMotion, animationDuration: 0.24 }}
-              tintColor="rgba(255, 255, 255, 0.38)"
-              style={styles.roleLensNativeGlass}
+              tintColor={activeTheme ? activeTheme.soft : 'rgba(255, 255, 255, 0.38)'}
+              style={[
+                styles.roleLensNativeGlass,
+                activeTheme && { borderColor: activeTheme.border },
+              ]}
             />
           </Animated.View>
         )
@@ -319,7 +323,15 @@ function LiquidGlassRoleTray({
           <View
             style={[
               styles.roleLensOpticalBody,
+              activeTheme && !reduceTransparency && {
+                borderColor: activeTheme.border,
+                backgroundColor: activeTheme.soft,
+              },
               reduceTransparency && styles.roleLensSolidFallback,
+              reduceTransparency && activeTheme && {
+                borderColor: activeTheme.primary,
+                backgroundColor: activeTheme.soft,
+              },
             ]}
           >
             {!reduceTransparency && (
@@ -369,6 +381,7 @@ function LiquidGlassRoleTray({
       {/* Interactive role rows layered cleanly above the sliding glass lens */}
       {staffRoles.map((item) => {
         const isSelected = selectedRole === item.role;
+        const itemTheme = isSelected ? ROLE_THEMES[item.role] : undefined;
         return (
           <Pressable
             key={item.role}
@@ -386,30 +399,51 @@ function LiquidGlassRoleTray({
               pressed && !isSelected && styles.roleTrayRowPressed,
             ]}
           >
-            <View style={[styles.roleIconWrap, isSelected && styles.roleIconWrapGlass]}>
+            <View
+              style={[
+                styles.roleIconWrap,
+                isSelected && styles.roleIconWrapGlass,
+                itemTheme && {
+                  backgroundColor: itemTheme.soft,
+                  borderColor: itemTheme.border,
+                },
+              ]}
+            >
               <Ionicons
                 name={item.icon}
                 size={18}
-                color={isSelected ? COLORS.peacockDark : COLORS.muted}
+                color={itemTheme ? itemTheme.primaryDark : COLORS.muted}
                 accessible={false}
               />
             </View>
             <Text
-              style={[styles.roleRowLabel, isSelected && styles.roleRowLabelGlass]}
+              style={[
+                styles.roleRowLabel,
+                isSelected && styles.roleRowLabelGlass,
+                itemTheme && { color: itemTheme.primaryDark },
+              ]}
               maxFontSizeMultiplier={1.2}
               numberOfLines={1}
             >
               {item.fullLabel}
             </Text>
             {isSelected ? (
-              <View style={styles.roleCheckActiveBadge}>
+              <View
+                style={[
+                  styles.roleCheckActiveBadge,
+                  itemTheme && {
+                    backgroundColor: itemTheme.primary,
+                    boxShadow: `0 2px 6px ${itemTheme.dividerAlpha}`,
+                  },
+                ]}
+              >
                 <Ionicons name="checkmark" size={14} color={COLORS.white} accessible={false} />
               </View>
             ) : (
               <Ionicons
                 name="chevron-forward"
                 size={16}
-                color={COLORS.seaGlassDeep}
+                color="#8CA1A5"
                 accessible={false}
               />
             )}
@@ -1441,7 +1475,13 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
 
               <MotionPressable
                 haptic="medium"
-                contentStyle={styles.signInPillBtn}
+                contentStyle={[
+                  styles.signInPillBtn,
+                  loginRole && {
+                    backgroundColor: ROLE_THEMES[loginRole.role].primary,
+                    boxShadow: `0 10px 22px ${ROLE_THEMES[loginRole.role].dividerAlpha}, 0 2px 6px rgba(11, 42, 47, 0.10)`,
+                  },
+                ]}
                 disabled={signingIn}
                 accessibilityRole="button"
                 accessibilityLabel={signingIn ? 'Đang xác thực' : 'Đăng nhập'}
@@ -1934,7 +1974,7 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   roleTrayRowPressed: {
-    backgroundColor: 'rgba(0, 95, 105, 0.04)',
+    backgroundColor: 'rgba(28, 32, 34, 0.04)',
   },
   roleGlassSheen: {
     position: 'absolute',
@@ -1947,7 +1987,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: 'rgba(0, 95, 105, 0.07)',
+    backgroundColor: 'rgba(82, 108, 112, 0.08)',
     alignItems: 'center',
     justifyContent: 'center',
   },

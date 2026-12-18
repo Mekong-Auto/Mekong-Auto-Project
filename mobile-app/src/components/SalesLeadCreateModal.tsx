@@ -22,6 +22,7 @@ import {
   type CreateLeadDraft,
 } from '../services/salesService';
 import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { useRoleTheme } from '../theme/RoleThemeContext';
 
 const LEAD_SOURCES: { value: Lead['source']; label: string }[] = [
   { value: 'SHOWROOM_DIRECT', label: 'Tại showroom' },
@@ -55,6 +56,7 @@ export function SalesLeadCreateModal({
   onCreated: (lead: Lead) => void;
   onDismiss?: () => void;
 }) {
+  const theme = useRoleTheme();
   const insets = useSafeAreaInsets();
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -130,20 +132,20 @@ export function SalesLeadCreateModal({
       onDismiss={Platform.OS === 'ios' ? onDismiss : undefined}
       onRequestClose={handleClose}
     >
-      <View style={styles.screen} accessibilityViewIsModal>
-        <View style={[styles.header, { paddingTop: insets.top + SPACING.md }]}>
+      <View style={[styles.screen, { backgroundColor: theme.canvas }]} accessibilityViewIsModal>
+        <View style={[styles.header, { paddingTop: insets.top + SPACING.md, borderBottomColor: theme.border }]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Đóng biểu mẫu tạo Lead"
             disabled={submitting}
             onPress={handleClose}
-            style={styles.iconButton}
+            style={[styles.iconButton, { backgroundColor: theme.mist }]}
           >
-            <Ionicons name="close" size={23} color={AUTOMOTIVE.midnight} />
+            <Ionicons name="close" size={23} color={theme.ink} />
           </Pressable>
           <View style={styles.headerText}>
-            <Text accessibilityRole="header" style={styles.title}>Thêm khách tiềm năng</Text>
-            <Text style={styles.secondary}>Hệ thống sẽ tự động chấm điểm AI khi tạo Lead</Text>
+            <Text accessibilityRole="header" style={[styles.title, { color: theme.ink }]}>Thêm khách tiềm năng</Text>
+            <Text style={[styles.secondary, { color: theme.muted }]}>Hệ thống sẽ tự động chấm điểm AI khi tạo Lead</Text>
           </View>
         </View>
 
@@ -156,27 +158,27 @@ export function SalesLeadCreateModal({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <View style={styles.panel}>
-              <Text style={styles.sectionTitle}>Thông tin liên hệ</Text>
+            <View style={[styles.panel, { borderColor: theme.border }]}>
+              <Text style={[styles.sectionTitle, { color: theme.ink }]}>Thông tin liên hệ</Text>
 
-              <Text style={styles.label}>Họ và tên khách hàng *</Text>
+              <Text style={[styles.label, { color: theme.ink }]}>Họ và tên khách hàng *</Text>
               <TextInput
-                style={styles.input}
+                style={[styles.input, { borderColor: theme.line, backgroundColor: theme.mist, color: theme.ink }]}
                 accessibilityLabel="Họ và tên khách hàng"
                 placeholder="VD: Nguyễn Minh Anh"
-                placeholderTextColor={COLORS.placeholder}
+                placeholderTextColor={theme.muted}
                 value={fullName}
                 onChangeText={(value) => { setFullName(value); setError(''); }}
                 editable={!submitting}
                 maxLength={160}
               />
 
-              <Text style={styles.label}>Số điện thoại *</Text>
+              <Text style={[styles.label, { color: theme.ink }]}>Số điện thoại *</Text>
               <TextInput
-                style={styles.input}
+                style={[styles.input, { borderColor: theme.line, backgroundColor: theme.mist, color: theme.ink }]}
                 accessibilityLabel="Số điện thoại khách hàng"
                 placeholder="VD: 0909123456"
-                placeholderTextColor={COLORS.placeholder}
+                placeholderTextColor={theme.muted}
                 keyboardType="phone-pad"
                 value={phone}
                 onChangeText={(value) => { setPhone(value); setError(''); }}
@@ -184,12 +186,12 @@ export function SalesLeadCreateModal({
                 maxLength={20}
               />
 
-              <Text style={styles.label}>Email (tùy chọn)</Text>
+              <Text style={[styles.label, { color: theme.ink }]}>Email (tùy chọn)</Text>
               <TextInput
-                style={styles.input}
+                style={[styles.input, { borderColor: theme.line, backgroundColor: theme.mist, color: theme.ink }]}
                 accessibilityLabel="Email khách hàng"
                 placeholder="VD: minhanh@email.com"
-                placeholderTextColor={COLORS.placeholder}
+                placeholderTextColor={theme.muted}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -199,12 +201,12 @@ export function SalesLeadCreateModal({
                 maxLength={128}
               />
 
-              <Text style={styles.label}>Địa chỉ (tùy chọn)</Text>
+              <Text style={[styles.label, { color: theme.ink }]}>Địa chỉ (tùy chọn)</Text>
               <TextInput
-                style={styles.input}
+                style={[styles.input, { borderColor: theme.line, backgroundColor: theme.mist, color: theme.ink }]}
                 accessibilityLabel="Địa chỉ liên hệ"
                 placeholder="VD: Biên Hòa, Đồng Nai"
-                placeholderTextColor={COLORS.placeholder}
+                placeholderTextColor={theme.muted}
                 value={address}
                 onChangeText={(value) => { setAddress(value); setError(''); }}
                 editable={!submitting}
@@ -212,11 +214,11 @@ export function SalesLeadCreateModal({
               />
             </View>
 
-            <View style={styles.panel}>
-              <Text style={styles.sectionTitle}>Nhu cầu & Chấm điểm AI</Text>
+            <View style={[styles.panel, { borderColor: theme.border }]}>
+              <Text style={[styles.sectionTitle, { color: theme.ink }]}>Nhu cầu & Chấm điểm AI</Text>
 
-              <Text style={styles.label}>Dòng xe quan tâm *</Text>
-              <Text style={styles.helper}>
+              <Text style={[styles.label, { color: theme.ink }]}>Dòng xe quan tâm *</Text>
+              <Text style={[styles.helper, { color: theme.muted }]}>
                 3 dòng xe Corolla Cross, Corolla Altis, Hilux hiện hỗ trợ chấm điểm AI tự động.
               </Text>
               <View style={styles.chipWrap}>
@@ -228,10 +230,14 @@ export function SalesLeadCreateModal({
                       accessibilityRole="button"
                       accessibilityState={{ selected, disabled: submitting }}
                       disabled={submitting}
-                      style={[styles.chip, selected && styles.chipActive]}
+                      style={[
+                        styles.chip,
+                        { borderColor: theme.line, backgroundColor: theme.mist },
+                        selected && { backgroundColor: theme.soft, borderColor: theme.accent, borderWidth: 1.5 },
+                      ]}
                       onPress={() => setModelId(model.id)}
                     >
-                      <Text style={[styles.chipText, selected && styles.chipTextActive]}>
+                      <Text style={[styles.chipText, { color: theme.ink }, selected && { color: theme.primaryDark, fontFamily: FONTS.bold }]}>
                         {model.name}
                       </Text>
                     </TouchableOpacity>
@@ -239,7 +245,7 @@ export function SalesLeadCreateModal({
                 })}
               </View>
 
-              <Text style={styles.label}>Nguồn khách hàng *</Text>
+              <Text style={[styles.label, { color: theme.ink }]}>Nguồn khách hàng *</Text>
               <View style={styles.chipWrap}>
                 {LEAD_SOURCES.map((item) => {
                   const selected = source === item.value;
@@ -249,10 +255,14 @@ export function SalesLeadCreateModal({
                       accessibilityRole="button"
                       accessibilityState={{ selected, disabled: submitting }}
                       disabled={submitting}
-                      style={[styles.chip, selected && styles.chipActive]}
+                      style={[
+                        styles.chip,
+                        { borderColor: theme.line, backgroundColor: theme.mist },
+                        selected && { backgroundColor: theme.soft, borderColor: theme.accent, borderWidth: 1.5 },
+                      ]}
                       onPress={() => setSource(item.value)}
                     >
-                      <Text style={[styles.chipText, selected && styles.chipTextActive]}>
+                      <Text style={[styles.chipText, { color: theme.ink }, selected && { color: theme.primaryDark, fontFamily: FONTS.bold }]}>
                         {item.label}
                       </Text>
                     </TouchableOpacity>
@@ -262,12 +272,12 @@ export function SalesLeadCreateModal({
 
               <View style={styles.budgetRow}>
                 <View style={styles.budgetCol}>
-                  <Text style={styles.label}>Ngân sách từ (VNĐ)</Text>
+                  <Text style={[styles.label, { color: theme.ink }]}>Ngân sách từ (VNĐ)</Text>
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, { borderColor: theme.line, backgroundColor: theme.mist, color: theme.ink }]}
                     accessibilityLabel="Ngân sách tối thiểu"
                     placeholder="VD: 700000000"
-                    placeholderTextColor={COLORS.placeholder}
+                    placeholderTextColor={theme.muted}
                     keyboardType="numeric"
                     value={budgetMinInput}
                     onChangeText={(value) => { setBudgetMinInput(value); setError(''); }}
@@ -275,12 +285,12 @@ export function SalesLeadCreateModal({
                   />
                 </View>
                 <View style={styles.budgetCol}>
-                  <Text style={styles.label}>Đến (VNĐ)</Text>
+                  <Text style={[styles.label, { color: theme.ink }]}>Đến (VNĐ)</Text>
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, { borderColor: theme.line, backgroundColor: theme.mist, color: theme.ink }]}
                     accessibilityLabel="Ngân sách tối đa"
                     placeholder="VD: 950000000"
-                    placeholderTextColor={COLORS.placeholder}
+                    placeholderTextColor={theme.muted}
                     keyboardType="numeric"
                     value={budgetMaxInput}
                     onChangeText={(value) => { setBudgetMaxInput(value); setError(''); }}
@@ -288,7 +298,7 @@ export function SalesLeadCreateModal({
                   />
                 </View>
               </View>
-              <Text style={styles.helper}>
+              <Text style={[styles.helper, { color: theme.muted }]}>
                 Nhập ngân sách dự kiến giúp mô hình AI đánh giá khả năng chốt hợp đồng chính xác hơn.
               </Text>
             </View>
@@ -301,7 +311,7 @@ export function SalesLeadCreateModal({
             )}
 
             <TouchableOpacity
-              style={[styles.submitBtn, submitting && styles.submitBtnBusy]}
+              style={[styles.submitBtn, { backgroundColor: theme.primary }, submitting && styles.submitBtnBusy]}
               accessibilityRole="button"
               accessibilityState={{ disabled: submitting, busy: submitting }}
               disabled={submitting}

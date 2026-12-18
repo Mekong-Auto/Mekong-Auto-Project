@@ -39,6 +39,7 @@ import {
 import { ApiRequestError, identitySession, USE_MOCK_API } from '../../services/axiosClient';
 import { SalesQuotationPromotions } from '../../components/SalesQuotationPromotions';
 import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
+import { RoleThemeProvider, useRoleTheme } from '../../theme/RoleThemeContext';
 import { useLuxuryModal, type LuxuryReceiptData } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { ImageViewer } from '../../components/ImageViewer';
@@ -175,10 +176,15 @@ export default function SalesDashboardScreen() {
   if (!USE_MOCK_API && !identitySession.userId('CAR_SALES_STAFF')) {
     return <Redirect href={{ pathname: '/', params: { step: 'login' } }} />;
   }
-  return <SalesWorkScreen />;
+  return (
+    <RoleThemeProvider role="CAR_SALES_STAFF">
+      <SalesWorkScreen />
+    </RoleThemeProvider>
+  );
 }
 
 function SalesWorkScreen() {
+  const theme = useRoleTheme();
   const router = useRouter();
   const { showModal } = useLuxuryModal();
   const dockBottomInset = useDockBottomInset();
@@ -1159,9 +1165,9 @@ function SalesWorkScreen() {
       );
     }
     return (
-      <View style={[styles.aiBadge, { backgroundColor: COLORS.seaGlassSoft, borderColor: COLORS.seaGlassBorder }]}>
-        <View style={[styles.aiDot, { backgroundColor: COLORS.seaGlass }]} />
-        <Text style={[styles.aiBadgeText, { color: COLORS.peacockDark }]}>
+      <View style={[styles.aiBadge, { backgroundColor: theme.soft, borderColor: theme.border }]}>
+        <View style={[styles.aiDot, { backgroundColor: theme.accent }]} />
+        <Text style={[styles.aiBadgeText, { color: theme.primaryDark }]}>
           Lạnh · {score}đ
         </Text>
       </View>
@@ -1250,7 +1256,7 @@ function SalesWorkScreen() {
   );
 
   return (
-    <SafeAreaView edges={['left', 'right']} style={styles.safeArea}>
+    <SafeAreaView edges={['left', 'right']} style={[styles.safeArea, { backgroundColor: theme.canvas }]}>
       <AutomotiveBackdrop scrollY={scrollY} refreshing={refreshing} />
       <StaffHeader
         onLogout={handleConfirmLogout}
@@ -1324,11 +1330,11 @@ function SalesWorkScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              colors={[COLORS.peacock]}
+              colors={[theme.primary]}
               progressBackgroundColor={COLORS.white}
-              tintColor={COLORS.peacock}
+              tintColor={theme.primary}
               title={showHistory ? 'Đang tải danh sách phiếu…' : 'Đang đồng bộ danh sách Lead và Kho VIN…'}
-              titleColor={COLORS.muted}
+              titleColor={theme.muted}
             />
           }
         >
@@ -1339,15 +1345,15 @@ function SalesWorkScreen() {
           >
           {activeTab === 'LEADS' && !showHistory && testDriveCar && (
             <StaggeredEntrance delay={30}>
-              <View style={styles.featuredVehicle}>
+              <View style={[styles.featuredVehicle, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
                 <View style={styles.featuredHeaderRow}>
                   <View style={styles.featuredCopy}>
-                    <Text style={styles.featuredLabel}>XE LÁI THỬ SẴN SÀNG</Text>
-                    <Text style={styles.featuredTitle} accessibilityRole="header">{testDriveCar.model_name}</Text>
-                    <Text style={styles.featuredTrim}>{testDriveCar.variant_name}</Text>
+                    <Text style={[styles.featuredLabel, { color: theme.primary }]}>XE LÁI THỬ SẴN SÀNG</Text>
+                    <Text style={[styles.featuredTitle, { color: theme.ink }]} accessibilityRole="header">{testDriveCar.model_name}</Text>
+                    <Text style={[styles.featuredTrim, { color: theme.muted }]}>{testDriveCar.variant_name}</Text>
                   </View>
                 </View>
-                <View style={styles.featuredStage}>
+                <View style={[styles.featuredStage, { backgroundColor: theme.stage }]}>
                   <VehicleThumbnail
                     imageUrl={testDriveCar.image_url ?? testDriveCar.imageUrl}
                     modelName={`${testDriveCar.model_name} ${testDriveCar.variant_name}`}
@@ -1364,7 +1370,11 @@ function SalesWorkScreen() {
                       return (
                         <TouchableOpacity
                           key={car.vin}
-                          style={[styles.testDriveChip, active && styles.testDriveChipActive]}
+                          style={[
+                            styles.testDriveChip,
+                            { borderColor: theme.line, backgroundColor: theme.mist },
+                            active && { backgroundColor: theme.soft, borderColor: theme.accent },
+                          ]}
                           accessibilityRole="button"
                           accessibilityState={{ selected: active }}
                           onPress={() => {
@@ -1375,7 +1385,11 @@ function SalesWorkScreen() {
                           <Text
                             numberOfLines={1}
                             maxFontSizeMultiplier={MOTION.maxFontScale}
-                            style={[styles.testDriveChipText, active && styles.testDriveChipTextActive]}
+                            style={[
+                              styles.testDriveChipText,
+                              { color: theme.muted },
+                              active && { color: theme.primaryDark, fontFamily: FONTS.bold },
+                            ]}
                           >
                             {shortName} · …{car.vin.slice(-4)}
                           </Text>
@@ -1384,8 +1398,8 @@ function SalesWorkScreen() {
                     })}
                   </View>
                 )}
-                <View style={styles.featuredFooter}>
-                  <Text style={styles.featuredPrice}>
+                <View style={[styles.featuredFooter, { borderTopColor: theme.line }]}>
+                  <Text style={[styles.featuredPrice, { color: theme.ink }]}>
                     {testDriveCar.listed_price && testDriveCar.listed_price > 0
                       ? `${testDriveCar.listed_price.toLocaleString('vi-VN')} đ`
                       : 'Xe lái thử đại lý'}
@@ -1394,11 +1408,11 @@ function SalesWorkScreen() {
                     haptic="light"
                     accessibilityRole="button"
                     accessibilityLabel="Xem kho VIN"
-                    contentStyle={styles.featuredAction}
+                    contentStyle={[styles.featuredAction, { backgroundColor: theme.soft, borderColor: theme.accent }]}
                     onPress={() => handleSwitchTab('INVENTORY')}
                   >
-                    <Text style={styles.featuredActionText}>Kho VIN</Text>
-                    <Ionicons name="arrow-forward" color={COLORS.peacockDark} size={15} accessible={false} />
+                    <Text style={[styles.featuredActionText, { color: theme.primaryDark }]}>Kho VIN</Text>
+                    <Ionicons name="arrow-forward" color={theme.primaryDark} size={15} accessible={false} />
                   </MotionPressable>
                 </View>
               </View>
@@ -1520,12 +1534,12 @@ function SalesWorkScreen() {
 
           {activeTab === 'LEADS' && !showHistory && (
             <>
-              <View style={[styles.card, SHADOWS.card]}>
+              <View style={[styles.card, SHADOWS.card, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
                 <View style={styles.sectionHeaderRow}>
-                  <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Khách hàng tiềm năng</Text>
+                  <Text style={[styles.sectionTitle, { marginBottom: 0, color: theme.ink }]}>Khách hàng tiềm năng</Text>
                   <MotionPressable
                     haptic="light"
-                    contentStyle={styles.addLeadBtn}
+                    contentStyle={[styles.addLeadBtn, { backgroundColor: theme.primary }]}
                     accessibilityRole="button"
                     accessibilityLabel="Tạo khách hàng tiềm năng mới"
                     onPress={() => setCreateLeadOpen(true)}
@@ -1543,18 +1557,19 @@ function SalesWorkScreen() {
                         ? styles.filterChipActiveHot
                         : chip.key === 'WARM'
                         ? styles.filterChipActiveWarm
-                        : styles.filterChipActive;
+                        : [styles.filterChipActive, { backgroundColor: theme.soft, borderColor: theme.accent }];
                     const activeTextStyle =
                       chip.key === 'HOT'
                         ? styles.filterChipTextActiveHot
                         : chip.key === 'WARM'
                         ? styles.filterChipTextActiveWarm
-                        : styles.filterChipTextActive;
+                        : [styles.filterChipTextActive, { color: theme.primaryDark }];
                     return (
                       <TouchableOpacity
                         key={chip.key}
                         style={[
                           styles.filterChip,
+                          { backgroundColor: theme.mist, borderColor: theme.line },
                           isActive && activeChipStyle,
                         ]}
                         accessibilityRole="button" accessibilityState={{ selected: isActive }}
@@ -1567,6 +1582,7 @@ function SalesWorkScreen() {
                           maxFontSizeMultiplier={MOTION.maxFontScale}
                           style={[
                             styles.filterChipText,
+                            { color: theme.muted },
                             isActive && activeTextStyle,
                           ]}
                         >
@@ -1592,7 +1608,13 @@ function SalesWorkScreen() {
                     const isSelected = selectedLead?.lead_id === lead.lead_id;
                     return (
                       <StaggeredEntrance key={lead.lead_id} delay={idx < 6 ? idx * 28 : 0}>
-                      <View style={[styles.leadItem, isSelected && styles.leadItemSelected]}>
+                      <View
+                        style={[
+                          styles.leadItem,
+                          { borderColor: theme.line },
+                          isSelected && [styles.leadItemSelected, { borderColor: theme.primary, backgroundColor: theme.soft }],
+                        ]}
+                      >
                         <TouchableOpacity
                           accessibilityRole="button"
                           accessibilityLabel={`Chọn ${lead.customer_name}${lead.lead_code ? `, mã Lead ${lead.lead_code}` : ''}, ${lead.interested_model_name ?? 'chưa chọn mẫu xe'}`}
@@ -1617,32 +1639,32 @@ function SalesWorkScreen() {
                                 <Ionicons
                                   name="checkmark-circle"
                                   size={16}
-                                  color={COLORS.accent}
+                                  color={theme.primary}
                                 />
                               )}
-                              <Text style={styles.leadName}>{lead.customer_name}</Text>
+                              <Text style={[styles.leadName, { color: theme.ink }]}>{lead.customer_name}</Text>
                             </View>
                             {renderAIBadge(lead)}
                           </View>
 
                           {lead.lead_code && (
-                            <Text style={styles.leadCode}>{lead.lead_code}</Text>
+                            <Text style={[styles.leadCode, { color: theme.muted }]}>{lead.lead_code}</Text>
                           )}
-                          <Text style={styles.leadCar}>{lead.interested_model_name}</Text>
-                          <Text style={styles.leadStatusTag}>
+                          <Text style={[styles.leadCar, { color: theme.ink }]}>{lead.interested_model_name}</Text>
+                          <Text style={[styles.leadStatusTag, { color: theme.muted }]}>
                             {formatLeadStatusVi(lead.lead_status)}
                             {lead.is_converted_customer === false ? ' · Chưa gắn hồ sơ KH' : ''}
                           </Text>
                         </TouchableOpacity>
                         {Boolean(lead.customer_phone) && (
-                          <View style={styles.leadQuickContactWrap}>
+                          <View style={[styles.leadQuickContactWrap, { borderTopColor: theme.line }]}>
                             <TouchableOpacity
                               style={styles.callChipBtn}
                               accessibilityRole="button" accessibilityLabel={`Gọi ${lead.customer_name}, ${lead.customer_phone}`}
                               onPress={() => handleCallLead(lead.customer_phone)}
                             >
-                              <Ionicons name="call-outline" size={16} color={COLORS.peacock} />
-                              <Text style={styles.callChipBtnText}>
+                              <Ionicons name="call-outline" size={16} color={theme.primary} />
+                              <Text style={[styles.callChipBtnText, { color: theme.primaryDark }]}>
                                 {lead.customer_phone}
                               </Text>
                             </TouchableOpacity>
@@ -1654,7 +1676,7 @@ function SalesWorkScreen() {
                               <Ionicons
                                 name="chatbubble-ellipses-outline"
                                 size={17}
-                                color={COLORS.peacock}
+                                color={theme.primary}
                               />
                             </TouchableOpacity>
                           </View>
@@ -1667,16 +1689,16 @@ function SalesWorkScreen() {
               </View>
 
               {selectedLead && (
-                <View style={[styles.card, SHADOWS.card]}>
-                  <Text style={styles.sectionTitle}>
+                <View style={[styles.card, SHADOWS.card, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
+                  <Text style={[styles.sectionTitle, { color: theme.ink }]}>
                     Đăng ký lái thử: {selectedLead.customer_name}
                   </Text>
                   {selectedLead.lead_code && (
-                    <Text style={styles.leadCode}>Mã Lead {selectedLead.lead_code}</Text>
+                    <Text style={[styles.leadCode, { color: theme.muted }]}>Mã Lead {selectedLead.lead_code}</Text>
                   )}
 
-                  <Text style={styles.fieldLabel}>Thời gian hẹn lái thử *</Text>
-                  <View style={styles.iconInputWrap}>
+                  <Text style={[styles.fieldLabel, { color: theme.ink }]}>Thời gian hẹn lái thử *</Text>
+                  <View style={[styles.iconInputWrap, { backgroundColor: theme.mist, borderColor: theme.line }]}>
                     <TouchableOpacity
                       style={styles.calendarButton}
                       onPress={() => {
@@ -1687,10 +1709,10 @@ function SalesWorkScreen() {
                       accessibilityRole="button"
                       accessibilityLabel="Mở lịch chọn ngày giờ"
                     >
-                      <Ionicons name="calendar-outline" size={18} color={COLORS.ink} />
+                      <Ionicons name="calendar-outline" size={18} color={theme.ink} />
                     </TouchableOpacity>
                     <TextInput
-                      style={styles.iconInput}
+                      style={[styles.iconInput, { color: theme.ink }]}
                       value={appointmentDate}
                       onChangeText={setAppointmentDate}
                       editable={!submittingTD}
@@ -1700,25 +1722,25 @@ function SalesWorkScreen() {
                   </View>
                   <Text style={styles.subHint}>Giờ Việt Nam · 08:00 đến trước 18:00</Text>
 
-                  <Text style={styles.fieldLabel}>
+                  <Text style={[styles.fieldLabel, { color: theme.ink }]}>
                     Ảnh chụp Giấy phép lái xe hợp lệ *
                   </Text>
                   <View style={styles.photoRow}>
                     <TouchableOpacity
-                      style={styles.photoBtn}
+                      style={[styles.photoBtn, { backgroundColor: theme.soft, borderColor: theme.accent }]}
                       onPress={handleTakeLicensePhoto}
                       disabled={submittingTD}
                     >
-                      <Ionicons name="camera-outline" size={15} color={COLORS.peacockDark} />
-                      <Text style={styles.photoBtnText}>Chụp bằng lái</Text>
+                      <Ionicons name="camera-outline" size={15} color={theme.primaryDark} />
+                      <Text style={[styles.photoBtnText, { color: theme.primaryDark }]}>Chụp bằng lái</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={styles.photoBtnOutline}
+                      style={[styles.photoBtnOutline, { borderColor: theme.borderInput }]}
                       onPress={handlePickLicensePhoto}
                       disabled={submittingTD}
                     >
-                      <Ionicons name="images-outline" size={15} color={COLORS.ink3} accessible={false} />
-                      <Text style={styles.photoBtnOutlineText}>{USE_MOCK_API ? 'Chọn từ thư viện' : 'Chọn ảnh bằng lái'}</Text>
+                      <Ionicons name="images-outline" size={15} color={theme.ink3} accessible={false} />
+                      <Text style={[styles.photoBtnOutlineText, { color: theme.ink3 }]}>{USE_MOCK_API ? 'Chọn từ thư viện' : 'Chọn ảnh bằng lái'}</Text>
                     </TouchableOpacity>
                   </View>
                   {!USE_MOCK_API && <Text style={styles.subHint}>JPEG hoặc PNG · Tối đa 5 MiB</Text>}
@@ -1747,7 +1769,7 @@ function SalesWorkScreen() {
 
                   <MotionPressable
                     haptic="medium"
-                    contentStyle={styles.primaryBtn}
+                    contentStyle={[styles.primaryBtn, { backgroundColor: theme.primary }]}
                     onPress={handleScheduleTestDrive}
                     disabled={submittingTD}
                     accessibilityState={{ disabled: submittingTD, busy: submittingTD }}
@@ -1772,11 +1794,11 @@ function SalesWorkScreen() {
           )}
 
           {activeTab === 'QUOTE' && !showHistory && (
-            <View style={[styles.card, SHADOWS.card]}>
-              <Text style={styles.sectionTitle}>{USE_MOCK_API ? 'Ước tính giá lăn bánh' : 'Lập báo giá nhanh'}</Text>
+            <View style={[styles.card, SHADOWS.card, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
+              <Text style={[styles.sectionTitle, { color: theme.ink }]}>{USE_MOCK_API ? 'Ước tính giá lăn bánh' : 'Lập báo giá nhanh'}</Text>
               <Text style={styles.subHint}>
                 Khách hàng:{' '}
-                <Text style={{ fontFamily: FONTS.extraBold, color: COLORS.text }}>
+                <Text style={{ fontFamily: FONTS.extraBold, color: theme.ink }}>
                   {selectedLead?.customer_name ?? 'Chưa chọn khách hàng từ danh sách Lead'}
                 </Text>{' '}
                 {selectedLead?.ai_classification ? `• Nhóm ${selectedLead.ai_classification}` : ''}
@@ -1784,7 +1806,7 @@ function SalesWorkScreen() {
 
               {!USE_MOCK_API && catalogModels.length > 0 && (
                 <>
-                  <Text style={styles.fieldLabel}>Chọn dòng xe</Text>
+                  <Text style={[styles.fieldLabel, { color: theme.ink }]}>Chọn dòng xe</Text>
                   <View style={styles.quoteModelChipWrap}>
                     {catalogModels.map((model) => {
                       const isActive = selectedQuoteModelId === model.id;
@@ -1792,7 +1814,11 @@ function SalesWorkScreen() {
                       return (
                         <TouchableOpacity
                           key={model.id}
-                          style={[styles.quoteModelChip, isActive && styles.quoteModelChipActive]}
+                          style={[
+                            styles.quoteModelChip,
+                            { borderColor: theme.border, backgroundColor: theme.canvas },
+                            isActive && { backgroundColor: theme.soft, borderColor: theme.accent, borderWidth: 1.5 },
+                          ]}
                           accessibilityRole="button"
                           accessibilityState={{ selected: isActive }}
                           onPress={() => {
@@ -1803,7 +1829,11 @@ function SalesWorkScreen() {
                           <Text
                             numberOfLines={1}
                             maxFontSizeMultiplier={MOTION.maxFontScale}
-                            style={[styles.quoteModelChipText, isActive && styles.quoteModelChipTextActive]}
+                            style={[
+                              styles.quoteModelChipText,
+                              { color: theme.ink },
+                              isActive && { fontFamily: FONTS.bold, color: theme.primaryDark },
+                            ]}
                           >
                             {shortLabel}
                           </Text>
@@ -1814,7 +1844,7 @@ function SalesWorkScreen() {
                 </>
               )}
 
-              <Text style={styles.fieldLabel}>Chọn phiên bản xe báo giá</Text>
+              <Text style={[styles.fieldLabel, { color: theme.ink }]}>Chọn phiên bản xe báo giá</Text>
               {uniqueQuoteVariants.length === 0 && (
                 <Text style={styles.subHint}>
                   {(USE_MOCK_API ? inventoryError : catalogError && inventoryError)
@@ -1834,7 +1864,8 @@ function SalesWorkScreen() {
                     accessibilityState={{ selected: isSelected }}
                     style={[
                       styles.variantSelectBtn,
-                      isSelected && styles.variantSelectBtnActive,
+                      { borderColor: theme.border, backgroundColor: theme.canvas },
+                      isSelected && { backgroundColor: theme.soft, borderColor: theme.accent, borderWidth: 1.5 },
                     ]}
                     onPress={() => {
                       hapticSelection();
@@ -1845,13 +1876,13 @@ function SalesWorkScreen() {
                       imageUrl={car.image_url}
                       modelName={`${car.model_name} ${car.variant_name}`}
                       color={car.color}
-                      style={styles.quoteCarThumb}
+                      style={[styles.quoteCarThumb, { borderColor: theme.line }]}
                     />
                     <View style={{ flex: 1 }}>
                       <Text
                         style={[
                           styles.variantSelectText,
-                          isSelected && { color: AUTOMOTIVE.midnight },
+                          { color: theme.ink },
                         ]}
                       >
                         {displayName}
@@ -1859,7 +1890,7 @@ function SalesWorkScreen() {
                       <Text
                         style={[
                           styles.variantSelectSub,
-                          isSelected && { color: AUTOMOTIVE.steel },
+                          { color: theme.muted },
                         ]}
                       >
                         Giá niêm yết: {(car.listed_price ?? 0).toLocaleString('vi-VN')} đ
@@ -1868,20 +1899,20 @@ function SalesWorkScreen() {
                     <Ionicons
                       name={isSelected ? 'radio-button-on' : 'radio-button-off'}
                       size={18}
-                      color={isSelected ? AUTOMOTIVE.blue : COLORS.muted}
+                      color={isSelected ? theme.primary : theme.muted}
                     />
                   </TouchableOpacity>
                 );
               })}
 
               <View style={styles.discountHeaderRow}>
-                <Text style={[styles.fieldLabel, { marginTop: 0, marginBottom: 0 }]}>
+                <Text style={[styles.fieldLabel, { marginTop: 0, marginBottom: 0, color: theme.ink }]}>
                   Chiết khấu (VNĐ)
                 </Text>
-                {USE_MOCK_API && <Text style={styles.discountLimitTag}>Tự duyệt ≤ 20 triệu</Text>}
+                {USE_MOCK_API && <Text style={[styles.discountLimitTag, { color: theme.ink }]}>Tự duyệt ≤ 20 triệu</Text>}
               </View>
               <TextInput
-                style={styles.inputBox}
+                style={[styles.inputBox, { backgroundColor: theme.mist, borderColor: theme.line, color: theme.ink }]}
                 keyboardType="numeric"
                 value={discountInput}
                 onChangeText={setDiscountInput}
@@ -1899,9 +1930,9 @@ function SalesWorkScreen() {
 
               {!USE_MOCK_API && (
                 <>
-                  <Text style={styles.fieldLabel}>Phí đăng ký dự tính (VNĐ)</Text>
+                  <Text style={[styles.fieldLabel, { color: theme.ink }]}>Phí đăng ký dự tính (VNĐ)</Text>
                   <TextInput
-                    style={styles.inputBox}
+                    style={[styles.inputBox, { backgroundColor: theme.mist, borderColor: theme.line, color: theme.ink }]}
                     keyboardType="numeric"
                     value={registrationInput}
                     onChangeText={setRegistrationInput}
@@ -1910,9 +1941,9 @@ function SalesWorkScreen() {
                   />
                 </>
               )}
-              <Text style={styles.fieldLabel}>Bảo hiểm vật chất dự tính (VNĐ)</Text>
+              <Text style={[styles.fieldLabel, { color: theme.ink }]}>Bảo hiểm vật chất dự tính (VNĐ)</Text>
               <TextInput
-                style={styles.inputBox}
+                style={[styles.inputBox, { backgroundColor: theme.mist, borderColor: theme.line, color: theme.ink }]}
                 keyboardType="numeric"
                 value={insuranceInput}
                 onChangeText={setInsuranceInput}
@@ -1920,40 +1951,40 @@ function SalesWorkScreen() {
                 accessibilityLabel="Bảo hiểm vật chất dự tính"
               />
 
-              {validQuote && <View style={styles.quoteSummary}>
+              {validQuote && <View style={[styles.quoteSummary, { backgroundColor: theme.mist, borderColor: theme.line }]}>
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>Giá niêm yết:</Text>
-                  <Text style={styles.summaryVal}>
+                  <Text style={[styles.summaryLabel, { color: theme.muted }]}>Giá niêm yết:</Text>
+                  <Text style={[styles.summaryVal, { color: theme.ink }]}>
                     {basePrice.toLocaleString('vi-VN')} đ
                   </Text>
                 </View>
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>Chiết khấu ưu đãi:</Text>
+                  <Text style={[styles.summaryLabel, { color: theme.muted }]}>Chiết khấu ưu đãi:</Text>
                   <Text style={[styles.summaryVal, { color: COLORS.error }]}>
                     - {discountAmount.toLocaleString('vi-VN')} đ
                   </Text>
                 </View>
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>
+                  <Text style={[styles.summaryLabel, { color: theme.muted }]}>
                     {USE_MOCK_API ? 'Thuế trước bạ tạm tính (10%):' : 'Phí đăng ký dự tính:'}
                   </Text>
-                  <Text style={styles.summaryVal}>
+                  <Text style={[styles.summaryVal, { color: theme.ink }]}>
                     {registrationFee.toLocaleString('vi-VN')} đ
                   </Text>
                 </View>
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>
+                  <Text style={[styles.summaryLabel, { color: theme.muted }]}>
                     {USE_MOCK_API ? 'Bảo hiểm + Phí đăng ký biển số:' : 'Bảo hiểm vật chất dự tính:'}
                   </Text>
-                  <Text style={styles.summaryVal}>
+                  <Text style={[styles.summaryVal, { color: theme.ink }]}>
                     {(insuranceFee + (USE_MOCK_API ? PLATE_FEE : 0)).toLocaleString('vi-VN')} đ
                   </Text>
                 </View>
-                <View style={[styles.summaryRow, styles.summaryTotalRow]}>
-                  <Text style={styles.totalLabel}>
+                <View style={[styles.summaryRow, styles.summaryTotalRow, { borderTopColor: theme.line }]}>
+                  <Text style={[styles.totalLabel, { color: theme.ink }]}>
                     {USE_MOCK_API ? 'Tổng lăn bánh ước tính:' : 'Tổng tiền báo giá dự kiến:'}
                   </Text>
-                  <Text style={styles.totalVal}>
+                  <Text style={[styles.totalVal, { color: theme.primaryDark }]}>
                     {totalRollingPrice.toLocaleString('vi-VN')} đ
                   </Text>
                 </View>
@@ -1961,7 +1992,7 @@ function SalesWorkScreen() {
 
               <MotionPressable
                 haptic="medium"
-                contentStyle={styles.primaryBtn}
+                contentStyle={[styles.primaryBtn, { backgroundColor: theme.primary }]}
                 onPress={handleCreateQuote}
                 disabled={submittingQuote || !selectedLead || !selectedVariantCar}
                 accessibilityRole="button"

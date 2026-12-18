@@ -51,6 +51,7 @@ import Svg, {
 } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SPACING } from '../theme/tokens';
+import { useRoleTheme } from '../theme/RoleThemeContext';
 import { hapticLight, hapticSelection } from '../utils/haptics';
 
 const DOCK_BAR_PAD = 5;
@@ -141,6 +142,7 @@ export function AutomotiveBackdrop(_props: {
   scrollY?: SharedValue<number>;
   refreshing?: boolean;
 }) {
+  const theme = useRoleTheme();
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const bgId = `jadeBg-${uid}`;
   const topGlowId = `jadeTopGlow-${uid}`;
@@ -153,27 +155,27 @@ export function AutomotiveBackdrop(_props: {
       <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice">
         <Defs>
           <LinearGradient id={bgId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <Stop offset="0%" stopColor={COLORS.jadeBgTop} />
-            <Stop offset="36%" stopColor={COLORS.jadeBgMid} />
-            <Stop offset="100%" stopColor={COLORS.jadeBgBottom} />
+            <Stop offset="0%" stopColor={theme.bgTop} />
+            <Stop offset="36%" stopColor={theme.bgMid} />
+            <Stop offset="100%" stopColor={theme.bgBottom} />
           </LinearGradient>
           <RadialGradient id={topGlowId} cx="78%" cy="10%" rx="68%" ry="46%">
-            <Stop offset="0%" stopColor={COLORS.jadeTiffany} stopOpacity="0.34" />
-            <Stop offset="55%" stopColor={COLORS.jadePaleTurq} stopOpacity="0.14" />
-            <Stop offset="100%" stopColor="#EDF9F7" stopOpacity="0" />
+            <Stop offset="0%" stopColor={theme.glowTop} stopOpacity="0.34" />
+            <Stop offset="55%" stopColor={theme.glowMid} stopOpacity="0.14" />
+            <Stop offset="100%" stopColor={theme.fadeOut} stopOpacity="0" />
           </RadialGradient>
           <RadialGradient id={botGlowId} cx="15%" cy="88%" rx="60%" ry="40%">
-            <Stop offset="0%" stopColor={COLORS.jadeAquaMist} stopOpacity="0.22" />
-            <Stop offset="100%" stopColor="#EDF9F7" stopOpacity="0" />
+            <Stop offset="0%" stopColor={theme.glowBot} stopOpacity="0.22" />
+            <Stop offset="100%" stopColor={theme.fadeOut} stopOpacity="0" />
           </RadialGradient>
           <LinearGradient id={logoGradId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <Stop offset="0%" stopColor={COLORS.jadePersian} />
-            <Stop offset="52%" stopColor={COLORS.jadeLightSea} />
-            <Stop offset="100%" stopColor={COLORS.jadeTiffany} />
+            <Stop offset="0%" stopColor={theme.logoA} />
+            <Stop offset="52%" stopColor={theme.logoB} />
+            <Stop offset="100%" stopColor={theme.logoC} />
           </LinearGradient>
           <LinearGradient id={roadGradId} x1="0%" y1="100%" x2="100%" y2="0%">
-            <Stop offset="0%" stopColor={COLORS.jadePine} />
-            <Stop offset="100%" stopColor={COLORS.jadeTiffany} />
+            <Stop offset="0%" stopColor={theme.roadA} />
+            <Stop offset="100%" stopColor={theme.logoC} />
           </LinearGradient>
         </Defs>
 
@@ -184,7 +186,7 @@ export function AutomotiveBackdrop(_props: {
         {/* Top-right floating emblem behind Header & StaffOverview canopy */}
         <G transform="translate(174 64) rotate(-6) scale(0.92)" opacity={0.14}>
           <MekongJadeEmblemPaths
-            roofFill={COLORS.jadePine}
+            roofFill={theme.roadA}
             bodyFill={`url(#${logoGradId})`}
             roadFill={`url(#${roadGradId})`}
           />
@@ -193,7 +195,7 @@ export function AutomotiveBackdrop(_props: {
         {/* Lower-center monumental fixed emblem subtly visible behind frosted cards while scrolling */}
         <G transform="translate(-48 436) rotate(-8) scale(1.66)" opacity={0.095}>
           <MekongJadeEmblemPaths
-            roofFill={COLORS.jadePine}
+            roofFill={theme.roadA}
             bodyFill={`url(#${logoGradId})`}
             roadFill={`url(#${roadGradId})`}
           />
@@ -429,6 +431,7 @@ function LiquidDockTabSlot({
   dragProgress: SharedValue<number>;
   onPress: () => void;
 }) {
+  const theme = useRoleTheme();
   const slotUid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const solidIcon = filledIconFor(icon);
 
@@ -491,10 +494,10 @@ function LiquidDockTabSlot({
               <Svg width={52} height={52} viewBox="0 0 52 52">
                 <Defs>
                   <RadialGradient id={`dockIconBloom-${slotUid}`} cx="50%" cy="50%" rx="48%" ry="48%">
-                    <Stop offset="0%" stopColor="#5EE3F2" stopOpacity="0.72" />
-                    <Stop offset="36%" stopColor="#6FD8E5" stopOpacity="0.38" />
-                    <Stop offset="70%" stopColor="#77B2BD" stopOpacity="0.11" />
-                    <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
+                    <Stop offset="0%" stopColor={theme.dockGlowCore} stopOpacity="0.72" />
+                    <Stop offset="36%" stopColor={theme.dockGlowMid} stopOpacity="0.38" />
+                    <Stop offset="70%" stopColor={theme.dockGlowEdge} stopOpacity="0.11" />
+                    <Stop offset="100%" stopColor={theme.dockGlowEdge} stopOpacity="0" />
                   </RadialGradient>
                 </Defs>
                 <Rect x="0" y="0" width="52" height="52" fill={`url(#dockIconBloom-${slotUid})`} />
@@ -502,10 +505,10 @@ function LiquidDockTabSlot({
             </Animated.View>
           )}
           <Animated.View style={[styles.tabLayerCenter, inactiveLayerStyle]}>
-            <Ionicons name={icon} size={19} color={COLORS.muted} accessible={false} />
+            <Ionicons name={icon} size={19} color={theme.muted} accessible={false} />
           </Animated.View>
           <Animated.View style={[styles.tabLayerCenter, activeLayerStyle]}>
-            <Ionicons name={solidIcon} size={19} color={COLORS.peacockDark} accessible={false} />
+            <Ionicons name={solidIcon} size={19} color={theme.primaryDark} accessible={false} />
           </Animated.View>
         </View>
 
@@ -513,7 +516,7 @@ function LiquidDockTabSlot({
         <View style={styles.tabLabelBox}>
           <Animated.View style={[styles.tabLabelLayer, inactiveLayerStyle]}>
             <Text
-              style={[styles.tabText, compact && styles.tabTextCompact]}
+              style={[styles.tabText, { color: theme.muted }, compact && styles.tabTextCompact]}
               maxFontSizeMultiplier={1.15}
               numberOfLines={1}
               adjustsFontSizeToFit
@@ -524,7 +527,7 @@ function LiquidDockTabSlot({
           </Animated.View>
           <Animated.View style={[styles.tabLabelLayer, activeLayerStyle]}>
             <Text
-              style={[styles.tabText, styles.tabTextActive, compact && styles.tabTextCompact]}
+              style={[styles.tabText, styles.tabTextActive, { color: theme.primaryDark }, compact && styles.tabTextCompact]}
               maxFontSizeMultiplier={1.15}
               numberOfLines={1}
               adjustsFontSizeToFit
@@ -557,6 +560,7 @@ export function AnimatedDockTabs<T extends string>({
   activeId: T;
   onSelect: (id: T) => void;
 }) {
+  const theme = useRoleTheme();
   const dockUid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const reducedMotion = useReducedMotion();
   const [reduceTransparency, setReduceTransparency] = useState(false);
@@ -1006,7 +1010,7 @@ export function AnimatedDockTabs<T extends string>({
                 <Defs>
                   <LinearGradient id={`dockShellGrad-${dockUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
                     <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.60" />
-                    <Stop offset="100%" stopColor="#ECFAF9" stopOpacity="0.38" />
+                    <Stop offset="100%" stopColor={theme.dockPillEnd} stopOpacity="0.38" />
                   </LinearGradient>
                 </Defs>
                 <Rect x="0" y="0" width="360" height="66" fill={`url(#dockShellGrad-${dockUid})`} />
@@ -1041,10 +1045,10 @@ export function AnimatedDockTabs<T extends string>({
                     <Svg width={56} height={56} viewBox="0 0 56 56">
                       <Defs>
                         <RadialGradient id={`dockRestGlow-${dockUid}`} cx="50%" cy="46%" rx="48%" ry="48%">
-                          <Stop offset="0%" stopColor="#5BE2F0" stopOpacity="0.62" />
-                          <Stop offset="34%" stopColor="#6FD7E4" stopOpacity="0.34" />
-                          <Stop offset="66%" stopColor="#77B2BD" stopOpacity="0.10" />
-                          <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
+                          <Stop offset="0%" stopColor={theme.dockGlowCore} stopOpacity="0.62" />
+                          <Stop offset="34%" stopColor={theme.dockGlowMid} stopOpacity="0.34" />
+                          <Stop offset="66%" stopColor={theme.dockGlowEdge} stopOpacity="0.10" />
+                          <Stop offset="100%" stopColor={theme.dockGlowEdge} stopOpacity="0" />
                         </RadialGradient>
                       </Defs>
                       <Rect x="0" y="0" width="56" height="56" fill={`url(#dockRestGlow-${dockUid})`} />
@@ -1060,14 +1064,20 @@ export function AnimatedDockTabs<T extends string>({
                   glassEffectStyle="clear"
                   style={styles.bubbleNativeGlass}
                 />
-                <Animated.View pointerEvents="none" style={[styles.bubbleNativeRestRim, restGlowStyle]} />
+                <Animated.View
+                  pointerEvents="none"
+                  style={[styles.bubbleNativeRestRim, { borderColor: theme.dockLensBorder }, restGlowStyle]}
+                />
               </>
             ) : (
               <Animated.View
                 pointerEvents="none"
                 style={[
                   styles.bubbleOpticalBody,
-                  reduceTransparency && styles.bubbleSolidFallback,
+                  reduceTransparency && [
+                    styles.bubbleSolidFallback,
+                    { backgroundColor: theme.softActive, borderColor: theme.border },
+                  ],
                   useOpticalGlass && opticalRestBodyStyle,
                 ]}
               >
@@ -1093,10 +1103,10 @@ export function AnimatedDockTabs<T extends string>({
                       <Svg width={56} height={56} viewBox="0 0 56 56">
                         <Defs>
                           <RadialGradient id={`dockRestGlow-${dockUid}`} cx="50%" cy="46%" rx="48%" ry="48%">
-                            <Stop offset="0%" stopColor="#5BE2F0" stopOpacity="0.60" />
-                            <Stop offset="34%" stopColor="#6FD7E4" stopOpacity="0.32" />
-                            <Stop offset="66%" stopColor="#77B2BD" stopOpacity="0.09" />
-                            <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
+                            <Stop offset="0%" stopColor={theme.dockGlowCore} stopOpacity="0.60" />
+                            <Stop offset="34%" stopColor={theme.dockGlowMid} stopOpacity="0.32" />
+                            <Stop offset="66%" stopColor={theme.dockGlowEdge} stopOpacity="0.09" />
+                            <Stop offset="100%" stopColor={theme.dockGlowEdge} stopOpacity="0" />
                           </RadialGradient>
                         </Defs>
                         <Rect x="0" y="0" width="56" height="56" fill={`url(#dockRestGlow-${dockUid})`} />
@@ -1156,24 +1166,24 @@ export function AnimatedDockTabs<T extends string>({
               <Svg width="100%" height="100%" viewBox="0 0 120 56" preserveAspectRatio="none">
                 <Defs>
                   <LinearGradient id={`dockLoupeMeniscus-${dockUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                    <Stop offset="0%" stopColor="#08404A" stopOpacity="0.15" />
+                    <Stop offset="0%" stopColor={theme.dockRimShade} stopOpacity="0.15" />
                     <Stop offset="3.5%" stopColor="#FFFFFF" stopOpacity="0.86" />
                     <Stop offset="8%" stopColor="#FFFFFF" stopOpacity="0.16" />
                     <Stop offset="12%" stopColor="#FFFFFF" stopOpacity="0" />
                     <Stop offset="87%" stopColor="#FFFFFF" stopOpacity="0" />
-                    <Stop offset="93%" stopColor="#7CEEF8" stopOpacity="0.26" />
+                    <Stop offset="93%" stopColor={theme.dockRimBounce} stopOpacity="0.26" />
                     <Stop offset="97.5%" stopColor="#FFFFFF" stopOpacity="0.64" />
-                    <Stop offset="100%" stopColor="#073A44" stopOpacity="0.22" />
+                    <Stop offset="100%" stopColor={theme.dockRimHighlight} stopOpacity="0.22" />
                   </LinearGradient>
                   <LinearGradient id={`dockLoupeFresnel-${dockUid}`} x1="0%" y1="0%" x2="100%" y2="0%">
-                    <Stop offset="0%" stopColor="#08404A" stopOpacity="0.16" />
+                    <Stop offset="0%" stopColor={theme.dockRimShade} stopOpacity="0.16" />
                     <Stop offset="3%" stopColor="#FFFFFF" stopOpacity="0.58" />
-                    <Stop offset="7%" stopColor="#C8F6FC" stopOpacity="0.14" />
+                    <Stop offset="7%" stopColor={theme.dockSpecularTint} stopOpacity="0.14" />
                     <Stop offset="10%" stopColor="#FFFFFF" stopOpacity="0" />
                     <Stop offset="90%" stopColor="#FFFFFF" stopOpacity="0" />
-                    <Stop offset="93%" stopColor="#C8F6FC" stopOpacity="0.14" />
+                    <Stop offset="93%" stopColor={theme.dockSpecularTint} stopOpacity="0.14" />
                     <Stop offset="97%" stopColor="#FFFFFF" stopOpacity="0.58" />
-                    <Stop offset="100%" stopColor="#08404A" stopOpacity="0.16" />
+                    <Stop offset="100%" stopColor={theme.dockRimShade} stopOpacity="0.16" />
                   </LinearGradient>
                 </Defs>
                 <Rect x="0" y="0" width="120" height="56" fill={`url(#dockLoupeMeniscus-${dockUid})`} />
@@ -1253,6 +1263,7 @@ function LiquidSegmentSlot({
   dragProgress: SharedValue<number>;
   onPress: () => void;
 }) {
+  const theme = useRoleTheme();
   const segSlotUid = useId().replace(/[^a-zA-Z0-9]/g, '');
 
   const slotScaleStyle = useAnimatedStyle(() => {
@@ -1310,10 +1321,10 @@ function LiquidSegmentSlot({
           <Svg width={76} height={46} viewBox="0 0 76 46">
             <Defs>
               <RadialGradient id={`segSlotBloom-${segSlotUid}`} cx="50%" cy="50%" rx="48%" ry="46%">
-                <Stop offset="0%" stopColor="#5EE3F2" stopOpacity="0.68" />
-                <Stop offset="36%" stopColor="#6FD8E5" stopOpacity="0.34" />
-                <Stop offset="70%" stopColor="#77B2BD" stopOpacity="0.10" />
-                <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
+                <Stop offset="0%" stopColor={theme.dockGlowCore} stopOpacity="0.68" />
+                <Stop offset="36%" stopColor={theme.dockGlowMid} stopOpacity="0.34" />
+                <Stop offset="70%" stopColor={theme.dockGlowEdge} stopOpacity="0.10" />
+                <Stop offset="100%" stopColor={theme.dockGlowEdge} stopOpacity="0" />
               </RadialGradient>
             </Defs>
             <Rect x="0" y="0" width="76" height="46" fill={`url(#segSlotBloom-${segSlotUid})`} />
@@ -1325,25 +1336,25 @@ function LiquidSegmentSlot({
           <View style={styles.segmentCountStack}>
             <View style={styles.segmentCountBox}>
               <Animated.View style={[styles.segmentTextLayer, inactiveLayerStyle]}>
-                <Text style={styles.segmentCount} maxFontSizeMultiplier={1.2}>
+                <Text style={[styles.segmentCount, { color: theme.ink3 }]} maxFontSizeMultiplier={1.2}>
                   {count}
                 </Text>
               </Animated.View>
               <Animated.View style={[styles.segmentTextLayer, activeLayerStyle]}>
-                <Text style={[styles.segmentCount, styles.segmentCountActive]} maxFontSizeMultiplier={1.2}>
+                <Text style={[styles.segmentCount, styles.segmentCountActive, { color: theme.primaryDark }]} maxFontSizeMultiplier={1.2}>
                   {count}
                 </Text>
               </Animated.View>
             </View>
             <View style={styles.segmentSubLabelBox}>
               <Animated.View style={[styles.segmentTextLayer, inactiveLayerStyle]}>
-                <Text style={styles.segmentLabel} maxFontSizeMultiplier={1.2} numberOfLines={1}>
+                <Text style={[styles.segmentLabel, { color: theme.muted }]} maxFontSizeMultiplier={1.2} numberOfLines={1}>
                   {label}
                 </Text>
               </Animated.View>
               <Animated.View style={[styles.segmentTextLayer, activeLayerStyle]}>
                 <Text
-                  style={[styles.segmentLabel, styles.segmentLabelActive]}
+                  style={[styles.segmentLabel, styles.segmentLabelActive, { color: theme.primaryDark }]}
                   maxFontSizeMultiplier={1.2}
                   numberOfLines={1}
                 >
@@ -1356,7 +1367,7 @@ function LiquidSegmentSlot({
           <View style={styles.segmentSingleLabelBox}>
             <Animated.View style={[styles.segmentTextLayer, inactiveLayerStyle]}>
               <Text
-                style={styles.segmentSingleLabel}
+                style={[styles.segmentSingleLabel, { color: theme.muted }]}
                 maxFontSizeMultiplier={MOTION.maxFontScale}
                 numberOfLines={1}
                 adjustsFontSizeToFit
@@ -1367,7 +1378,7 @@ function LiquidSegmentSlot({
             </Animated.View>
             <Animated.View style={[styles.segmentTextLayer, activeLayerStyle]}>
               <Text
-                style={[styles.segmentSingleLabel, styles.segmentLabelActive]}
+                style={[styles.segmentSingleLabel, styles.segmentLabelActive, { color: theme.primaryDark }]}
                 maxFontSizeMultiplier={MOTION.maxFontScale}
                 numberOfLines={1}
                 adjustsFontSizeToFit
@@ -1401,6 +1412,7 @@ export function SlidingSegmentControl<T extends string>({
   onSelect: (key: T) => void;
   style?: StyleProp<ViewStyle>;
 }) {
+  const theme = useRoleTheme();
   const gradUid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const reducedMotion = useReducedMotion();
   const [reduceTransparency, setReduceTransparency] = useState(false);
@@ -1830,7 +1842,7 @@ export function SlidingSegmentControl<T extends string>({
                 pointerEvents="none"
                 style={[
                   styles.segmentDivider,
-                  { left: SEGMENT_PAD + (idx + 1) * slotWidth },
+                  { left: SEGMENT_PAD + (idx + 1) * slotWidth, backgroundColor: theme.dividerAlpha },
                   hideDivider && styles.segmentDividerHidden,
                 ]}
               />
@@ -1864,10 +1876,10 @@ export function SlidingSegmentControl<T extends string>({
                     <Svg width={78} height={48} viewBox="0 0 78 48">
                       <Defs>
                         <RadialGradient id={`segRestGlow-${gradUid}`} cx="50%" cy="50%" rx="46%" ry="46%">
-                          <Stop offset="0%" stopColor="#5BE2F0" stopOpacity="0.56" />
-                          <Stop offset="34%" stopColor="#6FD7E4" stopOpacity="0.30" />
-                          <Stop offset="66%" stopColor="#77B2BD" stopOpacity="0.09" />
-                          <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
+                          <Stop offset="0%" stopColor={theme.dockGlowCore} stopOpacity="0.56" />
+                          <Stop offset="34%" stopColor={theme.dockGlowMid} stopOpacity="0.30" />
+                          <Stop offset="66%" stopColor={theme.dockGlowEdge} stopOpacity="0.09" />
+                          <Stop offset="100%" stopColor={theme.dockGlowEdge} stopOpacity="0" />
                         </RadialGradient>
                       </Defs>
                       <Rect x="0" y="0" width="78" height="48" fill={`url(#segRestGlow-${gradUid})`} />
@@ -1883,7 +1895,11 @@ export function SlidingSegmentControl<T extends string>({
                 />
                 <Animated.View
                   pointerEvents="none"
-                  style={[styles.segmentNativeRestRim, { borderRadius: bubbleRadius }, segRestGlowStyle]}
+                  style={[
+                    styles.segmentNativeRestRim,
+                    { borderRadius: bubbleRadius, borderColor: theme.dockLensBorder },
+                    segRestGlowStyle,
+                  ]}
                 />
               </>
             ) : (
@@ -1892,7 +1908,10 @@ export function SlidingSegmentControl<T extends string>({
                 style={[
                   styles.segmentOpticalBubble,
                   { borderRadius: bubbleRadius },
-                  reduceTransparency && styles.segmentSolidFallback,
+                  reduceTransparency && [
+                    styles.segmentSolidFallback,
+                    { backgroundColor: theme.softActive, borderColor: theme.border },
+                  ],
                   useOpticalGlass && segOpticalRestBodyStyle,
                 ]}
               >
@@ -1918,10 +1937,10 @@ export function SlidingSegmentControl<T extends string>({
                       <Svg width={78} height={48} viewBox="0 0 78 48">
                         <Defs>
                           <RadialGradient id={`segRestGlow-${gradUid}`} cx="50%" cy="50%" rx="46%" ry="46%">
-                            <Stop offset="0%" stopColor="#5BE2F0" stopOpacity="0.54" />
-                            <Stop offset="34%" stopColor="#6FD7E4" stopOpacity="0.28" />
-                            <Stop offset="66%" stopColor="#77B2BD" stopOpacity="0.08" />
-                            <Stop offset="100%" stopColor="#77B2BD" stopOpacity="0" />
+                            <Stop offset="0%" stopColor={theme.dockGlowCore} stopOpacity="0.54" />
+                            <Stop offset="34%" stopColor={theme.dockGlowMid} stopOpacity="0.28" />
+                            <Stop offset="66%" stopColor={theme.dockGlowEdge} stopOpacity="0.08" />
+                            <Stop offset="100%" stopColor={theme.dockGlowEdge} stopOpacity="0" />
                           </RadialGradient>
                         </Defs>
                         <Rect x="0" y="0" width="78" height="48" fill={`url(#segRestGlow-${gradUid})`} />
@@ -1977,24 +1996,24 @@ export function SlidingSegmentControl<T extends string>({
               <Svg width="100%" height="100%" viewBox="0 0 160 54" preserveAspectRatio="none">
                 <Defs>
                   <LinearGradient id={`segLoupeMeniscus-${gradUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                    <Stop offset="0%" stopColor="#08404A" stopOpacity="0.15" />
+                    <Stop offset="0%" stopColor={theme.dockRimShade} stopOpacity="0.15" />
                     <Stop offset="3.5%" stopColor="#FFFFFF" stopOpacity="0.86" />
                     <Stop offset="8%" stopColor="#FFFFFF" stopOpacity="0.16" />
                     <Stop offset="12%" stopColor="#FFFFFF" stopOpacity="0" />
                     <Stop offset="87%" stopColor="#FFFFFF" stopOpacity="0" />
-                    <Stop offset="93%" stopColor="#7CEEF8" stopOpacity="0.26" />
+                    <Stop offset="93%" stopColor={theme.dockRimBounce} stopOpacity="0.26" />
                     <Stop offset="97.5%" stopColor="#FFFFFF" stopOpacity="0.64" />
-                    <Stop offset="100%" stopColor="#073A44" stopOpacity="0.22" />
+                    <Stop offset="100%" stopColor={theme.dockRimHighlight} stopOpacity="0.22" />
                   </LinearGradient>
                   <LinearGradient id={`segLoupeFresnel-${gradUid}`} x1="0%" y1="0%" x2="100%" y2="0%">
-                    <Stop offset="0%" stopColor="#08404A" stopOpacity="0.16" />
+                    <Stop offset="0%" stopColor={theme.dockRimShade} stopOpacity="0.16" />
                     <Stop offset="3%" stopColor="#FFFFFF" stopOpacity="0.58" />
-                    <Stop offset="7%" stopColor="#C8F6FC" stopOpacity="0.14" />
+                    <Stop offset="7%" stopColor={theme.dockSpecularTint} stopOpacity="0.14" />
                     <Stop offset="10%" stopColor="#FFFFFF" stopOpacity="0" />
                     <Stop offset="90%" stopColor="#FFFFFF" stopOpacity="0" />
-                    <Stop offset="93%" stopColor="#C8F6FC" stopOpacity="0.14" />
+                    <Stop offset="93%" stopColor={theme.dockSpecularTint} stopOpacity="0.14" />
                     <Stop offset="97%" stopColor="#FFFFFF" stopOpacity="0.58" />
-                    <Stop offset="100%" stopColor="#08404A" stopOpacity="0.16" />
+                    <Stop offset="100%" stopColor={theme.dockRimShade} stopOpacity="0.16" />
                   </LinearGradient>
                 </Defs>
                 <Rect x="0" y="0" width="160" height="54" fill={`url(#segLoupeMeniscus-${gradUid})`} />
