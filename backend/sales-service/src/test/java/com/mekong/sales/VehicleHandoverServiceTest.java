@@ -199,10 +199,23 @@ class VehicleHandoverServiceTest {
         when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
         when(client.findByVin(VIN)).thenReturn(Optional.empty());
         assertCode(() -> service.complete(id), 422, "HANDOVER_PDI_DATA_MISSING");
+        when(client.findByVin(VIN)).thenReturn(Optional.of(new VehicleInfo("MR2KUAAG4N0040999", "SOLD", "PASSED", 1, 1)));
+        assertCode(() -> service.complete(id), 422, "HANDOVER_PDI_DATA_MISSING");
         when(client.findByVin(VIN)).thenThrow(TestDriveException.vehicleUnavailable());
+        assertCode(() -> service.complete(id), 503, "VEHICLE_SERVICE_UNAVAILABLE");
+        when(provider.getIfAvailable()).thenReturn(null);
         assertCode(() -> service.complete(id), 503, "VEHICLE_SERVICE_UNAVAILABLE");
         assertThat(contract.isPdiPassedSnapshot()).isFalse();
         verify(handovers, never()).saveAndFlush(any());
+    }
+
+    @Test void completeRejectsUnderpaidContract() {
+        ReflectionTestUtils.setField(contract, "contractStatus", ContractStatus.DEPOSITED);
+        ReflectionTestUtils.setField(contract, "paidAmount", new BigDecimal("500000000.00"));
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
+        assertCode(() -> service.complete(id), 422, "HANDOVER_CONTRACT_NOT_FULLY_PAID");
+        verify(handovers, never()).saveAndFlush(any());
+        verifyNoInteractions(client);
     }
 
     @ParameterizedTest
