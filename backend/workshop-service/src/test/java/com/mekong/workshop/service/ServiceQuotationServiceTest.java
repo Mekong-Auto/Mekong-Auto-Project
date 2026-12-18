@@ -67,6 +67,7 @@ class ServiceQuotationServiceTest {
                 jobCardId, new BigDecimal("50.00"), new BigDecimal("0.10"));
 
         assertEquals(new BigDecimal("200.00"), quotation.getTotalLaborCost());
+        assertEquals(new BigDecimal("0.10"), quotation.getTaxRate());
         assertEquals(new BigDecimal("25.00"), quotation.getTaxAmount());
         assertEquals(new BigDecimal("275.00"), quotation.getGrandTotal());
     }
@@ -94,6 +95,7 @@ class ServiceQuotationServiceTest {
 
         assertFalse(current.isCurrent());
         assertEquals(5, quotation.getQuotationVersion());
+        assertEquals(new BigDecimal("0.00"), quotation.getTaxRate());
         org.mockito.InOrder order = inOrder(quotationRepository);
         order.verify(quotationRepository).saveAllAndFlush(List.of(current));
         order.verify(quotationRepository).save(quotation);
@@ -148,7 +150,55 @@ class ServiceQuotationServiceTest {
         ServiceQuotation quotation = service.generate(
                 jobCardId, BigDecimal.ONE, BigDecimal.ONE);
 
+        assertEquals(new BigDecimal("1.00"), quotation.getTaxRate());
         assertEquals(new BigDecimal("2.00"), quotation.getGrandTotal());
+    }
+
+    @Test
+    void approvalRecalculationPreservesExplicitTaxRateAtScaleTwo() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+        JobCard jobCard = new JobCard();
+        jobCard.setId(jobCardId);
+        jobCard.setCustomerId(customerId);
+        jobCard.setStatus("QUOTED");
+
+        ServiceQuotation quotation = new ServiceQuotation();
+        quotation.setId(quotationId);
+        quotation.setJobCardId(jobCardId);
+        quotation.setStatus("SENT_TO_CUSTOMER");
+        quotation.setCurrent(true);
+        quotation.setQuotationVersion(1);
+        quotation.setTotalLaborCost(new BigDecimal("100.00"));
+        quotation.setTotalPartsCost(BigDecimal.ZERO);
+        quotation.setTaxRate(new BigDecimal("0.08"));
+        quotation.setTaxAmount(new BigDecimal("8.00"));
+        quotation.setGrandTotal(new BigDecimal("108.00"));
+        quotation.setPartsItems("[]");
+
+        when(quotationRepository.findById(quotationId)).thenReturn(Optional.of(quotation));
+        when(quotationRepository.findByIdForUpdate(quotationId)).thenReturn(Optional.of(quotation));
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(
+                task("PENDING", "APPROVED", "2.00", "250.00")));
+        when(quotationRepository.saveAndFlush(any(ServiceQuotation.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(jobCardRepository.save(any(JobCard.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        var advisorAuth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                UUID.randomUUID().toString(), "token",
+                List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_SERVICE_ADVISOR")));
+
+        ServiceQuotation approved = service.approveAsActor(quotationId, advisorAuth, null);
+
+        assertEquals("APPROVED", approved.getStatus());
+        assertEquals(new BigDecimal("500.00"), approved.getTotalLaborCost());
+        assertEquals(new BigDecimal("0.08"), approved.getTaxRate());
+        assertEquals(new BigDecimal("40.00"), approved.getTaxAmount());
+        assertEquals(new BigDecimal("540.00"), approved.getGrandTotal());
     }
 
     @Test
