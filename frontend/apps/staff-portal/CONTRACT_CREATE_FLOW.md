@@ -78,4 +78,4 @@ Staff Portal Nginx gửi `no-cache` cho trang SPA và chỉ bật cache dài h�
 - 18/12/2026: Mở rộng trang tạo hợp đồng thành 7 nhóm thông tin; build Staff Portal, lint và kiểm thử dịch vụ hợp đồng thành công.
 - 18/12/2026: Đổi thứ tự chọn thành khách hàng → báo giá đã duyệt của khách → VIN đang giữ; điều kiện kiểm tra báo giá, Lead và VIN vẫn giữ nguyên.
 - 18/12/2026: Xác định cổng `5174` đang chạy bằng container Docker dùng bundle tĩnh cũ; rebuild/recreate `mekong-staff-portal`, đặt header chống cache cho SPA entry và xác nhận route tạo hợp đồng trả HTTP 200 với bundle mới.
-- 20/12/2026: Nối hàng chờ duyệt báo giá và phiếu giữ VIN với Sales API; thay dữ liệu mock bằng trạng thái thật, thêm tạo/hủy phiếu và xử lý gia hạn có kiểm soát quyền.
+- 18/12/2026: Nối `/staff/sales/approvals` và `/staff/sales/vin-holds` với Sales API; thay dữ liệu mock bằng danh sách thật, thêm duyệt/từ chối báo giá và tạo/hủy/gia hạn phiếu VIN theo quyền. Sale nhập VIN để backend kiểm tra vì API chưa có endpoint liệt kê VIN trống. Build/lint Staff Portal và 3 test dịch vụ VIN đạt; rebuild container, xác nhận `localhost:5174` trả HTTP 200 và container healthy.
