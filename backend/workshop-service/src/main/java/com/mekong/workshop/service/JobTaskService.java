@@ -52,6 +52,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.LinkedHashSet;
 import java.util.HashMap;
@@ -361,10 +362,13 @@ public class JobTaskService {
                     "toDate nằm ngoài phạm vi được hỗ trợ.");
         }
 
-        boolean technicianMode = hasRole(authentication, ROLE_TECHNICIAN);
+        Optional<WorkshopPersonnel> loginTechnician = technicianForLogin(authentication);
+        boolean technicianMode = hasRole(authentication, ROLE_TECHNICIAN) || loginTechnician.isPresent();
         UUID authenticatedTechnicianId = null;
         if (technicianMode) {
-            authenticatedTechnicianId = requireTechnicianId(authentication);
+            authenticatedTechnicianId = loginTechnician
+                    .map(WorkshopPersonnel::getId)
+                    .orElseGet(() -> requireTechnicianId(authentication));
             if (requestedTechnicianId != null && !requestedTechnicianId.equals(authenticatedTechnicianId)) {
                 throw forbidden("Kỹ thuật viên chỉ được xem công việc được giao cho mình.");
             }
@@ -535,6 +539,11 @@ public class JobTaskService {
                     "Hạng mục cần được khách hàng duyệt trước khi điều phối hoặc thực hiện.",
                     Map.of("approvalStatus", String.valueOf(task.getApprovalStatus())));
         }
+        if (Set.of("IN_PROGRESS", "FINISHED").contains(normalizedStatus)
+                && (task.getTechnicianId() == null || task.getBayId() == null)) {
+            throw business(HttpStatus.CONFLICT, "JOB_TASK_ASSIGNMENT_REQUIRED",
+                    "Cần phân công kỹ thuật viên và khoang trước khi thực hiện hạng mục.");
+        }
         ensureWarrantyClaimApproved(card, task, normalizedStatus);
         return updateStatus(task, normalizedStatus, authentication.getName());
     }
@@ -645,7 +654,7 @@ public class JobTaskService {
             if (jobTaskRepository.existsByTechnicianIdAndStatusInAndJobCardIdNot(
                     technicianId, RESOURCE_OCCUPYING_STATUSES, jobCardId)
                     || jobCardRepository.countActiveJobCardsUsingTechnician(
-                    technicianId, jobCardId, List.of("DISPATCHED", "IN_PROGRESS", "QC_PENDING")) > 0) {
+                    technicianId, jobCardId, List.of("IN_PROGRESS")) > 0) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Kỹ thuật viên đang bận");
             }
         }
@@ -1217,9 +1226,18 @@ public class JobTaskService {
     }
 
     private void authorizeTaskUpdate(JobTask task, Authentication authentication) {
+        Optional<WorkshopPersonnel> loginTechnician = technicianForLogin(authentication);
         if (hasRole(authentication, ROLE_TECHNICIAN)) {
-            UUID technicianId = requireTechnicianId(authentication);
+            UUID technicianId = loginTechnician
+                    .map(WorkshopPersonnel::getId)
+                    .orElseGet(() -> requireTechnicianId(authentication));
             if (!technicianId.equals(task.getTechnicianId())) {
+                throw forbidden("Kỹ thuật viên chỉ được cập nhật công việc được giao cho mình.");
+            }
+            return;
+        }
+        if (loginTechnician.isPresent()) {
+            if (!loginTechnician.get().getId().equals(task.getTechnicianId())) {
                 throw forbidden("Kỹ thuật viên chỉ được cập nhật công việc được giao cho mình.");
             }
             return;
@@ -1227,6 +1245,21 @@ public class JobTaskService {
         if (!hasAnyRole(authentication, TASK_MANAGEMENT_ROLES)) {
             throw forbidden("Bạn không có quyền cập nhật công việc này.");
         }
+    }
+
+    private Optional<WorkshopPersonnel> technicianForLogin(Authentication authentication) {
+        String username = WorkshopPersonnelIdentity.loginIdentity(authentication);
+        if (username == null || username.isBlank()) {
+            return Optional.empty();
+        }
+        Optional<WorkshopPersonnel> personnel = personnelRepository.findByLoginUsername(username);
+        if (personnel.isEmpty() || !"TECHNICIAN".equalsIgnoreCase(personnel.get().getRoleCode())) {
+            return Optional.empty();
+        }
+        if (!personnel.get().isActive()) {
+            throw forbidden("Tài khoản kỹ thuật viên chưa được liên kết với nhân sự Workshop đang hoạt động.");
+        }
+        return personnel;
     }
 
     private UUID requireTechnicianId(Authentication authentication) {

@@ -215,21 +215,25 @@ class JobTaskServiceTest {
     }
 
     @Test
-    void rejectsTechnicianBusyOnAnotherQcPendingJobCard() {
+    void allowsTechnicianAfterAnotherJobCardReachesQcPending() {
         UUID technicianId = UUID.randomUUID();
         Short bayId = 1;
+        task.setApprovalStatus("NOT_REQUIRED");
         when(personnelRepository.findByIdForUpdate(technicianId)).thenReturn(Optional.of(
                 new WorkshopPersonnel(technicianId, "Kỹ thuật viên", "TECHNICIAN")));
         when(jobCardRepository.countActiveJobCardsUsingTechnician(
-                technicianId, jobCardId, List.of("DISPATCHED", "IN_PROGRESS", "QC_PENDING")))
-                .thenReturn(1L);
+                technicianId, jobCardId, List.of("IN_PROGRESS")))
+                .thenReturn(0L);
+        when(serviceBayRepository.findActiveByIdForUpdate(bayId))
+                .thenReturn(Optional.of(new com.mekong.workshop.entity.ServiceBay()));
+        when(jobTaskRepository.save(task)).thenReturn(task);
 
-        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
-                () -> jobTaskService.assign(jobCardId, taskId, technicianId, bayId));
+        JobTask assigned = jobTaskService.assign(jobCardId, taskId, technicianId, bayId);
 
-        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
-        assertEquals("Kỹ thuật viên đang bận", exception.getReason());
-        verify(jobTaskRepository, never()).save(task);
+        assertEquals(technicianId, assigned.getTechnicianId());
+        assertEquals(bayId, assigned.getBayId());
+        assertEquals("DISPATCHED", assigned.getStatus());
+        verify(jobTaskRepository).save(task);
     }
 
     @Test
@@ -585,6 +589,35 @@ class JobTaskServiceTest {
     }
 
     @Test
+    void technicianLoginUsesAssignedTaskScopeEvenIfTokenAlsoHasManagementRole() {
+        UUID technicianId = UUID.randomUUID();
+        var advisorToken = new UsernamePasswordAuthenticationToken(
+                "tech.staff01", "password",
+                List.of(new SimpleGrantedAuthority("ROLE_SERVICE_ADVISOR")));
+        var pageable = PageRequest.of(0, 20);
+        when(personnelRepository.findByLoginUsername("tech.staff01")).thenReturn(Optional.of(
+                new WorkshopPersonnel(technicianId, "Kỹ thuật viên A", "TECHNICIAN", "tech.staff01")));
+        when(jobTaskRepository.findTechnicianTasksForList(
+                eq(UUID.fromString("00000000-0000-0000-0000-000000000000")),
+                eq(technicianId), eq(true), eq(false), eq(false), eq(""),
+                eq(false), any(LocalDateTime.class), eq(false), any(LocalDateTime.class), eq(true),
+                any(LocalDateTime.class), eq(List.of("PENDING", "DISPATCHED", "IN_PROGRESS", "PAUSED")),
+                eq(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED", "FINISHED")), eq(pageable)))
+                .thenReturn(new PageImpl<>(List.of(), pageable, 0));
+
+        var result = jobTaskService.getTechnicianTasksForList(
+                null, null, null, null, false, true, pageable, advisorToken);
+
+        assertEquals(0, result.getTotalElements());
+        verify(jobTaskRepository).findTechnicianTasksForList(
+                eq(UUID.fromString("00000000-0000-0000-0000-000000000000")),
+                eq(technicianId), eq(true), eq(false), eq(false), eq(""),
+                eq(false), any(LocalDateTime.class), eq(false), any(LocalDateTime.class), eq(true),
+                any(LocalDateTime.class), eq(List.of("PENDING", "DISPATCHED", "IN_PROGRESS", "PAUSED")),
+                eq(List.of("DISPATCHED", "IN_PROGRESS", "PAUSED", "FINISHED")), eq(pageable));
+    }
+
+    @Test
     void technicianCannotUpdateTaskAssignedToAnotherTechnician() {
         UUID technicianAId = UUID.randomUUID();
         task.setTechnicianId(UUID.randomUUID());
@@ -655,6 +688,39 @@ class JobTaskServiceTest {
             assertEquals("REJECTED".equals(approvalStatus)
                     ? "JOB_TASK_APPROVAL_REJECTED" : "JOB_TASK_APPROVAL_REQUIRED", exception.getCode());
         }
+        verify(jobTaskRepository, never()).save(task);
+        verifyNoInteractions(messagingTemplate);
+    }
+
+    @Test
+    void rejectsStartingOrFinishingUnassignedTasksEvenForManagementRoles() {
+        task.setApprovalStatus("APPROVED");
+        var foreman = foremanAuthentication();
+
+        for (String status : List.of("IN_PROGRESS", "FINISHED")) {
+            BusinessException exception = assertThrows(BusinessException.class,
+                    () -> jobTaskService.updateStatus(jobCardId, taskId, status, foreman));
+
+            assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+            assertEquals("JOB_TASK_ASSIGNMENT_REQUIRED", exception.getCode());
+        }
+
+        verify(jobTaskRepository, never()).save(task);
+        verifyNoInteractions(messagingTemplate);
+    }
+
+    @Test
+    void technicianLoginCannotUseManagementRoleToUpdateAnUnassignedTask() {
+        when(personnelRepository.findByLoginUsername("tech.staff01")).thenReturn(Optional.of(
+                new WorkshopPersonnel(UUID.randomUUID(), "Kỹ thuật viên A", "TECHNICIAN", "tech.staff01")));
+        var token = new UsernamePasswordAuthenticationToken(
+                "tech.staff01", "password",
+                List.of(new SimpleGrantedAuthority("ROLE_SERVICE_ADVISOR")));
+
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> jobTaskService.updateStatus(jobCardId, taskId, "IN_PROGRESS", token));
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatusCode());
         verify(jobTaskRepository, never()).save(task);
         verifyNoInteractions(messagingTemplate);
     }
@@ -1138,6 +1204,8 @@ class JobTaskServiceTest {
         var foreman = foremanAuthentication();
         task.setStatus("DISPATCHED");
         task.setApprovalStatus("NOT_REQUIRED");
+        task.setTechnicianId(UUID.randomUUID());
+        task.setBayId((short) 1);
         when(jobTaskRepository.save(task)).thenReturn(task);
 
         assertEquals("IN_PROGRESS",
