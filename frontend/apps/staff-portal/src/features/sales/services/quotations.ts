@@ -95,6 +95,17 @@ export async function listLeadQuotations(leadId: string, accessToken: string): P
   return listAllQuotationPages(accessToken, leadId);
 }
 
+export async function getQuotation(id: string, accessToken: string): Promise<QuotationResponse> {
+  const payload = await getSalesApi<QuotationResponse>(
+    `quotations/${encodeURIComponent(id)}`,
+    accessToken,
+  );
+  if (!isQuotationResponse(payload.data)) {
+    throw new SalesApiError('Sales API trả về chi tiết báo giá không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}
+
 export async function createQuotation(
   request: CreateQuotationRequest,
   accessToken: string,

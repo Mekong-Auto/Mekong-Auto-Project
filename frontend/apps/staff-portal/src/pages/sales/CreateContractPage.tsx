@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@mekong/auth';
@@ -12,9 +12,12 @@ import {
   Eye,
   FileCheck2,
   Landmark,
+  Pencil,
+  Save,
   UserRound,
   X,
 } from 'lucide-react';
+import { getCustomer, patchCustomer } from '../../features/sales/services/customers';
 import {
   contractErrorMessage,
   createContract,
@@ -23,6 +26,8 @@ import {
   type ContractCandidate,
   type SalesContractPaymentMethod,
 } from '../../features/sales/services/contracts';
+import { getVehicleModels, getVehicleVariants } from '../../features/sales/services/vehicle-models';
+import type { CustomerResponse, PatchCustomerRequest } from '../../features/sales/types';
 
 const fieldClass =
   'mt-1.5 h-11 w-full rounded-xl border border-line bg-white px-3.5 text-[13px] text-ink outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100';
@@ -67,6 +72,41 @@ function canCreateForLead(lead: Awaited<ReturnType<typeof getContractLead>>): bo
       lead.assignedSalesStaffId &&
       lead.status !== 'WON' &&
       lead.status !== 'LOST',
+  );
+}
+
+function contractValue(quotation: ContractCandidate['quotation']): number {
+  return (
+    amount(quotation.basePrice) -
+    amount(quotation.discountAmount) +
+    amount(quotation.accessoriesAmount) +
+    amount(quotation.insuranceEstimated)
+  );
+}
+
+function maskedIdentity(value: string | null): string {
+  if (!value) return 'Chưa có trong CRM';
+  return value.length <= 4 ? '••••' : `${'•'.repeat(Math.min(value.length - 4, 12))}${value.slice(-4)}`;
+}
+
+function formatDate(value: string | null): string {
+  if (!value) return 'Không đặt hạn';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('vi-VN');
+}
+
+function CustomerField({
+  label,
+  value,
+}: {
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="min-w-0">
+      <p className="text-[10px] font-bold uppercase tracking-wide text-muted">{label}</p>
+      <p className="mt-1 break-words text-[12px] font-semibold text-ink">{value || 'Chưa có trong CRM'}</p>
+    </div>
   );
 }
 
@@ -125,9 +165,9 @@ function PreviewDialog({
             {[
               ['Giá xe', amount(candidate.quotation.basePrice)],
               ['Phụ kiện', amount(candidate.quotation.accessoriesAmount)],
-              ['Chiết khấu', -amount(candidate.quotation.discountAmount)],
-              ['Bảo hiểm dự kiến', amount(candidate.quotation.insuranceEstimated)],
-              ['Lệ phí đăng ký dự kiến', amount(candidate.quotation.registrationFeeEstimated)],
+              ['Chiết khấu đã duyệt', -Math.max(0, amount(candidate.quotation.discountAmount) - amount(candidate.quotation.promotionDiscountAmount ?? 0))],
+              ['Khuyến mãi đã duyệt', -amount(candidate.quotation.promotionDiscountAmount ?? 0)],
+              ['Bảo hiểm theo báo giá', amount(candidate.quotation.insuranceEstimated)],
             ].map(([label, value]) => (
               <div key={String(label)} className="flex justify-between gap-4 text-[12px]">
                 <span className="text-muted">{label}</span>
@@ -135,9 +175,9 @@ function PreviewDialog({
               </div>
             ))}
             <div className="flex justify-between gap-4 border-t border-line pt-3">
-              <span className="text-[13px] font-extrabold text-ink">Tổng giá trị theo báo giá</span>
+              <span className="text-[13px] font-extrabold text-ink">Tổng hợp đồng</span>
               <span className="text-[16px] font-black tabular-nums text-brand-700">
-                {formatVND(amount(candidate.quotation.totalAmount))}
+                {formatVND(contractValue(candidate.quotation))}
               </span>
             </div>
           </div>
@@ -159,9 +199,12 @@ export function CreateContractPage() {
   const queryClient = useQueryClient();
   const accessToken = session?.accessToken;
   const canWrite = user?.roles.some((role) => ['CAR_SALES_STAFF', 'SALES_MANAGER'].includes(role.replace(/^ROLE_/, ''))) ?? false;
+  const [quotationId, setQuotationId] = useState('');
   const [reservationId, setReservationId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<SalesContractPaymentMethod>('BANK_TRANSFER');
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState(false);
+  const [customerDraft, setCustomerDraft] = useState<PatchCustomerRequest | null>(null);
 
   const candidatesQuery = useQuery({
     queryKey: ['sales', 'contract-candidates', user?.id],
@@ -172,19 +215,72 @@ export function CreateContractPage() {
     },
   });
   const candidates = candidatesQuery.data ?? EMPTY_CANDIDATES;
+  const quotations = useMemo(() => {
+    const unique = new Map(
+      candidates.map(({ quotation }) => [quotation.id, quotation]),
+    );
+    return [...unique.values()].sort(
+      (left, right) => new Date(right.approvedAt ?? right.createdAt).getTime() - new Date(left.approvedAt ?? left.createdAt).getTime(),
+    );
+  }, [candidates]);
+  const selectedQuotation = quotations.find((quotation) => quotation.id === quotationId) ?? null;
+  const quoteReservations = useMemo(
+    () => candidates.filter((candidate) => candidate.quotation.id === quotationId),
+    [candidates, quotationId],
+  );
   const selectedCandidate = useMemo(
-    () => candidates.find((candidate) => candidate.reservation.id === reservationId) ?? null,
-    [candidates, reservationId],
+    () => quoteReservations.find((candidate) => candidate.reservation.id === reservationId) ?? null,
+    [quoteReservations, reservationId],
   );
   const leadQuery = useQuery({
-    queryKey: ['sales', 'contract-candidate-lead', selectedCandidate?.reservation.leadId],
-    enabled: Boolean(accessToken && selectedCandidate),
+    queryKey: ['sales', 'contract-candidate-lead', selectedQuotation?.leadId],
+    enabled: Boolean(accessToken && selectedQuotation),
     queryFn: () => {
-      if (!accessToken || !selectedCandidate) throw new Error('Chưa chọn lượt giữ VIN hợp lệ.');
-      return getContractLead(selectedCandidate.reservation.leadId, accessToken);
+      if (!accessToken || !selectedQuotation) throw new Error('Chưa chọn báo giá hợp lệ.');
+      return getContractLead(selectedQuotation.leadId, accessToken);
     },
   });
   const lead = leadQuery.data ?? null;
+  const customerQuery = useQuery({
+    queryKey: ['sales', 'contract-customer', lead?.customerId],
+    enabled: Boolean(accessToken && lead?.customerId),
+    queryFn: () => {
+      if (!accessToken || !lead?.customerId) throw new Error('Lead chưa liên kết hồ sơ khách CRM.');
+      return getCustomer(lead.customerId, accessToken);
+    },
+  });
+  const customer = customerQuery.data;
+  useEffect(() => {
+    if (!customer) return;
+    setCustomerDraft({
+      fullName: customer.fullName,
+      phone: customer.phone,
+      email: customer.email,
+      identityNumber: customer.identityNumber,
+      address: customer.address,
+    });
+  }, [customer]);
+  const vehicleVariantQuery = useQuery({
+    queryKey: ['sales', 'contract-vehicle-variant', selectedQuotation?.variantId],
+    enabled: Boolean(accessToken && selectedQuotation),
+    queryFn: async ({ signal }) => {
+      if (!accessToken || !selectedQuotation) throw new Error('Chưa chọn báo giá hợp lệ.');
+      const models = await getVehicleModels(accessToken, signal);
+      const variantsByModel = await Promise.all(
+        models.map(async (model) => ({
+          model,
+          variants: await getVehicleVariants(accessToken, model.id, signal),
+        })),
+      );
+      for (const { model, variants } of variantsByModel) {
+        const variant = variants.find((item) => item.id === selectedQuotation.variantId);
+        if (variant) return { model, variant };
+      }
+      return null;
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+  const vehicleDetails = vehicleVariantQuery.data;
   const holdIsActive = Boolean(
     selectedCandidate &&
       new Date(selectedCandidate.reservation.expiresAt).getTime() > Date.now(),
@@ -212,6 +308,27 @@ export function CreateContractPage() {
     onSuccess: async (contract) => {
       await queryClient.invalidateQueries({ queryKey: ['sales', 'contracts'] });
       navigate(`/staff/sales/contracts/${contract.id}`);
+    },
+  });
+  const updateCustomerMutation = useMutation({
+    mutationFn: () => {
+      if (!accessToken || !customer || !customerDraft) throw new Error('Không có hồ sơ CRM để cập nhật.');
+      if (!customerDraft.fullName.trim() || !customerDraft.phone.trim()) {
+        throw new Error('Họ tên và số điện thoại không được để trống.');
+      }
+      return patchCustomer(customer.id, {
+        ...customerDraft,
+        fullName: customerDraft.fullName.trim(),
+        phone: customerDraft.phone.trim(),
+        email: customerDraft.email?.trim() || null,
+        identityNumber: customerDraft.identityNumber?.trim() || null,
+        address: customerDraft.address?.trim() || null,
+      }, accessToken);
+    },
+    onSuccess: async (updatedCustomer: CustomerResponse) => {
+      queryClient.setQueryData(['sales', 'contract-customer', updatedCustomer.id], updatedCustomer);
+      setEditingCustomer(false);
+      await queryClient.invalidateQueries({ queryKey: ['sales', 'contract-customer'] });
     },
   });
 
@@ -248,6 +365,11 @@ export function CreateContractPage() {
           {contractErrorMessage(createMutation.error)}
         </div>
       ) : null}
+      {updateCustomerMutation.isError ? (
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
+          {contractErrorMessage(updateCustomerMutation.error)}
+        </div>
+      ) : null}
 
       <form onSubmit={handleSubmit} className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-4">
@@ -267,29 +389,76 @@ export function CreateContractPage() {
                 </Link>
               </div>
             ) : (
-              <label className="block text-[11px] font-bold text-ink">
-                Chọn báo giá / lượt giữ VIN
-                <select
-                  required
-                  value={reservationId}
-                  onChange={(event) => {
-                    setReservationId(event.target.value);
-                    createMutation.reset();
-                  }}
-                  className={fieldClass}
-                >
-                  <option value="">Chọn VIN đang giữ…</option>
-                  {candidates.map(({ reservation, quotation }) => (
-                    <option key={reservation.id} value={reservation.id}>
-                      {reservation.vin} · {quotation.quotationCode} · hết hạn {new Date(reservation.expiresAt).toLocaleString('vi-VN')}
-                    </option>
-                  ))}
-                </select>
-                <span className="mt-1.5 block text-[10.5px] font-normal text-muted">
-                  Danh sách chỉ gồm VIN đang còn hạn, gắn với báo giá đã duyệt và chưa có hợp đồng.
-                </span>
-              </label>
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="block text-[11px] font-bold text-ink">
+                  Báo giá đã duyệt
+                  <select
+                    required
+                    value={quotationId}
+                    onChange={(event) => {
+                      setQuotationId(event.target.value);
+                      setReservationId('');
+                      setCustomerDraft(null);
+                      setEditingCustomer(false);
+                      createMutation.reset();
+                    }}
+                    className={fieldClass}
+                  >
+                    <option value="">Chọn báo giá đã duyệt…</option>
+                    {quotations.map((quotation) => (
+                      <option key={quotation.id} value={quotation.id}>
+                        {quotation.quotationCode} · phiên bản #{quotation.variantId}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="mt-1.5 block text-[10.5px] font-normal text-muted">
+                    Chỉ hiển thị báo giá đã duyệt, còn hạn và có VIN đang giữ phù hợp.
+                  </span>
+                </label>
+                <label className="block text-[11px] font-bold text-ink">
+                  VIN đang được giữ
+                  <select
+                    required
+                    value={reservationId}
+                    disabled={!selectedQuotation || quoteReservations.length === 0}
+                    onChange={(event) => {
+                      setReservationId(event.target.value);
+                      createMutation.reset();
+                    }}
+                    className={fieldClass}
+                  >
+                    <option value="">Chọn VIN còn hạn…</option>
+                    {quoteReservations.map(({ reservation }) => (
+                      <option key={reservation.id} value={reservation.id}>
+                        {reservation.vin} · hết hạn {new Date(reservation.expiresAt).toLocaleString('vi-VN')}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="mt-1.5 block text-[10.5px] font-normal text-muted">
+                    VIN phải cùng báo giá, còn hạn giữ và chưa được gắn hợp đồng.
+                  </span>
+                </label>
+              </div>
             )}
+
+            {selectedQuotation ? (
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-line bg-slate-50 p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Mã báo giá</p>
+                  <p className="mt-1 text-[12px] font-extrabold text-ink">{selectedQuotation.quotationCode}</p>
+                </div>
+                <div className="rounded-xl border border-line bg-slate-50 p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Ngày duyệt</p>
+                  <p className="mt-1 text-[12px] font-bold text-ink">{formatDate(selectedQuotation.approvedAt)}</p>
+                </div>
+                <div className={`rounded-xl border p-3 ${quotationIsValid ? 'border-line bg-slate-50' : 'border-red-200 bg-red-50'}`}>
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Hạn báo giá</p>
+                  <p className={`mt-1 text-[12px] font-bold ${quotationIsValid ? 'text-ink' : 'text-red-700'}`}>
+                    {formatDate(selectedQuotation.validUntil)}
+                  </p>
+                </div>
+              </div>
+            ) : null}
 
             {selectedCandidate ? (
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -299,9 +468,16 @@ export function CreateContractPage() {
                     <p className="text-[10px] font-extrabold uppercase tracking-wide">Xe & giữ VIN</p>
                   </div>
                   <p className="mt-3 font-mono text-[13px] font-extrabold text-ink">{selectedCandidate.reservation.vin}</p>
-                  <p className="mt-1 text-[11px] text-muted">Phiên bản #{selectedCandidate.quotation.variantId}</p>
+                  <p className="mt-1 text-[11px] text-muted">
+                    {vehicleDetails
+                      ? `${vehicleDetails.model.manufacturer} ${vehicleDetails.model.modelName} · ${vehicleDetails.variant.name}`
+                      : `Phiên bản #${selectedCandidate.quotation.variantId}`}
+                  </p>
                   <p className="mt-2 text-[10px] text-muted">
-                    Giữ đến {new Date(selectedCandidate.reservation.expiresAt).toLocaleString('vi-VN')}
+                    Mã phiếu giữ: <span className="font-mono">{selectedCandidate.reservation.id}</span>
+                  </p>
+                  <p className="mt-1 text-[10px] text-muted">
+                    Hạn giữ đến {new Date(selectedCandidate.reservation.expiresAt).toLocaleString('vi-VN')}
                   </p>
                 </div>
                 <div className="rounded-xl border border-line bg-slate-50 p-3.5">
@@ -310,10 +486,15 @@ export function CreateContractPage() {
                     <p className="text-[10px] font-extrabold uppercase tracking-wide">Báo giá đã duyệt</p>
                   </div>
                   <p className="mt-3 text-[13px] font-extrabold text-ink">{selectedCandidate.quotation.quotationCode}</p>
-                  <p className="mt-1 text-[11px] text-muted">Phiên bản #{selectedCandidate.quotation.variantId}</p>
-                  <p className="mt-2 text-[11px] font-bold tabular-nums text-brand-700">
-                    {formatVND(amount(selectedCandidate.quotation.totalAmount))}
-                  </p>
+                  <p className="mt-1 text-[11px] text-muted">Khách hàng lấy từ Lead của báo giá</p>
+                  <p className="mt-2 text-[10px] text-muted">Ngày duyệt: {formatDate(selectedCandidate.quotation.approvedAt)}</p>
+                  {vehicleVariantQuery.isError ? (
+                    <p role="alert" className="mt-2 text-[10px] text-amber-800">Không tải được thông tin dòng xe từ danh mục.</p>
+                  ) : vehicleDetails ? (
+                    <p className="mt-2 text-[10px] font-semibold text-ink">
+                      {vehicleDetails.model.manufacturer} {vehicleDetails.model.modelName} · {vehicleDetails.variant.name}
+                    </p>
+                  ) : null}
                 </div>
               </div>
             ) : null}
