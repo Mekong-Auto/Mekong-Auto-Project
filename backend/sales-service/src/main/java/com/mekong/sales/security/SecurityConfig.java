@@ -88,6 +88,10 @@ public class SecurityConfig {
                                 "/api/v1/sales/vin-reservations", "/api/v1/sales/vin-reservations/*/cancel")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/sales/integrations/workshop/deliveries",
+                                "/api/v1/sales/integrations/workshop/deliveries/*")
+                        .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 "/api/v1/sales/pre-delivery-accessories/*/source-snapshot")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER", "SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
