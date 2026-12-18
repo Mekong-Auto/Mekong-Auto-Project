@@ -3,6 +3,7 @@ package com.mekong.workshop.dto;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 
 @Data
 public class QuotationPart {
@@ -10,4 +11,5 @@ public class QuotationPart {
     private String partName;
     private Integer quantity;
     private BigDecimal unitPrice;
+    private UUID taskId;
 }

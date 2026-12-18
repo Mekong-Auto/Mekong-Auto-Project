@@ -56,6 +56,26 @@
       "endpoint": "warranty-claims",
       "responses": [
         {
+          "uuid": "resp-claim-rejected",
+          "rules": [
+            {
+              "target": "body",
+              "modifier": "issueDescription",
+              "value": "REJECT",
+              "operator": "includes-insensitive"
+            }
+          ],
+          "statusCode": 200,
+          "label": "Ho so bao hanh bi tu choi",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"claimId\": \"CLM-{{faker 'string.alphanumeric' 8}}\",\n  \"status\": \"REJECTED\",\n  \"approvedAmount\": 0,\n  \"message\": \"Hãng xe từ chối hồ sơ bảo hành\"\n}"
+        },
+        {
           "uuid": "resp-claim-created",
           "rules": [],
           "statusCode": 201,
@@ -67,6 +87,27 @@
             }
           ],
           "body": "{\n  \"claimId\": \"CLM-{{faker 'string.alphanumeric' 8}}\",\n  \"status\": \"APPROVED\",\n  \"approvedAmount\": 4500000,\n  \"message\": \"Hãng xe đã phê duyệt chi trả bảo hành\"\n}"
+        }
+      ]
+    },
+    {
+      "uuid": "route-warranty-payout",
+      "documentation": "OEM Warranty Payout - Chi tra ho so bao hanh da duoc phe duyet",
+      "method": "post",
+      "endpoint": "warranty-claims/:claimId/payout",
+      "responses": [
+        {
+          "uuid": "resp-claim-payout",
+          "rules": [],
+          "statusCode": 200,
+          "label": "Hãng xe đã chi trả bảo hành",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"claimId\": \"{{urlParam 'claimId'}}\",\n  \"status\": \"PAID\",\n  \"payoutRef\": \"PAY-OEM-2026-{{faker 'number.int' min=1000 max=9999}}\",\n  \"paidAt\": \"2026-12-18T10:00:00+07:00\",\n  \"message\": \"Hãng xe đã chuyển khoản chi trả bảo hành\"\n}"
         }
       ]
     },

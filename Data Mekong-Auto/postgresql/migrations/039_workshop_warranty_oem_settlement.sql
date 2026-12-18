@@ -1,0 +1,9 @@
+BEGIN;
+
+ALTER TABLE public.warranty_claims
+    ADD COLUMN IF NOT EXISTS oem_ref VARCHAR(120),
+    ADD COLUMN IF NOT EXISTS approved_amount NUMERIC(15,2),
+    ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS oem_submitted_at TIMESTAMPTZ;
+
+COMMIT;

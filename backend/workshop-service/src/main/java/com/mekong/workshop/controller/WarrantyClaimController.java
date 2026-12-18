@@ -3,6 +3,7 @@ package com.mekong.workshop.controller;
 import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import com.mekong.workshop.entity.WarrantyClaim;
 import com.mekong.workshop.dto.WarrantyClaimResponseDTO;
+import com.mekong.workshop.dto.WarrantyClaimOemSubmissionRequest;
 import com.mekong.workshop.service.WarrantyClaimService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -56,5 +57,22 @@ public class WarrantyClaimController {
                                       @RequestParam(name = "reason", required = false) String reason,
                                       Authentication authentication) {
         return warrantyClaimService.updateStatus(id, status, reason, authentication);
+    }
+
+    @PostMapping("/{id}/submit-oem")
+    @PreAuthorize("hasAnyRole('WARRANTY_SPECIALIST','SERVICE_MANAGER','ADMIN','SYSTEM_ADMIN',"
+            + "'GENERAL_MANAGER','MANAGER','GM')")
+    public WarrantyClaim submitToOem(
+            @PathVariable("id") Long id,
+            @RequestBody(required = false) WarrantyClaimOemSubmissionRequest request,
+            Authentication authentication) {
+        return warrantyClaimService.submitToOem(id, request, authentication);
+    }
+
+    @PostMapping("/{id}/payout-oem")
+    @PreAuthorize("hasAnyRole('WARRANTY_SPECIALIST','SERVICE_MANAGER','ADMIN','SYSTEM_ADMIN',"
+            + "'GENERAL_MANAGER','MANAGER','GM')")
+    public WarrantyClaim payoutFromOem(@PathVariable("id") Long id, Authentication authentication) {
+        return warrantyClaimService.payoutFromOem(id, authentication);
     }
 }
