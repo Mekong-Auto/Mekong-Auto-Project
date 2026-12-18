@@ -1,5 +1,5 @@
 import { LeadAssignmentHistory } from './LeadAssignmentHistory';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { CalendarPlus, Car, FilePlus2, Phone, RefreshCw, Users } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { Link, useNavigate } from 'react-router-dom';
@@ -39,39 +39,6 @@ function formatCurrency(value: number | string): string {
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
-}
-
-function ModalFrame({
-  title,
-  children,
-  onClose,
-}: {
-  title: string;
-  children: ReactNode;
-  onClose: () => void;
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-[2px] sm:p-6">
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="lead-workflow-dialog-title"
-        className="max-h-[min(92vh,760px)] w-full max-w-xl overflow-y-auto rounded-2xl border border-line bg-white shadow-2xl"
-      >
-        <header className="border-b border-line px-5 py-4">
-          <h2 id="lead-workflow-dialog-title" className="text-[17px] font-extrabold text-ink">
-            {title}
-          </h2>
-        </header>
-        {children}
-        <div className="flex justify-end border-t border-line px-5 py-3">
-          <Button type="button" size="sm" variant="outline" onClick={onClose}>
-            Đóng
-          </Button>
-        </div>
-      </section>
-    </div>
-  );
 }
 
 export function LeadWorkflowPanel({
