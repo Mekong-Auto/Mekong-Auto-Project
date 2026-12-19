@@ -293,4 +293,120 @@ class WorkshopFinanceSourceReaderTest {
                 .isInstanceOf(FinanceException.class)
                 .extracting("code").isEqualTo("SOURCE_REVISION_MISMATCH");
     }
+
+    @Test
+    void readSnapshot_positiveInspectionFeeWithTax_addsServiceFeeLineAndReconcilesTotals() {
+        MockRestServiceServer[] holder = new MockRestServiceServer[1];
+        WorkshopFinanceSourceReader reader = createReader(holder);
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+
+        String jobCardJson = """
+                {"id":"%s","jobCardNumber":"JC-FEE-01","customerId":"%s","status":"QC_PASSED","currentQuotationId":"%s"}
+                """.formatted(jobCardId, customerId, quotationId);
+        String quotationsJson = """
+                [{"id":"%s","jobCardId":"%s","totalLaborCost":500000.00,"totalPartsCost":500000.00,"totalInspectionFee":200000.00,"taxRate":0.10,"taxAmount":120000.00,"grandTotal":1320000.00,"current":true,"partsItems":"[{\\"partNumber\\":\\"PT-001\\",\\"partName\\":\\"Lọc dầu\\",\\"quantity\\":2,\\"unitPrice\\":250000.00}]","quotationVersion":1,"status":"APPROVED"}]
+                """.formatted(quotationId, jobCardId);
+
+        holder[0].expect(requestTo(BASE_URL + "/api/v1/services/job-cards/" + jobCardId))
+                .andRespond(withSuccess(jobCardJson, MediaType.APPLICATION_JSON));
+        holder[0].expect(requestTo(BASE_URL + "/api/v1/services/job-cards/" + jobCardId + "/quotations"))
+                .andRespond(withSuccess(quotationsJson, MediaType.APPLICATION_JSON));
+
+        FinanceSourceSnapshot snapshot = reader.readSnapshot(
+                InvoiceSourceType.SERVICE_REPAIR, jobCardId, quotationId);
+
+        holder[0].verify();
+        assertThat(snapshot.subtotal()).isEqualByComparingTo("1200000.00");
+        assertThat(snapshot.taxRate()).isEqualByComparingTo("0.10");
+        assertThat(snapshot.taxAmount()).isEqualByComparingTo("120000.00");
+        assertThat(snapshot.finalAmount()).isEqualByComparingTo("1320000.00");
+        assertThat(snapshot.items()).hasSize(3);
+        var feeItem = snapshot.items().stream()
+                .filter(item -> item.itemType() == InvoiceItemType.SERVICE_FEE)
+                .findFirst()
+                .orElseThrow();
+        assertThat(feeItem.description()).isEqualTo("Phí kiểm tra");
+        assertThat(feeItem.quantity()).isEqualTo(1);
+        assertThat(feeItem.unitPrice()).isEqualByComparingTo("200000.00");
+        assertThat(feeItem.taxRate()).isEqualByComparingTo("0.10");
+        assertThat(feeItem.taxAmount()).isEqualByComparingTo("20000.00");
+        assertThat(feeItem.lineTotal()).isEqualByComparingTo("220000.00");
+    }
+
+    @Test
+    void readSnapshot_zeroAbsentOrNullInspectionFee_keepsLegacyItemsTotalsAndFingerprint() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+        String jobCardJson = """
+                {"id":"%s","jobCardNumber":"JC-FEE-00","customerId":"%s","status":"QC_PASSED","currentQuotationId":"%s"}
+                """.formatted(jobCardId, customerId, quotationId);
+
+        String absentJson = """
+                [{"id":"%s","jobCardId":"%s","totalLaborCost":500000.00,"totalPartsCost":500000.00,"taxRate":0.10,"taxAmount":100000.00,"grandTotal":1100000.00,"current":true,"partsItems":"[]","quotationVersion":1,"status":"APPROVED"}]
+                """.formatted(quotationId, jobCardId);
+        String nullJson = """
+                [{"id":"%s","jobCardId":"%s","totalLaborCost":500000.00,"totalPartsCost":500000.00,"totalInspectionFee":null,"taxRate":0.10,"taxAmount":100000.00,"grandTotal":1100000.00,"current":true,"partsItems":"[]","quotationVersion":1,"status":"APPROVED"}]
+                """.formatted(quotationId, jobCardId);
+        String zeroJson = """
+                [{"id":"%s","jobCardId":"%s","totalLaborCost":500000.00,"totalPartsCost":500000.00,"totalInspectionFee":0.00,"taxRate":0.10,"taxAmount":100000.00,"grandTotal":1100000.00,"current":true,"partsItems":"[]","quotationVersion":1,"status":"APPROVED"}]
+                """.formatted(quotationId, jobCardId);
+
+        FinanceSourceSnapshot baseline = readWithPayload(jobCardId, jobCardJson, absentJson);
+        FinanceSourceSnapshot nullFee = readWithPayload(jobCardId, jobCardJson, nullJson);
+        FinanceSourceSnapshot zeroFee = readWithPayload(jobCardId, jobCardJson, zeroJson);
+
+        for (FinanceSourceSnapshot snap : List.of(baseline, nullFee, zeroFee)) {
+            assertThat(snap.subtotal()).isEqualByComparingTo("1000000.00");
+            assertThat(snap.taxAmount()).isEqualByComparingTo("100000.00");
+            assertThat(snap.finalAmount()).isEqualByComparingTo("1100000.00");
+            assertThat(snap.items()).hasSize(2);
+            assertThat(snap.items()).noneMatch(i -> i.itemType() == InvoiceItemType.SERVICE_FEE);
+            assertThat(snap.sourceFingerprint()).isEqualTo(baseline.sourceFingerprint());
+        }
+    }
+
+    @Test
+    void readSnapshot_mismatchedGrandTotalWithInspectionFee_returns422InvalidSourceSnapshot() {
+        MockRestServiceServer[] holder = new MockRestServiceServer[1];
+        WorkshopFinanceSourceReader reader = createReader(holder);
+
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        String jobCardJson = """
+                {"id":"%s","jobCardNumber":"JC-FEE-BAD","customerId":"%s","status":"QC_PASSED","currentQuotationId":"%s"}
+                """.formatted(jobCardId, UUID.randomUUID(), quotationId);
+        // grandTotal thiếu 200000.00 + 20000.00 thuế của inspectionFee -> phải 422 INVALID_SOURCE_SNAPSHOT
+        String mismatchedJson = """
+                [{"id":"%s","jobCardId":"%s","totalLaborCost":500000.00,"totalPartsCost":500000.00,"totalInspectionFee":200000.00,"taxRate":0.10,"taxAmount":100000.00,"grandTotal":1100000.00,"current":true,"partsItems":"[]","quotationVersion":1,"status":"APPROVED"}]
+                """.formatted(quotationId, jobCardId);
+
+        holder[0].expect(requestTo(BASE_URL + "/api/v1/services/job-cards/" + jobCardId))
+                .andRespond(withSuccess(jobCardJson, MediaType.APPLICATION_JSON));
+        holder[0].expect(requestTo(BASE_URL + "/api/v1/services/job-cards/" + jobCardId + "/quotations"))
+                .andRespond(withSuccess(mismatchedJson, MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> reader.readSnapshot(InvoiceSourceType.SERVICE_REPAIR, jobCardId, null))
+                .isInstanceOf(FinanceException.class)
+                .satisfies(ex -> {
+                    FinanceException fe = (FinanceException) ex;
+                    assertThat(fe.getStatus()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+                    assertThat(fe.getCode()).isEqualTo("INVALID_SOURCE_SNAPSHOT");
+                });
+    }
+
+    private FinanceSourceSnapshot readWithPayload(UUID jobCardId, String jobCardJson, String quotationsJson) {
+        MockRestServiceServer[] holder = new MockRestServiceServer[1];
+        WorkshopFinanceSourceReader reader = createReader(holder);
+        holder[0].expect(requestTo(BASE_URL + "/api/v1/services/job-cards/" + jobCardId))
+                .andRespond(withSuccess(jobCardJson, MediaType.APPLICATION_JSON));
+        holder[0].expect(requestTo(BASE_URL + "/api/v1/services/job-cards/" + jobCardId + "/quotations"))
+                .andRespond(withSuccess(quotationsJson, MediaType.APPLICATION_JSON));
+        FinanceSourceSnapshot snapshot = reader.readSnapshot(InvoiceSourceType.SERVICE_REPAIR, jobCardId, null);
+        holder[0].verify();
+        return snapshot;
+    }
 }
