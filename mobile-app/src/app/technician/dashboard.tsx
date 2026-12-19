@@ -40,6 +40,7 @@ import {
 } from '../../services/socketService';
 import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
 import { RoleThemeProvider, useRoleTheme } from '../../theme/RoleThemeContext';
+import { useAppForeground } from '../../hooks/useAppForeground';
 import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
 import {
   AutomotiveBackdrop,
@@ -361,6 +362,13 @@ function TechnicianWorkScreen() {
   const { refreshing, onRefresh } = useRefresh(async () => {
     await fetchTasks(false);
   });
+
+  useAppForeground(() => {
+    if (USE_WORKSHOP_TECH_API) {
+      socketService.reconnectNow();
+    }
+    void fetchTasks(false, false);
+  }, 10_000);
 
   const handleSimulateRealtimeDispatch = () => {
     socketService.simulateForemanDispatch();

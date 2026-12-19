@@ -1,6 +1,6 @@
 // src/services/socketService.ts
 import { JobTask, JobTaskStatus } from '../types/database';
-import { tokenStorage } from './axiosClient';
+import { reportNetworkSuccess, tokenStorage } from './axiosClient';
 
 /**
  * GHI CHÚ KỸ THUẬT VỀ THƯ VIỆN STOMP TRÊN REACT NATIVE (HERMES ENGINE):
@@ -134,6 +134,17 @@ const MOCK_FOREMAN_DISPATCH_POOL: Omit<
   },
 ];
 
+const RECONNECT_BACKOFF_MS = [2000, 4000, 8000, 15000, 30000] as const;
+
+/**
+ * Exponential backoff capped at 30s so prolonged dead-zones inside steel-roofed
+ * workshop bays or underground garages don't drain device battery with tight loops.
+ */
+export function computeReconnectDelayMs(attempt: number): number {
+  const index = Math.max(0, Math.min(attempt, RECONNECT_BACKOFF_MS.length - 1));
+  return RECONNECT_BACKOFF_MS[index];
+}
+
 class WorkshopSocketService {
   private ws: WebSocket | null = null;
   private connectionState: SocketConnectionState = 'DISCONNECTED';
@@ -143,6 +154,8 @@ class WorkshopSocketService {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private shouldReconnect = false;
   private connectionAttempt = 0;
+  private reconnectAttempts = 0;
+  private lastWorkshop: WorkshopConnection | undefined;
   private mockSequenceIndex = 0;
 
   public getConnectionState(): SocketConnectionState {
@@ -181,6 +194,7 @@ class WorkshopSocketService {
 
     const reconnecting = this.connectionState === 'RECONNECTING';
     this.shouldReconnect = true;
+    this.lastWorkshop = workshop;
     this.setConnectionState('CONNECTING');
     const attempt = ++this.connectionAttempt;
 
@@ -211,6 +225,8 @@ class WorkshopSocketService {
         if (!rawData) return;
 
         if (rawData.startsWith('CONNECTED')) {
+          this.reconnectAttempts = 0;
+          if (typeof reportNetworkSuccess === 'function') reportNetworkSuccess();
           this.setConnectionState('CONNECTED');
           // Đăng ký lắng nghe kênh tiến độ khoang xưởng của SV04
           const subFrame = `SUBSCRIBE\nid:sub-workshop-01\ndestination:${STOMP_TOPIC_SERVICE_PROGRESS}\n\n\0`;
@@ -321,11 +337,31 @@ class WorkshopSocketService {
     if (!this.shouldReconnect || USE_MOCK_SOCKET) return;
     if (this.reconnectTimer) return;
 
+    const delayMs = computeReconnectDelayMs(this.reconnectAttempts);
+    this.reconnectAttempts += 1;
     this.setConnectionState('RECONNECTING');
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       void this.connect(workshop);
-    }, 4000);
+    }, delayMs);
+  }
+
+  /**
+   * Immediately wakes up a sleeping/backoff socket when the staff member unlocks
+   * their phone or returns to the app from background.
+   */
+  public reconnectNow(): void {
+    if (!this.shouldReconnect || USE_MOCK_SOCKET) return;
+    if (this.ws && this.ws.readyState === WebSocket.OPEN && this.connectionState === 'CONNECTED') {
+      return;
+    }
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.reconnectAttempts = 0;
+    this.setConnectionState('RECONNECTING');
+    void this.connect(this.lastWorkshop);
   }
 
   /**
@@ -384,6 +420,8 @@ class WorkshopSocketService {
    */
   public disconnect(): void {
     this.shouldReconnect = false;
+    this.reconnectAttempts = 0;
+    this.lastWorkshop = undefined;
     this.connectionAttempt++;
     this.stopHeartbeat();
     if (this.reconnectTimer) {

@@ -43,6 +43,7 @@ import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONT
 import { RoleThemeProvider, useRoleTheme } from '../../theme/RoleThemeContext';
 import { useLuxuryModal, type LuxuryReceiptData } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
+import { useAppForeground } from '../../hooks/useAppForeground';
 import { ImageViewer } from '../../components/ImageViewer';
 import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
 import {
@@ -467,6 +468,15 @@ function SalesWorkScreen() {
     if (showHistory && (activeTab === 'LEADS' || activeTab === 'QUOTE')) await loadHistory(activeTab);
     else await loadSalesData();
   });
+
+  useAppForeground(() => {
+    if (loading || submittingTD || submittingQuote || workingVin) return;
+    if (showHistory && (activeTab === 'LEADS' || activeTab === 'QUOTE')) {
+      void loadHistory(activeTab);
+    } else {
+      void loadSalesData();
+    }
+  }, 20_000);
 
   const countHot = useMemo(
     () => leads.filter((l) => l.ai_classification === 'HOT').length,

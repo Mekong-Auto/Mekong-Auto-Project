@@ -183,3 +183,68 @@ test('currencyInput formats and parses Vietnamese VNĐ inputs cleanly', () => {
   assert.equal(parseVndInput(''), 0);
   assert.ok(Number.isNaN(parseVndInput('12a')));
 });
+
+test('advisorIntakeDraft persists, restores, expires after 24h, and detects meaningful draft changes', () => {
+  const map = new Map();
+  const draftMod = load(
+    'services/advisorIntakeDraft.ts',
+    (name) => {
+      if (name === 'react-native') return { Platform: { OS: 'web' } };
+      if (name === 'expo-file-system') return {};
+      return {};
+    },
+    {
+      localStorage: {
+        getItem: (key) => map.get(key) ?? null,
+        setItem: (key, value) => map.set(key, value),
+        removeItem: (key) => map.delete(key),
+      },
+    },
+  );
+
+  assert.equal(
+    draftMod.hasMeaningfulDraftContent({ initialSymptoms: '   ', photos: [], intakeOdometer: '15000' }, 15000),
+    false,
+  );
+  assert.equal(
+    draftMod.hasMeaningfulDraftContent({ initialSymptoms: 'Rung phanh', photos: [], intakeOdometer: '15000' }, 15000),
+    true,
+  );
+  assert.equal(
+    draftMod.hasMeaningfulDraftContent({ initialSymptoms: '', photos: [], intakeOdometer: '15200' }, 15000),
+    true,
+  );
+
+  const now = Date.parse('2026-12-19T15:00:00Z');
+  draftMod.saveAdvisorIntakeDraft({
+    vin: 'rl4bz3cdx00000001',
+    intakeOdometer: '16500',
+    selectedMilestone: 20000,
+    fuelLevel: '3/4',
+    selectedZones: ['Cản trước', 'Sườn trái'],
+    initialSymptoms: 'Kiểm tra gầm khi qua gờ giảm tốc',
+    customerId: '11111111-1111-4111-8111-111111111201',
+    customerName: 'Nguyễn Minh Quân',
+    customerPhone: '0909123456',
+    photos: [{ uri: 'file:///photo1.jpg', zone: 'Cản trước' }],
+    savedAt: new Date(now).toISOString(),
+  });
+
+  const restored = draftMod.readAdvisorIntakeDraft('RL4BZ3CDX00000001', now + 60_000);
+  assert.ok(restored);
+  assert.equal(restored.intakeOdometer, '16500');
+  assert.equal(restored.photos.length, 1);
+  assert.equal(restored.customerName, 'Nguyễn Minh Quân');
+
+  // Expired after 24h returns null and cleans up storage
+  assert.equal(draftMod.readAdvisorIntakeDraft('RL4BZ3CDX00000001', now + 25 * 60 * 60 * 1000), null);
+  assert.equal(map.size, 0);
+});
+
+test('socketService computeReconnectDelayMs backs off exponentially up to 30s', () => {
+  const { computeReconnectDelayMs } = load('services/socketService.ts', () => ({}), { process: { env: {} } });
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 8].map((attempt) => computeReconnectDelayMs(attempt)),
+    [2000, 4000, 8000, 15000, 30000, 30000],
+  );
+});

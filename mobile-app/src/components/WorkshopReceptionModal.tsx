@@ -164,7 +164,7 @@ export function WorkshopReceptionModal({
         return;
       }
       const result = camera
-        ? await ImagePicker.launchCameraAsync({ quality: 0.5, allowsEditing: true })
+        ? await ImagePicker.launchCameraAsync({ quality: 0.5, allowsEditing: false })
         : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.5 });
       if (result.canceled || !result.assets[0]) return;
       const uploaded = await workshopIntakeService.uploadReceptionPhoto(detail.id, result.assets[0]);

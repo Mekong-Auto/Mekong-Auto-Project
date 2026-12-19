@@ -6,7 +6,7 @@ const { runInNewContext } = require('node:vm');
 const ts = require('typescript');
 const axios = require('axios');
 
-function loadAxiosModule(adapter, env = {}) {
+function loadAxiosModule(adapter, env = {}, { platform = 'web', secureStore = {} } = {}) {
   const filename = join(__dirname, '../src/services/axiosClient.ts');
   const { outputText } = ts.transpileModule(readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
@@ -19,8 +19,8 @@ function loadAxiosModule(adapter, env = {}) {
     __DEV__: true,
     setTimeout: (callback) => callback(),
     require: (name) => {
-      if (name === 'react-native') return { Platform: { OS: 'web' } };
-      if (name === 'expo-secure-store') return {};
+      if (name === 'react-native') return { Platform: { OS: platform } };
+      if (name === 'expo-secure-store') return secureStore;
       assert.equal(name, 'axios');
       return { create: (config) => axios.create({ ...config, adapter }), isAxiosError: axios.isAxiosError };
     },
@@ -1090,4 +1090,58 @@ test('lists and cancels Sales VIN reservations with policy error handling and de
   assert.equal(demoCancelled.status, 'CANCELLED');
   const restoredInv = await demo.getVehicleInventory();
   assert.equal(restoredInv.find((c) => c.vin === readyCar.vin)?.status, 'IN_WAREHOUSE');
+});
+
+test('persists shift session in native SecureStore, restores with rotation, clears on signOut, and tracks network banner state', async () => {
+  const env = { EXPO_PUBLIC_API_BASE_URL: 'https://gateway.example.test/api/v1' };
+  const store = new Map();
+  const secureStore = {
+    getItemAsync: async (key) => store.get(key) ?? null,
+    setItemAsync: async (key, val) => { store.set(key, val); },
+    deleteItemAsync: async (key) => { store.delete(key); },
+  };
+  const makeTokens = (accessToken, refreshToken, expiresIn) => ({
+    data: { accessToken, refreshToken, expiresIn, tokenType: 'Bearer', user: { id: staffId, roles: ['TECHNICIAN'] } },
+  });
+
+  // 1. First launch: signIn persists encrypted session to native SecureStore
+  const firstLaunch = loadAxiosModule(async (config) => {
+    if (config.url.endsWith('/login')) {
+      return { status: 200, statusText: 'OK', headers: {}, config, data: makeTokens('tok-1', 'ref-1', 10) };
+    }
+    assert.fail(`Unexpected firstLaunch call ${config.url}`);
+  }, env, { platform: 'ios', secureStore });
+
+  assert.equal(await firstLaunch.identitySession.signIn('tech.staff01', 'pw', ['TECHNICIAN']), 'TECHNICIAN');
+  assert.equal(store.size, 1);
+
+  // 2. Cold restart: restoreSession reads SecureStore and rotates expiring access token
+  let unauthorizedPopups = 0;
+  const secondLaunch = loadAxiosModule(async (config) => {
+    if (config.url.endsWith('/refresh')) {
+      const body = JSON.parse(config.data);
+      assert.equal(body.refreshToken, 'ref-1');
+      return { status: 200, statusText: 'OK', headers: {}, config, data: makeTokens('tok-2', 'ref-2', 3600) };
+    }
+    if (config.url.endsWith('/logout')) {
+      return { status: 200, statusText: 'OK', headers: {}, config, data: {} };
+    }
+    assert.fail(`Unexpected secondLaunch call ${config.url}`);
+  }, env, { platform: 'ios', secureStore });
+  secondLaunch.registerAuthSessionCallbacks({ onUnauthorized: () => { unauthorizedPopups += 1; } });
+
+  const restored = await secondLaunch.identitySession.restoreSession(['SERVICE_ADVISOR', 'TECHNICIAN', 'CAR_SALES_STAFF']);
+  assert.equal(restored, 'TECHNICIAN');
+  assert.equal(await secondLaunch.identitySession.accessToken('TECHNICIAN'), 'tok-2');
+  assert.equal(unauthorizedPopups, 0);
+
+  // Network banner state transitions
+  secondLaunch.reportNetworkError('Mất kết nối tạm thời');
+  assert.equal(secondLaunch.getNetworkIssueSnapshot(), 'Mất kết nối tạm thời');
+  secondLaunch.reportNetworkSuccess();
+  assert.equal(secondLaunch.getNetworkIssueSnapshot(), null);
+
+  // Sign out wipes SecureStore
+  await secondLaunch.identitySession.signOut();
+  assert.equal(store.size, 0);
 });

@@ -23,7 +23,7 @@ import {
   isLiquidGlassAvailable,
 } from 'expo-glass-effect';
 import { Image } from 'expo-image';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
@@ -1047,6 +1047,21 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
 
   const inferredRole = roleForUsername(username.trim().toLowerCase());
   const loginRole = staffRoles.find(({ role }) => role === selectedRole) ?? inferredRole;
+
+  useEffect(() => {
+    if (initialStep !== 'welcome' || identityRoles.length === 0) return;
+    let active = true;
+    void identitySession.restoreSession(identityRoles).then((restoredRole) => {
+      if (!active || !restoredRole) return;
+      const target = staffRoles.find(({ role }) => role === restoredRole);
+      if (!target) return;
+      hasVisitedAuth = true;
+      router.replace(target.route as Href);
+    });
+    return () => {
+      active = false;
+    };
+  }, [initialStep, router]);
 
   useEffect(() => {
     hasVisitedAuth = true;

@@ -9,7 +9,14 @@ import type {
   RecallCompletionStatus,
   RecallRemedyType,
 } from '../types/database';
-import { API_BASE_URL, identitySession, requireSecureStaffUrl, USE_IDENTITY_WORKSHOP } from './axiosClient';
+import {
+  API_BASE_URL,
+  identitySession,
+  reportNetworkError,
+  reportNetworkSuccess,
+  requireSecureStaffUrl,
+  USE_IDENTITY_WORKSHOP,
+} from './axiosClient';
 
 export const USE_WORKSHOP_INTAKE_API = USE_IDENTITY_WORKSHOP || (__DEV__ &&
   process.env.EXPO_PUBLIC_USE_WORKSHOP_INTAKE_API?.toLowerCase() === 'true');
@@ -460,10 +467,14 @@ export async function requestWithWorkshopAuth<T>(
     const { data } = await client.request<T>('role' in auth ? {
       ...config, baseURL: requireSecureStaffUrl(baseURL), headers: { ...config.headers, Authorization: bearer },
     } : { ...config, baseURL, auth });
+    if (typeof reportNetworkSuccess === 'function') reportNetworkSuccess();
     return data;
   } catch (error) {
     if (!isAxiosError(error)) throw error;
     const status = error.response?.status;
+    if (status) {
+      if (typeof reportNetworkSuccess === 'function') reportNetworkSuccess();
+    }
     const body = error.response?.data as { code?: unknown; message?: unknown } | undefined;
     const code = typeof body?.code === 'string' && body.code.trim() ? body.code.trim() : undefined;
     const serverMessage = typeof body?.message === 'string' && body.message.trim() ? body.message.trim() : undefined;
@@ -492,10 +503,15 @@ export async function requestWithWorkshopAuth<T>(
           code,
         );
       case 413: throw new Error('Ảnh vượt giới hạn của Workshop. Hãy chọn ảnh nhỏ hơn.');
-      default:
-        throw new Error(error.response
+      default: {
+        const message = error.response
           ? `Workshop không xử lý được yêu cầu (HTTP ${error.response.status}).`
-          : 'Không kết nối được Workshop. Kiểm tra mạng và địa chỉ máy chủ rồi thử lại.');
+          : 'Không kết nối được Workshop. Kiểm tra mạng và địa chỉ máy chủ rồi thử lại.';
+        if (!error.response && error.code !== 'ERR_CANCELED' && typeof reportNetworkError === 'function') {
+          reportNetworkError(message);
+        }
+        throw new Error(message);
+      }
     }
   }
 }

@@ -77,6 +77,7 @@ export const resolveServiceUrl = (
 // ============================================================================
 const ACCESS_TOKEN_KEY = 'mekong_auto_3s_jwt_token';
 const USER_ROLE_KEY = 'mekong_auto_3s_user_role';
+const STAFF_SESSION_KEY = 'mekong_auto_3s_staff_session_v1';
 let memoryTokenFallback: string | null = null;
 let memoryRoleFallback: string | null = null;
 
@@ -146,6 +147,44 @@ export interface AuthSessionCallbacks {
 let sessionCallbacks: AuthSessionCallbacks | null = null;
 let isHandling401 = false;
 
+// ============================================================================
+// TRẠNG THÁI MẤT MẠNG TOÀN CỤC (Tự ẩn ngay khi bất kỳ request nào thành công)
+// ============================================================================
+let currentNetworkIssue: string | null = null;
+const networkListeners = new Set<() => void>();
+
+function notifyNetworkListeners() {
+  networkListeners.forEach((listener) => listener());
+}
+
+export function reportNetworkError(message: string): void {
+  const clean = message.trim() || 'Kiểm tra Wi-Fi/4G rồi kéo xuống để thử lại.';
+  if (currentNetworkIssue === clean) return;
+  currentNetworkIssue = clean;
+  notifyNetworkListeners();
+}
+
+export function reportNetworkSuccess(): void {
+  if (currentNetworkIssue === null) return;
+  currentNetworkIssue = null;
+  notifyNetworkListeners();
+}
+
+export function clearNetworkBanner(): void {
+  reportNetworkSuccess();
+}
+
+export function getNetworkIssueSnapshot(): string | null {
+  return currentNetworkIssue;
+}
+
+export function subscribeNetworkIssue(listener: () => void): () => void {
+  networkListeners.add(listener);
+  return () => {
+    networkListeners.delete(listener);
+  };
+}
+
 export const registerAuthSessionCallbacks = (
   callbacks: AuthSessionCallbacks | null
 ): void => {
@@ -188,9 +227,64 @@ type StaffSession = {
   refresh?: Promise<string>;
 };
 
-// A mobile staff session lasts until the app process exits or the user signs out.
+// Persist encrypted staff session into native SecureStore (iOS Keychain / Android Keystore)
+// so staff working an 8-hour shift aren't kicked to Login when the OS reclaims background RAM.
 const identityClient = create({ timeout: 12000 });
 let staffSession: StaffSession | undefined;
+
+type PersistedStaffSession = {
+  role: MobileStaffRole;
+  tokens: IdentityTokens;
+  expiresAt: number;
+};
+
+async function persistStaffSession(session: StaffSession): Promise<void> {
+  if (Platform.OS === 'web' || typeof SecureStore.setItemAsync !== 'function') return;
+  try {
+    const payload: PersistedStaffSession = {
+      role: session.role,
+      tokens: session.tokens,
+      expiresAt: session.expiresAt,
+    };
+    await SecureStore.setItemAsync(STAFF_SESSION_KEY, JSON.stringify(payload));
+  } catch {
+    // Keep session in memory if native Keychain/Keystore is unavailable.
+  }
+}
+
+async function clearPersistedStaffSession(): Promise<void> {
+  if (Platform.OS === 'web' || typeof SecureStore.deleteItemAsync !== 'function') return;
+  try {
+    await SecureStore.deleteItemAsync(STAFF_SESSION_KEY);
+  } catch {
+    // Ignore cleanup errors when key does not exist.
+  }
+}
+
+async function readPersistedStaffSession(): Promise<PersistedStaffSession | null> {
+  if (Platform.OS === 'web' || typeof SecureStore.getItemAsync !== 'function') return null;
+  try {
+    const raw = await SecureStore.getItemAsync(STAFF_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedStaffSession>;
+    if (
+      !parsed ||
+      !['SERVICE_ADVISOR', 'TECHNICIAN', 'CAR_SALES_STAFF'].includes(String(parsed.role)) ||
+      typeof parsed.expiresAt !== 'number' ||
+      !Number.isFinite(parsed.expiresAt)
+    ) {
+      return null;
+    }
+    const tokens = requireIdentityTokens(parsed.tokens);
+    return {
+      role: parsed.role as MobileStaffRole,
+      tokens,
+      expiresAt: parsed.expiresAt,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export function requireSecureStaffUrl(value: string): string {
   const url = new URL(value);
@@ -208,6 +302,7 @@ async function identityRequest<T>(action: 'login' | 'refresh' | 'logout', body: 
     const response = await identityClient.post<{ data?: T }>(url, body, {
       headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
     });
+    reportNetworkSuccess();
     return response.data?.data;
   } catch (error) {
     const status = isAxiosError(error) ? error.response?.status ?? 0 : 0;
@@ -215,6 +310,7 @@ async function identityRequest<T>(action: 'login' | 'refresh' | 'logout', body: 
       : status === 401 || status === 403 ? 'Identity từ chối thông tin xác thực. Vui lòng kiểm tra tài khoản.'
       : status ? `Identity chưa xử lý được yêu cầu (HTTP ${status}).`
       : 'Không kết nối được Identity. Kiểm tra mạng và địa chỉ Gateway rồi thử lại.';
+    if (status === 0) reportNetworkError(message);
     throw new ApiRequestError(message, status);
   }
 }
@@ -234,10 +330,13 @@ async function revokeIdentityTokens(tokens: IdentityTokens) {
   await identityRequest('logout', { refreshToken: tokens.refreshToken }, tokens.accessToken).catch(() => undefined);
 }
 
-function expireStaffSession(session: StaffSession) {
+function expireStaffSession(session: StaffSession, silent = false) {
   if (staffSession !== session) return;
   staffSession = undefined;
-  sessionCallbacks?.onUnauthorized('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+  void clearPersistedStaffSession();
+  if (!silent) {
+    sessionCallbacks?.onUnauthorized('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+  }
 }
 
 function hasStaffRole(roles: readonly string[], target: MobileStaffRole): boolean {
@@ -258,7 +357,47 @@ export const identitySession = {
         : 'Tài khoản không có quyền vào vai trò đã chọn trên mobile.');
     }
     staffSession = { role, tokens, expiresAt: Date.now() + tokens.expiresIn * 1000 };
+    await persistStaffSession(staffSession);
     return role;
+  },
+
+  /**
+   * Restores a valid shift session from native SecureStore on cold launch so
+   * staff do not lose their session when the OS closes the background process.
+   * Silently clears expired/revoked credentials without triggering error modals.
+   */
+  async restoreSession(allowedRoles: readonly MobileStaffRole[]): Promise<MobileStaffRole | null> {
+    if (staffSession && allowedRoles.includes(staffSession.role)) {
+      return staffSession.role;
+    }
+    const persisted = await readPersistedStaffSession();
+    if (!persisted) return null;
+    if (
+      !allowedRoles.includes(persisted.role) ||
+      !hasStaffRole(persisted.tokens.user.roles, persisted.role) ||
+      persisted.tokens.user.mustChangePassword
+    ) {
+      await clearPersistedStaffSession();
+      return null;
+    }
+    const candidate: StaffSession = {
+      role: persisted.role,
+      tokens: persisted.tokens,
+      expiresAt: persisted.expiresAt,
+    };
+    staffSession = candidate;
+    try {
+      await identitySession.accessToken(candidate.role);
+      return candidate.role;
+    } catch (error) {
+      if (error instanceof ApiRequestError && [401, 403].includes(error.status)) {
+        expireStaffSession(candidate, true);
+      } else if (staffSession === candidate) {
+        // Keep SecureStore intact during transient offline startup; return to login safely.
+        staffSession = undefined;
+      }
+      return null;
+    }
   },
 
   userId(role: MobileStaffRole): string | undefined {
@@ -283,6 +422,7 @@ export const identitySession = {
           await revokeIdentityTokens(tokens);
           throw new ApiRequestError('Quyền truy cập đã thay đổi. Vui lòng đăng nhập lại.', 403);
         }
+        await persistStaffSession(session);
         return tokens.accessToken;
       } catch (error) {
         if (error instanceof ApiRequestError && [401, 403].includes(error.status)) expireStaffSession(session);
@@ -301,6 +441,7 @@ export const identitySession = {
   async signOut(): Promise<void> {
     const session = staffSession;
     staffSession = undefined;
+    await clearPersistedStaffSession();
     if (!session) return;
     await session.refresh?.catch(() => undefined);
     await revokeIdentityTokens(session.tokens);
@@ -322,7 +463,10 @@ axiosClient.interceptors.request.use(
 
 // 2. Response Interceptor: Bắt lỗi 401 (Hết phiên) & Lỗi mất kết nối mạng/Timeout
 axiosClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    reportNetworkSuccess();
+    return response;
+  },
   async (error: AxiosError<{ message?: string; error?: string; code?: string }>) => {
     if (error instanceof Error && !isAxiosError(error)) return Promise.reject(error);
     if (error.code === 'ERR_CANCELED') return Promise.reject(error);
@@ -333,6 +477,7 @@ axiosClient.interceptors.response.use(
           ? 'Yêu cầu tới máy chủ Mekong Auto 3S bị quá thời gian chờ (Timeout). Vui lòng kiểm tra kết nối mạng!'
           : 'Không thể kết nối tới máy chủ Backend. Vui lòng kiểm tra Wi-Fi/LAN hoặc địa chỉ IP trong cấu hình!';
 
+      reportNetworkError(friendlyNetMsg);
       sessionCallbacks?.onNetworkError?.(friendlyNetMsg);
       return Promise.reject(new Error(friendlyNetMsg));
     }
