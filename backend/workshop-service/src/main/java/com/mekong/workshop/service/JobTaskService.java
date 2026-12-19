@@ -16,6 +16,7 @@ import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import com.mekong.workshop.entity.WorkshopPersonnel;
 import com.mekong.workshop.util.WorkshopPersonnelIdentity;
+import com.mekong.workshop.util.JobCardQuotationPolicy;
 import com.mekong.workshop.util.QuotationLineEligibility;
 import com.mekong.workshop.repository.JobCardChangeLogRepository;
 import com.mekong.workshop.repository.JobCardRepository;
@@ -493,26 +494,26 @@ public class JobTaskService {
     public JobTask updateStatus(UUID taskId, String status) {
         JobTask reference = jobTaskRepository.findById(taskId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job task not found"));
-        lockJobCard(reference.getJobCardId());
+        JobCard card = lockJobCard(reference.getJobCardId());
         JobTask task = jobTaskRepository.findByIdForUpdate(taskId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job task not found"));
         if (!reference.getJobCardId().equals(task.getJobCardId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Job task changed Job Card while its status was being updated");
         }
-        return updateStatus(task, status);
+        return updateStatus(card, task, status, "system");
     }
 
     @Transactional
     public JobTask updateStatus(UUID jobCardId, UUID taskId, String status) {
-        lockJobCard(jobCardId);
+        JobCard card = lockJobCard(jobCardId);
         JobTask task = jobTaskRepository.findByIdForUpdate(taskId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job task not found"));
         if (!jobCardId.equals(task.getJobCardId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Job task does not belong to the specified job card");
         }
-        return updateStatus(task, status);
+        return updateStatus(card, task, status, "system");
     }
 
     @Transactional
@@ -545,15 +546,14 @@ public class JobTaskService {
                     "Cần phân công kỹ thuật viên và khoang trước khi thực hiện hạng mục.");
         }
         ensureWarrantyClaimApproved(card, task, normalizedStatus);
-        return updateStatus(task, normalizedStatus, authentication.getName());
+        return updateStatus(card, task, normalizedStatus, authentication.getName());
     }
 
-    private JobTask updateStatus(JobTask task, String status) {
-        return updateStatus(task, status, "system");
-    }
-
-    private JobTask updateStatus(JobTask task, String status, String changedBy) {
+    private JobTask updateStatus(JobCard card, JobTask task, String status, String changedBy) {
         String normalizedStatus = normalizeTaskStatus(status);
+        if (Set.of("IN_PROGRESS", "FINISHED").contains(normalizedStatus)) {
+            ensureQuotationApprovedForExecution(card, task);
+        }
         if (normalizedStatus.equals(task.getStatus())) {
             if (Set.of("IN_PROGRESS", "FINISHED").contains(normalizedStatus)) {
                 if (jobCardService == null) {
@@ -566,10 +566,10 @@ public class JobTaskService {
         }
         if ("WARRANTY".equals(task.getBillingParty())
                 && Set.of("DISPATCHED", "IN_PROGRESS", "FINISHED").contains(normalizedStatus)) {
-            JobCard card = jobCardRepository.findById(task.getJobCardId())
+            JobCard targetCard = card != null ? card : jobCardRepository.findById(task.getJobCardId())
                     .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
                             "Không tìm thấy phiếu sửa chữa."));
-            ensureWarrantyClaimApproved(card, task, normalizedStatus);
+            ensureWarrantyClaimApproved(targetCard, task, normalizedStatus);
         }
         if (!ALLOWED_TRANSITIONS.getOrDefault(task.getStatus(), List.of()).contains(normalizedStatus)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -598,6 +598,27 @@ public class JobTaskService {
         }
         publishTaskEvent("TASK_STATUS_UPDATED", saved, changedBy, jobCardStatus);
         return saved;
+    }
+
+    private void ensureQuotationApprovedForExecution(JobCard card, JobTask task) {
+        if (card == null || task == null) {
+            return;
+        }
+        List<JobTask> allTasks = jobTaskRepository.findByJobCardId(card.getId());
+        if (allTasks == null || allTasks.isEmpty()) {
+            allTasks = List.of(task);
+        }
+        if (!JobCardQuotationPolicy.isCustomerExecutionTaskRequiringQuotation(card, task, allTasks)) {
+            return;
+        }
+        boolean approved = JobCardQuotationPolicy.hasApprovedQuotation(
+                quotationRepository.findByJobCardId(card.getId()))
+                || JobCardQuotationPolicy.hasApprovedQuotation(
+                        quotationRepository.findByJobCardIdAndStatus(card.getId(), "APPROVED"));
+        if (!approved) {
+            throw business(HttpStatus.CONFLICT, "QUOTATION_NOT_APPROVED",
+                    "Cần lập và được khách hàng duyệt báo giá trước khi bắt đầu hoặc hoàn tất thi công hạng mục tính phí.");
+        }
     }
 
     private String normalizeTaskStatus(String status) {
@@ -1101,7 +1122,8 @@ public class JobTaskService {
         }
         BigDecimal labor = tasks.stream()
                 .filter(QuotationLineEligibility::isEligibleTask)
-                .map(task -> task.getStandardLaborHours().multiply(task.getHourlyRate()))
+                .map(task -> (task.getStandardLaborHours() == null ? BigDecimal.ZERO : task.getStandardLaborHours())
+                        .multiply(task.getHourlyRate() == null ? BigDecimal.ZERO : task.getHourlyRate()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, java.math.RoundingMode.HALF_UP);
         BigDecimal parts = previousParts;
@@ -1196,7 +1218,8 @@ public class JobTaskService {
                 .filter(task -> !"CANCELLED".equals(task.getStatus()))
                 .filter(task -> Set.of("APPROVED", "NOT_REQUIRED").contains(task.getApprovalStatus()))
                 .filter(task -> !"DIAGNOSIS".equals(task.getTaskType()))
-                .map(task -> task.getStandardLaborHours().multiply(task.getHourlyRate()))
+                .map(task -> (task.getStandardLaborHours() == null ? BigDecimal.ZERO : task.getStandardLaborHours())
+                        .multiply(task.getHourlyRate() == null ? BigDecimal.ZERO : task.getHourlyRate()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
         for (ServiceQuotation quotation : quotationRepository.findByJobCardId(jobCardId)) {

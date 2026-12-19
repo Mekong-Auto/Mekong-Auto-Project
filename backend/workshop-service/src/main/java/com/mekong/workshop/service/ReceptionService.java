@@ -422,8 +422,12 @@ public class ReceptionService {
         reception = receptionRepository.saveAndFlush(reception);
         recordHistory(reception, "CREATED", null, reception.getStatus(), authentication, request.note());
         if (request.items() != null) {
+            List<ServiceRequestItem> createdItems = new ArrayList<>();
             for (ReceptionItemCreateRequest itemRequest : request.items()) {
-                itemRepository.save(createItem(reception, vehicle, itemRequest, authentication));
+                ServiceRequestItem candidate = createItem(reception, vehicle, itemRequest, authentication);
+                if (findDuplicateActiveItem(createdItems, candidate) == null) {
+                    createdItems.add(itemRepository.save(candidate));
+                }
             }
             itemRepository.flush();
         }
@@ -467,8 +471,13 @@ public class ReceptionService {
         CustomerVehicle vehicle = customerVehicleRepository.findById(reception.getVin())
                 .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
                         "Không tìm thấy hồ sơ xe."));
-        ServiceRequestItem item = itemRepository.save(
-                createItem(reception, vehicle, request, authentication));
+        ServiceRequestItem candidate = createItem(reception, vehicle, request, authentication);
+        List<ServiceRequestItem> existingItems =
+                itemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId);
+        if (findDuplicateActiveItem(existingItems, candidate) != null) {
+            return toResponse(reception);
+        }
+        itemRepository.save(candidate);
         itemRepository.flush();
         return toResponse(reception);
     }
@@ -694,6 +703,11 @@ public class ReceptionService {
         require(request.odometerAtReception() != null && request.odometerAtReception() >= 0,
                 HttpStatus.BAD_REQUEST, "INVALID_RECEPTION_ODOMETER",
                 "Số km tiếp nhận phải là số không âm.");
+        CustomerVehicle vehicle = customerVehicleRepository.findByVinForUpdate(reception.getVin())
+                .orElse(null);
+        Appointment linkedAppointment = reception.getAppointmentId() == null ? null
+                : appointmentRepository.findById(reception.getAppointmentId()).orElse(null);
+        validateMinimumReceptionOdometer(request.odometerAtReception(), vehicle, linkedAppointment);
         require(Boolean.TRUE.equals(request.customerAcknowledged()), HttpStatus.CONFLICT,
                 "CUSTOMER_ACKNOWLEDGEMENT_REQUIRED",
                 "Cần xác nhận khách đã đồng ý/ký nhận; nếu khách không ký, hãy hủy Reception kèm lý do.");
@@ -730,6 +744,11 @@ public class ReceptionService {
         reception.setStatus("RECEIVED");
         reception.setUpdatedAt(now());
         reception = receptionRepository.saveAndFlush(reception);
+        if (vehicle != null && (vehicle.getCurrentMileage() == null
+                || request.odometerAtReception() > vehicle.getCurrentMileage())) {
+            vehicle.setCurrentMileage(request.odometerAtReception());
+            customerVehicleRepository.save(vehicle);
+        }
         recordHistory(reception, "RECEIVED", previousStatus, reception.getStatus(),
                 authentication, "Khách đã ký xác nhận bàn giao");
         return toResponse(reception);
@@ -908,6 +927,79 @@ public class ReceptionService {
             }
         }
         return item;
+    }
+
+    private void validateMinimumReceptionOdometer(
+            Integer odometer, CustomerVehicle vehicle, Appointment appointment) {
+        Integer vehicleMileage = vehicle == null ? null : vehicle.getCurrentMileage();
+        Integer appointmentMileage = appointment == null ? null : appointment.getMileageMilestone();
+        Integer minOdometer = null;
+        String source = null;
+        if (vehicleMileage != null && vehicleMileage >= 0) {
+            minOdometer = vehicleMileage;
+            source = "số km hiện tại của xe (" + vehicleMileage + " km)";
+        }
+        if (appointmentMileage != null && appointmentMileage >= 0) {
+            if (minOdometer == null || appointmentMileage > minOdometer) {
+                minOdometer = appointmentMileage;
+                source = "mốc km đã khai báo trên lịch hẹn (" + appointmentMileage + " km)";
+            } else if (appointmentMileage.equals(minOdometer)) {
+                source = "số km hiện tại của xe và lịch hẹn (" + minOdometer + " km)";
+            }
+        }
+        if (minOdometer != null && odometer < minOdometer) {
+            Map<String, Object> details = new HashMap<>();
+            details.put("minOdometer", minOdometer);
+            details.put("receivedOdometer", odometer);
+            if (vehicleMileage != null) {
+                details.put("vehicleCurrentMileage", vehicleMileage);
+            }
+            if (appointmentMileage != null) {
+                details.put("appointmentMileageMilestone", appointmentMileage);
+            }
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_RECEPTION_ODOMETER",
+                    "Số km tiếp nhận (" + odometer + " km) không được nhỏ hơn số km tối thiểu hợp lệ "
+                            + minOdometer + " km theo " + source + ".",
+                    details);
+        }
+    }
+
+    private ServiceRequestItem findDuplicateActiveItem(
+            List<ServiceRequestItem> existingItems, ServiceRequestItem candidate) {
+        if (existingItems == null || existingItems.isEmpty() || candidate == null) {
+            return null;
+        }
+        String candidateKey = activeItemDeduplicationKey(candidate);
+        if (candidateKey == null) {
+            return null;
+        }
+        for (ServiceRequestItem existing : existingItems) {
+            if (existing == null || isInactiveRequestItem(existing)) {
+                continue;
+            }
+            if (candidateKey.equals(activeItemDeduplicationKey(existing))) {
+                return existing;
+            }
+        }
+        return null;
+    }
+
+    private boolean isInactiveRequestItem(ServiceRequestItem item) {
+        String approvalStatus = item.getApprovalStatus() == null
+                ? "" : item.getApprovalStatus().trim().toUpperCase(Locale.ROOT);
+        return "CANCELLED".equals(approvalStatus) || "REJECTED".equals(approvalStatus);
+    }
+
+    private String activeItemDeduplicationKey(ServiceRequestItem item) {
+        String type = item.getItemType() == null ? "" : item.getItemType().trim().toUpperCase(Locale.ROOT);
+        if (hasText(item.getItemCode())) {
+            return type + "|CODE:" + item.getItemCode().trim().toUpperCase(Locale.ROOT);
+        }
+        String normalizedName = JobCardService.normalizeOperationName(item.getNameSnapshot());
+        if (normalizedName == null) {
+            return null;
+        }
+        return type + "|NAME:" + normalizedName;
     }
 
     private void requireNoOpenReception(String vin) {
