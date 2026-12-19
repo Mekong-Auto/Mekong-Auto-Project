@@ -1118,7 +1118,7 @@ export default function ServiceAdvisorIntakeScreen() {
 
         <Animated.View
           key={advisorTab}
-          entering={reducedMotion ? undefined : FadeIn.duration(180)}
+          entering={reducedMotion ? undefined : FadeIn.duration(110)}
         >
 
         {advisorTab === 'LOOKUP' && <View style={[styles.heroCard, SHADOWS.card]}>

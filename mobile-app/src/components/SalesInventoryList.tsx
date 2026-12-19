@@ -28,7 +28,7 @@ import type { Lead, VehicleInventoryItem, VehicleInventoryStatus, VinReservation
 import type { SalesQuotationRecord } from '../services/salesService';
 import { type DockScrollSlackBridge, useDockBottomInset } from './AutomotiveSurface';
 import { EmptyStateCard } from './EmptyStateCard';
-import { MotionPressable, StaggeredEntrance } from './MotionPrimitives';
+import { MotionPressable } from './MotionPrimitives';
 import { useCanopyScrollSlack } from './StaffShell';
 import { VehicleThumbnail } from './VehicleThumbnail';
 import { SalesLeadPickerBar } from './SalesLeadPickerBar';
@@ -181,7 +181,7 @@ export function SalesInventoryList({
   );
 
   const renderItem = useCallback(
-    ({ item: car, index }: { item: VehicleInventoryItem; index: number }) => {
+    ({ item: car }: { item: VehicleInventoryItem }) => {
       const isContracted = Boolean(car.has_contract) || car.status === 'SOLD' || car.status === 'DELIVERED';
       const isHeld =
         !isContracted &&
@@ -217,7 +217,6 @@ export function SalesInventoryList({
       const hasListedPrice = typeof car.listed_price === 'number' && car.listed_price > 0;
 
       return (
-        <StaggeredEntrance delay={index < 5 ? index * 32 : 0}>
         <View style={[styles.vinCard, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
           <View style={[styles.vinStage, { backgroundColor: theme.stage }]}>
             <View style={styles.stageTopRow}>
@@ -315,7 +314,6 @@ export function SalesInventoryList({
             )}
           </View>
         </View>
-        </StaggeredEntrance>
       );
     },
     [heldUntil, onHoldVin, showDevConflictSimulator, theme, unavailableVins, useMockApi, workingVin],

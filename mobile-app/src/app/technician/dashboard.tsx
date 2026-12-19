@@ -55,7 +55,7 @@ import { useLuxuryModal } from '../../components/LuxuryModal';
 import { ImageViewer } from '../../components/ImageViewer';
 import { WorkshopTaskPager } from '../../components/WorkshopTaskPager';
 import { TodaySummaryBar } from '../../components/TodaySummaryBar';
-import { DashboardSkeletonList, MotionPressable, StaggeredEntrance } from '../../components/MotionPrimitives';
+import { DashboardSkeletonList, MotionPressable } from '../../components/MotionPrimitives';
 import { EmptyStateCard } from '../../components/EmptyStateCard';
 import { hapticMedium, hapticSelection, hapticSuccess } from '../../utils/haptics';
 import { useRefresh } from '../../hooks/useRefresh';
@@ -643,7 +643,7 @@ function TechnicianWorkScreen() {
 
   const showDevDispatchDemo = Boolean(typeof __DEV__ !== 'undefined' && __DEV__ && !USE_WORKSHOP_TECH_API);
 
-  const renderTaskCard = ({ item: task, index }: { item: TechnicianJobTask; index: number }) => {
+  const renderTaskCard = ({ item: task }: { item: TechnicianJobTask }) => {
     const isUpdating = updatingId === task.task_id;
     const isHighlighted = highlightedTaskId === task.task_id;
     const CardWrapper = isHighlighted ? Animated.View : View;
@@ -655,7 +655,6 @@ function TechnicianWorkScreen() {
       task.approval_status && task.approval_status !== 'NOT_REQUIRED';
 
     return (
-      <StaggeredEntrance delay={index < 5 ? index * 32 : 0}>
       <CardWrapper
         style={[
           styles.taskCard,
@@ -995,7 +994,6 @@ function TechnicianWorkScreen() {
           </View>
         )}
       </CardWrapper>
-      </StaggeredEntrance>
     );
   };
 

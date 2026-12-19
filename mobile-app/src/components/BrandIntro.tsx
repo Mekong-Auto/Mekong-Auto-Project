@@ -5,7 +5,6 @@ import Animated, {
   Easing,
   Extrapolation,
   interpolate,
-  runOnJS,
   useAnimatedProps,
   useAnimatedStyle,
   useReducedMotion,
@@ -14,6 +13,7 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import Svg, { Circle, Defs, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { AUTOMOTIVE, FONTS } from '../theme/tokens';
 
@@ -204,48 +204,48 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
       wordmarkY.set(0);
       stageOpacity.set(
         withDelay(
-          520,
-          withTiming(0, { duration: 220 }, (finished) => {
-            if (finished) runOnJS(completeOnce)();
+          420,
+          withTiming(0, { duration: 200 }, (finished) => {
+            if (finished) scheduleOnRN(completeOnce);
           }),
         ),
       );
       return;
     }
 
-    // 0.08s – 1.32s: Real vector stroke drawing of the Mekong Auto emblem + glowing pen tips
+    // 0.06s – 0.98s: Real vector stroke drawing of the Mekong Auto emblem + glowing pen tips
     drawProgress.set(
-      withDelay(80, withTiming(1, { duration: 1240, easing: EASE_DRAW })),
+      withDelay(60, withTiming(1, { duration: 920, easing: EASE_DRAW })),
     );
 
-    // 1.08s – 1.48s: Real logo fills in seamlessly while ALL white trace strokes vanish completely to 0
+    // 0.78s – 1.12s: Real logo fills in seamlessly while ALL white trace strokes vanish completely to 0
     emblemFillOpacity.set(
-      withDelay(1080, withTiming(1, { duration: 420, easing: EASE_OUT_EXPO })),
+      withDelay(780, withTiming(1, { duration: 340, easing: EASE_OUT_EXPO })),
     );
     emblemFillScale.set(
-      withDelay(1080, withTiming(1, { duration: 420, easing: EASE_OUT_EXPO })),
+      withDelay(780, withTiming(1, { duration: 340, easing: EASE_OUT_EXPO })),
     );
     strokeLayerOpacity.set(
-      withDelay(1100, withTiming(0, { duration: 340, easing: Easing.out(Easing.quad) })),
+      withDelay(800, withTiming(0, { duration: 280, easing: Easing.out(Easing.quad) })),
     );
 
-    // 1.42s – 2.25s: Clean MekongAuto wordmark rises underneath (no duplicate icon)
+    // 1.04s – 1.40s: Clean MekongAuto wordmark rises underneath (no duplicate icon)
     wordmarkOpacity.set(
-      withDelay(1420, withTiming(1, { duration: 400, easing: EASE_OUT_EXPO })),
+      withDelay(1040, withTiming(1, { duration: 340, easing: EASE_OUT_EXPO })),
     );
     wordmarkY.set(
-      withDelay(1420, withTiming(0, { duration: 440, easing: EASE_OUT_EXPO })),
+      withDelay(1040, withTiming(0, { duration: 360, easing: EASE_OUT_EXPO })),
     );
 
-    // 2.25s – 2.68s: Smooth, gentle ease-in-out fade (zero harsh over-zoom or edge cropping)
+    // 1.62s – 1.94s: Smooth, crisp ease-in-out exit into Welcome screen
     stageScale.set(
-      withDelay(2250, withTiming(1.04, { duration: 420, easing: EASE_EXIT })),
+      withDelay(1620, withTiming(1.03, { duration: 320, easing: EASE_EXIT })),
     );
     stageOpacity.set(
       withDelay(
-        2250,
-        withTiming(0, { duration: 420, easing: EASE_EXIT }, (finished) => {
-          if (finished) runOnJS(completeOnce)();
+        1620,
+        withTiming(0, { duration: 320, easing: EASE_EXIT }, (finished) => {
+          if (finished) scheduleOnRN(completeOnce);
         }),
       ),
     );
@@ -255,8 +255,8 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
   const handleSkip = () => {
     if (finishedRef.current) return;
     stageOpacity.set(
-      withTiming(0, { duration: 200, easing: EASE_EXIT }, (finished) => {
-        if (finished) runOnJS(completeOnce)();
+      withTiming(0, { duration: 180, easing: EASE_EXIT }, (finished) => {
+        if (finished) scheduleOnRN(completeOnce);
       }),
     );
   };

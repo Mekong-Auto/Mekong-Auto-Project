@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import {
+  AccessibilityInfo,
   Animated,
   Modal,
   Platform,
@@ -87,6 +88,23 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const [fadeAnim] = useState(() => new Animated.Value(0));
   const [scaleAnim] = useState(() => new Animated.Value(0.92));
+  const reduceMotionRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    AccessibilityInfo?.isReduceMotionEnabled?.()
+      ?.then((enabled) => {
+        if (active) reduceMotionRef.current = Boolean(enabled);
+      })
+      ?.catch(() => {});
+    const sub = AccessibilityInfo?.addEventListener?.('reduceMotionChanged', (enabled) => {
+      reduceMotionRef.current = Boolean(enabled);
+    });
+    return () => {
+      active = false;
+      sub?.remove?.();
+    };
+  }, []);
 
   const showModal = useCallback(
     (options: ShowLuxuryModalOptions) => {
@@ -99,19 +117,29 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
       if (options.type === 'success') haptics.hapticSuccess?.();
       else if (options.type === 'error') haptics.hapticError?.();
       else haptics.hapticWarning?.();
+      const reduced = reduceMotionRef.current;
       fadeAnim.setValue(0);
-      scaleAnim.setValue(0.92);
+      scaleAnim.setValue(reduced ? 1 : 0.94);
+
+      if (reduced) {
+        Animated.timing(fadeAnim, {
+          toValue: 1,
+          duration: 120,
+          useNativeDriver: true,
+        }).start();
+        return;
+      }
 
       Animated.parallel([
         Animated.timing(fadeAnim, {
           toValue: 1,
-          duration: 200,
+          duration: 180,
           useNativeDriver: true,
         }),
         Animated.spring(scaleAnim, {
           toValue: 1,
-          damping: 18,
-          stiffness: 220,
+          damping: 20,
+          stiffness: 240,
           mass: 0.8,
           useNativeDriver: true,
         }),
@@ -135,15 +163,23 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
   const dismiss = useCallback((action?: () => void) => {
     if (!visible || dismissal.current) return;
     dismissal.current = { action };
+    if (reduceMotionRef.current) {
+      Animated.timing(fadeAnim, {
+        toValue: 0,
+        duration: 100,
+        useNativeDriver: true,
+      }).start(() => setVisible(false));
+      return;
+    }
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 0,
-        duration: 150,
+        duration: 140,
         useNativeDriver: true,
       }),
       Animated.timing(scaleAnim, {
-        toValue: 0.94,
-        duration: 150,
+        toValue: 0.96,
+        duration: 140,
         useNativeDriver: true,
       }),
     ]).start(() => setVisible(false));

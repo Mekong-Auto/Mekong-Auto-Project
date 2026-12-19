@@ -1455,7 +1455,7 @@ function SalesWorkScreen() {
           {salesTodayHeader}
           <Animated.View
             key={`${activeTab}-${showHistory ? 'history' : 'main'}`}
-            entering={reducedMotion ? undefined : FadeIn.duration(180)}
+            entering={reducedMotion ? undefined : FadeIn.duration(110)}
           >
           <SlidingSegmentControl
             options={[
