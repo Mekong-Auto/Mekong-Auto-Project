@@ -1,10 +1,33 @@
-# Việc FE Staff Portal & phối hợp BE — trạng thái sau cập nhật BE (17/12/2026)
+# Việc FE Staff Portal & phối hợp BE — trạng thái cập nhật 19/12/2026
 
-- **Mốc đối chiếu:** nhánh `feature/sv07-staff-portal`, HEAD `c808184` (“thêm bộ lọc và tìm kiếm cho trang điều phối khoang”) tại thời điểm cập nhật 19/12/2026; các commit BE nền `cc44bb9`, `b1cba17`, `e8aaf6c`. Working tree FE/tài liệu có thay đổi chưa commit; `backend/` và `Data Mekong-Auto/` không bị sửa.
-- **Phạm vi đợt này:** chỉ sửa FE (`frontend/`) và cập nhật tài liệu; **không sửa `workshop-service`, database, migration hoặc cấu hình backend; không commit/push**.
+- **Mốc đối chiếu:** nhánh `feature/sv07-staff-portal`, HEAD `34599c89ddab88a03f5ff470dd213d94283d3b2f` (merge `b710b6ca` vào nhánh; đợt KTV trước đó ở `06d6de88`). Working tree hiện có **13 file FE sửa + 7 file test mới chưa commit** (`quotation/__tests__/` 3 file và 4 file `*.oem/ownership/task-approval/ownership-oem*.test.tsx`); `backend/` và `Data Mekong-Auto/` không bị sửa bởi đợt này.
+- **Phạm vi đợt 19/12/2026:** chỉ sửa FE (`frontend/`) và cập nhật tài liệu; **không sửa `workshop-service`, database, migration hoặc cấu hình backend; không commit/push**.
 - **Mã tham chiếu:** việc BE còn lại xem `BE_TODO_WORKSHOP_2026-12-16.md` (đã viết lại theo HEAD hiện tại, gồm các mã mới `BE-17-xx`).
 
-## 1. Đã hoàn thành trong working tree hiện tại
+## 0. Đợt 19/12/2026 — nối BE mới (working tree, chưa commit)
+
+Đối chiếu các commit BE đã có trên HEAD: OEM warranty/recall (`sync-oem`, `submit-oem`, `payout-oem`, field `oemRef/approvedAmount/paidAt`), duyệt từng hạng mục thay khách (`PATCH /job-cards/{jobCardId}/tasks/{taskId}/approval`), `taxRate` dạng thập phân + `taskId` cho phụ tùng báo giá + trạng thái `PARTIALLY_APPROVED`, mã lỗi xác minh thanh toán Finance, và chuyển chủ sở hữu xe (`POST /vehicles/{vin}/transfer-ownership`, `GET /vehicles/{vin}/ownership-history`).
+
+| Khu vực | Thay đổi chính |
+|---|---|
+| `frontend/packages/api-client/src/staff-workshop.ts` | Thêm field `StaffJobTask.approvalReason/decidedBy/decidedAt/decisionSource`, `StaffQuotationPart.taskId`, `CreateStaffQuotationPart.taskId`, `StaffQuotation.taxRate/totalInspectionFee`, `StaffWarrantyClaim` (`oemRef/approvedAmount/paidAt/jobCardId/customerPhone/licensePlate/vehicleModel/soldAt`). Thêm wrapper/types: `decideStaffJobTaskApproval`, `listStaffVehicleOwnershipHistory`, `transferStaffVehicleOwnership`, `syncStaffRecallCampaignsFromOem`, `submitStaffWarrantyClaimToOem`, `payoutStaffWarrantyClaimFromOem` (validate client-side: reason bắt buộc khi reject task, `newCustomerId` bắt buộc/trim field rỗng trước khi gửi). |
+| `frontend/packages/api-client/src/workshop-errors.ts` | Map message tiếng Việt cho mã mới: `OEM_WARRANTY_UNAVAILABLE`, `WARRANTY_CLAIM_ALREADY_SUBMITTED_TO_OEM`, `WARRANTY_CLAIM_NOT_SUBMITTED_TO_OEM`, `CUSTOMER_ACTION_REQUIRED`, `CUSTOMER_PORTAL_LOOKUP_UNAVAILABLE`, `JOB_TASK_REJECTION_REASON_REQUIRED`, `JOB_TASK_ALREADY_DECIDED`, `TASK_APPROVAL_PENDING`, `QUOTATION_TAX_RATE_INVALID`, `PAYMENT_NOT_CONFIRMED`, `FINANCE_PAYMENT_VERIFICATION_UNAVAILABLE`, `SAME_VEHICLE_OWNER`, `NEW_CUSTOMER_ID_REQUIRED`, `INVALID_VIN_FORMAT` (cùng các mã liên quan khác đã thêm trong đợt). |
+| `WarrantyClaimsPage.tsx` | Hiển thị `oemRef/approvedAmount/paidAt`, khách/SĐT, xe/biển số, ngày bán, Job Card; tìm cả `oemRef`. Modal `Gửi hãng (OEM)` gửi `{claimedAmount?, notes?}` (amount không âm, trim notes). `APPROVED` có `oemRef` gọi `payout-oem`; `APPROVED` legacy thiếu `oemRef` giữ fallback `PATCH /status` → `PAID`. Gate quyền theo đúng `@PreAuthorize`; lỗi qua `describeWorkshopError`. |
+| `RecallCampaignsPage.tsx` | Nút `Đồng bộ từ hãng` cho đúng tập role `@PreAuthorize` (`SERVICE_ADVISOR`, `WARRANTY_SPECIALIST`, `SERVICE_MANAGER`, `ADMIN`, `SYSTEM_ADMIN`, `GENERAL_MANAGER`, `MANAGER`, `GM`); gọi `syncStaffRecallCampaignsFromOem`, thông báo `vinsAdded/totalVins`, invalidate campaign + VIN; lỗi 502 OEM báo thông điệp thân thiện, giữ nguyên chiến dịch. |
+| `JobCardDetailPage.tsx` | Với `SERVICE_ADVISOR`, card chưa khóa và task `PENDING_APPROVAL` (không `FINISHED/CANCELLED`): nút `Duyệt thay khách`/`Từ chối` mở modal; reject bắt buộc lý do; gọi `PATCH .../approval` với `{status, reason?}`. Hiển thị badge quyết định và dòng `decisionSource/decidedAt/approvalReason` (`STAFF_ON_BEHALF`/`CUSTOMER_PORTAL`); lỗi `CUSTOMER_ACTION_REQUIRED` hiện inline trong modal và giữ modal mở. |
+| `quotation-utils.ts` | `parseQuotationParts` giữ `taskId`; `isEligibleQuotationTask` khớp `QuotationLineEligibility` của BE (`CUSTOMER`, không `CANCELLED`, không `DIAGNOSIS`, `APPROVED|NOT_REQUIRED`); `laborOfTasks` chỉ cộng task đủ điều kiện; `quotationTaxRatePercent` ưu tiên `taxRate` (0..1) và fallback suy ngược từ `taxAmount / (labor + parts + inspectionFee)`. |
+| `QuotationComposer.tsx` | Mỗi phụ tùng chọn hạng mục (`taskId`, có option fallback nếu task không còn trong phiếu); ô thuế nhập theo `%` (0–100), gửi `taxRate=percent/100` (làm tròn 4 số); preview tính công task đủ điều kiện + `totalInspectionFee` + thuế. |
+| `QuotationDetailContent.tsx`, `QuotationsPage.tsx`, `status.ts` | Chi tiết báo giá hiển thị tên/ID hạng mục cho từng phụ tùng, phí kiểm tra, `%` thuế, ghi chú lọc phụ tùng; `QuotationsPage` tải task của Job Card cho chi tiết và thêm filter `PARTIALLY_APPROVED`; nhãn `Khách duyệt một phần`. |
+| `WarrantyPage.tsx` | Bổ sung nút `Gửi hãng (OEM)`/`Hãng đã chi trả (OEM)` (và fallback `APPROVED` không `oemRef` → `PATCH /status`), hiển thị `oemRef/approvedAmount/paidAt`; thêm khối chuyển chủ sở hữu sau tra cứu VIN: tải lịch sử, form `newCustomerId` bắt buộc + tên/SĐT/lý do/chứng từ (không gửi `effectiveAt`), gọi `transferStaffVehicleOwnership`, cập nhật lịch sử + feedback/lỗi. Gate quyền đúng role BE cho cả OEM và ownership. |
+| Test mới/cập nhật | `packages/api-client/src/staff-workshop.test.ts` (18) + `workshop-errors.test.ts` (5); `features/service/quotation/__tests__/` 3 file (11: utils 6, Composer 3, Detail 2); `pages/service/__tests__/` 4 file mới (17: WarrantyClaimsPage.oem 5, RecallCampaignsPage.oem 3, JobCardDetailPage.task-approval 4, WarrantyPage.ownership-oem 5). |
+
+**Chưa xác minh / giới hạn đợt 19/12/2026:**
+- Chưa xác minh migration `039`/`044`/`045` (và các migration liên quan) đã áp dụng trên DB/container thật; không tự chạy migration.
+- Chưa package JAR, chưa chạy runtime local/HTTP/OEM mock hay smoke FE thật cho các endpoint mới; toàn bộ bằng chứng bên dưới là **unit/mock Vitest (jsdom)** và `tsc --noEmit`.
+- Chưa kiểm chứng backend xử lý đúng dữ liệu thật cho `taxRate`/`taskId`/duyệt task/ownership/OEM; mới đối chiếu source BE và mock contract.
+- Luồng `Gửi hãng (OEM)`/reject legacy trên `WarrantyPage` vẫn dùng `window.prompt` như hiện có, chưa có test UI riêng cho prompt hủy/amount âm.
+
+## 1. Đã hoàn thành và commit ở đợt trước (mốc nền `c808184`, commit `06d6de88`)
 
 ### 1.1. Các mục FE-16 cũ (đã đối chiếu BE mới)
 
@@ -56,6 +79,7 @@
 | Bỏ ghi notes task `DIAGNOSIS` trùng cho Job Card có gói | BE-16-04b | BE đã report-driven nhưng FE vẫn ghi notes để hiển thị/legacy; chỉ bỏ khi chốt không cần fallback. `JobCardDetailPage` vẫn còn khối nhập “Kết quả kiểm tra” cho legacy. |
 | Gate tạo task phát hiện cho KTV | BE-16-03b | Chưa mở; FE giữ ẩn theo role hiện tại. |
 | Bổ sung test riêng cho `ReceptionPage` sync xóa/không gọi khi `RECEIVED` và `JobCardDetailPage.completeInspection` | Không chờ BE | Chưa có file test riêng cho 2 luồng này trong working tree; cần bổ sung để phủ hồi quy. |
+| Nghiệm thu runtime/DB cho đợt 19/12 (OEM, duyệt task thay khách, chuyển chủ sở hữu, `taxRate`/`taskId` báo giá) | Cần DB/container đã áp migration `039/044/045` và JAR mới | Chưa chạy; hiện chỉ có type-check + unit/mock Vitest. Cần smoke HTTP/FE thật và xác minh dữ liệu ghi trước khi kết luận hoàn tất. |
 | Build production trên Windows | Môi trường | `npm run build` lỗi `vite:esbuild-transpile ... Access is denied` ở `customer-portal` (lỗi đã biết trên Windows); type-check và Vitest đạt. |
 
 ### 2.1. Ghi chú / đề nghị phía BE cho luồng kỹ thuật viên (chưa sửa BE)
@@ -76,7 +100,20 @@
 5. **Hợp đồng lỗi/enum mới:** tiếp tục đối chiếu `workshop-errors.ts` khi BE bổ sung mã lỗi cho BE-16-07/09/17.
 6. **Phạm vi KTV xem Job Card/task:** có giữ điều kiện `card.handedOffAt != null` cho KTV và seed dữ liệu handed-off local/demo không (mục 2.1)? Hiện KTV chỉ thấy task/Job Card sau bàn giao nên khó nghiệm thu UI thao tác tại khoang nếu dữ liệu chưa handed-off.
 
-## 4. Bằng chứng kiểm thử đợt này (local, không phải CI/deploy)
+## 4. Bằng chứng kiểm thử (local, không phải CI/deploy)
+
+### 4.1. Đợt 19/12/2026 — OEM/quotation/task-approval/ownership (working tree chưa commit)
+
+- **Mốc:** nhánh `feature/sv07-staff-portal`, HEAD `34599c89`; 13 file FE sửa + 7 file test mới chưa commit; `backend/` và `Data Mekong-Auto/` không đổi.
+- **Type-check:** `cd frontend && npm run type-check` → **EXIT 0**, toàn bộ workspace `tsc --noEmit` PASS (log `%TEMP%\mekong-fe-type-check-20261219.log`, SHA-256 `0259B390BC1E87FE11AA5C98B0C57571621197AEAC2630A3C4F2A9C2A4EE0600`).
+- **Vitest toàn bộ (tuần tự):** `cd frontend && npx vitest run --maxWorkers=1` → **56/56 file, 356/356 test PASS**, 0 fail (log `%TEMP%\mekong-fe-full-test-20261219.log`, SHA-256 `E54B392B11C2EEDADCC8E2A7EABBABBA7098FF62B6CB3A287D1F54B322D7958D`, thời lượng 203,09s).
+- **Targeted mới:**
+  - `packages/api-client/src/staff-workshop.test.ts` 18/18 + `workshop-errors.test.ts` 5/5 = 23 PASS (wrapper mới + map 14 mã lỗi mới).
+  - `apps/staff-portal/src/features/service/quotation/__tests__/` 3 file 11/11 PASS (`quotation-utils` 6, `QuotationComposer` 3, `QuotationDetailContent` 2).
+  - `apps/staff-portal/src/pages/service/__tests__/` 4 file mới 17/17 PASS (`WarrantyClaimsPage.oem` 5, `RecallCampaignsPage.oem` 3, `JobCardDetailPage.task-approval` 4, `WarrantyPage.ownership-oem` 5).
+- **Phạm vi bằng chứng:** chỉ unit/mock Vitest jsdom + type-check; **không** package JAR, không chạy Maven/BE, không chạy runtime local/HTTP/OEM thật, không chạy DB/migration, không xác nhận cấu hình MinIO/HTTPS/JWT thật. Cần chạy lại test trên máy đích sau khi áp migration `039/044/045` nếu muốn kết luận tích hợp.
+
+### 4.2. Bằng chứng lịch sử đợt KTV (đã commit `06d6de88`; không phải bằng chứng đợt 19/12)
 
 - **Type-check:** `cd frontend && npm run type-check` → PASS toàn bộ workspace (`tsc --noEmit`), đã chạy lại sau thay đổi route KTV.
 - **Vitest toàn bộ (tuần tự, sau đợt KTV):** `npm test -- --run --maxWorkers=1` → **49/49 file, 323/323 test PASS** (log lượt chạy lại sau sửa route: `%TEMP%\mekong-workshop-verify\vitest-full-run2.log`). Lượt chạy lại đầu tiên có 1 timeout ở `features/parts/__tests__/qa-fixes.test.tsx` (không liên quan thay đổi KTV); chạy riêng file đó **11/11 PASS**, chạy lại toàn bộ PASS như trên.

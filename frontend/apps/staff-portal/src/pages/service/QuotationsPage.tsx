@@ -7,6 +7,7 @@ import {
   describeWorkshopError,
   listAllStaffQuotations,
   listStaffJobCards,
+  listStaffJobTasks,
   listStaffQuotations,
   sendStaffQuotation,
   updateStaffJobCardStatus,
@@ -96,6 +97,11 @@ export function QuotationsPage() {
   });
   const selectedDetail: StaffQuotation | null =
     detailQuery.data?.find((item) => item.id === selectedId) ?? null;
+  const detailTasksQuery = useQuery({
+    queryKey: ['staff-job-tasks', selected?.jobCardId],
+    queryFn: () => listStaffJobTasks(selected!.jobCardId),
+    enabled: Boolean(selected?.jobCardId),
+  });
 
   const openJobs = useMemo(
     () =>
@@ -248,6 +254,7 @@ export function QuotationsPage() {
               { id: 'ALL', label: 'Tất cả', count: rows.length },
               ...(canQuote ? [{ id: 'DRAFT' as Filter, label: 'Nháp' }] : []),
               { id: 'SENT_TO_CUSTOMER', label: 'Chờ duyệt' },
+              { id: 'PARTIALLY_APPROVED', label: 'Duyệt một phần' },
               { id: 'APPROVED', label: 'Đã duyệt' },
               { id: 'REJECTED', label: 'Từ chối' },
             ]}
@@ -448,7 +455,7 @@ export function QuotationsPage() {
         }
       >
         {selectedDetail ? (
-          <QuotationDetailContent quotation={selectedDetail} />
+          <QuotationDetailContent quotation={selectedDetail} tasks={detailTasksQuery.data} />
         ) : detailQuery.isError ? (
           <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700">
             {describeWorkshopError(detailQuery.error, 'Không tải được chi tiết báo giá.')}

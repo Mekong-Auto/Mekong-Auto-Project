@@ -56,6 +56,38 @@ export const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
   WARRANTY_CLAIM_DECISION_FORBIDDEN: 'Chỉ chuyên viên bảo hành/quản lý mới được duyệt, từ chối hoặc xác nhận chi trả hồ sơ bảo hành.',
   WARRANTY_CLAIM_INVALID_TRANSITION: 'Không chuyển được hồ sơ bảo hành sang trạng thái này từ trạng thái hiện tại.',
   WARRANTY_CLAIM_REJECTION_REASON_REQUIRED: 'Vui lòng nhập lý do từ chối hồ sơ bảo hành.',
+  WARRANTY_CLAIM_ALREADY_SUBMITTED_TO_OEM: 'Hồ sơ bảo hành này đã được gửi sang hãng (đã có mã OEM).',
+  WARRANTY_CLAIM_NOT_SUBMITTED_TO_OEM: 'Hồ sơ bảo hành chưa được gửi sang hãng nên chưa xác nhận chi trả được.',
+  WARRANTY_CLAIM_NOT_FOUND: 'Không tìm thấy hồ sơ bảo hành này. Tải lại danh sách.',
+  WARRANTY_CLAIM_STATUS_INVALID: 'Trạng thái hồ sơ bảo hành không hợp lệ.',
+  OEM_WARRANTY_UNAVAILABLE:
+    'Không kết nối được hệ thống bảo hành của hãng (OEM) hoặc dữ liệu trả về không hợp lệ. Thử lại sau ít phút.',
+  QUOTATION_TAX_RATE_INVALID: 'Thuế suất phải nằm trong khoảng 0 đến 1 (ví dụ 0.1 = 10%).',
+  CUSTOMER_ACTION_REQUIRED:
+    'Báo giá đã gửi khách có tài khoản cổng khách hàng; khách cần tự duyệt/từ chối hoặc xử lý trên cổng khách.',
+  CUSTOMER_PORTAL_LOOKUP_UNAVAILABLE:
+    'Không tra được tài khoản cổng khách hàng để kiểm tra quyền duyệt. Thử lại sau ít phút.',
+  TASK_APPROVAL_PENDING:
+    'Còn hạng mục chờ khách duyệt. Duyệt hoặc từ chối hết hạng mục trước khi tiếp tục.',
+  JOB_CARD_QUOTATION_LOCKED:
+    'Báo giá đã được gửi/duyệt nên không sửa được hạng mục. Xử lý báo giá theo quy trình.',
+  JOB_CARD_TASKS_LOCKED: 'Hạng mục của phiếu đã bị khoá theo trạng thái phiếu sửa chữa.',
+  JOB_TASK_APPROVAL_FORBIDDEN: 'Chỉ khách hàng hoặc Cố vấn dịch vụ được duyệt/từ chối hạng mục.',
+  JOB_TASK_APPROVAL_STATUS_REQUIRED: 'Thiếu trạng thái duyệt hạng mục (APPROVED/REJECTED).',
+  JOB_TASK_APPROVAL_STATUS_INVALID: 'Trạng thái duyệt hạng mục chỉ nhận APPROVED hoặc REJECTED.',
+  JOB_TASK_REJECTION_REASON_REQUIRED: 'Vui lòng nhập lý do từ chối hạng mục.',
+  JOB_TASK_INVALID_STATE: 'Hạng mục không ở trạng thái phù hợp để thao tác. Tải lại trang rồi thử lại.',
+  JOB_TASK_ALREADY_DECIDED: 'Hạng mục này đã được duyệt/từ chối ở nơi khác. Tải lại trang.',
+  PAYMENT_NOT_CONFIRMED:
+    'Hệ thống Finance chưa xác nhận thanh toán đủ/đúng cho phiếu này nên chưa thể tiếp tục.',
+  PAYMENT_AMOUNT_MISMATCH: 'Số tiền Finance xác nhận không khớp nghĩa vụ thanh toán của phiếu.',
+  PAYMENT_SOURCE_MISMATCH: 'Nguồn xác nhận thanh toán không hợp lệ.',
+  FINANCE_PAYMENT_VERIFICATION_UNAVAILABLE:
+    'Không kết nối được dịch vụ Finance để xác minh thanh toán. Thử lại sau ít phút.',
+  INVALID_JOB_CARD_ID: 'Mã phiếu sửa chữa không hợp lệ.',
+  NEW_CUSTOMER_ID_REQUIRED: 'Cần nhập mã khách hàng mới để chuyển chủ xe.',
+  SAME_VEHICLE_OWNER: 'Khách hàng mới đang là chủ sở hữu hiện tại của xe này.',
+  INVALID_VIN_FORMAT: 'VIN không đúng định dạng (cần 17 ký tự hợp lệ).',
   SALES_SYNC_DISABLED: 'Đồng bộ bàn giao từ Sales đang tắt trên máy chủ xưởng (WORKSHOP_SALES_SYNC_ENABLED=false).',
   SALES_SYNC_ALREADY_RUNNING: 'Một lượt đồng bộ Sales đang chạy. Chờ hoàn tất rồi thử lại.',
   SALES_SYNC_FAILED: 'Đồng bộ bàn giao từ Sales thất bại. Kiểm tra kết nối Sales rồi thử lại.',

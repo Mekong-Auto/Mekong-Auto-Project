@@ -15,6 +15,7 @@ import {
   confirmStaffPreDeliveryAccessory,
   createStaffAppointment,
   createStaffJobCardFromReception,
+  decideStaffJobTaskApproval,
   dispatchStaffJobCard,
   evaluateStaffPreDeliveryPricing,
   getStaffJobCardInvoice,
@@ -27,14 +28,19 @@ import {
   listStaffJobCardsPage,
   listStaffTechnicians,
   listStaffTechnicianTasksPage,
+  listStaffVehicleOwnershipHistory,
+  payoutStaffWarrantyClaimFromOem,
   quoteStaffInspectionPackage,
   reconcileStaffSalesDeliveries,
   rejectStaffPreDeliveryAccessory,
   requestRevisionStaffPreDeliveryAccessory,
   setStaffServiceBayActive,
+  submitStaffWarrantyClaimToOem,
   syncStaffPreDeliveryExecution,
+  syncStaffRecallCampaignsFromOem,
   syncStaffSalesDeliveryOne,
   syncStaffSalesDeliveries,
+  transferStaffVehicleOwnership,
   updateStaffJobCardInspectionSelection,
   updateStaffReceptionInspectionSelection,
   updateStaffReceptionPreliminaryDiagnosis,
@@ -275,6 +281,98 @@ describe('staff-workshop API client — FE-WS-01/02/03', () => {
       inspectionPackageCode: 'TOPIC',
       systemCodes: ['BRAKE'],
       note: 'Khách chờ tại quầy',
+    });
+  });
+
+  it('decideStaffJobTaskApproval gửi status/reason và chặn REJECTED thiếu lý do trước khi gọi API', async () => {
+    await expect(
+      decideStaffJobTaskApproval('job-1', 'task-1', { status: 'REJECTED', reason: '   ' }),
+    ).rejects.toThrow('Vui lòng nhập lý do từ chối hạng mục.');
+    expect(http.patch).not.toHaveBeenCalled();
+
+    http.patch.mockResolvedValue({ data: { id: 'task-1', approvalStatus: 'APPROVED' } });
+    await decideStaffJobTaskApproval('job-1', 'task-1', { status: 'APPROVED' });
+    expect(http.patch).toHaveBeenLastCalledWith('/job-cards/job-1/tasks/task-1/approval', {
+      status: 'APPROVED',
+    });
+
+    http.patch.mockResolvedValue({ data: { id: 'task-1', approvalStatus: 'REJECTED' } });
+    await decideStaffJobTaskApproval('job-1', 'task-1', {
+      status: 'REJECTED',
+      reason: '  Khách đồng ý bỏ hạng mục  ',
+    });
+    expect(http.patch).toHaveBeenLastCalledWith('/job-cards/job-1/tasks/task-1/approval', {
+      status: 'REJECTED',
+      reason: 'Khách đồng ý bỏ hạng mục',
+    });
+  });
+
+  it('submitStaffWarrantyClaimToOem và payoutStaffWarrantyClaimFromOem gọi đúng endpoint/body', async () => {
+    http.post.mockResolvedValue({ data: { id: 7, status: 'APPROVED', oemRef: 'OEM-77' } });
+
+    await submitStaffWarrantyClaimToOem(7);
+    expect(http.post).toHaveBeenLastCalledWith('/warranty-claims/7/submit-oem', null);
+
+    await submitStaffWarrantyClaimToOem(7, {
+      claimedAmount: 2_500_000,
+      notes: '  Kèm ảnh chẩn đoán  ',
+    });
+    expect(http.post).toHaveBeenLastCalledWith('/warranty-claims/7/submit-oem', {
+      claimedAmount: 2_500_000,
+      notes: 'Kèm ảnh chẩn đoán',
+    });
+
+    http.post.mockClear();
+    await payoutStaffWarrantyClaimFromOem(7);
+    expect(http.post).toHaveBeenCalledWith('/warranty-claims/7/payout-oem');
+  });
+
+  it('syncStaffRecallCampaignsFromOem gọi POST sync-oem và trả kết quả campaign/vinsAdded/totalVins', async () => {
+    http.post.mockResolvedValue({
+      data: { campaign: { id: 'camp-1', campaignCode: 'R26' }, vinsAdded: 2, totalVins: 5 },
+    });
+    const result = await syncStaffRecallCampaignsFromOem();
+    expect(http.post).toHaveBeenCalledWith('/recalls/campaigns/sync-oem');
+    expect(result).toEqual({
+      campaign: { id: 'camp-1', campaignCode: 'R26' },
+      vinsAdded: 2,
+      totalVins: 5,
+    });
+  });
+
+  it('listStaffVehicleOwnershipHistory và transferStaffVehicleOwnership đúng endpoint, trim/omit field rỗng', async () => {
+    http.get.mockResolvedValue({ data: [{ id: 'hist-1' }] });
+    const history = await listStaffVehicleOwnershipHistory('VIN12345678901234');
+    expect(http.get).toHaveBeenCalledWith('/vehicles/VIN12345678901234/ownership-history');
+    expect(history).toEqual([{ id: 'hist-1' }]);
+
+    await expect(
+      transferStaffVehicleOwnership('VIN12345678901234', { newCustomerId: '   ' }),
+    ).rejects.toThrow('Cần nhập mã khách hàng mới (newCustomerId).');
+    expect(http.post).not.toHaveBeenCalled();
+
+    http.post.mockResolvedValue({ data: { vehicle: { vin: 'VIN12345678901234' }, history: { id: 'hist-2' } } });
+    await transferStaffVehicleOwnership('VIN12345678901234', {
+      newCustomerId: '  cust-new  ',
+      newCustomerName: '  Nguyễn Văn B  ',
+      newCustomerPhone: '',
+      reason: '  Bán xe  ',
+      evidenceRef: '   ',
+    });
+    expect(http.post).toHaveBeenCalledWith('/vehicles/VIN12345678901234/transfer-ownership', {
+      newCustomerId: 'cust-new',
+      newCustomerName: 'Nguyễn Văn B',
+      reason: 'Bán xe',
+    });
+
+    http.post.mockClear();
+    await transferStaffVehicleOwnership('VIN12345678901234', {
+      newCustomerId: 'cust-new',
+      effectiveAt: '2026-12-19T10:00:00+07:00',
+    });
+    expect(http.post).toHaveBeenCalledWith('/vehicles/VIN12345678901234/transfer-ownership', {
+      newCustomerId: 'cust-new',
+      effectiveAt: '2026-12-19T10:00:00+07:00',
     });
   });
 

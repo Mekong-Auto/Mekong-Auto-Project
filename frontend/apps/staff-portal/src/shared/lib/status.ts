@@ -83,6 +83,7 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
 
   // Service quotation
   SENT_TO_CUSTOMER: { label: 'Chờ khách duyệt', tone: 'brand' },
+  PARTIALLY_APPROVED: { label: 'Khách duyệt một phần', tone: 'warn' },
   REJECTED: { label: 'Bị từ chối', tone: 'danger' },
 
   // Maintenance reminder

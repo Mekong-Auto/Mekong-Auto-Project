@@ -5,6 +5,8 @@ import {
   createStaffWarrantyClaim,
   describeWorkshopError,
   listStaffWarrantyClaims,
+  payoutStaffWarrantyClaimFromOem,
+  submitStaffWarrantyClaimToOem,
   updateStaffWarrantyClaimStatus,
   type StaffWarrantyClaim,
 } from '@mekong/api-client';
@@ -22,7 +24,7 @@ import {
   Segmented,
   Textarea,
 } from '@mekong/ui';
-import { formatDate, formatDateTime } from '@mekong/ui';
+import { formatDate, formatDateTime, formatVND } from '@mekong/ui';
 import { useAuth } from '@mekong/auth';
 import { warrantyStatusOf } from '../../shared/lib/warranty-status';
 import { FilterBar } from '../../shared/components/filter-bar';
@@ -73,6 +75,8 @@ export function WarrantyClaimsPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [oemSubmitClaim, setOemSubmitClaim] = useState<StaffWarrantyClaim | null>(null);
+  const [oemForm, setOemForm] = useState({ claimedAmount: '', notes: '' });
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -91,7 +95,7 @@ export function WarrantyClaimsPage() {
         const claimDay = row.claimDate?.slice(0, 10) ?? '';
         const matchFrom = !fromDay || (claimDay !== '' && claimDay >= fromDay);
         const matchTo = !toDay || (claimDay !== '' && claimDay <= toDay);
-        const text = `${row.id} ${row.vin} ${row.customerName ?? ''} ${row.issueDescription ?? ''}`.toLowerCase();
+        const text = `${row.id} ${row.vin} ${row.customerName ?? ''} ${row.issueDescription ?? ''} ${row.oemRef ?? ''}`.toLowerCase();
         return matchFilter && matchFrom && matchTo && text.includes(query.toLowerCase());
       }),
     [claims, filter, fromDay, toDay, query],
@@ -118,6 +122,73 @@ export function WarrantyClaimsPage() {
       setFlash(null);
     },
   });
+
+  const oemSubmitMutation = useMutation({
+    mutationFn: (input: { claim: StaffWarrantyClaim; claimedAmount?: number; notes?: string }) =>
+      submitStaffWarrantyClaimToOem(input.claim.id, {
+        ...(input.claimedAmount != null ? { claimedAmount: input.claimedAmount } : {}),
+        ...(input.notes ? { notes: input.notes } : {}),
+      }),
+    onSuccess: (claim) => {
+      void queryClient.invalidateQueries({ queryKey: ['staff-warranty-claims'] });
+      setOemSubmitClaim(null);
+      setOemForm({ claimedAmount: '', notes: '' });
+      notify(
+        `Đã gửi hồ sơ #${claim.id} sang hãng${claim.oemRef ? ` · mã OEM ${claim.oemRef}` : ''} → ${warrantyStatusOf(claim.status).label}.`,
+      );
+    },
+    onError: (mutationError) => {
+      setError(describeWorkshopError(mutationError, 'Không gửi được hồ sơ sang hãng. Thử lại sau.'));
+      setFlash(null);
+    },
+  });
+
+  const oemPayoutMutation = useMutation({
+    mutationFn: (claim: StaffWarrantyClaim) => payoutStaffWarrantyClaimFromOem(claim.id),
+    onSuccess: (claim) => {
+      void queryClient.invalidateQueries({ queryKey: ['staff-warranty-claims'] });
+      notify(`Hãng đã chi trả hồ sơ #${claim.id}${claim.paidAt ? ` · ${formatDateTime(claim.paidAt)}` : ''}.`);
+    },
+    onError: (mutationError) => {
+      setError(describeWorkshopError(mutationError, 'Không xác nhận được chi trả từ hãng. Thử lại sau.'));
+      setFlash(null);
+    },
+  });
+
+  const hasOemRef = (claim: StaffWarrantyClaim) => Boolean(claim.oemRef && claim.oemRef.trim());
+  const isOemSubmitTable = (claim: StaffWarrantyClaim) =>
+    ['SUBMITTED', 'OPEN', 'PENDING_APPROVAL'].includes(claim.status) && !hasOemRef(claim);
+  const actionBusy =
+    statusMutation.isPending || oemSubmitMutation.isPending || oemPayoutMutation.isPending;
+
+  const openOemSubmitModal = (claim: StaffWarrantyClaim) => {
+    setOemSubmitClaim(claim);
+    setOemForm({
+      claimedAmount: claim.approvedAmount != null ? String(claim.approvedAmount) : '',
+      notes: '',
+    });
+    setError(null);
+  };
+
+  const submitOemClaim = () => {
+    if (!oemSubmitClaim) return;
+    let claimedAmount: number | undefined;
+    const rawAmount = oemForm.claimedAmount.trim().replace(/,/g, '');
+    if (rawAmount) {
+      const parsed = Number(rawAmount);
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        setError('Số tiền đề nghị bảo hành không hợp lệ (cần số không âm).');
+        setFlash(null);
+        return;
+      }
+      claimedAmount = parsed;
+    }
+    oemSubmitMutation.mutate({
+      claim: oemSubmitClaim,
+      claimedAmount,
+      notes: oemForm.notes.trim() || undefined,
+    });
+  };
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -303,9 +374,14 @@ export function WarrantyClaimsPage() {
                 key: 'status',
                 header: 'Trạng thái',
                 render: (row) => (
-                  <Badge tone={warrantyStatusOf(row.status).tone} className="whitespace-nowrap">
-                    {warrantyStatusOf(row.status).label}
-                  </Badge>
+                  <div className="flex flex-col items-start gap-0.5">
+                    <Badge tone={warrantyStatusOf(row.status).tone} className="whitespace-nowrap">
+                      {warrantyStatusOf(row.status).label}
+                    </Badge>
+                    {row.oemRef ? (
+                      <span className="font-mono text-[10px] text-muted">OEM {row.oemRef}</span>
+                    ) : null}
+                  </div>
                 ),
               },
             ]}
@@ -355,26 +431,37 @@ export function WarrantyClaimsPage() {
                 <>
                   <Button
                     variant="outline"
-                    disabled={statusMutation.isPending}
+                    disabled={statusMutation.isPending || oemSubmitMutation.isPending}
                     onClick={() => updateStatus(selected, 'REJECTED')}
                   >
                     <XCircle size={14} /> Từ chối
                   </Button>
                   <Button
-                    disabled={statusMutation.isPending}
+                    disabled={actionBusy}
                     onClick={() => updateStatus(selected, 'APPROVED')}
                   >
                     <CheckCircle2 size={14} /> Duyệt hồ sơ
                   </Button>
                 </>
               ) : null}
-              {canApproveClaim && selected.status === 'APPROVED' ? (
-                <Button disabled={statusMutation.isPending} onClick={() => updateStatus(selected, 'PAID')}>
-                  <CheckCircle2 size={14} /> Xác nhận hãng đã chi trả
+              {canApproveClaim && isOemSubmitTable(selected) ? (
+                <Button variant="outline" disabled={actionBusy} onClick={() => openOemSubmitModal(selected)}>
+                  <Send size={14} /> Gửi hãng (OEM)
                 </Button>
               ) : null}
+              {canApproveClaim && selected.status === 'APPROVED' ? (
+                hasOemRef(selected) ? (
+                  <Button disabled={actionBusy} onClick={() => oemPayoutMutation.mutate(selected)}>
+                    <CheckCircle2 size={14} /> Xác nhận hãng đã chi trả (OEM)
+                  </Button>
+                ) : (
+                  <Button disabled={actionBusy} onClick={() => updateStatus(selected, 'PAID')}>
+                    <CheckCircle2 size={14} /> Xác nhận hãng đã chi trả
+                  </Button>
+                )
+              ) : null}
               {canApproveClaim && selected.status === 'PAID' ? (
-                <Button disabled={statusMutation.isPending} onClick={() => updateStatus(selected, 'CLOSED')}>
+                <Button disabled={actionBusy} onClick={() => updateStatus(selected, 'CLOSED')}>
                   <CheckCircle2 size={14} /> Đóng hồ sơ
                 </Button>
               ) : null}
@@ -382,7 +469,7 @@ export function WarrantyClaimsPage() {
               !canApproveClaim &&
               !(canUpdateClaim && (selected.status === 'SUBMITTED' || selected.status === 'OPEN')) ? (
                 <p className="text-[11px] font-semibold text-muted">
-                  Chỉ chuyên viên/quản lý bảo hành được duyệt, xác nhận chi trả hoặc đóng hồ sơ.
+                  Chỉ chuyên viên/quản lý bảo hành được duyệt, gửi hãng, xác nhận chi trả hoặc đóng hồ sơ.
                 </p>
               ) : null}
               {['REJECTED', 'COMPLETED', 'CLOSED', 'CANCELLED'].includes(selected.status) ? (
@@ -399,16 +486,48 @@ export function WarrantyClaimsPage() {
             <div className="grid gap-2 text-[11.5px] sm:grid-cols-2">
               {[
                 ['VIN', selected.vin],
-                ['Khách hàng', selected.customerName ?? '-'],
+                [
+                  'Khách hàng',
+                  selected.customerName || selected.customerPhone
+                    ? `${selected.customerName ?? '-'}${selected.customerPhone ? ` · ${selected.customerPhone}` : ''}`
+                    : '-',
+                ],
+                [
+                  'Xe',
+                  [selected.vehicleModel, selected.licensePlate].filter(Boolean).join(' · ') || '-',
+                ],
+                ['Ngày bán xe', selected.soldAt ? formatDate(selected.soldAt) : '-'],
+                ['Phiếu sửa chữa', selected.jobCardId ? `JC-${selected.jobCardId}` : '-'],
                 ['Ngày lập', selected.claimDate ? formatDateTime(selected.claimDate) : '-'],
                 ['Minh chứng', selected.evidenceImages === '[]' ? 'Chưa có ảnh' : 'Có ảnh đính kèm'],
               ].map(([label, value]) => (
                 <div key={label} className="rounded-xl border border-line p-2.5">
                   <p className="text-[10px] tracking-wide text-muted uppercase">{label}</p>
-                  <p className="mt-0.5 font-bold text-ink">{value}</p>
+                  <p className="mt-0.5 break-words font-bold text-ink">{value}</p>
                 </div>
               ))}
             </div>
+
+            {hasOemRef(selected) || selected.approvedAmount != null || selected.paidAt ? (
+              <div className="grid gap-2 rounded-xl border border-brand/20 bg-brand/[0.03] p-3 text-[11.5px] sm:grid-cols-3">
+                <div>
+                  <p className="text-[10px] tracking-wide text-muted uppercase">Mã hồ sơ hãng (OEM)</p>
+                  <p className="mt-0.5 font-mono text-[11px] font-bold text-ink">{selected.oemRef ?? '-'}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] tracking-wide text-muted uppercase">Hãng duyệt</p>
+                  <p className="mt-0.5 font-bold text-ink">
+                    {selected.approvedAmount != null ? formatVND(selected.approvedAmount) : '-'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] tracking-wide text-muted uppercase">Hãng chi trả lúc</p>
+                  <p className="mt-0.5 font-bold text-ink">
+                    {selected.paidAt ? formatDateTime(selected.paidAt) : '-'}
+                  </p>
+                </div>
+              </div>
+            ) : null}
 
             {selected.statusReason ? (
               <div className="rounded-xl border border-line bg-mist/60 p-3 text-[11.5px]">
@@ -460,7 +579,9 @@ export function WarrantyClaimsPage() {
             </div>
 
             <p className="rounded-xl bg-mist p-3 text-[10.5px] leading-relaxed text-muted">
-              BE lưu VIN, khách, nội dung, trạng thái và ngày lập; chưa có số tiền bồi hoàn và upload minh chứng.
+              Gửi hãng (OEM) lưu mã tham chiếu, số tiền hãng duyệt và thời điểm chi trả do hãng trả về; không ghi đè số tiền
+              của khách. Hồ sơ đã duyệt có mã OEM dùng xác nhận chi trả từ hãng; hồ sơ cũ không có mã OEM vẫn xác nhận trạng
+              thái thủ công.
             </p>
           </div>
         ) : null}
@@ -510,8 +631,60 @@ export function WarrantyClaimsPage() {
         </div>
       </Modal>
 
+      <Modal
+        open={Boolean(oemSubmitClaim)}
+        onClose={() => {
+          if (oemSubmitMutation.isPending) return;
+          setOemSubmitClaim(null);
+        }}
+        title={oemSubmitClaim ? `Gửi hãng bảo hành · WC-${oemSubmitClaim.id}` : ''}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setOemSubmitClaim(null)} disabled={oemSubmitMutation.isPending}>
+              Hủy
+            </Button>
+            <Button onClick={submitOemClaim} disabled={oemSubmitMutation.isPending}>
+              <Send size={14} /> Gửi hãng
+            </Button>
+          </>
+        }
+      >
+        <div className="grid gap-3">
+          <div className="rounded-xl bg-mist p-3 text-[11.5px] text-ink-3">
+            <p>
+              <span className="font-bold text-ink">VIN:</span> {oemSubmitClaim?.vin ?? '-'} ·{' '}
+              <span className="font-bold text-ink">Trạng thái:</span>{' '}
+              {oemSubmitClaim ? warrantyStatusOf(oemSubmitClaim.status).label : '-'}
+            </p>
+            <p className="mt-1">{oemSubmitClaim?.issueDescription ?? '-'}</p>
+          </div>
+          <Field
+            label="Số tiền đề nghị (VND)"
+            hint="Không bắt buộc; là số tiền gửi kèm lên hãng, không phải số tiền trên hồ sơ."
+          >
+            <Input
+              value={oemForm.claimedAmount}
+              onChange={(event) => setOemForm({ ...oemForm, claimedAmount: event.target.value })}
+              placeholder="Ví dụ 2500000"
+              inputMode="decimal"
+            />
+          </Field>
+          <Field label="Ghi chú gửi hãng">
+            <Textarea
+              value={oemForm.notes}
+              onChange={(event) => setOemForm({ ...oemForm, notes: event.target.value })}
+              placeholder="Thông tin bổ sung cho hãng (không bắt buộc)."
+            />
+          </Field>
+          <p className="text-[10.5px] leading-relaxed text-muted">
+            Hãng trả về mã hồ sơ (oemRef) và trạng thái APPROVED / REJECTED / PENDING_APPROVAL. Nếu hãng không phản hồi hoặc
+            dữ liệu không hợp lệ, hồ sơ giữ nguyên trạng thái cũ.
+          </p>
+        </div>
+      </Modal>
+
       <p className="flex items-center gap-1.5 text-[10.5px] text-muted">
-        <ShieldAlert size={11} /> Hồ sơ mới ở SUBMITTED; xử lý theo luồng SUBMITTED → OPEN → PENDING_APPROVAL → APPROVED/REJECTED → PAID → CLOSED. Từ chối bắt buộc nhập lý do; duyệt/chi trả/đóng chỉ chuyên viên hoặc quản lý bảo hành.
+        <ShieldAlert size={11} /> Hồ sơ mới ở SUBMITTED; xử lý theo luồng SUBMITTED → OPEN → PENDING_APPROVAL → APPROVED/REJECTED → PAID → CLOSED. Từ chối bắt buộc nhập lý do; duyệt/gửi hãng/chi trả/đóng chỉ chuyên viên hoặc quản lý bảo hành.
       </p>
     </div>
   );

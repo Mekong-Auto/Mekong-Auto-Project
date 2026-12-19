@@ -28,6 +28,7 @@ import {
   checkStaffRecallByVin,
   checkoutStaffJobCard,
   createStaffJobTask,
+  decideStaffJobTaskApproval,
   describeWorkshopError,
   dispatchStaffJobCard,
   getStaffJobCard,
@@ -107,7 +108,7 @@ import {
 } from '../../features/service/workflow/reception-flow';
 import { describeJobCardChangeLog } from '../../features/service/workflow/job-card-change-log';
 import { branchTasksOf, isRecallTask, isZeroCostTask, VERIFY_BRANCH_LABEL } from '../../features/service/workflow/warranty-recall';
-import { isTechnicianRole } from '../../shared/lib/roles';
+import { hasStaffRole, isTechnicianRole } from '../../shared/lib/roles';
 
 /** BE chặn sửa/huỷ Job Card ở các trạng thái này (JobCardService.updateDetails/cancel). */
 const LOCKED_STATUSES = ['COMPLETED', 'CLOSED', 'CANCELLED', 'PAYMENT_PENDING', 'INSPECTION_COMPLETED'];
@@ -193,6 +194,8 @@ export function JobCardDetailPage() {
   const canUpdate = user?.permissions.includes('JOB_CARD_UPDATE') ?? false;
   const canHandover = user?.permissions.includes('HANDOVER_MANAGE') ?? false;
   const isTechnician = isTechnicianRole(user?.roles);
+  // BE chỉ cho SERVICE_ADVISOR (không phải mọi role quản lý phiếu) quyết định hạng mục thay khách.
+  const isServiceAdvisor = hasStaffRole(user?.roles, 'SERVICE_ADVISOR');
   // KTV dùng chung cờ JOB_CARD_UPDATE nhưng BE chỉ cho sửa notes task; ẩn toàn bộ thao tác cố vấn/quản đốc.
   const canManageCard = canUpdate && !isTechnician;
   const canViewCsat = user?.roles.some((role) => role === 'SERVICE_ADVISOR' || role === 'FOREMAN_QC') ?? false;
@@ -220,6 +223,10 @@ export function JobCardDetailPage() {
   });
   const [taskCancel, setTaskCancel] = useState<StaffJobTask | null>(null);
   const [taskCancelReason, setTaskCancelReason] = useState('');
+  const [taskApproval, setTaskApproval] = useState<StaffJobTask | null>(null);
+  const [taskApprovalDecision, setTaskApprovalDecision] = useState<'APPROVED' | 'REJECTED'>('APPROVED');
+  const [taskApprovalReason, setTaskApprovalReason] = useState('');
+  const [taskApprovalError, setTaskApprovalError] = useState('');
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [handoffForm, setHandoffForm] = useState({
     requestMode: 'INSPECT_THEN_REPAIR' as RequestMode,
@@ -683,6 +690,41 @@ export function JobCardDetailPage() {
       notify(jobCardErrorMessage(error, 'Không huỷ được hạng mục.'));
     },
   });
+
+  const taskApprovalMutation = useMutation({
+    mutationFn: () =>
+      decideStaffJobTaskApproval(id, taskApproval!.id, {
+        status: taskApprovalDecision,
+        ...(taskApprovalDecision === 'REJECTED' ? { reason: taskApprovalReason.trim() } : {}),
+      }),
+    onSuccess: (updated) => {
+      const approved = taskApprovalDecision === 'APPROVED';
+      setTaskApproval(null);
+      setTaskApprovalReason('');
+      setTaskApprovalError('');
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
+      void queryClient.invalidateQueries({ queryKey: ['staff-quotations', id] });
+      refreshJobCard();
+      notify(`Đã ${approved ? 'duyệt' : 'từ chối'} hạng mục "${updated.taskName}" thay khách.`);
+    },
+    onError: (error) => {
+      setTaskApprovalError(
+        jobCardErrorMessage(
+          error,
+          taskApprovalDecision === 'APPROVED'
+            ? 'Không duyệt được hạng mục thay khách.'
+            : 'Không từ chối được hạng mục thay khách.',
+        ),
+      );
+    },
+  });
+
+  const openTaskApproval = (task: StaffJobTask, decision: 'APPROVED' | 'REJECTED') => {
+    setTaskApproval(task);
+    setTaskApprovalDecision(decision);
+    setTaskApprovalReason('');
+    setTaskApprovalError('');
+  };
 
   /* ----- Luồng cố vấn sau tiếp nhận: bàn giao, kiểm tra, chuẩn hoá giá, ghi nhận duyệt ----- */
 
@@ -1944,8 +1986,38 @@ export function JobCardDetailPage() {
                       {task.approvalStatus === 'PENDING_APPROVAL' ? (
                         <Badge tone="warn">Chờ khách duyệt</Badge>
                       ) : null}
+                      {task.approvalStatus === 'APPROVED' ? (
+                        <Badge tone="success">Đã duyệt hạng mục</Badge>
+                      ) : null}
+                      {task.approvalStatus === 'REJECTED' ? (
+                        <Badge tone="danger">Từ chối hạng mục</Badge>
+                      ) : null}
                       {!isDiagnosisTask(task) && !isZeroCostTask(task) && Number(task.standardLaborHours) <= 0 ? (
                         <Badge tone="danger">Thiếu giờ công</Badge>
+                      ) : null}
+                      {isServiceAdvisor &&
+                      editable &&
+                      task.approvalStatus === 'PENDING_APPROVAL' &&
+                      task.status !== 'FINISHED' &&
+                      task.status !== 'CANCELLED' ? (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            title="Duyệt hạng mục thay khách"
+                            onClick={() => openTaskApproval(task, 'APPROVED')}
+                          >
+                            <CheckCircle2 size={12} /> Duyệt thay khách
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            title="Từ chối hạng mục thay khách"
+                            onClick={() => openTaskApproval(task, 'REJECTED')}
+                          >
+                            <Ban size={12} /> Từ chối
+                          </Button>
+                        </>
                       ) : null}
                       {canManageCard && editable && task.status !== 'FINISHED' && task.status !== 'CANCELLED' ? (
                         <div className="flex shrink-0 items-center gap-0.5">
@@ -1975,6 +2047,19 @@ export function JobCardDetailPage() {
                       ) : null}
                           </div>
                         </div>
+                    {task.approvalStatus &&
+                    task.approvalStatus !== 'NOT_REQUIRED' &&
+                    (task.approvalReason || task.decidedAt || task.decisionSource) ? (
+                      <p className="mt-1 text-[10.5px] text-muted">
+                        {task.decisionSource === 'STAFF_ON_BEHALF'
+                          ? 'Cố vấn quyết định thay khách'
+                          : task.decisionSource === 'CUSTOMER_PORTAL'
+                            ? 'Khách quyết định trên cổng khách hàng'
+                            : 'Quyết định hạng mục'}
+                        {task.decidedAt ? ` · ${formatDateTime(task.decidedAt)}` : ''}
+                        {task.approvalReason ? ` · Lý do: ${task.approvalReason}` : ''}
+                      </p>
+                    ) : null}
                     {isTechnician ? (
                       <TechnicianTaskNotes
                         jobCardId={id}
@@ -2799,6 +2884,73 @@ export function JobCardDetailPage() {
         <Field label="Lý do huỷ (bắt buộc)" className="mt-3">
           <Textarea value={taskCancelReason} onChange={(event) => setTaskCancelReason(event.target.value)} />
         </Field>
+      </Modal>
+
+      <Modal
+        open={Boolean(taskApproval)}
+        onClose={() => {
+          if (taskApprovalMutation.isPending) return;
+          setTaskApproval(null);
+          setTaskApprovalReason('');
+          setTaskApprovalError('');
+        }}
+        title={
+          taskApproval
+            ? `${taskApprovalDecision === 'APPROVED' ? 'Duyệt thay khách' : 'Từ chối'} · ${taskApproval.taskName}`
+            : ''
+        }
+        footer={
+          <>
+            <Button
+              variant="outline"
+              disabled={taskApprovalMutation.isPending}
+              onClick={() => {
+                setTaskApproval(null);
+                setTaskApprovalReason('');
+                setTaskApprovalError('');
+              }}
+            >
+              Hủy
+            </Button>
+            <Button
+              onClick={() => taskApprovalMutation.mutate()}
+              disabled={
+                taskApprovalMutation.isPending ||
+                (taskApprovalDecision === 'REJECTED' && !taskApprovalReason.trim())
+              }
+            >
+              {taskApprovalMutation.isPending
+                ? 'Đang lưu…'
+                : taskApprovalDecision === 'APPROVED'
+                  ? 'Xác nhận duyệt thay khách'
+                  : 'Xác nhận từ chối'}
+            </Button>
+          </>
+        }
+      >
+        <div className="grid gap-3">
+          <p className="rounded-xl bg-mist px-3 py-2 text-[11px] leading-relaxed text-ink-3">
+            {taskApprovalDecision === 'APPROVED'
+              ? 'Hạng mục sẽ được ghi nhận APPROVED với nguồn quyết định STAFF_ON_BEHALF và tính vào báo giá.'
+              : 'Hạng mục sẽ được ghi nhận REJECTED với nguồn quyết định STAFF_ON_BEHALF và bị loại khỏi báo giá.'}{' '}
+            Nếu báo giá hiện hành đã gửi khách và khách có tài khoản cổng khách hàng, BE từ chối thao tác này
+            (CUSTOMER_ACTION_REQUIRED) — khi đó khách cần tự duyệt/từ chối trên cổng.
+          </p>
+          {taskApprovalDecision === 'REJECTED' ? (
+            <Field label="Lý do từ chối" required hint="BE bắt buộc có lý do khi từ chối hạng mục.">
+              <Textarea
+                value={taskApprovalReason}
+                onChange={(event) => setTaskApprovalReason(event.target.value)}
+                placeholder="Ví dụ: Khách đồng ý bỏ hạng mục thay lọc gió theo tư vấn tại quầy…"
+              />
+            </Field>
+          ) : null}
+          {taskApprovalError ? (
+            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700">
+              {taskApprovalError}
+            </p>
+          ) : null}
+        </div>
       </Modal>
 
       <Modal

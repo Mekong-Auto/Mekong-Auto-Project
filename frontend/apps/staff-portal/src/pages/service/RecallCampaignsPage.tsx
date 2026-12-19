@@ -1,19 +1,23 @@
 import { DropdownSelect as Select } from '../../shared/components/dropdown-select';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CarFront, CheckCircle2, Megaphone, Plus, Search, Send, TriangleAlert } from 'lucide-react';
+import { CarFront, CheckCircle2, Megaphone, Plus, RefreshCw, Search, Send, TriangleAlert } from 'lucide-react';
 import {
+  ApiError,
   checkStaffRecallByVin,
   createStaffRecallCampaign,
   describeWorkshopError,
   inviteStaffRecallVins,
   listStaffRecallCampaigns,
   listStaffRecallVins,
+  syncStaffRecallCampaignsFromOem,
   type StaffRecallCheck,
 } from '@mekong/api-client';
+import { useAuth } from '@mekong/auth';
 import { Badge, Button, Card, CardHead, DataTable, Field, Input, Modal, PageHeader, SearchInput, Segmented, Textarea } from '@mekong/ui';
 import { formatDate, formatDateTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
+import { hasStaffRole } from '../../shared/lib/roles';
 import { PaginationBar, useClientPagination } from '../../shared/components/pagination';
 import { cn } from '@mekong/ui';
 
@@ -36,8 +40,22 @@ const EMPTY_FORM = {
 
 const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
 
+/** Quyền sync-oem theo đúng @PreAuthorize của RecallCampaignController. */
+const SYNC_OEM_ROLES = [
+  'SERVICE_ADVISOR',
+  'WARRANTY_SPECIALIST',
+  'SERVICE_MANAGER',
+  'ADMIN',
+  'SYSTEM_ADMIN',
+  'GENERAL_MANAGER',
+  'MANAGER',
+  'GM',
+];
+
 export function RecallCampaignsPage() {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const canSyncOem = SYNC_OEM_ROLES.some((role) => hasStaffRole(user?.roles, role));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<VinFilter>('ALL');
   const [query, setQuery] = useState('');
@@ -129,6 +147,30 @@ export function RecallCampaignsPage() {
     },
   });
 
+  const syncOemMutation = useMutation({
+    mutationFn: () => syncStaffRecallCampaignsFromOem(),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: ['staff-recall-campaigns'] });
+      if (result.campaign?.id) {
+        setSelectedId(result.campaign.id);
+        void queryClient.invalidateQueries({ queryKey: ['staff-recall-vins', result.campaign.id] });
+      } else {
+        void queryClient.invalidateQueries({ queryKey: ['staff-recall-vins'] });
+      }
+      notify(
+        `Đã đồng bộ ${result.campaign?.campaignCode ?? 'chiến dịch'} từ hãng: thêm ${result.vinsAdded} VIN, tổng ${result.totalVins} VIN.`,
+      );
+    },
+    onError: (mutationError) => {
+      setError(
+        mutationError instanceof ApiError && mutationError.status === 502
+          ? 'Không kết nối được hệ thống triệu hồi của hãng (OEM) hoặc dữ liệu hãng trả về không hợp lệ. Chiến dịch giữ nguyên, thử lại sau ít phút.'
+          : describeWorkshopError(mutationError, 'Không đồng bộ được chiến dịch triệu hồi từ hãng.'),
+      );
+      setFlash(null);
+    },
+  });
+
   const createMutation = useMutation({
     mutationFn: () =>
       createStaffRecallCampaign({
@@ -170,6 +212,16 @@ export function RecallCampaignsPage() {
             <Badge tone="brand" className="px-3 py-1.5 text-[11px]">
               {campaigns.filter((campaign) => campaign.status === 'ACTIVE').length} đang hiệu lực
             </Badge>
+            {canSyncOem ? (
+              <Button
+                variant="outline"
+                onClick={() => syncOemMutation.mutate()}
+                disabled={syncOemMutation.isPending || campaignsQuery.isFetching}
+              >
+                <RefreshCw size={15} className={syncOemMutation.isPending ? 'animate-spin' : undefined} />{' '}
+                {syncOemMutation.isPending ? 'Đang đồng bộ OEM…' : 'Đồng bộ từ hãng'}
+              </Button>
+            ) : null}
             <Button onClick={() => setCreateOpen(true)}>
               <Plus size={15} /> Nhập chiến dịch
             </Button>
@@ -425,6 +477,10 @@ export function RecallCampaignsPage() {
               </span>
               <span className="flex items-center gap-1.5">
                 <Megaphone size={11} /> Mời khách hiện chỉ đánh dấu trong DB; gửi email/SMS chưa được BE triển khai.
+              </span>
+              <span className="flex items-center gap-1.5">
+                <RefreshCw size={11} /> “Đồng bộ từ hãng” gọi OEM để cập nhật chiến dịch và bổ sung VIN còn thiếu; VIN đã có
+                không bị ghi đè.
               </span>
             </p>
           </div>

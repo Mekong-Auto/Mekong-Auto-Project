@@ -7,30 +7,35 @@ import {
   describeWorkshopError,
   listStaffJobTasks,
   type CreateStaffQuotationPart,
+  type StaffJobTask,
   type StaffQuotation,
 } from '@mekong/api-client';
 import { Badge, Button, Card, CardHead, Drawer, Field, Input } from '@mekong/ui';
 import { formatVND } from '@mekong/ui';
-import { laborOfTasks, quotationPartsOf } from './quotation-utils';
+import {
+  DEFAULT_TAX_RATE_PERCENT,
+  isEligibleQuotationTask,
+  laborOfTasks,
+  quotationPartsOf,
+  quotationTaxRatePercent,
+} from './quotation-utils';
 
 interface PartRow extends CreateStaffQuotationPart {
   key: string;
 }
 
 let rowSeq = 0;
-const emptyRow = (): PartRow => ({ key: `row-${++rowSeq}`, partNumber: '', quantity: 1 });
+const emptyRow = (): PartRow => ({ key: `row-${++rowSeq}`, partNumber: '', quantity: 1, taskId: null });
 
 function rowsOf(quotation?: StaffQuotation | null): PartRow[] {
   const parsed = quotation ? quotationPartsOf(quotation) : [];
   if (parsed.length === 0) return [emptyRow()];
-  return parsed.map((part) => ({ key: `row-${++rowSeq}`, partNumber: part.partNumber, quantity: part.quantity }));
-}
-
-function taxRateOf(quotation?: StaffQuotation | null): string {
-  if (!quotation) return '10';
-  const base = quotation.totalLaborCost + quotation.totalPartsCost;
-  if (base <= 0) return '10';
-  return String(Number(((quotation.taxAmount / base) * 100).toFixed(2)));
+  return parsed.map((part) => ({
+    key: `row-${++rowSeq}`,
+    partNumber: part.partNumber,
+    quantity: part.quantity,
+    ...(part.taskId ? { taskId: part.taskId } : {}),
+  }));
 }
 
 interface QuotationComposerProps {
@@ -55,14 +60,14 @@ export function QuotationComposer({
   onCreated,
 }: QuotationComposerProps) {
   const [jobCardId, setJobCardId] = useState(initialJobCardId ?? jobCardOptions[0]?.id ?? '');
-  const [taxRate, setTaxRate] = useState('10');
+  const [taxRate, setTaxRate] = useState(DEFAULT_TAX_RATE_PERCENT);
   const [parts, setParts] = useState<PartRow[]>([emptyRow()]);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setJobCardId(initialQuotation?.jobCardId ?? initialJobCardId ?? jobCardOptions[0]?.id ?? '');
-    setTaxRate(taxRateOf(initialQuotation));
+    setTaxRate(quotationTaxRatePercent(initialQuotation));
     setParts(rowsOf(initialQuotation));
     setError('');
     // Chỉ reset khi mở drawer; options/initialQuotation được đọc tại thời điểm mở.
@@ -74,10 +79,11 @@ export function QuotationComposer({
     queryFn: () => listStaffJobTasks(jobCardId),
     enabled: open && Boolean(jobCardId),
   });
+  const tasks = tasksQuery.data ?? [];
 
   const createMutation = useMutation({
-    mutationFn: (payload: CreateStaffQuotationPart[]) =>
-      createStaffQuotation(jobCardId, { parts: payload, taxRate: Number(taxRate || 0) / 100 }),
+    mutationFn: (input: { parts: CreateStaffQuotationPart[]; taxRate: number }) =>
+      createStaffQuotation(jobCardId, input),
     onSuccess: (quotation) => {
       onCreated(quotation, jobCardId);
       onClose();
@@ -87,11 +93,13 @@ export function QuotationComposer({
     },
   });
 
-  const labor = laborOfTasks(tasksQuery.data ?? []);
+  const labor = laborOfTasks(tasks);
   const validParts = parts.filter((row) => row.partNumber.trim());
-  const rate = Number(taxRate || 0) / 100;
-  const taxAmount = labor * rate;
-  const grandTotal = labor + taxAmount;
+  const inspectionFee = initialQuotation?.totalInspectionFee ?? 0;
+  const percent = Number(taxRate.trim().replace(',', '.'));
+  const rate = Number.isFinite(percent) && percent >= 0 ? percent / 100 : 0;
+  const taxAmount = (labor + inspectionFee) * rate;
+  const grandTotal = labor + inspectionFee + taxAmount;
 
   const updateRow = (key: string, patch: Partial<PartRow>) => {
     setParts((rows) => rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
@@ -103,8 +111,14 @@ export function QuotationComposer({
       setError('Chọn Job Card cần báo giá.');
       return;
     }
-    if ((tasksQuery.data ?? []).length === 0) {
+    if (tasks.length === 0) {
       setError('Job Card chưa có hạng mục công việc. Ghi nhận hạng mục trước khi báo giá.');
+      return;
+    }
+    const percentRaw = taxRate.trim().replace(',', '.');
+    const percentValue = Number(percentRaw);
+    if (!percentRaw || !Number.isFinite(percentValue) || percentValue < 0 || percentValue > 100) {
+      setError('Thuế GTGT (%) phải là số từ 0 đến 100.');
       return;
     }
     const invalid = validParts.find(
@@ -114,9 +128,29 @@ export function QuotationComposer({
       setError('Mỗi phụ tùng cần mã hàng và số lượng là số nguyên lớn hơn 0.');
       return;
     }
-    createMutation.mutate(
-      validParts.map((row) => ({ partNumber: row.partNumber.trim(), quantity: row.quantity })),
-    );
+    createMutation.mutate({
+      parts: validParts.map((row) => ({
+        partNumber: row.partNumber.trim(),
+        quantity: row.quantity,
+        ...(row.taskId ? { taskId: row.taskId } : {}),
+      })),
+      taxRate: Number((percentValue / 100).toFixed(4)),
+    });
+  };
+
+  const taskOptionsFor = (row: PartRow): StaffJobTask[] => {
+    if (!row.taskId || tasks.some((task) => task.id === row.taskId)) return tasks;
+    return [
+      {
+        id: row.taskId,
+        jobCardId,
+        taskName: `Hạng mục ${row.taskId.slice(0, 8)} (không còn trong phiếu)`,
+        standardLaborHours: 0,
+        hourlyRate: 0,
+        status: 'CANCELLED',
+      },
+      ...tasks,
+    ];
   };
 
   return (
@@ -158,26 +192,38 @@ export function QuotationComposer({
           </div>
         )}
 
-        <Field label="Thuế GTGT (%)">
-          <Input value={taxRate} onChange={(event) => setTaxRate(event.target.value)} inputMode="numeric" />
+        <Field label="Thuế GTGT (%)" hint="Nhập phần trăm (VD 10). BE lưu tỷ lệ 0..1 và validate trong khoảng 0–100%.">
+          <Input value={taxRate} onChange={(event) => setTaxRate(event.target.value)} inputMode="decimal" />
         </Field>
 
         <Card>
           <CardHead
             title="Công lao động từ hạng mục"
-            sub={`${tasksQuery.data?.length ?? 0} hạng mục · BE tính lại khi tạo báo giá`}
+            sub={`${tasks.length} hạng mục · ${tasks.filter(isEligibleQuotationTask).length} đủ điều kiện tính công · BE tính lại khi tạo báo giá`}
             action={<Badge tone="neutral">{formatVND(labor)}</Badge>}
           />
           <div className="divide-y divide-line/70">
-            {(tasksQuery.data ?? []).map((task) => (
-              <div key={task.id} className="flex items-center justify-between gap-3 px-4 py-2 text-[11.5px]">
-                <span className="min-w-0 truncate text-ink">{task.taskName}</span>
+            {tasks.map((task) => (
+              <div
+                key={task.id}
+                className={`flex items-center justify-between gap-3 px-4 py-2 text-[11.5px] ${
+                  isEligibleQuotationTask(task) ? '' : 'opacity-60'
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-ink">{task.taskName}</p>
+                  {!isEligibleQuotationTask(task) ? (
+                    <p className="text-[10px] text-muted">
+                      Không tính tiền công (chưa duyệt, bảo hành/triệu hồi, đã huỷ hoặc chẩn đoán)
+                    </p>
+                  ) : null}
+                </div>
                 <span className="shrink-0 tabular-nums text-muted">
                   {task.standardLaborHours} h × {formatVND(task.hourlyRate)}
                 </span>
               </div>
             ))}
-            {!tasksQuery.isPending && (tasksQuery.data ?? []).length === 0 ? (
+            {!tasksQuery.isPending && tasks.length === 0 ? (
               <p className="px-4 py-4 text-center text-[11px] text-amber-700">
                 Chưa có hạng mục — báo giá sẽ bị BE từ chối cho tới khi ghi nhận ít nhất 1 hạng mục.
               </p>
@@ -197,52 +243,81 @@ export function QuotationComposer({
           />
           <div className="flex flex-col gap-3 px-4 py-3">
             {parts.map((row) => (
-              <div key={row.key} className="grid grid-cols-[minmax(0,1fr)_90px_auto] items-center gap-2 rounded-xl border border-line p-2.5">
-                <Input
-                  placeholder="Mã phụ tùng (VD: 90915-YZZD4)"
-                  value={row.partNumber}
-                  onChange={(event) => updateRow(row.key, { partNumber: event.target.value })}
-                />
-                <Input
-                  placeholder="SL"
-                  inputMode="numeric"
-                  value={String(row.quantity)}
-                  onChange={(event) => updateRow(row.key, { quantity: Number(event.target.value) || 0 })}
-                />
-                <button
-                  type="button"
-                  aria-label="Bỏ phụ tùng"
-                  className="shrink-0 px-1 text-muted transition-colors hover:text-red-600"
-                  onClick={() => setParts((rows) => (rows.length === 1 ? [emptyRow()] : rows.filter((item) => item.key !== row.key)))}
+              <div key={row.key} className="flex flex-col gap-2 rounded-xl border border-line p-2.5">
+                <div className="grid grid-cols-[minmax(0,1fr)_90px_auto] items-center gap-2">
+                  <Input
+                    placeholder="Mã phụ tùng (VD: 90915-YZZD4)"
+                    value={row.partNumber}
+                    onChange={(event) => updateRow(row.key, { partNumber: event.target.value })}
+                  />
+                  <Input
+                    placeholder="SL"
+                    inputMode="numeric"
+                    value={String(row.quantity)}
+                    onChange={(event) => updateRow(row.key, { quantity: Number(event.target.value) || 0 })}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Bỏ phụ tùng"
+                    className="shrink-0 px-1 text-muted transition-colors hover:text-red-600"
+                    onClick={() => setParts((rows) => (rows.length === 1 ? [emptyRow()] : rows.filter((item) => item.key !== row.key)))}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+                <Select
+                  value={row.taskId ?? ''}
+                  aria-label={`Hạng mục cho phụ tùng ${row.partNumber.trim() || ''}`.trim()}
+                  onChange={(event) => updateRow(row.key, { taskId: event.target.value || null })}
                 >
-                  <Trash2 size={14} />
-                </button>
+                  <option value="">Không gắn hạng mục (vẫn tính vào tổng)</option>
+                  {taskOptionsFor(row).map((task) => (
+                    <option key={task.id} value={task.id}>
+                      {task.taskName}
+                      {isEligibleQuotationTask(task) ? '' : ' · chưa đủ điều kiện'}
+                    </option>
+                  ))}
+                </Select>
               </div>
             ))}
             <p className="text-[10.5px] text-muted">
               Tên và đơn giá lấy tự động từ Parts catalog khi tạo; mã không tồn tại hoặc ngừng kinh doanh sẽ bị từ chối.
+              Phụ tùng gắn hạng mục chưa đủ điều kiện sẽ bị BE loại khỏi tổng khi khách duyệt.
             </p>
           </div>
         </Card>
 
         <div className="flex flex-col gap-1.5 rounded-xl border border-line px-4 py-3 text-[11.5px]">
           <div className="flex justify-between">
-            <span className="text-muted">Công lao động</span>
+            <span className="text-muted">
+              Công lao động ({tasks.filter(isEligibleQuotationTask).length} hạng mục đủ điều kiện)
+            </span>
             <span className="tabular-nums">{formatVND(labor)}</span>
           </div>
+          {inspectionFee > 0 ? (
+            <div className="flex justify-between">
+              <span className="text-muted">Phí kiểm tra</span>
+              <span className="tabular-nums">{formatVND(inspectionFee)}</span>
+            </div>
+          ) : null}
           <div className="flex justify-between">
             <span className="text-muted">Phụ tùng ({validParts.length} mã)</span>
-            <span className="text-muted">giá theo catalog</span>
+            <span className="text-muted">giá theo catalog · chưa cộng tạm tính</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-muted">Thuế GTGT trên công ({taxRate || 0}%)</span>
+            <span className="text-muted">
+              Thuế GTGT tạm tính {Number.isFinite(percent) ? percent : 0}%
+            </span>
             <span className="tabular-nums">{formatVND(taxAmount)}</span>
           </div>
           <div className="mt-1 flex justify-between border-t border-line pt-2">
             <span className="font-extrabold text-ink">Tạm tính (chưa gồm phụ tùng)</span>
             <span className="font-extrabold text-ink tabular-nums">{formatVND(grandTotal)}</span>
           </div>
-          <p className="text-[10px] text-muted">Tổng cuối cùng do BE tính sau khi đối chiếu giá catalog.</p>
+          <p className="text-[10px] text-muted">
+            BE tính thuế trên công đủ điều kiện + phụ tùng đủ điều kiện + phí kiểm tra của Job Card, nên tổng cuối cùng
+            có thể cao hơn phần tạm tính chưa gồm phụ tùng.
+          </p>
         </div>
 
         {error ? (

@@ -1,11 +1,24 @@
 import { Badge } from '@mekong/ui';
 import { formatDateTime, formatVND } from '@mekong/ui';
-import type { StaffQuotation } from '@mekong/api-client';
+import type { StaffJobTask, StaffQuotation } from '@mekong/api-client';
 import { statusOf } from '../../../shared/lib/status';
 import { partsTotal, quotationPartsOf } from './quotation-utils';
 
-export function QuotationDetailContent({ quotation }: { quotation: StaffQuotation }) {
+interface QuotationDetailContentProps {
+  quotation: StaffQuotation;
+  /** Danh sách hạng mục của Job Card để hiển thị tên thay vì UUID rút gọn. */
+  tasks?: Pick<StaffJobTask, 'id' | 'taskName'>[];
+}
+
+export function QuotationDetailContent({ quotation, tasks = [] }: QuotationDetailContentProps) {
   const parts = quotationPartsOf(quotation);
+  const taskNameById = new Map(tasks.map((task) => [task.id, task.taskName]));
+  const inspectionFee = quotation.totalInspectionFee ?? 0;
+  const taxPercent =
+    quotation.taxRate != null && Number.isFinite(quotation.taxRate)
+      ? `${Number((quotation.taxRate * 100).toFixed(2))}%`
+      : null;
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -27,8 +40,14 @@ export function QuotationDetailContent({ quotation }: { quotation: StaffQuotatio
           <span className="text-muted">Phụ tùng</span>
           <span className="font-semibold tabular-nums">{formatVND(quotation.totalPartsCost)}</span>
         </div>
+        {inspectionFee > 0 ? (
+          <div className="flex justify-between">
+            <span className="text-muted">Phí kiểm tra</span>
+            <span className="font-semibold tabular-nums">{formatVND(inspectionFee)}</span>
+          </div>
+        ) : null}
         <div className="flex justify-between">
-          <span className="text-muted">Thuế GTGT</span>
+          <span className="text-muted">Thuế GTGT{taxPercent ? ` (${taxPercent})` : ''}</span>
           <span className="font-semibold tabular-nums">{formatVND(quotation.taxAmount)}</span>
         </div>
         <div className="mt-1 flex justify-between border-t border-line pt-2">
@@ -47,6 +66,7 @@ export function QuotationDetailContent({ quotation }: { quotation: StaffQuotatio
               <tr className="border-b border-line text-[9.5px] font-extrabold tracking-[0.1em] text-muted uppercase">
                 <th className="py-1.5">Mã</th>
                 <th className="py-1.5">Tên</th>
+                <th className="py-1.5">Hạng mục</th>
                 <th className="py-1.5 text-right">SL</th>
                 <th className="py-1.5 text-right">Thành tiền</th>
               </tr>
@@ -56,6 +76,11 @@ export function QuotationDetailContent({ quotation }: { quotation: StaffQuotatio
                 <tr key={`${part.partNumber}-${index}`} className="border-b border-line/60 last:border-0">
                   <td className="py-1.5 font-mono text-[10px] text-muted">{part.partNumber}</td>
                   <td className="py-1.5">{part.partName}</td>
+                  <td className="py-1.5 text-[10.5px] text-muted" title={part.taskId ?? undefined}>
+                    {part.taskId
+                      ? (taskNameById.get(part.taskId) ?? `Hạng mục ${part.taskId.slice(0, 8)}`)
+                      : '—'}
+                  </td>
                   <td className="py-1.5 text-right tabular-nums">{part.quantity}</td>
                   <td className="py-1.5 text-right font-semibold tabular-nums">
                     {formatVND(part.quantity * part.unitPrice)}
@@ -87,7 +112,8 @@ export function QuotationDetailContent({ quotation }: { quotation: StaffQuotatio
 
       <p className="rounded-xl bg-mist p-3 text-[10.5px] leading-relaxed text-muted">
         Khách duyệt trên cổng khách hàng sẽ kích hoạt giữ phụ tùng ở Parts service; badge “Đã giữ phụ tùng” xuất hiện
-        khi bước đó thành công.
+        khi bước đó thành công. Phụ tùng gắn hạng mục chưa được duyệt hoặc không do khách chi trả bị loại khỏi tổng và
+        không giữ kho; phụ tùng không gắn hạng mục vẫn được tính.
       </p>
     </div>
   );

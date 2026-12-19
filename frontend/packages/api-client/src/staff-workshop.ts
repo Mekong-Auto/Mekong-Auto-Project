@@ -179,6 +179,11 @@ export interface StaffJobTask {
   taskType?: string | null;
   /** NOT_REQUIRED | PENDING_APPROVAL | APPROVED | REJECTED. */
   approvalStatus?: string | null;
+  approvalReason?: string | null;
+  decidedBy?: string | null;
+  decidedAt?: string | null;
+  /** CUSTOMER_PORTAL | STAFF_ON_BEHALF. */
+  decisionSource?: string | null;
   /** RECEPTION_REQUEST | DIAGNOSIS_FINDING | ADVISOR_ADDED. */
   sourceType?: string | null;
   sourceRequestItemId?: string | null;
@@ -202,6 +207,8 @@ export interface StaffQuotationPart {
   partName: string;
   quantity: number;
   unitPrice: number;
+  /** Hạng mục khách phê duyệt; null/rỗng = không gắn task (BE vẫn tính vào tổng). */
+  taskId?: string | null;
 }
 
 export interface StaffQuotation {
@@ -209,6 +216,10 @@ export interface StaffQuotation {
   jobCardId: string;
   totalLaborCost: number;
   totalPartsCost: number;
+  /** Phí kiểm tra cộng vào cơ sở tính thuế/tổng (entity BE, không có trong summary). */
+  totalInspectionFee?: number | null;
+  /** Tỷ lệ thuế thập phân 0..1 (mặc định 0.10), không phải phần trăm. */
+  taxRate?: number | null;
   taxAmount: number;
   grandTotal: number;
   customerApprovedAt?: string | null;
@@ -287,6 +298,10 @@ export interface StaffWarrantyClaim {
   id: number;
   vin: string;
   customerName?: string | null;
+  customerPhone?: string | null;
+  licensePlate?: string | null;
+  vehicleModel?: string | null;
+  soldAt?: string | null;
   issueDescription?: string | null;
   status: string;
   statusReason?: string | null;
@@ -294,6 +309,11 @@ export interface StaffWarrantyClaim {
   statusUpdatedAt?: string | null;
   claimDate?: string | null;
   evidenceImages: string;
+  /** Mã hồ sơ phía hãng sau khi submit-oem thành công. */
+  oemRef?: string | null;
+  approvedAmount?: number | null;
+  paidAt?: string | null;
+  jobCardId?: string | null;
 }
 
 export interface StaffRecallCampaign {
@@ -911,6 +931,34 @@ export async function assignStaffJobTask(
   return data;
 }
 
+export type StaffJobTaskApprovalDecision = 'APPROVED' | 'REJECTED';
+
+export interface StaffJobTaskApprovalPayload {
+  status: StaffJobTaskApprovalDecision;
+  /** Bắt buộc khi REJECTED (BE trả JOB_TASK_REJECTION_REASON_REQUIRED). */
+  reason?: string;
+}
+
+/** Khách hàng (portal) hoặc Cố vấn dịch vụ quyết định hạng mục đang PENDING_APPROVAL. */
+export async function decideStaffJobTaskApproval(
+  jobCardId: string,
+  taskId: string,
+  payload: StaffJobTaskApprovalPayload,
+): Promise<StaffJobTask> {
+  const trimmedReason = payload.reason?.trim();
+  if (payload.status === 'REJECTED' && !trimmedReason) {
+    throw new Error('Vui lòng nhập lý do từ chối hạng mục.');
+  }
+  const body: StaffJobTaskApprovalPayload = trimmedReason
+    ? { status: payload.status, reason: trimmedReason }
+    : { status: payload.status };
+  const { data } = await staffWorkshopHttp.patch<StaffJobTask>(
+    `/job-cards/${jobCardId}/tasks/${taskId}/approval`,
+    body,
+  );
+  return data;
+}
+
 export interface StaffJobCardDispatchPayload {
   /** BE cho phép bỏ trống nhưng panel luôn yêu cầu chọn khoang. */
   bayId?: number;
@@ -996,10 +1044,13 @@ export async function listAllStaffQuotations(
 export interface CreateStaffQuotationPart {
   partNumber: string;
   quantity: number;
+  /** Gắn phụ tùng vào hạng mục (BE validate task thuộc Job Card); bỏ trống = tính vào tổng không gắn task. */
+  taskId?: string | null;
 }
 
 export interface CreateStaffQuotationPayload {
   parts: CreateStaffQuotationPart[];
+  /** Tỷ lệ thập phân 0..1 (BE validate; ví dụ 0.1 = 10%). */
   taxRate: number;
 }
 
@@ -1035,6 +1086,68 @@ export interface StaffServiceHistoryItem {
 export async function getStaffVehicleServiceHistory(vin: string): Promise<StaffServiceHistoryItem[]> {
   const { data } = await staffWorkshopHttp.get<StaffServiceHistoryItem[]>(
     `/vehicles/${encodeURIComponent(vin)}/service-history`,
+  );
+  return data;
+}
+
+export interface StaffVehicleOwnershipHistoryEntry {
+  id: string;
+  vin: string;
+  fromCustomerId: string;
+  toCustomerId: string;
+  fromCustomerName?: string | null;
+  toCustomerName?: string | null;
+  toCustomerPhone?: string | null;
+  transferredAt: string;
+  transferredBy?: string | null;
+  reason?: string | null;
+  evidenceRef?: string | null;
+  createdAt?: string | null;
+}
+
+export async function listStaffVehicleOwnershipHistory(
+  vin: string,
+): Promise<StaffVehicleOwnershipHistoryEntry[]> {
+  const { data } = await staffWorkshopHttp.get<StaffVehicleOwnershipHistoryEntry[]>(
+    `/vehicles/${encodeURIComponent(vin)}/ownership-history`,
+  );
+  return data;
+}
+
+export interface TransferStaffVehicleOwnershipPayload {
+  newCustomerId: string;
+  newCustomerName?: string;
+  newCustomerPhone?: string;
+  /** ISO-8601 có offset; bỏ trống = thời điểm hiện tại ở BE. */
+  effectiveAt?: string;
+  reason?: string;
+  evidenceRef?: string;
+}
+
+export interface TransferStaffVehicleOwnershipResult {
+  vehicle: StaffVehicleProfile;
+  history: StaffVehicleOwnershipHistoryEntry;
+}
+
+/** Chuyển chủ xe theo VIN; BE chỉ cho SERVICE_ADVISOR/SERVICE_MANAGER/ADMIN/SYSTEM_ADMIN/GENERAL_MANAGER. */
+export async function transferStaffVehicleOwnership(
+  vin: string,
+  payload: TransferStaffVehicleOwnershipPayload,
+): Promise<TransferStaffVehicleOwnershipResult> {
+  const trimmedCustomerId = payload.newCustomerId?.trim();
+  if (!trimmedCustomerId) {
+    throw new Error('Cần nhập mã khách hàng mới (newCustomerId).');
+  }
+  const { data } = await staffWorkshopHttp.post<TransferStaffVehicleOwnershipResult>(
+    `/vehicles/${encodeURIComponent(vin)}/transfer-ownership`,
+    {
+      newCustomerId: trimmedCustomerId,
+      ...(payload.newCustomerName?.trim() ? { newCustomerName: payload.newCustomerName.trim() } : {}),
+      ...(payload.newCustomerPhone?.trim() ? { newCustomerPhone: payload.newCustomerPhone.trim() } : {}),
+      ...(payload.effectiveAt ? { effectiveAt: payload.effectiveAt } : {}),
+      ...(payload.reason?.trim() ? { reason: payload.reason.trim() } : {}),
+      ...(payload.evidenceRef?.trim() ? { evidenceRef: payload.evidenceRef.trim() } : {}),
+    },
   );
   return data;
 }
@@ -1077,6 +1190,20 @@ export async function createStaffRecallCampaign(
   return data;
 }
 
+export interface StaffRecallCampaignSyncResult {
+  campaign: StaffRecallCampaign;
+  vinsAdded: number;
+  totalVins: number;
+}
+
+/** Kéo chiến dịch triệu hồi từ OEM và upsert VIN; lỗi OEM trả 502 (OEM đang gián đoạn). */
+export async function syncStaffRecallCampaignsFromOem(): Promise<StaffRecallCampaignSyncResult> {
+  const { data } = await staffWorkshopHttp.post<StaffRecallCampaignSyncResult>(
+    '/recalls/campaigns/sync-oem',
+  );
+  return data;
+}
+
 /** Không truyền `vins` = mời tất cả VIN chưa mời của chiến dịch (BE chỉ đánh dấu invited). */
 export async function inviteStaffRecallVins(campaignId: string, vins?: string[]): Promise<StaffRecallVin[]> {
   const { data } = await staffWorkshopHttp.post<StaffRecallVin[]>(
@@ -1112,6 +1239,38 @@ export async function updateStaffWarrantyClaimStatus(
     `/warranty-claims/${claimId}/status`,
     null,
     { params: { status, ...(trimmedReason ? { reason: trimmedReason } : {}) } },
+  );
+  return data;
+}
+
+export interface SubmitStaffWarrantyClaimToOemPayload {
+  claimedAmount?: number;
+  notes?: string;
+}
+
+/** Gửi hồ sơ bảo hành đang SUBMITTED/OPEN/PENDING_APPROVAL (chưa có oemRef) lên hãng. */
+export async function submitStaffWarrantyClaimToOem(
+  claimId: number,
+  payload: SubmitStaffWarrantyClaimToOemPayload = {},
+): Promise<StaffWarrantyClaim> {
+  const trimmedNotes = payload.notes?.trim();
+  const body: SubmitStaffWarrantyClaimToOemPayload = {
+    ...(payload.claimedAmount != null && Number.isFinite(payload.claimedAmount)
+      ? { claimedAmount: payload.claimedAmount }
+      : {}),
+    ...(trimmedNotes ? { notes: trimmedNotes } : {}),
+  };
+  const { data } = await staffWorkshopHttp.post<StaffWarrantyClaim>(
+    `/warranty-claims/${claimId}/submit-oem`,
+    Object.keys(body).length > 0 ? body : null,
+  );
+  return data;
+}
+
+/** Xác nhận hãng đã chi trả hồ sơ APPROVED có oemRef; BE cập nhật PAID + paidAt. */
+export async function payoutStaffWarrantyClaimFromOem(claimId: number): Promise<StaffWarrantyClaim> {
+  const { data } = await staffWorkshopHttp.post<StaffWarrantyClaim>(
+    `/warranty-claims/${claimId}/payout-oem`,
   );
   return data;
 }

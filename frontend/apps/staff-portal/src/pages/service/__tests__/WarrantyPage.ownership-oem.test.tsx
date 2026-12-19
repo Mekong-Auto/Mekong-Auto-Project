@@ -1,0 +1,294 @@
+/**
+ * @vitest-environment jsdom
+ */
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import {
+  ApiError,
+  type StaffRecallCampaign,
+  type StaffVehicleOwnershipHistoryEntry,
+  type StaffVehicleProfile,
+  type StaffWarrantyClaim,
+} from '@mekong/api-client';
+import { WarrantyPage } from '../WarrantyPage';
+
+const api = vi.hoisted(() => ({
+  listStaffWarrantyClaims: vi.fn(),
+  listStaffRecallCampaigns: vi.fn(),
+  getStaffVehicle: vi.fn(),
+  checkStaffRecallByVin: vi.fn(),
+  listStaffVehicleOwnershipHistory: vi.fn(),
+  transferStaffVehicleOwnership: vi.fn(),
+  submitStaffWarrantyClaimToOem: vi.fn(),
+  payoutStaffWarrantyClaimFromOem: vi.fn(),
+  updateStaffWarrantyClaimStatus: vi.fn(),
+  inviteStaffRecallVins: vi.fn(),
+}));
+
+const authState = vi.hoisted(() => ({
+  user: { id: 'u-1', fullName: 'Cố vấn', roles: ['SERVICE_ADVISOR'], permissions: [] } as Record<
+    string,
+    unknown
+  >,
+}));
+
+vi.mock('@mekong/auth', () => ({
+  useAuth: () => ({ user: authState.user }),
+}));
+
+vi.mock('@mekong/api-client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@mekong/api-client')>();
+  return { ...actual, ...api };
+});
+
+const VIN = 'RL4BZ3CDX00000001';
+
+function claim(overrides: Partial<StaffWarrantyClaim> = {}): StaffWarrantyClaim {
+  return {
+    id: 7,
+    vin: VIN,
+    customerName: 'Nguyễn Văn A',
+    issueDescription: 'Đèn cảnh báo túi khí sáng',
+    status: 'OPEN',
+    claimDate: '2026-12-18',
+    evidenceImages: '[]',
+    ...overrides,
+  };
+}
+
+function vehicle(overrides: Partial<StaffVehicleProfile> = {}): StaffVehicleProfile {
+  return {
+    vin: VIN,
+    brand: 'Mazda',
+    model: 'CX-5',
+    variant: '2.0',
+    currentMileage: 10_000,
+    warrantyEndDate: '2027-01-01',
+    warrantyKmLimit: 100_000,
+    ...overrides,
+  };
+}
+
+function history(
+  overrides: Partial<StaffVehicleOwnershipHistoryEntry> = {},
+): StaffVehicleOwnershipHistoryEntry {
+  return {
+    id: 'hist-1',
+    vin: VIN,
+    fromCustomerId: 'cust-old',
+    fromCustomerName: 'Trần Văn Cũ',
+    toCustomerId: 'cust-mid',
+    toCustomerName: 'Nguyễn Văn Giữa',
+    toCustomerPhone: '0909000001',
+    transferredAt: '2026-11-01T09:00:00+07:00',
+    transferredBy: 'Cố vấn',
+    reason: 'Mua bán',
+    evidenceRef: 'HD-01',
+    ...overrides,
+  };
+}
+
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={['/staff/service/warranty']}>
+      <WarrantyPage />
+    </MemoryRouter>,
+  );
+}
+
+async function lookupVin() {
+  const input = await screen.findByPlaceholderText(/Nhập số VIN 17 ký tự/);
+  fireEvent.change(input, { target: { value: VIN.toLowerCase() } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tra cứu VIN' }));
+}
+
+beforeEach(() => {
+  authState.user = {
+    id: 'u-1',
+    fullName: 'Cố vấn',
+    roles: ['SERVICE_ADVISOR'],
+    permissions: [],
+  };
+  api.listStaffWarrantyClaims.mockReset().mockResolvedValue([]);
+  api.listStaffRecallCampaigns.mockReset().mockResolvedValue([] as StaffRecallCampaign[]);
+  api.getStaffVehicle.mockReset().mockResolvedValue(vehicle());
+  api.checkStaffRecallByVin.mockReset().mockResolvedValue({ recallFound: false, campaigns: [] });
+  api.listStaffVehicleOwnershipHistory
+    .mockReset()
+    .mockResolvedValue([history()]);
+  api.transferStaffVehicleOwnership.mockReset();
+  api.submitStaffWarrantyClaimToOem.mockReset();
+  api.payoutStaffWarrantyClaimFromOem.mockReset();
+  api.updateStaffWarrantyClaimStatus.mockReset();
+  api.inviteStaffRecallVins.mockReset();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  cleanup();
+});
+
+describe('WarrantyPage — lịch sử/chuyển chủ sở hữu xe', () => {
+  it('SERVICE_ADVISOR tra VIN thấy lịch sử chủ xe, chuyển chủ gửi đúng payload và cập nhật lịch sử', async () => {
+    api.listStaffVehicleOwnershipHistory
+      .mockResolvedValueOnce([history()])
+      .mockResolvedValueOnce([
+        history({
+          id: 'hist-2',
+          fromCustomerName: 'Nguyễn Văn Giữa',
+          toCustomerName: 'Lê Văn B',
+          toCustomerId: 'cust-new',
+        }),
+        history(),
+      ]);
+    api.transferStaffVehicleOwnership.mockResolvedValue({
+      vehicle: vehicle({ customerName: 'Lê Văn B' }),
+      history: history({
+        id: 'hist-2',
+        fromCustomerName: 'Nguyễn Văn Giữa',
+        toCustomerName: 'Lê Văn B',
+        toCustomerId: 'cust-new',
+      }),
+    });
+    renderPage();
+    await screen.findByText('Chưa có warranty claim nào trong hệ thống.');
+
+    await lookupVin();
+    expect(await screen.findByText('Lịch sử chuyển chủ sở hữu')).toBeTruthy();
+    expect(await screen.findByText(/Trần Văn Cũ/)).toBeTruthy();
+    expect(screen.getByText(/Chứng từ: HD-01/)).toBeTruthy();
+    expect(api.listStaffVehicleOwnershipHistory).toHaveBeenCalledWith(VIN);
+
+    fireEvent.change(screen.getByLabelText(/Mã khách hàng mới \(UUID\)/), {
+      target: { value: 'cust-new' },
+    });
+    fireEvent.change(screen.getByLabelText('Tên khách hàng mới'), {
+      target: { value: 'Lê Văn B' },
+    });
+    fireEvent.change(screen.getByLabelText('Số điện thoại khách mới'), {
+      target: { value: '0909000111' },
+    });
+    fireEvent.change(screen.getByLabelText('Lý do chuyển chủ'), {
+      target: { value: 'Bán xe' },
+    });
+    fireEvent.change(screen.getByLabelText('Mã chứng từ'), {
+      target: { value: 'HD-99' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận chuyển chủ sở hữu' }));
+
+    await waitFor(() =>
+      expect(api.transferStaffVehicleOwnership).toHaveBeenCalledWith(VIN, {
+        newCustomerId: 'cust-new',
+        newCustomerName: 'Lê Văn B',
+        newCustomerPhone: '0909000111',
+        reason: 'Bán xe',
+        evidenceRef: 'HD-99',
+      }),
+    );
+    expect(
+      await screen.findByText('Đã chuyển chủ xe VIN RL4BZ3CDX00000001 sang Lê Văn B.'),
+    ).toBeTruthy();
+    expect(await screen.findByText(/Nguyễn Văn Giữa →\s*Lê Văn B/)).toBeTruthy();
+  });
+
+  it('lỗi SAME_VEHICLE_OWNER hiển thị thông điệp thân thiện và giữ nguyên form', async () => {
+    api.transferStaffVehicleOwnership.mockRejectedValue(
+      new ApiError(409, 'Conflict', { code: 'SAME_VEHICLE_OWNER' }),
+    );
+    renderPage();
+    await lookupVin();
+    await screen.findByText(/Trần Văn Cũ/);
+
+    fireEvent.change(screen.getByLabelText(/Mã khách hàng mới \(UUID\)/), {
+      target: { value: 'cust-old' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận chuyển chủ sở hữu' }));
+
+    expect(await screen.findByText(/Khách hàng mới đang là chủ sở hữu hiện tại/)).toBeTruthy();
+    expect((screen.getByLabelText(/Mã khách hàng mới \(UUID\)/) as HTMLInputElement).value).toBe(
+      'cust-old',
+    );
+  });
+
+  it('TECHNICIAN không thấy khối chuyển chủ sở hữu dù tra được VIN', async () => {
+    authState.user = {
+      id: 'u-2',
+      fullName: 'KTV',
+      roles: ['TECHNICIAN'],
+      permissions: [],
+    };
+    renderPage();
+    await lookupVin();
+    expect(await screen.findByText('Chính sách bảo hành')).toBeTruthy();
+
+    expect(screen.queryByText('Lịch sử chuyển chủ sở hữu')).toBeNull();
+    expect(api.listStaffVehicleOwnershipHistory).not.toHaveBeenCalled();
+  });
+});
+
+describe('WarrantyPage — nút OEM cho hồ sơ bảo hành', () => {
+  it('WARRANTY_SPECIALIST gửi hãng qua prompt và xác nhận chi trả OEM', async () => {
+    authState.user = {
+      id: 'u-3',
+      fullName: 'Chuyên viên bảo hành',
+      roles: ['WARRANTY_SPECIALIST'],
+      permissions: [],
+    };
+    api.listStaffWarrantyClaims.mockResolvedValue([
+      claim({ id: 7, status: 'OPEN' }),
+      claim({ id: 8, status: 'APPROVED', oemRef: 'OEM-88', approvedAmount: 1_500_000 }),
+    ]);
+    const promptSpy = vi
+      .spyOn(window, 'prompt')
+      .mockReturnValueOnce('2,000,000')
+      .mockReturnValueOnce('  Kèm ảnh  ');
+    api.submitStaffWarrantyClaimToOem.mockResolvedValue(
+      claim({ id: 7, status: 'OPEN', oemRef: 'OEM-77' }),
+    );
+    api.payoutStaffWarrantyClaimFromOem.mockResolvedValue(
+      claim({
+        id: 8,
+        status: 'PAID',
+        oemRef: 'OEM-88',
+        approvedAmount: 1_500_000,
+        paidAt: '2026-12-19T10:00:00+07:00',
+      }),
+    );
+    renderPage();
+    await screen.findByText('OEM-88');
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Gửi hãng (OEM)' })[0]);
+    await waitFor(() =>
+      expect(api.submitStaffWarrantyClaimToOem).toHaveBeenCalledWith(7, {
+        claimedAmount: 2_000_000,
+        notes: 'Kèm ảnh',
+      }),
+    );
+    expect(promptSpy).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Hãng đã chi trả (OEM)' }));
+    await waitFor(() => expect(api.payoutStaffWarrantyClaimFromOem).toHaveBeenCalledWith(8));
+    expect(await screen.findByText(/Đã cập nhật|Hãng đã chi trả hồ sơ #8/)).toBeTruthy();
+  });
+
+  it('hồ sơ APPROVED thiếu oemRef dùng fallback PATCH /status thay vì payout-oem', async () => {
+    authState.user = {
+      id: 'u-4',
+      fullName: 'Chuyên viên bảo hành',
+      roles: ['WARRANTY_SPECIALIST'],
+      permissions: [],
+    };
+    api.listStaffWarrantyClaims.mockResolvedValue([claim({ id: 9, status: 'APPROVED' })]);
+    api.updateStaffWarrantyClaimStatus.mockResolvedValue(claim({ id: 9, status: 'PAID' }));
+    renderPage();
+    await screen.findByText(/#9/);
+
+    expect(screen.queryByRole('button', { name: /Hãng đã chi trả \(OEM\)/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hãng đã chi trả' }));
+    await waitFor(() =>
+      expect(api.updateStaffWarrantyClaimStatus).toHaveBeenCalledWith(9, 'PAID', undefined),
+    );
+  });
+});
