@@ -4,6 +4,7 @@ import { ChevronDown, LogOut, MapPin, X } from 'lucide-react';
 import { getRoleLabel, useAuth } from '@mekong/auth';
 import { NAV } from '../app/nav';
 import { useSidebarMode } from '../app/sidebar-theme';
+import { normalizeStaffRole } from '../shared/lib/roles';
 import { cn, Avatar } from '@mekong/ui';
 
 export function StaffSidebar({ onClose }: { onClose?: () => void }) {
@@ -15,15 +16,23 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
 
   const permissions = user?.permissions ?? [];
   const roleLabel = getRoleLabel(user?.roles ?? []);
+  const viewerRoles = new Set((user?.roles ?? []).map(normalizeStaffRole));
+  const matchesRoles = (roles?: string[]) =>
+    !roles || roles.some((role) => viewerRoles.has(normalizeStaffRole(role)));
+  const excludesViewer = (excludeRoles?: string[]) =>
+    Boolean(excludeRoles?.some((role) => viewerRoles.has(normalizeStaffRole(role))));
 
-  const groups = NAV.map((group) => ({
-    ...group,
-    items: group.items.filter(
-      (item) =>
-        (!item.permission || permissions.includes(item.permission)) &&
-        (!item.roles || item.roles.some((role) => user?.roles.includes(role) || user?.roles.includes(`ROLE_${role}`))),
-    ),
-  })).filter((group) => group.items.length > 0);
+  const groups = NAV.filter((group) => matchesRoles(group.roles))
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (item) =>
+          (!item.permission || permissions.includes(item.permission)) &&
+          matchesRoles(item.roles) &&
+          !excludesViewer(item.excludeRoles),
+      ),
+    }))
+    .filter((group) => group.items.length > 0);
 
   const toggleGroup = (id: string) => {
     setCollapsedGroups((prev) => ({ ...prev, [id]: !prev[id] }));

@@ -21,8 +21,9 @@ import {
 } from '@mekong/api-client';
 import { Badge, Card, CardHead, PageHeader, Progress, StatCard, buttonClass } from '@mekong/ui';
 import type { Tone } from '@mekong/ui';
-import { formatDate, formatVND } from '@mekong/ui';
+import { formatDate, formatTime, formatVND } from '@mekong/ui';
 import { statusOf } from '../shared/lib/status';
+import { isTechnicianRole } from '../shared/lib/roles';
 import { cn } from '@mekong/ui';
 
 interface MyTask {
@@ -38,27 +39,33 @@ export function DashboardPage() {
   const roles = (user?.roles ?? []).map((item) => (item.startsWith('ROLE_') ? item.slice(5) : item));
   const role = roles[0];
   const can = (permission: string) => user?.permissions.includes(permission) ?? false;
+  const isTechnician = isTechnicianRole(user?.roles);
   // BE chỉ mở /dashboard/summary cho cố vấn và quản đốc.
   const canViewSummary = roles.some((item) => item === 'SERVICE_ADVISOR' || item === 'FOREMAN_QC');
 
   const jobsQuery = useQuery({
     queryKey: ['staff-job-cards'],
     queryFn: () => listStaffJobCards(),
+    enabled: !isTechnician,
     staleTime: 30_000,
   });
   const baysQuery = useQuery({
     queryKey: ['staff-service-bays'],
     queryFn: () => getStaffServiceBays(),
+    enabled: !isTechnician,
     staleTime: 30_000,
   });
   const technicianTasksQuery = useQuery({
-    queryKey: ['staff-technician-tasks'],
-    queryFn: () => listStaffTechnicianTasks(),
+    queryKey: ['staff-technician-tasks', 'dashboard'],
+    queryFn: () => listStaffTechnicianTasks({ includeFinished: true, size: 200 }),
+    enabled: isTechnician,
     staleTime: 30_000,
+    refetchInterval: isTechnician ? 30_000 : undefined,
   });
   const remindersQuery = useQuery({
     queryKey: ['staff-maintenance-reminders'],
     queryFn: () => listStaffMaintenanceReminders(),
+    enabled: !isTechnician,
     staleTime: 60_000,
   });
   const summaryQuery = useQuery({
@@ -67,6 +74,148 @@ export function DashboardPage() {
     enabled: canViewSummary,
     staleTime: 60_000,
   });
+
+  if (isTechnician) {
+    const techTasks = technicianTasksQuery.data ?? [];
+    const techLoading = technicianTasksQuery.isPending;
+    const workingTasks = techTasks.filter((task) => task.status === 'IN_PROGRESS');
+    const pausedTasks = techTasks.filter((task) => task.status === 'PAUSED');
+    const waitingTasks = techTasks.filter((task) => task.status === 'PENDING' || task.status === 'DISPATCHED');
+    const openStatuses = ['PENDING', 'DISPATCHED', 'IN_PROGRESS', 'PAUSED'];
+    const openTasks = techTasks.filter((task) => openStatuses.includes(task.status));
+    const estimatedHours = openTasks.reduce((sum, task) => {
+      const hours = Number(task.standardLaborHours);
+      return sum + (Number.isFinite(hours) ? hours : 0);
+    }, 0);
+    const roundedHours = Math.round(estimatedHours * 10) / 10;
+    const todayKey = new Date().toDateString();
+    const finishedToday = techTasks.filter((task) => {
+      if (task.status !== 'FINISHED' || !task.finishedAt) return false;
+      const finishedAt = new Date(task.finishedAt);
+      return !Number.isNaN(finishedAt.getTime()) && finishedAt.toDateString() === todayKey;
+    });
+    const order: Record<string, number> = { IN_PROGRESS: 0, PAUSED: 1, DISPATCHED: 2, PENDING: 3 };
+    const sortedOpenTasks = [...openTasks].sort(
+      (a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9),
+    );
+
+    return (
+      <div className="flex flex-col gap-5">
+        <PageHeader
+          eyebrow="Bảng điều khiển kỹ thuật viên"
+          title={`Chào ${user?.displayName ?? 'bạn'}, hôm nay làm gì?`}
+          sub={`${formatDate(new Date())} · Ca sáng 08:00 – 12:00 · Chi nhánh Biên Hòa`}
+          actions={
+            <>
+              <Link to="/staff/service/tasks" className={buttonClass('primary')}>
+                <Wrench size={15} /> Mở việc của tôi
+              </Link>
+              {can('JOB_CARD_VIEW') ? (
+                <Link to="/staff/service/job-cards" className={buttonClass('outline')}>
+                  <ClipboardCheck size={15} /> Lệnh sửa chữa
+                </Link>
+              ) : null}
+            </>
+          }
+        />
+
+        {technicianTasksQuery.error ? (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-[12px] font-semibold text-red-700">
+            {describeWorkshopError(
+              technicianTasksQuery.error,
+              'Không tải được hạng mục được giao từ workshop-service.',
+            )}
+          </div>
+        ) : null}
+
+        <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <StatCard
+            label="Đang làm"
+            value={techLoading ? '—' : workingTasks.length}
+            hint={
+              techLoading
+                ? 'Đang tải…'
+                : pausedTasks.length > 0
+                  ? `${pausedTasks.length} tạm dừng`
+                  : 'Sẵn sàng nhận việc'
+            }
+            icon={<Wrench size={15} />}
+            tone="brand"
+          />
+          <StatCard
+            label="Chờ bắt đầu"
+            value={techLoading ? '—' : waitingTasks.length}
+            hint={techLoading ? 'Đang tải…' : 'Hạng mục đã phân công chờ bạn'}
+            icon={<CalendarClock size={15} />}
+            tone="warn"
+          />
+          <StatCard
+            label="Ước tính giờ"
+            value={techLoading ? '—' : `${roundedHours.toLocaleString('vi-VN')} h`}
+            hint={techLoading ? 'Đang tải…' : `${openTasks.length} hạng mục đang mở`}
+            icon={<Gauge size={15} />}
+            tone="success"
+          />
+          <StatCard
+            label="Hoàn thành hôm nay"
+            value={techLoading ? '—' : finishedToday.length}
+            hint={techLoading ? 'Đang tải…' : 'Tính theo giờ kết thúc thực tế'}
+            icon={<ClipboardCheck size={15} />}
+            tone="brand"
+          />
+        </section>
+
+        <Card>
+          <CardHead
+            title="Hạng mục được giao"
+            sub="Cập nhật trạng thái và ghi chú kết quả ngay tại khoang"
+            action={
+              <Link to="/staff/service/tasks" className="text-[11px] font-bold text-brand-600 hover:underline">
+                Xem tất cả
+              </Link>
+            }
+          />
+          <div className="divide-y divide-line/70">
+            {techLoading ? (
+              <p className="px-4 py-8 text-center text-[12px] text-muted">Đang tải hạng mục…</p>
+            ) : sortedOpenTasks.length === 0 ? (
+              <p className="px-4 py-8 text-center text-[12px] text-muted">
+                Không còn việc nào đang chờ.
+              </p>
+            ) : (
+              sortedOpenTasks.map((task) => (
+                <Link
+                  key={task.id}
+                  to={`/staff/service/job-cards/${task.jobCardId}#inspection-flow`}
+                  className="flex items-start gap-3 px-4 py-3 transition-colors hover:bg-mist/60"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[12.5px] font-bold text-ink">{task.taskName}</p>
+                    <p className="mt-0.5 truncate text-[11px] text-muted">
+                      {task.jobCardNumber ?? task.jobCardId.slice(0, 8)} · {task.vin ?? '—'}
+                    </p>
+                    <p className="mt-0.5 truncate text-[10.5px] text-muted">
+                      {task.vehicleModel ?? 'Xe'}
+                      {task.licensePlate ? ` · ${task.licensePlate}` : ''} ·{' '}
+                      {task.bayNumber ? `Khoang ${task.bayNumber}` : 'Chưa xếp khoang'} · Ước tính{' '}
+                      {task.standardLaborHours} giờ
+                      {task.startedAt ? ` · Bắt đầu ${formatTime(task.startedAt)}` : ''}
+                    </p>
+                  </div>
+                  <Badge tone={statusOf(task.status).tone}>{statusOf(task.status).label}</Badge>
+                  <ArrowUpRight size={14} className="mt-0.5 shrink-0 text-muted/60" />
+                </Link>
+              ))
+            )}
+          </div>
+        </Card>
+
+        <p className="text-[10.5px] text-muted">
+          Dữ liệu thật từ workshop-service theo tài khoản kỹ thuật viên · tự làm mới mỗi 30 giây.
+        </p>
+      </div>
+    );
+  }
 
   const jobs = jobsQuery.data ?? [];
   const bays = [...(baysQuery.data ?? [])].sort((a, b) => a.id - b.id);

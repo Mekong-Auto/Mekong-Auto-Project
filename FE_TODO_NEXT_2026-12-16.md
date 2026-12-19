@@ -1,6 +1,6 @@
 # Việc FE Staff Portal & phối hợp BE — trạng thái sau cập nhật BE (17/12/2026)
 
-- **Mốc đối chiếu:** nhánh `feature/sv07-staff-portal`, HEAD `75ea627` (merge `e8aaf6c`; BE commits `cc44bb9`, `b1cba17`, `e8aaf6c`). Working tree FE/tài liệu có thay đổi chưa commit; `backend/` và `Data Mekong-Auto/` không bị sửa.
+- **Mốc đối chiếu:** nhánh `feature/sv07-staff-portal`, HEAD `c808184` (“thêm bộ lọc và tìm kiếm cho trang điều phối khoang”) tại thời điểm cập nhật 19/12/2026; các commit BE nền `cc44bb9`, `b1cba17`, `e8aaf6c`. Working tree FE/tài liệu có thay đổi chưa commit; `backend/` và `Data Mekong-Auto/` không bị sửa.
 - **Phạm vi đợt này:** chỉ sửa FE (`frontend/`) và cập nhật tài liệu; **không sửa `workshop-service`, database, migration hoặc cấu hình backend; không commit/push**.
 - **Mã tham chiếu:** việc BE còn lại xem `BE_TODO_WORKSHOP_2026-12-16.md` (đã viết lại theo HEAD hiện tại, gồm các mã mới `BE-17-xx`).
 
@@ -28,6 +28,18 @@
 - **Trang mới `/staff/service/pre-delivery-accessories` (`PreDeliveryAccessoriesPage.tsx`):** tra cứu theo UUID `salesRequestId`, hiển thị `WorkshopSummarySnapshot`; action xưởng theo role; Sales hủy với UUID `Idempotency-Key` mới; validate UUID/lý do; ghi chú BE chưa có list/items array.
 - **Route/menu:** thêm 2 mục vào nhóm service trong `service-routes.tsx` và `nav.ts` với đúng tập role BE.
 
+### 1.3. Vai trò kỹ thuật viên (TECHNICIAN) — bổ sung 19/12/2026
+
+Đã triển khai đề xuất A+B+C+D+E trong FE; giữ phong cách UI hiện có, không đổi backend/SQL:
+
+| Mục | Thay đổi chính |
+|---|---|
+| A — `TasksPage.tsx` (workspace KTV) | Thẻ hạng mục hiển thị khoang, giờ ước tính, thời gian bắt đầu/kết thúc, link mở checklist kiểm tra (`...job-cards/:id#inspection-flow`), nút Bắt đầu/Tạm dừng/Hoàn thành và ô “Ghi chú kết quả” lưu qua `PATCH /job-cards/{jobCardId}/tasks/{taskId}` chỉ với `{ notes }`. Tự làm mới danh sách; lỗi nghiệp vụ từ BE hiển thị nguyên message. |
+| B — `DashboardPage.tsx` | Dashboard riêng KTV: 4 thẻ cá nhân (Đang làm, Chờ bắt đầu, Ước tính giờ, Hoàn thành hôm nay) + danh sách “Hạng mục được giao” đang mở, gọi `listStaffTechnicianTasks({ includeFinished: true, size: 200 })`, tự làm mới 30 giây; không gọi widget/bảng dữ liệu toàn xưởng (`listStaffJobCards`, khoang, nhắc bảo dưỡng, summary). Trạng thái `FINISHED` chỉ tính “hôm nay” theo `finishedAt`. |
+| C — `JobCardDetailPage.tsx`, `InspectionFlowCard.tsx`, `TechnicianTaskNotes.tsx` | Chế độ KTV: ẩn các nút/thao tác cố vấn – quản đốc (sửa tiếp nhận/bàn giao, đổi gói, tạo task, tạo hạng mục từ kết quả, báo giá, huỷ…), hiển thị task được giao cùng ô ghi chú kết quả và neo `#inspection-flow`. `InspectionFlowCard` nhận `viewerRoles`; khi chỉ có `TECHNICIAN` thì ẩn khối quản đốc nghiệm thu (“Nghiệm thu kết quả”), “Quyết định của khách sau kiểm tra”, “Uỷ quyền phát sinh giữa chừng”, nút tạo hạng mục sửa/mở lại quyết định; lưu kết quả kiểm tra vào report BE, đồng bộ notes task `DIAGNOSIS` có sẵn nếu có (không gọi `POST /tasks`; bỏ qua lỗi sync notes khi report đã tồn tại). |
+| D — `nav.ts`, `StaffSidebar.tsx`, `CommandPalette.tsx`, `shared/lib/roles.ts` | Thêm nhóm “Kỹ thuật viên” chỉ cho `TECHNICIAN` gồm “Việc của tôi” (`/staff/service/tasks`, `JOB_CARD_UPDATE`) và “Lệnh sửa chữa” (`/staff/service/job-cards`, `JOB_CARD_VIEW`); ẩn 3 mục trùng trong nhóm “Xưởng dịch vụ” với KTV; giữ “Tổng quan → Bảng điều khiển”. Sidebar/CommandPalette lọc theo `group.roles` / `item.roles` / `item.excludeRoles` sau khi chuẩn hoá role. `RoleHomeRedirect` cho KTV render `DashboardPage` tại `/staff` thay vì chuyển hướng về `/staff/service/tasks`, để mục “Bảng điều khiển” mở được dashboard KTV. |
+| E — dev auth proxy | `http-client.ts` gắn header `X-Staff-Dev-User` (chỉ `import.meta.env.DEV`) theo tài khoản đăng nhập; `session.tsx` gọi `setStaffWorkshopDevUser(username)` khi restore/signIn/signOut; `vite.config.ts` đọc header, xoá trước khi forward và map tài khoản dev hợp lệ sang Basic Auth của hồ sơ seed local (`tech.staff01`, `tech.staff02`, `service.advisor`, `advisor`, `warranty`, `foreman.qc`, `admin`); `WORKSHOP_STAFF_BASIC_AUTH` ưu tiên, fallback `advisor:password`. Chỉ phục vụ dev local, không áp dụng production. |
+
 ## 2. Việc FE còn lại / chờ BE
 
 | Việc FE | Phụ thuộc | Hiện trạng / cần làm |
@@ -46,6 +58,15 @@
 | Bổ sung test riêng cho `ReceptionPage` sync xóa/không gọi khi `RECEIVED` và `JobCardDetailPage.completeInspection` | Không chờ BE | Chưa có file test riêng cho 2 luồng này trong working tree; cần bổ sung để phủ hồi quy. |
 | Build production trên Windows | Môi trường | `npm run build` lỗi `vite:esbuild-transpile ... Access is denied` ở `customer-portal` (lỗi đã biết trên Windows); type-check và Vitest đạt. |
 
+### 2.1. Ghi chú / đề nghị phía BE cho luồng kỹ thuật viên (chưa sửa BE)
+
+1. **Tách quyền advisor-only khỏi `JOB_CARD_UPDATE`:** FE dùng chung permission `JOB_CARD_UPDATE` cho cả cố vấn và KTV (permission set của KTV: `JOB_CARD_VIEW`, `JOB_CARD_UPDATE`), nên UI phải tự gate theo role `TECHNICIAN`. Đề nghị BE cân nhắc permission riêng hoặc tài liệu hoá rõ các endpoint mà KTV được/không được gọi để FE bỏ dần điều kiện theo role.
+2. **`GET /api/v1/services/job-cards/technician-tasks`:** ở `technicianMode`, BE lọc `card.handedOffAt is not null` + `task.technicianId = authenticatedTechnicianId` và chỉ trả task status `DISPATCHED/IN_PROGRESS/PAUSED/FINISHED` (`includeFinished=true` mới gồm `FINISHED`, tối đa `size=200`); `PENDING` không xuất hiện kể cả khi đã gán KTV. `fromDate`/`toDate` lọc theo `card.createdAt`. FE tuân theo đúng hợp đồng này, không tự lọc client theo `technicianId`.
+3. **`GET /api/v1/services/job-cards/{id}` với KTV:** `getVisibleToStaff` chỉ cho KTV xem Job Card khi `card.handedOffAt != null` và KTV là lead/helper hoặc có task trên card. Vì vậy danh sách `job-cards` và chi tiết Job Card của KTV đều phụ thuộc dữ liệu đã handed-off; nếu muốn KTV mở chi tiết/checklist trước khi handed-off thì cần BE chốt nới scope hoặc seed dữ liệu handed-off cho môi trường local/demo.
+4. **`PATCH .../tasks/{taskId}`:** KTV chỉ được sửa `notes` (`TECHNICIAN_NOTES_ONLY`), Job Card ở `INTAKE/INSPECTING/IN_PROGRESS`, task chưa `FINISHED/CANCELLED`, có kiểm tra `task.technicianId` khớp KTV. `POST /tasks` chỉ `SERVICE_ADVISOR/FOREMAN_QC`. FE ẩn nút tạo task với KTV và chỉ gửi `{ notes }`.
+5. **Lưu kết quả kiểm tra:** KTV dùng `PATCH` inspection report item theo BE; phần đồng bộ notes task `DIAGNOSIS` là best-effort, không chặn lưu report khi BE từ chối sync notes.
+6. **Chưa có API list/trạng thái handed-off cho KTV:** không có endpoint riêng để KTV biết vì sao không thấy task/card; FE hiển thị empty state. Nếu cần thông báo “chưa bàn giao” nên bổ sung trong DTO hoặc lỗi rõ nghĩa.
+
 ## 3. Quyết định cần chốt trước khi làm tiếp
 
 1. **KTV:** có mở ghi kết quả/tạo task phát hiện trên UI không (BE-16-03b)? Nếu không, giữ ẩn và ghi rõ hợp đồng.
@@ -53,11 +74,16 @@
 3. **Pre-delivery:** chấp nhận tra cứu UUID tạm thời hay chờ BE-17-01 list/items rồi mới nghiệm thu màn xưởng?
 4. **Finance/handover:** ai làm adapter/verifier và endpoint handover-sheet, thời điểm nào (BE-16-09)?
 5. **Hợp đồng lỗi/enum mới:** tiếp tục đối chiếu `workshop-errors.ts` khi BE bổ sung mã lỗi cho BE-16-07/09/17.
+6. **Phạm vi KTV xem Job Card/task:** có giữ điều kiện `card.handedOffAt != null` cho KTV và seed dữ liệu handed-off local/demo không (mục 2.1)? Hiện KTV chỉ thấy task/Job Card sau bàn giao nên khó nghiệm thu UI thao tác tại khoang nếu dữ liệu chưa handed-off.
 
 ## 4. Bằng chứng kiểm thử đợt này (local, không phải CI/deploy)
 
-- **Type-check:** `cd frontend && npm run type-check` → PASS toàn bộ workspace (`tsc --noEmit`).
-- **Vitest toàn bộ (tuần tự):** `npm test -- --run --maxWorkers=1` → **47/47 file, 313/313 test PASS**.
+- **Type-check:** `cd frontend && npm run type-check` → PASS toàn bộ workspace (`tsc --noEmit`), đã chạy lại sau thay đổi route KTV.
+- **Vitest toàn bộ (tuần tự, sau đợt KTV):** `npm test -- --run --maxWorkers=1` → **49/49 file, 323/323 test PASS** (log lượt chạy lại sau sửa route: `%TEMP%\mekong-workshop-verify\vitest-full-run2.log`). Lượt chạy lại đầu tiên có 1 timeout ở `features/parts/__tests__/qa-fixes.test.tsx` (không liên quan thay đổi KTV); chạy riêng file đó **11/11 PASS**, chạy lại toàn bộ PASS như trên.
+- **Targeted đợt KTV:** `TasksPage.test.tsx` 7/7 (thêm 3 test khoang/giờ/link checklist, lưu notes đúng payload, lỗi nghiệp vụ); `DashboardPage.technician.test.tsx` 2/2 (4 thẻ cá nhân + danh sách mở, không gọi widget toàn xưởng; lỗi tải vẫn giữ dashboard); `JobCardDetailPage.technician.test.tsx` 1/1 (ẩn nút cố vấn, hiện task/ghi chú/checklist/banner, `#inspection-flow`, nút lưu kết quả); `InspectionFlowCard.test.tsx` 18/18 (thêm 3 test KTV: ẩn khối nghiệm thu/khách/uỷ quyền và không tạo task, lưu notes task có sẵn không POST, không chặn report BE khi sync notes lỗi).
+- **Runtime local (Playwright headless, `http://localhost:5174`, tài khoản `tech.staff01`):** đăng nhập thành công vào `/staff/service/tasks`; sidebar hiển thị “Tổng quan → Bảng điều khiển” và nhóm “Kỹ thuật viên” gồm “Việc của tôi”, “Lệnh sửa chữa”. Mở `/staff` hiển thị Dashboard KTV: 4 thẻ cá nhân (Đang làm/Chờ bắt đầu/Ước tính giờ/Hoàn thành hôm nay) + “Hạng mục được giao”, không có widget toàn xưởng, không lỗi console/pageerror. Ảnh/chứng cứ ngoài repo tại `%TEMP%\mekong-workshop-verify\` (`01-dashboard-ktv.png`, `02-tasks-ktv.png`, `03-job-cards-ktv.png`, `result.json`). Do dữ liệu seed local chưa có Job Card `handedOffAt != null` nên `technician-tasks` của `tech.staff01`/`tech.staff02` trả `[]`, danh sách Job Card KTV rỗng và không có Job Card hợp lệ để chụp chi tiết runtime; các màn thao tác task/notes được kiểm bằng unit/mock, không phải nghiệm thu runtime thật.
+- **Kiểm chứng dev proxy E (HTTP):** gọi `localhost:5174/api/staff-workshop/job-cards/technician-tasks?includeFinished=true&size=200` với header `X-Staff-Dev-User: tech.staff01` trả `[]` (Basic `tech.staff01:password`); không có header/`foreman.qc` trả 70 task toàn xưởng (fallback `advisor:password`/`foreman.qc`). Đây chỉ là runtime local dev, không đại diện JWT/Gateway/Identity production.
+- **Giới hạn:** không chạy BE Maven/test, không chạy JAR/DB/migration, không smoke HTTP/Sales sync/pre-delivery/runtime thật; kết quả trên chỉ là static + unit/mock (Vitest jsdom) và runtime local headless với dữ liệu seed hạn chế. **Không commit/push.**
 - **Lượt song song:** `npm test -- --run` có 1 lỗi timeout ở `features/parts/__tests__/qa-fixes.test.tsx` (không liên quan thay đổi đợt này); chạy riêng file đó **11/11 PASS**, chạy tuần tự toàn bộ PASS như trên.
 - **Targeted đã chạy trong đợt:** `packages/api-client/src/staff-workshop.test.ts` 14/14; `InspectionFlowCard.test.tsx` 15/15; `SalesDeliverySyncPage.test.tsx` 4/4; `PreDeliveryAccessoriesPage.test.tsx` 4/4; `TasksPage.test.tsx` 4/4; `JobCardDetailPage.dispatch.test.tsx` 6/6; `TestDriveManagerDashboard.test.tsx` 2/2.
 - **Build:** `npm run build` FAIL ở `vite:esbuild-transpile Access is denied` khi build `customer-portal` trên Windows; `tsc --noEmit` đã PASS trước bước vite. Chưa có bundle production mới để smoke.

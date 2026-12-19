@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { AuthSession, CurrentUser } from '@mekong/types';
-import { setWorkshopAccessToken } from '@mekong/api-client';
+import { setStaffWorkshopDevUser, setWorkshopAccessToken } from '@mekong/api-client';
 import { permissionsForRoles } from './permissions';
 import { getDefaultRouteForRoles } from './roles';
 import { logoutAllSessions, logoutWithSession, refreshWithCookie, type AuthPortalScope } from './auth-api';
@@ -86,6 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!cancelled) {
           // Gắn token trước khi setSession để request của trang con không chạy trước interceptor.
           setWorkshopAccessToken(restored.accessToken);
+          setStaffWorkshopDevUser(restored.user.username);
           setSession(normalizeSession(restored));
         }
       })
@@ -93,6 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!cancelled) {
           persistPortalHint(null);
           setWorkshopAccessToken(undefined);
+          setStaffWorkshopDevUser(undefined);
           setSession(null);
         }
       })
@@ -112,6 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const portal: AuthPortalScope = normalized.user.roles.includes('CUSTOMER') ? 'customer' : 'internal';
     persistPortalHint(portal);
     setWorkshopAccessToken(normalized.accessToken);
+    setStaffWorkshopDevUser(normalized.user.username);
     setSession(normalized);
   }, []);
 
@@ -119,6 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const current = session;
     persistPortalHint(null);
     setWorkshopAccessToken(undefined);
+    setStaffWorkshopDevUser(undefined);
     setSession(null);
 
     if (current) {
@@ -130,6 +134,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const current = session;
     persistPortalHint(null);
     setWorkshopAccessToken(undefined);
+    setStaffWorkshopDevUser(undefined);
     setSession(null);
 
     if (current?.accessToken && !current.accessToken.startsWith('demo')) {

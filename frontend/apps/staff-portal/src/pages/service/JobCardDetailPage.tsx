@@ -71,6 +71,7 @@ import {
 import { QuotationComposer } from '../../features/service/quotation/QuotationComposer';
 import { QuotationDetailContent } from '../../features/service/quotation/QuotationDetailContent';
 import { InspectionFlowCard } from '../../features/service/components/InspectionFlowCard';
+import { TechnicianTaskNotes } from '../../features/service/components/TechnicianTaskNotes';
 import { WarrantyRecallPanel } from '../../features/service/components/WarrantyRecallPanel';
 import { SearchableSelect, type PickerOption } from '../../features/service/components/SearchableSelect';
 import { DatePicker } from '../../shared/components/date-picker';
@@ -106,6 +107,7 @@ import {
 } from '../../features/service/workflow/reception-flow';
 import { describeJobCardChangeLog } from '../../features/service/workflow/job-card-change-log';
 import { branchTasksOf, isRecallTask, isZeroCostTask, VERIFY_BRANCH_LABEL } from '../../features/service/workflow/warranty-recall';
+import { isTechnicianRole } from '../../shared/lib/roles';
 
 /** BE chặn sửa/huỷ Job Card ở các trạng thái này (JobCardService.updateDetails/cancel). */
 const LOCKED_STATUSES = ['COMPLETED', 'CLOSED', 'CANCELLED', 'PAYMENT_PENDING', 'INSPECTION_COMPLETED'];
@@ -190,6 +192,9 @@ export function JobCardDetailPage() {
   const canAssign = user?.permissions.includes('JOB_CARD_ASSIGN') ?? false;
   const canUpdate = user?.permissions.includes('JOB_CARD_UPDATE') ?? false;
   const canHandover = user?.permissions.includes('HANDOVER_MANAGE') ?? false;
+  const isTechnician = isTechnicianRole(user?.roles);
+  // KTV dùng chung cờ JOB_CARD_UPDATE nhưng BE chỉ cho sửa notes task; ẩn toàn bộ thao tác cố vấn/quản đốc.
+  const canManageCard = canUpdate && !isTechnician;
   const canViewCsat = user?.roles.some((role) => role === 'SERVICE_ADVISOR' || role === 'FOREMAN_QC') ?? false;
   const [composerOpen, setComposerOpen] = useState(false);
   const [editingQuotation, setEditingQuotation] = useState<StaffQuotation | null>(null);
@@ -555,6 +560,16 @@ export function JobCardDetailPage() {
     void queryClient.invalidateQueries({ queryKey: ['staff-job-card-logs', id] });
   };
 
+  const handleTaskNotesSaved = (updatedTask: StaffJobTask) => {
+    queryClient.setQueryData<StaffJobTask[]>(['staff-job-tasks', id], (current) =>
+      current ? current.map((item) => (item.id === updatedTask.id ? updatedTask : item)) : current,
+    );
+    void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
+    void queryClient.invalidateQueries({ queryKey: ['staff-technician-tasks'] });
+    refreshJobCard();
+    notify(`Đã lưu ghi chú cho "${updatedTask.taskName}".`);
+  };
+
   const editMutation = useMutation({
     mutationFn: () => {
       // Giữ khối marker luồng (hình thức/hẹn trả/bàn giao) khi cố vấn sửa triệu chứng gốc.
@@ -752,6 +767,9 @@ export function JobCardDetailPage() {
       const text = findingsDraft.trim();
       if (!text) throw new Error('Nhập kết quả kiểm tra trước khi lưu.');
       const diagnosis = diagnosisTasksOf(tasksQuery.data ?? []);
+      if (isTechnician && diagnosis.length === 0) {
+        throw new Error('Chưa có việc kiểm tra được giao để lưu kết quả.');
+      }
       if (diagnosis.length > 0) {
         const target = diagnosis[0];
         if (target.status === 'FINISHED') {
@@ -787,6 +805,7 @@ export function JobCardDetailPage() {
 
   const createFromFindingsMutation = useMutation({
     mutationFn: async () => {
+      if (isTechnician) throw new Error('Chỉ cố vấn/quản đốc được tạo hạng mục từ kết quả kiểm tra.');
       const findings = parseFindingLines(findingsDraft);
       if (findings.length === 0) throw new Error('Mỗi dòng cần tên hạng mục (ít nhất 2 ký tự).');
       const fallbackRate =
@@ -1077,11 +1096,11 @@ export function JobCardDetailPage() {
     ['APPROVED', 'PARTIALLY_APPROVED'].includes(String(currentQuotation?.status ?? ''));
   // Phiếu gói bảo dưỡng không phát sinh: cố vấn chốt phạm vi gói thay cho duyệt báo giá.
   const packageApprobable =
-    packageOnlyApproved && canUpdate && (job.status === 'INTAKE' || job.status === 'QUOTED') && !approvalReady;
+    packageOnlyApproved && canManageCard && (job.status === 'INTAKE' || job.status === 'QUOTED') && !approvalReady;
   const verifyApprovable =
     lane === 'VERIFY_FIRST' &&
     !customerPayExtras &&
-    canUpdate &&
+    canManageCard &&
     (job.status === 'INTAKE' || job.status === 'QUOTED') &&
     Boolean(flowMeta.verifyBranch) &&
     verifyTasks.length > 0;
@@ -1130,6 +1149,7 @@ export function JobCardDetailPage() {
   };
   const canChangeInspectionPackage =
     editable &&
+    !isTechnician &&
     Boolean(inspectionPkg) &&
     (job.status === 'INTAKE' || job.status === 'INSPECTING') &&
     (effectiveResolution ?? 'PENDING') === 'PENDING';
@@ -1146,6 +1166,10 @@ export function JobCardDetailPage() {
     (job.status === 'INTAKE' || job.status === 'QUOTED');
   // Checklist bàn giao thuộc nhóm bước QC → bàn giao, không chiếm cột phụ ở các bước trước.
   const showHandoverChecklist = showStage('QC', 'PAYMENT_PENDING', 'HANDOVER');
+  // KTV cần thấy hạng mục được giao ngay cả khi lệnh đang ở bước kiểm tra đầu tiên.
+  const showTaskCard =
+    showStage('VERIFY', 'QUOTED', 'CUSTOMER_APPROVED', 'IN_PROGRESS', 'QC') ||
+    (isTechnician && showStage('INSPECTING'));
   const showBackordersCard =
     backordersQuery.isPending || backordersQuery.isError || backorders.length > 0;
 
@@ -1168,7 +1192,7 @@ export function JobCardDetailPage() {
             <Badge tone={statusOf(job.status).tone} className="px-3 py-1.5 text-[11px]">
               {statusOf(job.status).label}
             </Badge>
-            {job.status === 'QUOTED' && approvalReady && canUpdate ? (
+            {job.status === 'QUOTED' && approvalReady && canManageCard ? (
               <Button onClick={() => recordApprovalMutation.mutate()} disabled={recordApprovalMutation.isPending}>
                 <ShieldCheck size={14} />{' '}
                 {recordApprovalMutation.isPending ? 'Đang chuyển…' : 'Ghi nhận khách đã duyệt'}
@@ -1186,14 +1210,14 @@ export function JobCardDetailPage() {
                 {confirmVerifyMutation.isPending ? 'Đang chuyển…' : 'Xác nhận chính sách · chuyển thi công'}
               </Button>
             ) : null}
-            {!inspectionOnly && !verifyOnly && !(job.status === 'QUOTED' && approvalReady && canUpdate) && (job.status === 'INTAKE' || job.status === 'QUOTED') ? (
+            {!inspectionOnly && !verifyOnly && !(job.status === 'QUOTED' && approvalReady && canManageCard) && (job.status === 'INTAKE' || job.status === 'QUOTED') ? (
               <Can permission="QUOTE_CREATE">
                 <Button onClick={() => setComposerOpen(true)} disabled={tasks.length === 0} title={tasks.length === 0 ? 'Cần ghi nhận hạng mục trước khi báo giá' : undefined}>
                   <FileText size={14} /> Tạo báo giá
                 </Button>
               </Can>
             ) : null}
-            {!inspectionOnly && !verifyOnly && job.status === 'IN_PROGRESS' && canUpdate ? (
+            {!inspectionOnly && !verifyOnly && job.status === 'IN_PROGRESS' && canManageCard ? (
               <Can permission="QUOTE_CREATE">
                 <Button
                   variant="outline"
@@ -1224,6 +1248,13 @@ export function JobCardDetailPage() {
       {flash ? (
         <div className="fade-in flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[12px] font-semibold text-emerald-800">
           <CheckCircle2 size={15} /> {flash}
+        </div>
+      ) : null}
+
+      {isTechnician ? (
+        <div className="rounded-xl border border-brand-200 bg-brand-50/60 px-4 py-2.5 text-[11.5px] font-semibold text-brand-800">
+          Bạn đang xem với vai trò kỹ thuật viên — nhập kết quả kiểm tra và ghi chú cho hạng mục được giao; thao tác
+          cố vấn/quản đốc đã được ẩn.
         </div>
       ) : null}
 
@@ -1333,7 +1364,7 @@ export function JobCardDetailPage() {
           <div className="flex flex-col gap-1.5 border-t border-line/70 pt-3 sm:flex-row sm:items-center sm:gap-3">
             <p className="shrink-0 text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">Thao tác</p>
             <div className="flex flex-wrap items-stretch gap-1.5">
-            {canUpdate && editable ? (
+            {canManageCard && editable ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -1351,7 +1382,7 @@ export function JobCardDetailPage() {
                 <Pencil size={13} /> Sửa tiếp nhận
               </Button>
             ) : null}
-            {canUpdate && editable ? (
+            {canManageCard && editable ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -1384,7 +1415,7 @@ export function JobCardDetailPage() {
                 <ClipboardCheck size={13} /> Đổi gói kiểm tra
               </Button>
             ) : null}
-            {editable && lane !== 'VERIFY_FIRST' && !inspectionPkg && laneMeta.needsInspection && diagnosisState === 'NONE' ? (
+            {editable && !isTechnician && lane !== 'VERIFY_FIRST' && !inspectionPkg && laneMeta.needsInspection && diagnosisState === 'NONE' ? (
               <Button
                 size="sm"
                 className="justify-start"
@@ -1395,7 +1426,7 @@ export function JobCardDetailPage() {
                 {createDiagnosisMutation.isPending ? 'Đang tạo…' : 'Tạo việc kiểm tra cho KTV'}
               </Button>
             ) : null}
-            {editable && normalizeTargets.length > 0 ? (
+            {editable && !isTechnician && normalizeTargets.length > 0 ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -1409,7 +1440,7 @@ export function JobCardDetailPage() {
                   : `Đồng bộ giá ${normalizeTargets.length} hạng mục`}
               </Button>
             ) : null}
-            {canUpdate && editable ? (
+            {canManageCard && editable ? (
               <Button
                 size="sm"
                 variant="ghost"
@@ -1747,7 +1778,7 @@ export function JobCardDetailPage() {
           ) : null}
 
           {showStage('INSPECTING') && inspectionPkg ? (
-            <div className="min-w-0 xl:col-span-2">
+            <div id="inspection-flow" className="min-w-0 scroll-mt-24 xl:col-span-2">
             <InspectionFlowCard
               jobCardId={id}
               status={job.status}
@@ -1770,7 +1801,13 @@ export function JobCardDetailPage() {
           ) : null}
 
           {showPrediagCard || showFindingsCard ? (
-            <div className={cn('grid min-w-0 gap-4 xl:col-span-2', showPrediagCard && showFindingsCard && '2xl:grid-cols-2')}>
+            <div
+              id="inspection-flow"
+              className={cn(
+                'grid min-w-0 scroll-mt-24 gap-4 xl:col-span-2',
+                showPrediagCard && showFindingsCard && '2xl:grid-cols-2',
+              )}
+            >
           {showPrediagCard ? (
             <Card className="min-w-0">
               <CardHead
@@ -1823,32 +1860,37 @@ export function JobCardDetailPage() {
                   </p>
                 ) : null}
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={job.status === 'QUOTED' || saveFindingsMutation.isPending}
-                    onClick={() => {
-                      setFindingsError('');
-                      saveFindingsMutation.mutate();
-                    }}
-                  >
-                    <FileText size={12} /> {saveFindingsMutation.isPending ? 'Đang lưu…' : 'Lưu kết quả'}
-                  </Button>
-                  <Button
-                    size="sm"
-                    disabled={job.status === 'QUOTED' || createFromFindingsMutation.isPending}
-                    onClick={() => {
-                      setFindingsError('');
-                      createFromFindingsMutation.mutate();
-                    }}
-                  >
-                    <Plus size={12} />{' '}
-                    {createFromFindingsMutation.isPending ? 'Đang tạo…' : 'Tạo hạng mục từ kết quả'}
-                  </Button>
+                  {!isTechnician || diagnosisState === 'WAITING' ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={job.status === 'QUOTED' || saveFindingsMutation.isPending}
+                      onClick={() => {
+                        setFindingsError('');
+                        saveFindingsMutation.mutate();
+                      }}
+                    >
+                      <FileText size={12} /> {saveFindingsMutation.isPending ? 'Đang lưu…' : 'Lưu kết quả'}
+                    </Button>
+                  ) : null}
+                  {!isTechnician ? (
+                    <Button
+                      size="sm"
+                      disabled={job.status === 'QUOTED' || createFromFindingsMutation.isPending}
+                      onClick={() => {
+                        setFindingsError('');
+                        createFromFindingsMutation.mutate();
+                      }}
+                    >
+                      <Plus size={12} />{' '}
+                      {createFromFindingsMutation.isPending ? 'Đang tạo…' : 'Tạo hạng mục từ kết quả'}
+                    </Button>
+                  ) : null}
                 </div>
                 <p className="mt-1.5 text-[10.5px] text-muted">
-                  Mỗi dòng thành một hạng mục REPAIR (mặc định 1 giờ nếu không ghi). Sau khi gửi báo giá, BE khóa sửa
-                  hạng mục — nhập đủ kết quả trước khi gửi khách.
+                  {isTechnician
+                    ? 'Nhập kết quả kiểm tra thực tế rồi bấm «Lưu kết quả». Cố vấn/quản đốc sẽ tạo hạng mục sửa và lập báo giá.'
+                    : 'Mỗi dòng thành một hạng mục REPAIR (mặc định 1 giờ nếu không ghi). Sau khi gửi báo giá, BE khóa sửa hạng mục — nhập đủ kết quả trước khi gửi khách.'}
                 </p>
               </div>
             </Card>
@@ -1857,7 +1899,11 @@ export function JobCardDetailPage() {
             </div>
           ) : null}
 
-          {showStage('VERIFY', 'QUOTED', 'CUSTOMER_APPROVED', 'IN_PROGRESS', 'QC') ? (
+          {showStage('INSPECTING') && !inspectionPkg && !showPrediagCard && !showFindingsCard ? (
+            <div id="inspection-flow" className="scroll-mt-24 xl:col-span-2" aria-hidden="true" />
+          ) : null}
+
+          {showTaskCard ? (
           <Card className="min-w-0 xl:col-span-2">
             <CardHead
               title="Hạng mục công việc"
@@ -1901,7 +1947,7 @@ export function JobCardDetailPage() {
                       {!isDiagnosisTask(task) && !isZeroCostTask(task) && Number(task.standardLaborHours) <= 0 ? (
                         <Badge tone="danger">Thiếu giờ công</Badge>
                       ) : null}
-                      {canUpdate && editable && task.status !== 'FINISHED' && task.status !== 'CANCELLED' ? (
+                      {canManageCard && editable && task.status !== 'FINISHED' && task.status !== 'CANCELLED' ? (
                         <div className="flex shrink-0 items-center gap-0.5">
                           <Button
                             size="sm"
@@ -1929,7 +1975,15 @@ export function JobCardDetailPage() {
                       ) : null}
                           </div>
                         </div>
-                    {task.notes?.trim() ? (
+                    {isTechnician ? (
+                      <TechnicianTaskNotes
+                        jobCardId={id}
+                        taskId={task.id}
+                        notes={task.notes}
+                        disabled={!editable || task.status === 'FINISHED' || task.status === 'CANCELLED'}
+                        onSaved={handleTaskNotesSaved}
+                      />
+                    ) : task.notes?.trim() ? (
                       <p className="mt-1.5 whitespace-pre-line text-[10.5px] leading-relaxed text-muted">
                         {task.notes.trim()}
                       </p>
@@ -2248,11 +2302,11 @@ export function JobCardDetailPage() {
                         {job.status === 'QC_PASSED' ? 'Mở quyết toán & bàn giao' : 'Mở bàn giao xe'}
                       </Link>
                     </div>
-                  ) : (
+                  ) : !isTechnician ? (
                     <p className="text-amber-700">
                       Cần quyền HANDOVER_MANAGE để mở màn Quyết toán & bàn giao cho Job Card này.
                     </p>
-                  )
+                  ) : null
                 ) : null}
               </div>
             </Card>

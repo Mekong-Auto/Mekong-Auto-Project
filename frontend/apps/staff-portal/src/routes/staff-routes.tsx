@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Navigate, useRoutes, type RouteObject } from 'react-router-dom';
 import { portalUrls } from '@mekong/api-client';
 import { getDefaultRouteForRoles, getPortalForRoles, useAuth } from '@mekong/auth';
+import { isTechnicianRole } from '../shared/lib/roles';
 import { StaffLayout } from '../layouts/StaffLayout';
 import { ChangePasswordPage } from '../pages/ChangePasswordPage';
 import { DashboardPage } from '../pages/DashboardPage';
@@ -38,7 +39,9 @@ function RoleHomeRedirect() {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
   const target = user.defaultRoute ?? getDefaultRouteForRoles(user.roles);
-  if (target === '/staff') return <DashboardPage />;
+  // Kỹ thuật viên có trang chủ mặc định là “Việc của tôi”, nhưng mục “Bảng điều khiển”
+  // trong sidebar vẫn trỏ /staff — giữ bảng điều khiển riêng của KTV thay vì chuyển hướng.
+  if (target === '/staff' || isTechnicianRole(user.roles)) return <DashboardPage />;
   return <Navigate to={target} replace />;
 }
 

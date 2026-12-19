@@ -67,6 +67,23 @@ export const staffWorkshopHttp = axios.create({
   headers: { Accept: 'application/json' },
 });
 
+let staffWorkshopDevUser: string | undefined;
+
+/**
+ * Dev-only: tài khoản staff đang đăng nhập trên UI để Vite proxy chọn đúng Basic Auth
+ * (xem `vite.config.ts`). Không gửi lên server thật vì proxy xoá header và interceptor chỉ chạy khi DEV.
+ */
+export function setStaffWorkshopDevUser(username?: string | null): void {
+  staffWorkshopDevUser = username?.trim() || undefined;
+}
+
+staffWorkshopHttp.interceptors.request.use((config) => {
+  if (import.meta.env.DEV && staffWorkshopDevUser) {
+    config.headers['X-Staff-Dev-User'] = staffWorkshopDevUser;
+  }
+  return config;
+});
+
 for (const client of [workshopHttp, publicWorkshopHttp, staffWorkshopHttp]) {
   client.interceptors.response.use(
     (response) => response,

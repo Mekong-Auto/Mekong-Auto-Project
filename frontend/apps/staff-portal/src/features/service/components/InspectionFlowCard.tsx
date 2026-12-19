@@ -284,6 +284,20 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
     const roles = new Set(props.viewerRoles.map(normalizeRole));
     return allowedRoles.some((role) => roles.has(role));
   };
+  // Chỉ có vai trò kỹ thuật viên: ẩn khối nghiệm thu/quyết định khách/uỷ quyền và không tạo task mới.
+  const isTechnicianOnlyViewer =
+    Boolean(props.viewerRoles) &&
+    roleCan(['TECHNICIAN']) &&
+    !roleCan([
+      'FOREMAN_QC',
+      'SERVICE_ADVISOR',
+      'WARRANTY_SPECIALIST',
+      'ADMIN',
+      'SYSTEM_ADMIN',
+      'GENERAL_MANAGER',
+      'MANAGER',
+      'GM',
+    ]);
   const reportAccepted = report ? Boolean(report.foremanAcceptedAt || report.status === 'ACCEPTED') : false;
   // Báo cáo BE là nguồn sự thật khi đã tải được; marker chỉ dùng cho bản ghi cũ chưa có báo cáo.
   const foremanAccepted = report ? reportAccepted : Boolean(meta.foremanAccepted);
@@ -402,8 +416,10 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
     mutationFn: async () => {
       if (!canUpdateItems) throw new Error('Bạn không có quyền cập nhật kết quả kiểm tra hoặc kết quả đã bị khoá.');
       if (progress.checked === 0) throw new Error('Chưa nhập kết quả nào — đánh dấu ít nhất một hạng mục.');
-      // BE mới cho KTV cập nhật báo cáo nhưng PATCH notes task vẫn chỉ mở cho cố vấn/quản đốc.
-      const syncTaskNotes = !report || !props.viewerRoles || roleCan(['FOREMAN_QC', 'SERVICE_ADVISOR']);
+      // Báo cáo BE là nguồn chính; đồng bộ notes task chỉ để tương thích luồng cũ / checklist hiển thị.
+      // KTV được PATCH notes task có sẵn nhưng BE không cho POST tạo task mới.
+      const syncTaskNotes =
+        !report || !props.viewerRoles || roleCan(['FOREMAN_QC', 'SERVICE_ADVISOR']) || isTechnicianOnlyViewer;
       let saved = 0;
       for (const group of groups) {
         const groupRows = group.items.map(
@@ -424,8 +440,13 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
         const notes = [brief.trim(), block].filter(Boolean).join('\n\n');
         if (syncTaskNotes) {
           if (task) {
-            await updateStaffJobCardTask(jobCardId, task.id, { notes });
-          } else {
+            try {
+              await updateStaffJobCardTask(jobCardId, task.id, { notes });
+            } catch (syncError) {
+              // KTV có thể không phải người được gán task nhóm; khi đã có báo cáo thì lỗi đồng bộ notes không chặn lưu kết quả.
+              if (!report) throw syncError;
+            }
+          } else if (!isTechnicianOnlyViewer) {
             await createStaffJobTask(jobCardId, {
               taskName: `Kiểm tra · ${group.name}`.slice(0, 128),
               standardLaborHours: 0,
@@ -471,8 +492,12 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
       if (extraBlock && syncTaskNotes) {
         const notes = `${OUT_OF_SCOPE_BRIEF}\n\n${extraBlock}`;
         if (otherTask) {
-          await updateStaffJobCardTask(jobCardId, otherTask.id, { notes });
-        } else {
+          try {
+            await updateStaffJobCardTask(jobCardId, otherTask.id, { notes });
+          } catch (syncError) {
+            if (!report) throw syncError;
+          }
+        } else if (!isTechnicianOnlyViewer) {
           await createStaffJobTask(jobCardId, {
             taskName: OUT_OF_SCOPE_GROUP_NAME,
             standardLaborHours: 0,
@@ -868,7 +893,7 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
                 ? `Khách đã chốt chỉ kiểm tra và hẹn sửa ngày khác${meta.resolutionNote ? ` — ${meta.resolutionNote}` : ''}. Kết quả được giữ nguyên.`
                 : 'Khách đã chốt chỉ kiểm tra — kết quả được giữ nguyên.'}
             </p>
-            {!flowClosed && !tasksCreated ? (
+            {!flowClosed && !tasksCreated && !isTechnicianOnlyViewer ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -963,31 +988,35 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
           >
             <ClipboardCheck size={12} /> {saveResultsMutation.isPending ? 'Đang lưu…' : 'Lưu kết quả kiểm tra'}
           </Button>
-          <Button
-            size="sm"
-            disabled={
-              decisionsLocked ||
-              !foremanAccepted ||
-              !canGenerateRepairTasks ||
-              approvedFindings.length === 0 ||
-              tasksCreated ||
-              createRepairMutation.isPending
-            }
-            onClick={() => createRepairMutation.mutate()}
-          >
-            <Wrench size={12} />{' '}
-            {createRepairMutation.isPending
-              ? 'Đang tạo…'
-              : tasksCreated
-                ? 'Đã tạo hạng mục sửa'
-                : `Tạo ${approvedFindings.length} hạng mục khách đã đồng ý`}
-          </Button>
+          {!isTechnicianOnlyViewer ? (
+            <Button
+              size="sm"
+              disabled={
+                decisionsLocked ||
+                !foremanAccepted ||
+                !canGenerateRepairTasks ||
+                approvedFindings.length === 0 ||
+                tasksCreated ||
+                createRepairMutation.isPending
+              }
+              onClick={() => createRepairMutation.mutate()}
+            >
+              <Wrench size={12} />{' '}
+              {createRepairMutation.isPending
+                ? 'Đang tạo…'
+                : tasksCreated
+                  ? 'Đã tạo hạng mục sửa'
+                  : `Tạo ${approvedFindings.length} hạng mục khách đã đồng ý`}
+            </Button>
+          ) : null}
         </div>
-        <p className="text-[10.5px] text-muted">
-          Chọn quyết định của khách cho từng mục «Cần xử lý» trước. Hạng mục sửa được tạo với trạng thái chờ khách
-          duyệt trên cổng khách hàng; chỉ mục khách duyệt mới được thi công và vào báo giá.
+        <p className="text-[10.5px] leading-relaxed text-muted">
+          {isTechnicianOnlyViewer
+            ? 'Nhập kết quả và ghi chú hiện trạng cho từng hạng mục được giao rồi bấm «Lưu kết quả kiểm tra». Quản đốc sẽ nghiệm thu và cố vấn chốt phương án với khách.'
+            : 'Chọn quyết định của khách cho từng mục «Cần xử lý» trước. Hạng mục sửa được tạo với trạng thái chờ khách duyệt trên cổng khách hàng; chỉ mục khách duyệt mới được thi công và vào báo giá.'}
         </p>
 
+        {!isTechnicianOnlyViewer ? (
         <div className="rounded-xl border border-line bg-mist/40 px-3 py-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -1042,7 +1071,14 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
             </p>
           ) : null}
         </div>
+        ) : foremanAccepted ? (
+          <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[10.5px] font-semibold text-emerald-800">
+            Quản đốc đã nghiệm thu kết quả kiểm tra
+            {foremanAcceptedAt ? ` · ${formatDateTime(foremanAcceptedAt)}` : ''}.
+          </p>
+        ) : null}
 
+        {!isTechnicianOnlyViewer ? (
         <div className="rounded-xl border border-brand-200 bg-brand-50/50 p-3">
           <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-brand-700">
             Quyết định của khách sau kiểm tra
@@ -1206,7 +1242,9 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
             </p>
           ) : null}
         </div>
+        ) : null}
 
+        {!isTechnicianOnlyViewer ? (
         <div className="rounded-xl border border-line p-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-muted">
@@ -1290,6 +1328,7 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
             </Button>
           </div>
         </div>
+        ) : null}
       </div>
     </Card>
   );
