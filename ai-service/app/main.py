@@ -45,31 +45,20 @@ async def request_timing(request: Request, call_next):
     return response
 
 
+LEGACY_ONLY_KEYS = frozenset({"budget_range", "interaction_count", "test_drive_completed", "has_trade_in_car"})
+
+
 def _coerce_legacy_payload(payload: dict) -> LeadScoreRequest:
-    if "source" in payload or "budget_min" in payload:
+    if "source" in payload or "interested_model_id" in payload or not (LEGACY_ONLY_KEYS & payload.keys()):
         return LeadScoreRequest(**payload)
 
     budget_range = float(payload.get("budget_range", 0.0))
     interaction_count = int(payload.get("interaction_count", 0))
     days_since_last_contact = int(payload.get("days_since_last_contact", 0))
     test_drive_completed = bool(payload.get("test_drive_completed", False))
-    has_trade_in_car = bool(payload.get("has_trade_in_car", False))
 
     budget_min = max(0.0, budget_range * 0.6)
     budget_max = budget_range
-    ai_score = 25.0 + interaction_count * 8.0 + (25.0 if test_drive_completed else 0.0) + (15.0 if has_trade_in_car else 0.0)
-    ai_score = min(max(ai_score, 0.0), 100.0)
-    if budget_range >= 800_000_000:
-        ai_score = max(ai_score, 80.0)
-    elif budget_range >= 500_000_000:
-        ai_score = max(ai_score, 55.0)
-
-    if ai_score >= 75:
-        ai_classification = "High"
-    elif ai_score >= 45:
-        ai_classification = "Medium"
-    else:
-        ai_classification = "Low"
 
     normalized_payload = {
         "lead_id": payload.get("lead_id", "LEGACY-LEAD"),
@@ -77,17 +66,11 @@ def _coerce_legacy_payload(payload: dict) -> LeadScoreRequest:
         "interested_model_id": "Model-A" if budget_range >= 500_000_000 else "Model-B",
         "budget_min": budget_min,
         "budget_max": budget_max,
-        "lead_status": "Qualified",
-        "ai_score": ai_score,
-        "ai_classification": ai_classification,
-        "budget_ratio": 0.7 if budget_range > 0 else 0.0,
         "days_since_last_contact": days_since_last_contact,
         "lead_age_days": max(7, interaction_count * 4 + 5),
         "days_to_next_follow_up": max(0, 7 - interaction_count),
         "has_test_drive": int(test_drive_completed),
         "has_quotation": int(test_drive_completed),
-        "is_recent_contact": int(days_since_last_contact <= 14),
-        "is_follow_up_soon": int(days_since_last_contact <= 7),
     }
     return LeadScoreRequest(**normalized_payload)
 

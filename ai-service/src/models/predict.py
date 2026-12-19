@@ -39,12 +39,11 @@ if __name__ == "__main__":
         "interested_model_id": 3,
         "budget_min": 600000000,
         "budget_max": 1000000000,
-        "lead_status": "NEW",
-        "ai_score": 55.0,
-        "ai_classification": "WARM",
+        "test_drive_count": 1,
+        "quotation_count": 1,
         "last_contact_date": "2025-01-10",
         "next_follow_up_date": "2025-01-15",
         "created_at": "2025-01-01",
-        "updated_at": "2025-01-10",
+        "scoring_timestamp": "2025-01-12",
     }
     print(predict_lead(lead_row=sample))

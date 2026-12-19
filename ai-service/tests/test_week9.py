@@ -49,15 +49,23 @@ def test_valid_request_returns_probability_in_range_and_configured_level():
 
 def test_missing_required_field_is_rejected():
     payload = valid_payload()
-    payload.pop("lead_status")
+    payload.pop("source")
     response = client.post("/api/ai/lead-score", json=payload)
     assert response.status_code == 422
+
+    payload_no_model = valid_payload()
+    payload_no_model.pop("interested_model_id")
+    response_no_model = client.post("/api/ai/lead-score", json=payload_no_model)
+    assert response_no_model.status_code == 422
 
 
 @pytest.mark.parametrize("field,value", [
     ("budget_min", "not-a-number"),
     ("days_since_last_contact", "four"),
     ("has_test_drive", "yes"),
+    ("interested_model_id", 1.5),
+    ("interested_model_id", ["1"]),
+    ("has_test_drive", True),
 ])
 def test_wrong_type_is_rejected(field, value):
     response = client.post("/api/ai/lead-score", json=valid_payload(**{field: value}))
