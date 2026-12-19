@@ -1,17 +1,18 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View,
+  Keyboard, Linking, Platform, Pressable, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import Animated, { type ScrollHandlerProcessed, type SharedValue } from 'react-native-reanimated';
 import { ApiRequestError, USE_MOCK_API } from '../services/axiosClient';
 import { salesService, type SalesCustomerSort } from '../services/salesService';
 import { AUTOMOTIVE, COLORS, RADIUS, SPACING, STAFF_CONTENT, TYPOGRAPHY } from '../theme/tokens';
 import { type DockScrollSlackBridge, useDockBottomInset } from './AutomotiveSurface';
-import { SkeletonBox } from './MotionPrimitives';
+import { MotionPressable, SkeletonBox } from './MotionPrimitives';
 import { PaginationBar } from './PaginationBar';
 import { StaffOverview, useCanopyScrollSlack } from './StaffShell';
 import { useRoleTheme } from '../theme/RoleThemeContext';
+import { hapticSelection } from '../utils/haptics';
 
 type Query = { text: string; page: number; sort: SalesCustomerSort };
 type LoadState<T> =
@@ -136,7 +137,15 @@ function CustomerResults({
   );
 }
 
-function CustomerDetail({ id, onBack }: { id: string; onBack: () => void }) {
+function CustomerDetail({
+  id,
+  onBack,
+  onCreateLeadForCustomer,
+}: {
+  id: string;
+  onBack: () => void;
+  onCreateLeadForCustomer?: (customer: { fullName: string; phone?: string; email?: string }) => void;
+}) {
   const theme = useRoleTheme();
   const load = useCallback((signal: AbortSignal) => salesService.getCustomer(id, signal), [id]);
   const { result, retry } = useCustomerRequest(load);
@@ -157,6 +166,59 @@ function CustomerDetail({ id, onBack }: { id: string; onBack: () => void }) {
             <Text style={[styles.support, { color: theme.muted }]}>Email</Text>
             <Text selectable style={[styles.contactValue, { color: theme.ink }]}>{result.data.email || 'Chưa có'}</Text>
           </View>
+
+          {(result.data.phone || result.data.email || onCreateLeadForCustomer) && (
+            <View style={[styles.quickActionsWrap, { borderTopColor: theme.line }]}>
+              <View style={styles.quickActionRow}>
+                {!!result.data.phone && (
+                  <TouchableOpacity
+                    style={[styles.quickActionBtn, { backgroundColor: theme.soft, borderColor: theme.accent }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Gọi điện cho ${result.data.fullName}`}
+                    onPress={() => {
+                      hapticSelection();
+                      void Linking.openURL(`tel:${result.data.phone}`).catch(() => {});
+                    }}
+                  >
+                    <Ionicons name="call-outline" size={16} color={theme.primaryDark} accessible={false} />
+                    <Text style={[styles.quickActionText, { color: theme.primaryDark }]}>Gọi điện</Text>
+                  </TouchableOpacity>
+                )}
+                {!!result.data.email && (
+                  <TouchableOpacity
+                    style={[styles.quickActionBtn, { backgroundColor: theme.mist, borderColor: theme.line }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Gửi email cho ${result.data.fullName}`}
+                    onPress={() => {
+                      hapticSelection();
+                      void Linking.openURL(`mailto:${result.data.email}`).catch(() => {});
+                    }}
+                  >
+                    <Ionicons name="mail-outline" size={16} color={theme.ink} accessible={false} />
+                    <Text style={[styles.quickActionText, { color: theme.ink }]}>Gửi email</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+              {onCreateLeadForCustomer && (
+                <MotionPressable
+                  haptic="medium"
+                  contentStyle={[styles.createLeadCta, { backgroundColor: theme.primary }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Tạo khách hàng tiềm năng cho ${result.data.fullName}`}
+                  onPress={() =>
+                    onCreateLeadForCustomer({
+                      fullName: result.data.fullName,
+                      phone: result.data.phone ?? undefined,
+                      email: result.data.email ?? undefined,
+                    })
+                  }
+                >
+                  <Ionicons name="person-add-outline" size={16} color={COLORS.white} accessible={false} />
+                  <Text style={styles.createLeadCtaText}>Tạo Lead cho khách này</Text>
+                </MotionPressable>
+              )}
+            </View>
+          )}
         </View>
       ) : <DirectoryStatus state={result} onRetry={retry} />}
     </>
@@ -168,11 +230,13 @@ export function SalesCustomerDirectory({
   canopyHeight,
   dockSlackBridge,
   onScroll,
+  onCreateLeadForCustomer,
 }: {
   scrollY?: SharedValue<number>;
   canopyHeight?: SharedValue<number>;
   dockSlackBridge?: DockScrollSlackBridge;
   onScroll?: ScrollHandlerProcessed<Record<string, unknown>>;
+  onCreateLeadForCustomer?: (customer: { fullName: string; phone?: string; email?: string }) => void;
 } = {}) {
   const theme = useRoleTheme();
   const [input, setInput] = useState('');
@@ -230,7 +294,12 @@ export function SalesCustomerDirectory({
         onHeightMeasured={onCanopyHeightMeasured}
       />
       {selectedId ? (
-        <CustomerDetail key={selectedId} id={selectedId} onBack={() => openCustomer(null)} />
+        <CustomerDetail
+          key={selectedId}
+          id={selectedId}
+          onBack={() => openCustomer(null)}
+          onCreateLeadForCustomer={onCreateLeadForCustomer}
+        />
       ) : (
         <>
           <View style={[styles.searchBar, { backgroundColor: theme.cardGlass, borderColor: theme.border }]}>
@@ -305,5 +374,29 @@ const styles = StyleSheet.create({
   },
   link: { ...TYPOGRAPHY.bodyBold, color: COLORS.peacock },
   detailRow: { borderTopColor: COLORS.line, borderTopWidth: 1, paddingVertical: SPACING.sm, gap: SPACING.xs },
-  contactValue: { ...TYPOGRAPHY.bodyBold, color: COLORS.text },
+  contactValue: { ...TYPOGRAPHY.bodyBold, color: COLORS.text, fontVariant: ['tabular-nums'] },
+  quickActionsWrap: { borderTopWidth: 1, paddingTop: SPACING.md, marginTop: SPACING.xs, gap: SPACING.sm },
+  quickActionRow: { flexDirection: 'row', gap: SPACING.sm },
+  quickActionBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: SPACING.md,
+  },
+  quickActionText: { ...TYPOGRAPHY.bodyBold, fontSize: 13.5 },
+  createLeadCta: {
+    minHeight: 48,
+    borderRadius: RADIUS.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: SPACING.lg,
+  },
+  createLeadCtaText: { ...TYPOGRAPHY.bodyBold, color: COLORS.white, fontSize: 14 },
 });

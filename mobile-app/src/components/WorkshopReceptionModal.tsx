@@ -23,7 +23,8 @@ import {
   type WorkshopJobCard,
   type WorkshopReceptionDetail,
 } from '../services/workshopIntakeService';
-import { FUEL_LEVELS, fuelLabel, receptionStatusLabel } from '../utils/workshopDisplay';
+import { FUEL_LEVELS, fuelLabel, receptionItemTypeLabel, receptionStatusLabel } from '../utils/workshopDisplay';
+import { MotionPressable } from './MotionPrimitives';
 import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SPACING, TYPOGRAPHY } from '../theme/tokens';
 
 const EXTERIOR_ZONES = ['Cản trước', 'Cản sau', 'Sườn trái', 'Sườn phải', 'Mâm & Lốp', 'Kính & Đèn'];
@@ -310,20 +311,22 @@ export function WorkshopReceptionModal({
                     <Text style={styles.helper}>
                       Bắt đầu kiểm tra xe khi có khoang trống để ghi nhận hiện trạng và chốt bàn giao.
                     </Text>
-                    <TouchableOpacity
-                      style={styles.primaryBtn}
+                    <MotionPressable
+                      haptic="medium"
+                      contentStyle={styles.primaryBtn}
                       disabled={busyAction !== null}
+                      accessibilityRole="button"
                       onPress={() => void runAction('checking', () => workshopIntakeService.startReceptionChecking(detail.id))}
                     >
                       {busyAction === 'checking' ? (
                         <ActivityIndicator color={COLORS.white} />
                       ) : (
                         <>
-                          <Ionicons name="play-outline" size={16} color={COLORS.white} />
-                          <Text style={styles.primaryBtnText}>Bắt đầu kiểm tra (CHECKING)</Text>
+                          <Ionicons name="play-outline" size={16} color={COLORS.white} accessible={false} />
+                          <Text style={styles.primaryBtnText}>Bắt đầu kiểm tra xe</Text>
                         </>
                       )}
-                    </TouchableOpacity>
+                    </MotionPressable>
                   </View>
                 )}
 
@@ -337,7 +340,7 @@ export function WorkshopReceptionModal({
                     activeItems.map((item) => (
                       <View key={item.id} style={styles.listRow}>
                         <Text style={styles.itemTitle}>{item.name}</Text>
-                        <Text style={styles.helper}>{item.itemType}</Text>
+                        <Text style={styles.helper}>{receptionItemTypeLabel(item.itemType)}</Text>
                       </View>
                     ))
                   )}
@@ -406,7 +409,7 @@ export function WorkshopReceptionModal({
 
                 {isChecking && (
                   <View style={styles.panel}>
-                    <Text style={styles.sectionTitle}>Chốt bàn giao xe (RECEIVED)</Text>
+                    <Text style={styles.sectionTitle}>Chốt biên bản bàn giao xe</Text>
 
                     <Text style={styles.label}>Người bàn giao xe *</Text>
                     <TextInput
@@ -547,27 +550,30 @@ export function WorkshopReceptionModal({
                       </Text>
                     </TouchableOpacity>
 
-                    <TouchableOpacity
-                      style={styles.primaryBtn}
+                    <MotionPressable
+                      haptic="medium"
+                      contentStyle={styles.primaryBtn}
                       disabled={busyAction !== null}
+                      accessibilityRole="button"
                       onPress={() => void handleFinalize()}
                     >
                       {busyAction === 'receive' ? (
                         <ActivityIndicator color={COLORS.white} />
                       ) : (
                         <>
-                          <Ionicons name="checkmark-done-outline" size={17} color={COLORS.white} />
-                          <Text style={styles.primaryBtnText}>Chốt bàn giao xe (RECEIVED)</Text>
+                          <Ionicons name="checkmark-done-outline" size={17} color={COLORS.white} accessible={false} />
+                          <Text style={styles.primaryBtnText}>Chốt bàn giao xe</Text>
                         </>
                       )}
-                    </TouchableOpacity>
+                    </MotionPressable>
 
                     <TouchableOpacity
                       style={styles.secondaryBtn}
                       disabled={busyAction !== null}
+                      accessibilityRole="button"
                       onPress={() => void runAction('waiting', () => workshopIntakeService.returnReceptionToWaiting(detail.id))}
                     >
-                      <Text style={styles.secondaryBtnText}>Đưa về chờ khoang (WAITING)</Text>
+                      <Text style={styles.secondaryBtnText}>Đưa về hàng chờ khoang</Text>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -582,20 +588,22 @@ export function WorkshopReceptionModal({
                     {!!detail.exteriorChecklist?.length && (
                       <Text style={styles.helper}>Checklist: {detail.exteriorChecklist.join(', ')}</Text>
                     )}
-                    <TouchableOpacity
-                      style={styles.primaryBtn}
+                    <MotionPressable
+                      haptic="medium"
+                      contentStyle={styles.primaryBtn}
                       disabled={busyAction !== null}
+                      accessibilityRole="button"
                       onPress={() => void handleCreateJobCard()}
                     >
                       {busyAction === 'jobcard' ? (
                         <ActivityIndicator color={COLORS.white} />
                       ) : (
                         <>
-                          <Ionicons name="document-text-outline" size={17} color={COLORS.white} />
-                          <Text style={styles.primaryBtnText}>Lập Lệnh sửa chữa (Job Card)</Text>
+                          <Ionicons name="document-text-outline" size={17} color={COLORS.white} accessible={false} />
+                          <Text style={styles.primaryBtnText}>Lập Lệnh sửa chữa</Text>
                         </>
                       )}
-                    </TouchableOpacity>
+                    </MotionPressable>
                   </View>
                 )}
 

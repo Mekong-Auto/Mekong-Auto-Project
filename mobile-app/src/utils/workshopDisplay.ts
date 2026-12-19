@@ -43,6 +43,16 @@ const receptionStatusLabels: Record<string, string> = {
   CANCELLED: 'Đã hủy tiếp nhận',
 };
 
+const receptionItemTypeLabels: Record<string, string> = {
+  DIAGNOSTIC: 'Kiểm tra / Chẩn đoán',
+  MAINTENANCE: 'Bảo dưỡng định kỳ',
+  REPAIR: 'Sửa chữa chung',
+  RECALL: 'Triệu hồi hãng',
+  ACCESSORY: 'Lắp đặt phụ kiện',
+  INSPECTION: 'Gói kiểm tra kỹ thuật',
+  BODY_PAINT: 'Đồng sơn',
+};
+
 const serviceTypeLabels: Record<string, string> = {
   PERIODIC_MAINTENANCE: 'Bảo dưỡng định kỳ',
   MAINTENANCE: 'Bảo dưỡng định kỳ',
@@ -89,6 +99,12 @@ export function receptionStatusLabel(status: string) {
   return Object.hasOwn(receptionStatusLabels, status) ? receptionStatusLabels[status] : status;
 }
 
+export function receptionItemTypeLabel(itemType?: string | null) {
+  if (!itemType) return '';
+  const key = itemType.trim().toUpperCase();
+  return Object.hasOwn(receptionItemTypeLabels, key) ? receptionItemTypeLabels[key] : itemType;
+}
+
 export function serviceTypeLabel(serviceType?: string | null) {
   if (!serviceType) return '';
   const key = serviceType.trim().toUpperCase();
@@ -107,6 +123,19 @@ export function recallRemedyLabel(remedyType?: string | null) {
     : remedyType;
 }
 
+function formatDurationMinutes(totalMinutes: number): string {
+  const mins = Math.max(1, Math.round(totalMinutes));
+  if (mins < 60) return `${mins} phút`;
+  if (mins < 1440) {
+    const hours = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return remMins > 0 ? `${hours} giờ ${remMins} phút` : `${hours} giờ`;
+  }
+  const days = Math.floor(mins / 1440);
+  const remHours = Math.floor((mins % 1440) / 60);
+  return remHours > 0 ? `${days} ngày ${remHours} giờ` : `${days} ngày`;
+}
+
 export function punctualityLabel(
   punctualityStatus?: string | null,
   earlyMinutes?: number | null,
@@ -116,12 +145,12 @@ export function punctualityLabel(
   if (punctualityStatus === 'ON_TIME') return 'Đúng giờ';
   if (punctualityStatus === 'EARLY') {
     return typeof earlyMinutes === 'number' && earlyMinutes > 0
-      ? `Đến sớm ${earlyMinutes} phút`
+      ? `Đến sớm ${formatDurationMinutes(earlyMinutes)}`
       : 'Đến sớm';
   }
   if (punctualityStatus === 'LATE') {
     return typeof lateMinutes === 'number' && lateMinutes > 0
-      ? `Đến trễ ${lateMinutes} phút`
+      ? `Đến trễ ${formatDurationMinutes(lateMinutes)}`
       : 'Đến trễ';
   }
   return punctualityStatus;

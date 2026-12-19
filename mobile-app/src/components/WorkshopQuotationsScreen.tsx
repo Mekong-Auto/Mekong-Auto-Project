@@ -4,6 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { workshopIntakeService, type WorkshopJobCard, type WorkshopServiceQuotation } from '../services/workshopIntakeService';
 import { AUTOMOTIVE, COLORS, RADIUS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { EmptyStateCard } from './EmptyStateCard';
+import { MotionPressable } from './MotionPrimitives';
 
 const money = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 2 });
 const dateTime = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
@@ -105,9 +107,32 @@ export function WorkshopQuotationsScreen({ card, onClose }: {
           </Pressable>}
         </View>
         <ScrollView key={selected?.id ?? 'list'} contentContainerStyle={styles.content}>
-          {result.state === 'loading' && <ActivityIndicator accessibilityLabel="Đang tải báo giá" color={COLORS.ink} />}
-          {result.state === 'failed' && <Text accessibilityLiveRegion="polite" style={styles.secondary}>{result.message}</Text>}
-          {result.state === 'loaded' && result.quotes.length === 0 && <Text style={styles.secondary}>Phiếu này chưa có báo giá dịch vụ.</Text>}
+          {result.state === 'loading' && (
+            <View style={styles.loadingWrap}>
+              <ActivityIndicator accessibilityLabel="Đang tải báo giá" color={COLORS.peacock} />
+              <Text style={styles.secondary}>Đang tải danh sách báo giá từ Workshop…</Text>
+            </View>
+          )}
+          {result.state === 'failed' && (
+            <EmptyStateCard
+              illustration="workshop"
+              title="Không tải được báo giá dịch vụ"
+              description={result.message}
+              actionLabel="Thử lại"
+              actionIcon="refresh-outline"
+              onAction={reload}
+            />
+          )}
+          {result.state === 'loaded' && result.quotes.length === 0 && (
+            <EmptyStateCard
+              illustration="workshop"
+              title="Chưa có báo giá cho phiếu này"
+              description="Cố vấn hoặc Quản đốc cần lập báo giá trên Web Portal Mekong Auto sau khi thêm hạng mục. Hoàn tất xong, bấm Tải lại để kiểm tra và gửi khách ngay tại đây."
+              actionLabel="Tải lại báo giá"
+              actionIcon="refresh-outline"
+              onAction={reload}
+            />
+          )}
           {result.state === 'loaded' && !selected && result.quotes.map((quote) => (
             <Pressable key={quote.id} accessibilityRole="button" onPress={() => setSelectedId(quote.id)}
               style={({ pressed }) => [styles.panel, styles.listRow, pressed && styles.pressed]}>
@@ -175,13 +200,14 @@ function QuotationDetail({
           </Text>
         )}
         {onSend && (
-          <Pressable
+          <MotionPressable
+            haptic="medium"
             accessibilityRole="button"
             accessibilityLabel="Gửi báo giá cho khách hàng"
             accessibilityState={{ busy: sending, disabled: sending }}
             disabled={sending}
             onPress={onSend}
-            style={({ pressed }) => [styles.sendButton, (pressed || sending) && styles.sendButtonDisabled]}
+            contentStyle={[styles.sendButton, sending && styles.sendButtonDisabled]}
           >
             {sending ? (
               <ActivityIndicator size="small" color={COLORS.white} />
@@ -191,7 +217,7 @@ function QuotationDetail({
                 <Text style={styles.sendButtonText}>Gửi báo giá cho khách</Text>
               </>
             )}
-          </Pressable>
+          </MotionPressable>
         )}
       </View>
       {(quote.parts === null || quote.parts.length > 0) && (
@@ -241,6 +267,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   content: { gap: SPACING.md, padding: SPACING.lg },
+  loadingWrap: { alignItems: 'center', justifyContent: 'center', paddingVertical: SPACING.xxl, gap: SPACING.sm },
   title: { ...TYPOGRAPHY.h2, color: AUTOMOTIVE.midnight },
   subtitle: { ...TYPOGRAPHY.bodyBold, color: AUTOMOTIVE.midnight },
   secondary: { ...TYPOGRAPHY.caption, color: AUTOMOTIVE.steel },

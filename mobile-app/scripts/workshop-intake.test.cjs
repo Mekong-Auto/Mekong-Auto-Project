@@ -1273,3 +1273,35 @@ test('Workshop maps PR #213 QUOTATION_NOT_APPROVED, preserves server minOdometer
   assert.equal(history[0].serviceType, 'PERIODIC_MAINTENANCE');
   assert.deepEqual(Array.from(history[0].services), ['Bảo dưỡng định kỳ 10.000 km']);
 });
+
+test('searchCustomers queries Workshop customer directory by phone or name and filters valid UUIDs', async () => {
+  const seen = [];
+  const validCustomerId = '11111111-1111-4111-8111-111111111201';
+  const service = loadService((config) => {
+    if (config.url === '/services/service-bays') return [];
+    seen.push({ url: config.url, params: config.params });
+    if (config.url === '/services/customers') {
+      return {
+        data: [
+          { customerId: validCustomerId, fullName: 'Nguyễn Minh Quân', phone: '0909123456', email: 'quan@example.com', hasPortalAccount: true },
+          { customerId: 'not-a-uuid', fullName: 'Invalid Row', phone: '0900000000' },
+        ],
+        meta: { total: 2, page: 1, size: 10 },
+      };
+    }
+    assert.fail(`Unexpected request ${config.url}`);
+  });
+
+  await service.signIn('advisor', 'dev-password');
+  const byPhone = await service.searchCustomers('0909 123 456');
+  assert.equal(byPhone.length, 1);
+  assert.equal(byPhone[0].customerId, validCustomerId);
+  assert.equal(byPhone[0].fullName, 'Nguyễn Minh Quân');
+  assert.equal(seen[0].params.phone, '0909123456');
+  assert.equal(seen[0].params.name, undefined);
+
+  const byName = await service.searchCustomers('Minh Quân');
+  assert.equal(byName.length, 1);
+  assert.equal(seen[1].params.name, 'Minh Quân');
+  assert.equal(seen[1].params.phone, undefined);
+});

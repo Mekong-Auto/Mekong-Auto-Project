@@ -77,9 +77,9 @@ const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
   JOB_TASK_APPROVAL_REQUIRED: 'Hạng mục phát sinh cần khách hàng phê duyệt trước khi thực hiện.',
   JOB_TASK_APPROVAL_REJECTED: 'Hạng mục này đã bị khách hàng từ chối, không thể thực hiện.',
   TECHNICIAN_BUSY: 'Kỹ thuật viên đang được điều phối cho xe khác.',
-  RECEPTION_NOT_RECEIVED: 'Chỉ có thể tạo Lệnh sửa chữa từ phiếu tiếp nhận đã chốt bàn giao (RECEIVED).',
+  RECEPTION_NOT_RECEIVED: 'Chỉ có thể tạo Lệnh sửa chữa từ phiếu tiếp nhận đã chốt bàn giao.',
   RECEPTION_NOT_FOUND: 'Không tìm thấy phiếu tiếp nhận trong Workshop.',
-  RECEPTION_INVALID_STATE: 'Chỉ phiếu tiếp nhận đang ở trạng thái Đang kiểm tra (CHECKING) mới được chốt bàn giao.',
+  RECEPTION_INVALID_STATE: 'Chỉ phiếu tiếp nhận đang ở trạng thái Đang kiểm tra mới được chốt bàn giao.',
   RECEPTION_NOT_WAITING: 'Phiếu tiếp nhận không ở trạng thái Đang chờ khoang.',
   RECEPTION_NOT_CHECKING: 'Chỉ phiếu đang kiểm tra mới có thể đưa về trạng thái chờ khoang.',
   RECEPTION_NOT_OPEN: 'Chỉ phiếu tiếp nhận đang mở mới có thể hủy.',
@@ -97,7 +97,7 @@ const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
   INVALID_FUEL_LEVEL: 'Mức nhiên liệu không hợp lệ.',
   TECHNICIAN_NOTES_ONLY: 'Kỹ thuật viên chỉ được cập nhật ghi chú kết quả kiểm tra.',
   JOB_CARD_FORBIDDEN: 'Bạn không có quyền truy cập phiếu sửa chữa này.',
-  QUOTATION_INVALID_STATE: 'Chỉ báo giá ở trạng thái Bản nháp (DRAFT) mới được gửi cho khách hàng.',
+  QUOTATION_INVALID_STATE: 'Chỉ báo giá ở trạng thái Bản nháp mới được gửi cho khách hàng.',
   QUOTATION_NOT_APPROVED: 'Phiếu sửa chữa cần có báo giá được khách hàng phê duyệt trước khi bắt đầu thi công.',
   INSPECTION_RESULTS_REQUIRED: 'Cần hoàn tất kết quả kiểm tra trước khi gửi báo giá cho khách hàng.',
   ITEM_DESCRIPTION_REQUIRED: 'Cần mô tả hạng mục yêu cầu trước khi lập phiếu tiếp nhận.',
@@ -209,6 +209,14 @@ export type WorkshopServiceQuotation = {
   partsReservedAt?: string | null;
   rejectionReason?: string | null;
   parts: WorkshopQuotationPart[] | null;
+};
+
+export type WorkshopCustomerDirectoryItem = {
+  customerId: string;
+  fullName: string;
+  phone?: string | null;
+  email?: string | null;
+  hasPortalAccount?: boolean;
 };
 
 export type WorkshopWarrantyPolicy = {
@@ -969,6 +977,33 @@ export const workshopIntakeService = {
       url: `/services/receptions/${receptionId}/cancel`,
       data: { reason: cleanReason },
     }));
+  },
+
+  async searchCustomers(
+    query: string,
+    signal?: AbortSignal,
+  ): Promise<WorkshopCustomerDirectoryItem[]> {
+    const trimmed = query.trim();
+    if (!trimmed) return [];
+    const looksLikePhone = /^[\d+\s().-]{3,}$/.test(trimmed);
+    const params = looksLikePhone
+      ? { phone: trimmed.replace(/[\s().-]/g, ''), page: 1, size: 10 }
+      : { name: trimmed, page: 1, size: 10 };
+    const payload = await request<{ data?: WorkshopCustomerDirectoryItem[] }>({
+      url: '/services/customers',
+      params,
+      signal,
+    });
+    const rows = Array.isArray(payload?.data) ? payload.data : [];
+    return rows
+      .filter((item) => typeof item?.customerId === 'string' && isWorkshopId(item.customerId))
+      .map((item) => ({
+        customerId: item.customerId,
+        fullName: typeof item.fullName === 'string' && item.fullName.trim() ? item.fullName.trim() : 'Khách hàng',
+        phone: optionalText(item.phone) ?? null,
+        email: optionalText(item.email) ?? null,
+        hasPortalAccount: Boolean(item.hasPortalAccount),
+      }));
   },
 
   async getWarrantyPolicy(vin: string): Promise<WorkshopWarrantyPolicy | null> {

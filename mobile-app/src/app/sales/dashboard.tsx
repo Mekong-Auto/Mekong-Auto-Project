@@ -57,12 +57,14 @@ import { SalesCustomerDirectory } from '../../components/SalesCustomerDirectory'
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
 import { SalesHistoryPanel } from '../../components/SalesHistoryPanel';
 import { SalesAppointmentPicker } from '../../components/SalesAppointmentPicker';
-import { SalesLeadCreateModal } from '../../components/SalesLeadCreateModal';
+import { SalesLeadCreateModal, type SalesLeadInitialValues } from '../../components/SalesLeadCreateModal';
+import { SalesLeadPickerBar } from '../../components/SalesLeadPickerBar';
 import { SalesTestDriveActions } from '../../components/SalesTestDriveActions';
 import { SalesInventoryList, type VinHoldSelection } from '../../components/SalesInventoryList';
 import { TodaySummaryBar } from '../../components/TodaySummaryBar';
 import { DashboardSkeletonList, MotionPressable, StaggeredEntrance } from '../../components/MotionPrimitives';
 import { EmptyStateCard } from '../../components/EmptyStateCard';
+import { formatVndInput, parseVndInput } from '../../utils/currencyInput';
 import { hapticSelection } from '../../utils/haptics';
 import { defaultSalesAppointment, formatSalesAppointment } from '../../utils/salesAppointment';
 
@@ -223,6 +225,7 @@ function SalesWorkScreen() {
 
   const [leadFilter, setLeadFilter] = useState<LeadFilterType>('ALL');
   const [createLeadOpen, setCreateLeadOpen] = useState(false);
+  const [createLeadInitialValues, setCreateLeadInitialValues] = useState<SalesLeadInitialValues | null>(null);
 
   const [vinSearchInput, setVinSearchInput] = useState('');
   const [debouncedVinQuery, setDebouncedVinQuery] = useState('');
@@ -253,8 +256,8 @@ function SalesWorkScreen() {
   }, []);
 
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
-  const [discountInput, setDiscountInput] = useState(USE_MOCK_API ? '15000000' : '');
-  const [insuranceInput, setInsuranceInput] = useState(USE_MOCK_API ? '12000000' : '');
+  const [discountInput, setDiscountInput] = useState(USE_MOCK_API ? '15.000.000' : '');
+  const [insuranceInput, setInsuranceInput] = useState(USE_MOCK_API ? '12.000.000' : '');
   const [registrationInput, setRegistrationInput] = useState('');
   const [submittingQuote, setSubmittingQuote] = useState(false);
   const quoteRequestInProgress = useRef(false);
@@ -1047,13 +1050,26 @@ function SalesWorkScreen() {
   };
 
   const basePrice = selectedVariantCar?.listed_price ?? 0;
-  const discountAmount = Number(discountInput.trim());
-  const registrationFee = USE_MOCK_API ? Math.round(basePrice * 0.1) : Number(registrationInput.trim());
-  const insuranceFee = Number(insuranceInput.trim());
-  const validMoney = (value: string) => /^\d{0,13}$/.test(value.trim());
+  const discountAmount = parseVndInput(discountInput, 0);
+  const registrationFee = USE_MOCK_API ? Math.round(basePrice * 0.1) : parseVndInput(registrationInput, 0);
+  const insuranceFee = parseVndInput(insuranceInput, 0);
+  const validMoneyAmount = (amount: number) =>
+    Number.isSafeInteger(amount) && amount >= 0 && amount < 10 ** 13;
+  const discountValid = validMoneyAmount(discountAmount);
+  const registrationValid = USE_MOCK_API || validMoneyAmount(registrationFee);
+  const insuranceValid = validMoneyAmount(insuranceFee);
+  const discountExceedsBase = discountValid && basePrice > 0 && discountAmount > basePrice;
+  const quoteValidationError = !discountValid
+    ? 'Chiết khấu không hợp lệ. Vui lòng nhập số nguyên không âm.'
+    : discountExceedsBase
+    ? `Chiết khấu (${discountAmount.toLocaleString('vi-VN')} đ) không được vượt giá niêm yết (${basePrice.toLocaleString('vi-VN')} đ).`
+    : !registrationValid
+    ? 'Phí đăng ký dự tính không hợp lệ.'
+    : !insuranceValid
+    ? 'Phí bảo hiểm vật chất dự tính không hợp lệ.'
+    : null;
   const validQuote = Number.isSafeInteger(basePrice) && basePrice > 0 && basePrice < 10 ** 13 &&
-    validMoney(discountInput) && discountAmount <= basePrice && validMoney(insuranceInput) &&
-    (USE_MOCK_API || validMoney(registrationInput));
+    discountValid && !discountExceedsBase && insuranceValid && registrationValid;
   const totalRollingPrice =
     basePrice - discountAmount + registrationFee + insuranceFee + (USE_MOCK_API ? PLATE_FEE : 0);
   const requiresManagerApproval = USE_MOCK_API && validQuote && discountAmount > MAX_STAFF_DISCOUNT;
@@ -1343,6 +1359,10 @@ function SalesWorkScreen() {
           canopyHeight={canopyHeight}
           dockSlackBridge={dockSlackBridge}
           onScroll={onScroll}
+          onCreateLeadForCustomer={(customer) => {
+            setCreateLeadInitialValues(customer);
+            setCreateLeadOpen(true);
+          }}
         />
       ) : loading ? (
         <ScrollView
@@ -1361,7 +1381,16 @@ function SalesWorkScreen() {
           header={salesTodayHeader}
           inventory={filteredInventory}
           inventoryError={inventoryError ? 'Không tải được kho xe. Kéo xuống để thử lại.' : null}
+          leads={leads}
           selectedLead={selectedLead}
+          onSelectLead={(lead) => {
+            setSelectedLead(lead);
+            setVinHoldSelection(null);
+          }}
+          onOpenCreateLead={() => {
+            setCreateLeadInitialValues(null);
+            setCreateLeadOpen(true);
+          }}
           searchQuery={vinSearchInput}
           onSearchChange={setVinSearchInput}
           onClearSearch={() => {
@@ -1418,81 +1447,6 @@ function SalesWorkScreen() {
             key={`${activeTab}-${showHistory ? 'history' : 'main'}`}
             entering={reducedMotion ? undefined : FadeIn.duration(180)}
           >
-          {activeTab === 'LEADS' && !showHistory && testDriveCar && (
-            <StaggeredEntrance delay={30}>
-              <View style={[styles.featuredVehicle, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
-                <View style={styles.featuredHeaderRow}>
-                  <View style={styles.featuredCopy}>
-                    <Text style={[styles.featuredLabel, { color: theme.primary }]}>XE LÁI THỬ SẴN SÀNG</Text>
-                    <Text style={[styles.featuredTitle, { color: theme.ink }]} accessibilityRole="header">{testDriveCar.model_name}</Text>
-                    <Text style={[styles.featuredTrim, { color: theme.muted }]}>{testDriveCar.variant_name}</Text>
-                  </View>
-                </View>
-                <View style={[styles.featuredStage, { backgroundColor: theme.stage }]}>
-                  <VehicleThumbnail
-                    imageUrl={testDriveCar.image_url ?? testDriveCar.imageUrl}
-                    modelName={`${testDriveCar.model_name} ${testDriveCar.variant_name}`}
-                    color={testDriveCar.color}
-                    style={styles.featuredImage}
-                  />
-                  <View style={styles.featuredFloorLine} />
-                </View>
-                {testDriveCars.length > 1 && (
-                  <View style={styles.testDriveSwitcherRow}>
-                    {testDriveCars.map((car) => {
-                      const active = car.vin === testDriveCar.vin;
-                      const shortName = (car.model_name ?? car.vin).replace(/^Toyota\s+/i, '');
-                      return (
-                        <TouchableOpacity
-                          key={car.vin}
-                          style={[
-                            styles.testDriveChip,
-                            { borderColor: theme.line, backgroundColor: theme.mist },
-                            active && { backgroundColor: theme.soft, borderColor: theme.accent },
-                          ]}
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: active }}
-                          onPress={() => {
-                            hapticSelection();
-                            setSelectedTestDriveVin(car.vin);
-                          }}
-                        >
-                          <Text
-                            numberOfLines={1}
-                            maxFontSizeMultiplier={MOTION.maxFontScale}
-                            style={[
-                              styles.testDriveChipText,
-                              { color: theme.muted },
-                              active && { color: theme.primaryDark, fontFamily: FONTS.bold },
-                            ]}
-                          >
-                            {shortName} · …{car.vin.slice(-4)}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                )}
-                <View style={[styles.featuredFooter, { borderTopColor: theme.line }]}>
-                  <Text style={[styles.featuredPrice, { color: theme.ink }]}>
-                    {testDriveCar.listed_price && testDriveCar.listed_price > 0
-                      ? `${testDriveCar.listed_price.toLocaleString('vi-VN')} đ`
-                      : 'Xe lái thử đại lý'}
-                  </Text>
-                  <MotionPressable
-                    haptic="light"
-                    accessibilityRole="button"
-                    accessibilityLabel="Xem kho VIN"
-                    contentStyle={[styles.featuredAction, { backgroundColor: theme.soft, borderColor: theme.accent }]}
-                    onPress={() => handleSwitchTab('INVENTORY')}
-                  >
-                    <Text style={[styles.featuredActionText, { color: theme.primaryDark }]}>Kho VIN</Text>
-                    <Ionicons name="arrow-forward" color={theme.primaryDark} size={15} accessible={false} />
-                  </MotionPressable>
-                </View>
-              </View>
-            </StaggeredEntrance>
-          )}
           <SlidingSegmentControl
             options={[
               { key: 'MAIN', label: activeTab === 'LEADS' ? 'Đặt lịch lái thử' : 'Lập báo giá' },
@@ -1617,7 +1571,10 @@ function SalesWorkScreen() {
                     contentStyle={[styles.addLeadBtn, { backgroundColor: theme.primary }]}
                     accessibilityRole="button"
                     accessibilityLabel="Tạo khách hàng tiềm năng mới"
-                    onPress={() => setCreateLeadOpen(true)}
+                    onPress={() => {
+                    setCreateLeadInitialValues(null);
+                    setCreateLeadOpen(true);
+                  }}
                   >
                     <Ionicons name="person-add-outline" size={15} color={COLORS.white} accessible={false} />
                     <Text style={styles.addLeadBtnText} maxFontSizeMultiplier={MOTION.maxFontScale}>Tạo Lead</Text>
@@ -1772,6 +1729,72 @@ function SalesWorkScreen() {
                     <Text style={[styles.leadCode, { color: theme.muted }]}>Mã Lead {selectedLead.lead_code}</Text>
                   )}
 
+                  {testDriveCar && (
+                    <View style={[styles.inlineTestDriveCar, { backgroundColor: theme.mist, borderColor: theme.line }]}>
+                      <View style={styles.inlineTestDriveTop}>
+                        <VehicleThumbnail
+                          imageUrl={testDriveCar.image_url ?? testDriveCar.imageUrl}
+                          modelName={`${testDriveCar.model_name} ${testDriveCar.variant_name}`}
+                          color={testDriveCar.color}
+                          style={[styles.inlineTestDriveThumb, { borderColor: theme.line }]}
+                        />
+                        <View style={styles.inlineTestDriveCopy}>
+                          <Text style={[styles.inlineTestDriveEyebrow, { color: theme.primary }]}>XE LÁI THỬ</Text>
+                          <Text style={[styles.inlineTestDriveModel, { color: theme.ink }]} numberOfLines={1}>
+                            {testDriveCar.model_name}
+                          </Text>
+                          <Text style={[styles.inlineTestDriveSub, { color: theme.muted }]} numberOfLines={1}>
+                            {testDriveCar.variant_name} · VIN …{testDriveCar.vin.slice(-4)}
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          style={[styles.inlineVinShortcut, { backgroundColor: theme.soft, borderColor: theme.accent }]}
+                          accessibilityRole="button"
+                          accessibilityLabel="Mở kho VIN"
+                          onPress={() => handleSwitchTab('INVENTORY')}
+                        >
+                          <Text style={[styles.inlineVinShortcutText, { color: theme.primaryDark }]}>Kho VIN</Text>
+                        </TouchableOpacity>
+                      </View>
+                      {testDriveCars.length > 1 && (
+                        <View style={styles.testDriveSwitcherRow}>
+                          {testDriveCars.map((car) => {
+                            const active = car.vin === testDriveCar.vin;
+                            const shortName = (car.model_name ?? car.vin).replace(/^Toyota\s+/i, '');
+                            return (
+                              <TouchableOpacity
+                                key={car.vin}
+                                style={[
+                                  styles.testDriveChip,
+                                  { borderColor: theme.line, backgroundColor: COLORS.white },
+                                  active && { backgroundColor: theme.soft, borderColor: theme.accent },
+                                ]}
+                                accessibilityRole="button"
+                                accessibilityState={{ selected: active }}
+                                onPress={() => {
+                                  hapticSelection();
+                                  setSelectedTestDriveVin(car.vin);
+                                }}
+                              >
+                                <Text
+                                  numberOfLines={1}
+                                  maxFontSizeMultiplier={MOTION.maxFontScale}
+                                  style={[
+                                    styles.testDriveChipText,
+                                    { color: theme.muted },
+                                    active && { color: theme.primaryDark, fontFamily: FONTS.bold },
+                                  ]}
+                                >
+                                  {shortName} · …{car.vin.slice(-4)}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      )}
+                    </View>
+                  )}
+
                   <Text style={[styles.fieldLabel, { color: theme.ink }]}>Thời gian hẹn lái thử *</Text>
                   <View style={[styles.iconInputWrap, { backgroundColor: theme.mist, borderColor: theme.line }]}>
                     <TouchableOpacity
@@ -1871,13 +1894,16 @@ function SalesWorkScreen() {
           {activeTab === 'QUOTE' && !showHistory && (
             <View style={[styles.card, SHADOWS.card, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
               <Text style={[styles.sectionTitle, { color: theme.ink }]}>{USE_MOCK_API ? 'Ước tính giá lăn bánh' : 'Lập báo giá nhanh'}</Text>
-              <Text style={styles.subHint}>
-                Khách hàng:{' '}
-                <Text style={{ fontFamily: FONTS.extraBold, color: theme.ink }}>
-                  {selectedLead?.customer_name ?? 'Chưa chọn khách hàng từ danh sách Lead'}
-                </Text>{' '}
-                {selectedLead?.ai_classification ? `• Nhóm ${selectedLead.ai_classification}` : ''}
-              </Text>
+              <SalesLeadPickerBar
+                leads={leads}
+                selectedLead={selectedLead}
+                onSelectLead={(lead) => setSelectedLead(lead)}
+                onCreateLead={() => {
+                  setCreateLeadInitialValues(null);
+                  setCreateLeadOpen(true);
+                }}
+                contextHint="Chọn khách hàng tiềm năng để tạo bản nháp báo giá."
+              />
 
               {!USE_MOCK_API && catalogModels.length > 0 && (
                 <>
@@ -1987,10 +2013,18 @@ function SalesWorkScreen() {
                 {USE_MOCK_API && <Text style={[styles.discountLimitTag, { color: theme.ink }]}>Tự duyệt ≤ 20 triệu</Text>}
               </View>
               <TextInput
-                style={[styles.inputBox, { backgroundColor: theme.mist, borderColor: theme.line, color: theme.ink }]}
+                style={[
+                  styles.inputBox,
+                  styles.moneyInputBox,
+                  { backgroundColor: theme.mist, borderColor: theme.line, color: theme.ink },
+                  (!discountValid || discountExceedsBase) && styles.inputBoxError,
+                ]}
                 keyboardType="numeric"
+                placeholder="VD: 15.000.000"
+                placeholderTextColor={theme.muted}
                 value={discountInput}
-                onChangeText={setDiscountInput}
+                onChangeText={(value) => setDiscountInput(formatVndInput(value))}
+                accessibilityLabel="Chiết khấu VNĐ"
               />
 
               {requiresManagerApproval && (
@@ -2007,24 +2041,43 @@ function SalesWorkScreen() {
                 <>
                   <Text style={[styles.fieldLabel, { color: theme.ink }]}>Phí đăng ký dự tính (VNĐ)</Text>
                   <TextInput
-                    style={[styles.inputBox, { backgroundColor: theme.mist, borderColor: theme.line, color: theme.ink }]}
+                    style={[
+                      styles.inputBox,
+                      styles.moneyInputBox,
+                      { backgroundColor: theme.mist, borderColor: theme.line, color: theme.ink },
+                      !registrationValid && styles.inputBoxError,
+                    ]}
                     keyboardType="numeric"
                     value={registrationInput}
-                    onChangeText={setRegistrationInput}
-                    placeholder="0"
+                    onChangeText={(value) => setRegistrationInput(formatVndInput(value))}
+                    placeholder="VD: 12.000.000"
+                    placeholderTextColor={theme.muted}
                     accessibilityLabel="Phí đăng ký dự tính"
                   />
                 </>
               )}
               <Text style={[styles.fieldLabel, { color: theme.ink }]}>Bảo hiểm vật chất dự tính (VNĐ)</Text>
               <TextInput
-                style={[styles.inputBox, { backgroundColor: theme.mist, borderColor: theme.line, color: theme.ink }]}
+                style={[
+                  styles.inputBox,
+                  styles.moneyInputBox,
+                  { backgroundColor: theme.mist, borderColor: theme.line, color: theme.ink },
+                  !insuranceValid && styles.inputBoxError,
+                ]}
                 keyboardType="numeric"
                 value={insuranceInput}
-                onChangeText={setInsuranceInput}
-                placeholder="0"
+                onChangeText={(value) => setInsuranceInput(formatVndInput(value))}
+                placeholder="VD: 10.000.000"
+                placeholderTextColor={theme.muted}
                 accessibilityLabel="Bảo hiểm vật chất dự tính"
               />
+
+              {quoteValidationError && (
+                <View style={styles.quoteErrorBox} accessibilityRole="alert" accessibilityLiveRegion="polite">
+                  <Ionicons name="alert-circle-outline" size={16} color={COLORS.error} accessible={false} />
+                  <Text style={styles.quoteErrorText}>{quoteValidationError}</Text>
+                </View>
+              )}
 
               {validQuote && <View style={[styles.quoteSummary, { backgroundColor: theme.mist, borderColor: theme.line }]}>
                 <View style={styles.summaryRow}>
@@ -2097,8 +2150,15 @@ function SalesWorkScreen() {
 
       <SalesLeadCreateModal
         visible={createLeadOpen}
-        onClose={() => setCreateLeadOpen(false)}
-        onCreated={handleLeadCreated}
+        initialValues={createLeadInitialValues}
+        onClose={() => {
+          setCreateLeadOpen(false);
+          setCreateLeadInitialValues(null);
+        }}
+        onCreated={(lead) => {
+          setCreateLeadInitialValues(null);
+          handleLeadCreated(lead);
+        }}
         onDismiss={flushPendingCreatedLead}
       />
       {appointmentPickerOpen && (
@@ -2849,5 +2909,80 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     fontSize: 12,
     color: COLORS.white,
+  },
+  inlineTestDriveCar: {
+    marginTop: SPACING.sm,
+    padding: SPACING.md,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    gap: SPACING.sm,
+  },
+  inlineTestDriveTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  inlineTestDriveThumb: {
+    width: 68,
+    height: 48,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    backgroundColor: COLORS.white,
+  },
+  inlineTestDriveCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  inlineTestDriveEyebrow: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    letterSpacing: 0.4,
+  },
+  inlineTestDriveModel: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 14.5,
+  },
+  inlineTestDriveSub: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
+  },
+  inlineVinShortcut: {
+    minHeight: 44,
+    paddingHorizontal: 11,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inlineVinShortcutText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+  },
+  moneyInputBox: {
+    fontVariant: ['tabular-nums'],
+  },
+  inputBoxError: {
+    borderColor: COLORS.error,
+    borderWidth: 1.5,
+  },
+  quoteErrorBox: {
+    marginTop: SPACING.md,
+    padding: SPACING.md,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.errorSoft,
+    borderWidth: 1,
+    borderColor: COLORS.errorBg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  quoteErrorText: {
+    flex: 1,
+    fontFamily: FONTS.semibold,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: COLORS.error,
   },
 });

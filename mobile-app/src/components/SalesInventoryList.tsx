@@ -31,6 +31,7 @@ import { EmptyStateCard } from './EmptyStateCard';
 import { MotionPressable, StaggeredEntrance } from './MotionPrimitives';
 import { useCanopyScrollSlack } from './StaffShell';
 import { VehicleThumbnail } from './VehicleThumbnail';
+import { SalesLeadPickerBar } from './SalesLeadPickerBar';
 import { useRoleTheme } from '../theme/RoleThemeContext';
 
 const formatInventoryStatusVi = (status: VehicleInventoryStatus): string => {
@@ -108,7 +109,10 @@ export interface SalesInventoryListProps {
   header: ReactElement;
   inventory: VehicleInventoryItem[];
   inventoryError: string | null;
+  leads: Lead[];
   selectedLead: Lead | null;
+  onSelectLead: (lead: Lead) => void;
+  onOpenCreateLead?: () => void;
   searchQuery: string;
   onSearchChange: (value: string) => void;
   onClearSearch: () => void;
@@ -137,7 +141,10 @@ export function SalesInventoryList({
   header,
   inventory,
   inventoryError,
+  leads,
   selectedLead,
+  onSelectLead,
+  onOpenCreateLead,
   searchQuery,
   onSearchChange,
   onClearSearch,
@@ -319,12 +326,13 @@ export function SalesInventoryList({
       {header}
       <View style={styles.inventoryHeader}>
         <Text style={[styles.sectionTitle, { color: theme.ink }]}>Tồn kho theo số khung (VIN)</Text>
-        <Text style={[styles.subHint, { color: theme.muted }]}>
-          Khách hàng đang chọn:{' '}
-          <Text style={[styles.highlightLead, { color: theme.ink }]}>
-            {selectedLead?.customer_name ?? 'Chưa chọn khách hàng'}
-          </Text>
-        </Text>
+        <SalesLeadPickerBar
+          leads={leads}
+          selectedLead={selectedLead}
+          onSelectLead={onSelectLead}
+          onCreateLead={onOpenCreateLead}
+          contextHint="Chọn khách hàng để khóa giữ số khung tại kho."
+        />
 
         {workingVin && (
           <ActivityIndicator
@@ -947,7 +955,7 @@ const styles = StyleSheet.create({
   },
   reservationBadgeText: {
     fontFamily: FONTS.bold,
-    fontSize: 11.5,
+    fontSize: 12,
   },
   reservationMeta: {
     fontFamily: FONTS.medium,
@@ -956,18 +964,18 @@ const styles = StyleSheet.create({
   },
   reservationLockedNote: {
     fontFamily: FONTS.medium,
-    fontSize: 11.5,
+    fontSize: 12,
     fontStyle: 'italic',
   },
   cancelReservationBtn: {
-    marginTop: 4,
-    minHeight: 38,
+    marginTop: 6,
+    minHeight: 44,
     alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: RADIUS.pill,
     backgroundColor: COLORS.errorSoft,
     borderWidth: 1,

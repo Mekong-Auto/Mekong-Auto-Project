@@ -53,6 +53,7 @@ import {
   AnimatedDockTabs,
   FloatingDock,
   LicensePlateBadge,
+  SlidingSegmentControl,
   useCollapsibleDockScroll,
   useDockBottomInset,
 } from '../../components/AutomotiveSurface';
@@ -65,6 +66,7 @@ import { WorkshopReceptionModal } from '../../components/WorkshopReceptionModal'
 import { TodaySummaryBar } from '../../components/TodaySummaryBar';
 import { EmptyStateCard } from '../../components/EmptyStateCard';
 import { MotionPressable, StaggeredEntrance } from '../../components/MotionPrimitives';
+import { WorkshopCustomerPicker } from '../../components/WorkshopCustomerPicker';
 import { hapticSelection } from '../../utils/haptics';
 import { detectVehicleBodyType, getBodyTypeLabelVi } from '../../utils/vehicleImage';
 
@@ -149,6 +151,7 @@ export default function ServiceAdvisorIntakeScreen() {
   const [isScanning, setIsScanning] = useState(false);
   const [loading, setLoading] = useState(false);
   const [advisorTab, setAdvisorTab] = useState<'LOOKUP' | 'INTAKE' | 'SAVED'>('LOOKUP');
+  const [intakeMode, setIntakeMode] = useState<'RECEPTION' | 'DIRECT_JOB_CARD'>('RECEPTION');
   const [savedCardsPage, setSavedCardsPage] = useState(1);
   const dockBottomInset = useDockBottomInset();
   const scrollRef = useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
@@ -176,6 +179,10 @@ export default function ServiceAdvisorIntakeScreen() {
   const [pickingPhoto, setPickingPhoto] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [customerId, setCustomerId] = useState('');
+  const [selectedCustomerMeta, setSelectedCustomerMeta] = useState<{
+    fullName?: string | null;
+    phone?: string | null;
+  }>({});
   const [appointments, setAppointments] = useState<WorkshopIntakeAppointment[]>([]);
   const [appointmentId, setAppointmentId] = useState<string>();
   const [appointmentsError, setAppointmentsError] = useState(false);
@@ -297,6 +304,10 @@ export default function ServiceAdvisorIntakeScreen() {
           setSelectedMilestone(suggestedMilestone);
           setSelectedZones(['Cản trước']);
           setCustomerId(vehicleData.customer_id ?? '');
+          setSelectedCustomerMeta({
+            fullName: vehicleData.customer_name ?? null,
+            phone: vehicleData.customer_phone ?? null,
+          });
           setAppointmentId(undefined);
           setAppointments([]);
           setReceptions([]);
@@ -500,6 +511,8 @@ export default function ServiceAdvisorIntakeScreen() {
   const resetIntake = () => {
     draftCardNumber.current = null;
     setVehicle(null);
+    setSelectedCustomerMeta({});
+    setIntakeMode('RECEPTION');
     setRecallAlerts([]);
     setRecallError(false);
     setPhotos([]);
@@ -1286,35 +1299,56 @@ export default function ServiceAdvisorIntakeScreen() {
                 {(showAllServiceHistory ? vehicleServiceHistory : vehicleServiceHistory.slice(0, 3)).map((item) => {
                   const completedText = formatSavedCardTime(item.completedAt);
                   const typeText = serviceTypeLabel(item.serviceType);
+                  const canOpen = USE_WORKSHOP_INTAKE_API && isWorkshopId(item.jobCardId);
+                  const isOpeningThis = openingCardId === item.jobCardId;
                   return (
-                    <View key={item.jobCardId} style={styles.historyItemRow}>
-                      <View style={styles.historyItemTop}>
-                        <Text selectable style={styles.historyCardNo} numberOfLines={1}>
-                          {item.jobCardNumber}
+                    <TouchableOpacity
+                      key={item.jobCardId}
+                      style={styles.historyItemRow}
+                      disabled={!canOpen || submitting || openingCardId !== null}
+                      activeOpacity={canOpen ? 0.72 : 1}
+                      accessibilityRole={canOpen ? 'button' : undefined}
+                      accessibilityLabel={
+                        canOpen ? `Mở chi tiết lịch sử phiếu ${item.jobCardNumber}` : undefined
+                      }
+                      onPress={canOpen ? () => void openSavedCard(item.jobCardId) : undefined}
+                    >
+                      <View style={styles.historyItemBody}>
+                        <View style={styles.historyItemTop}>
+                          <Text selectable={!canOpen} style={styles.historyCardNo} numberOfLines={1}>
+                            {item.jobCardNumber}
+                          </Text>
+                          {!!typeText && (
+                            <View style={styles.historyTypePill}>
+                              <Text style={styles.historyTypeText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                                {typeText}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+                        <Text style={styles.historyMetaLine}>
+                          {[
+                            completedText,
+                            item.intakeOdometer != null ? `${item.intakeOdometer.toLocaleString('vi-VN')} km` : null,
+                            item.totalAmount != null ? `${item.totalAmount.toLocaleString('vi-VN')} đ` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ') || cardStatusLabel(item.status)}
                         </Text>
-                        {!!typeText && (
-                          <View style={styles.historyTypePill}>
-                            <Text style={styles.historyTypeText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                              {typeText}
-                            </Text>
-                          </View>
+                        {item.services.length > 0 && (
+                          <Text style={styles.historyServicesText} numberOfLines={2}>
+                            {item.services.join(' · ')}
+                          </Text>
                         )}
                       </View>
-                      <Text style={styles.historyMetaLine}>
-                        {[
-                          completedText,
-                          item.intakeOdometer != null ? `${item.intakeOdometer.toLocaleString('vi-VN')} km` : null,
-                          item.totalAmount != null ? `${item.totalAmount.toLocaleString('vi-VN')} đ` : null,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ') || cardStatusLabel(item.status)}
-                      </Text>
-                      {item.services.length > 0 && (
-                        <Text style={styles.historyServicesText} numberOfLines={2}>
-                          {item.services.join(' · ')}
-                        </Text>
+                      {canOpen && (
+                        isOpeningThis ? (
+                          <ActivityIndicator size="small" color={COLORS.peacock} />
+                        ) : (
+                          <Ionicons name="chevron-forward" size={16} color={COLORS.muted} accessible={false} />
+                        )
                       )}
-                    </View>
+                    </TouchableOpacity>
                   );
                 })}
               </View>
@@ -1344,10 +1378,22 @@ export default function ServiceAdvisorIntakeScreen() {
           />
         )}
 
-        {advisorTab === 'INTAKE' && USE_WORKSHOP_INTAKE_API && vehicle && (
+        {advisorTab === 'INTAKE' && USE_WORKSHOP_INTAKE_API && vehicle && !intakeComplete && (
+          <SlidingSegmentControl
+            options={[
+              { key: 'RECEPTION', label: 'Tiếp nhận chuẩn', count: receptions.length || undefined },
+              { key: 'DIRECT_JOB_CARD', label: 'Lập nhanh lệnh' },
+            ]}
+            activeKey={intakeMode}
+            onSelect={(next) => setIntakeMode(next)}
+            style={styles.intakeModeSegment}
+          />
+        )}
+
+        {advisorTab === 'INTAKE' && USE_WORKSHOP_INTAKE_API && vehicle && (intakeComplete || intakeMode === 'RECEPTION') && (
           <View style={[styles.card, SHADOWS.card]}>
             <View style={styles.receptionCardHeader}>
-              <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Phiếu tiếp nhận dịch vụ</Text>
+              <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Biên bản tiếp nhận dịch vụ</Text>
               <MotionPressable
                 haptic="medium"
                 contentStyle={styles.walkInBtn}
@@ -1366,9 +1412,84 @@ export default function ServiceAdvisorIntakeScreen() {
                 )}
               </MotionPressable>
             </View>
+            <Text style={styles.intakeModeHint}>
+              Luồng chuẩn: kiểm tra ngoại thất, chốt biên bản bàn giao rồi chuyển thành Lệnh sửa chữa.
+            </Text>
+
+            {appointmentsError && (
+              <Text style={styles.infoLabel} accessibilityLiveRegion="polite">
+                Chưa tải được lịch hẹn. Tra cứu lại VIN nếu khách đã đặt lịch.
+              </Text>
+            )}
+
+            {appointments.length > 0 && (
+              <View style={styles.receptionAppointmentBox}>
+                <Text style={styles.fieldLabel}>Lịch hẹn đang chờ Check-in ({appointments.length})</Text>
+                {appointments.map((item) => {
+                  const date = Date.parse(item.appointmentDate);
+                  const punctuality = punctualityLabel(item.punctualityStatus, item.earlyMinutes, item.lateMinutes);
+                  const canAdvance = ['PENDING_CONFIRMATION', 'CONFIRMED'].includes(item.status);
+                  return (
+                    <View key={item.id} style={styles.receptionItem}>
+                      <Text style={styles.receptionCode}>
+                        {item.appointmentCode || 'Lịch bảo dưỡng'}
+                        {Number.isFinite(date) ? ` · ${appointmentTime.format(date)}` : ''}
+                      </Text>
+                      <Text style={styles.infoLabel}>
+                        {appointmentStatusLabel(item.status)}
+                        {punctuality ? ` (${punctuality})` : ''}
+                      </Text>
+                      {canAdvance && (
+                        <View style={styles.appointmentActionCol}>
+                          <TouchableOpacity
+                            style={styles.appointmentStepBtn}
+                            onPress={() => void handleAdvanceAppointment(item)}
+                            disabled={formLocked || loading || updatingAppointmentId !== null || checkingInAppointmentId !== null}
+                            accessibilityRole="button"
+                          >
+                            {updatingAppointmentId === item.id ? (
+                              <ActivityIndicator size="small" color={COLORS.brand700} />
+                            ) : (
+                              <>
+                                <Ionicons name="checkmark-circle-outline" size={16} color={COLORS.brand700} accessible={false} />
+                                <Text style={styles.appointmentStepBtnText}>
+                                  {item.status === 'PENDING_CONFIRMATION'
+                                    ? 'Xác nhận lịch hẹn'
+                                    : 'Đánh dấu xe đã đến xưởng'}
+                                </Text>
+                              </>
+                            )}
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={styles.appointmentStepBtn}
+                            onPress={() => void handleCheckInAppointmentToReception(item)}
+                            disabled={formLocked || loading || updatingAppointmentId !== null || checkingInAppointmentId !== null}
+                            accessibilityRole="button"
+                          >
+                            {checkingInAppointmentId === item.id ? (
+                              <ActivityIndicator size="small" color={COLORS.brand700} />
+                            ) : (
+                              <>
+                                <Ionicons name="clipboard-outline" size={16} color={COLORS.brand700} accessible={false} />
+                                <Text style={styles.appointmentStepBtnText}>
+                                  Check-in tạo phiếu tiếp nhận
+                                </Text>
+                              </>
+                            )}
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+
             {receptions.length === 0 ? (
               <Text style={styles.infoLabel}>
-                Chưa có phiếu tiếp nhận cho VIN này. Bấm Khách vãng lai hoặc Check-in từ lịch hẹn bên dưới.
+                {appointments.length > 0
+                  ? 'Chưa có phiếu tiếp nhận cho VIN này. Bấm Check-in từ lịch hẹn phía trên hoặc chọn Khách vãng lai.'
+                  : 'Chưa có phiếu tiếp nhận cho VIN này. Bấm + Khách vãng lai ở góc phải để mở biên bản kiểm tra.'}
               </Text>
             ) : (
               receptions.slice(0, 5).map((reception) => {
@@ -1554,9 +1675,16 @@ export default function ServiceAdvisorIntakeScreen() {
           </View>
         )}
 
-        {advisorTab === 'INTAKE' && vehicle && !intakeComplete && (
+        {advisorTab === 'INTAKE' && vehicle && !intakeComplete && (!USE_WORKSHOP_INTAKE_API || intakeMode === 'DIRECT_JOB_CARD') && (
           <View style={[styles.card, SHADOWS.card]}>
-            <Text style={styles.sectionTitle}>Lập phiếu tiếp nhận</Text>
+            <Text style={styles.sectionTitle}>
+              {USE_WORKSHOP_INTAKE_API ? 'Lập nhanh Lệnh sửa chữa' : 'Lập phiếu tiếp nhận'}
+            </Text>
+            {USE_WORKSHOP_INTAKE_API && (
+              <Text style={styles.intakeModeHint}>
+                Tạo trực tiếp Lệnh sửa chữa kèm ODO, mức nhiên liệu và ảnh thân vỏ (bỏ qua bước lập biên bản bàn giao).
+              </Text>
+            )}
 
             {USE_WORKSHOP_INTAKE_API && (
               <>
@@ -1567,7 +1695,7 @@ export default function ServiceAdvisorIntakeScreen() {
                 )}
                 {appointments.length > 0 && (
                   <>
-                    <Text style={styles.fieldLabel}>Lịch hẹn của xe</Text>
+                    <Text style={styles.fieldLabel}>Gắn lịch hẹn (tùy chọn)</Text>
                     {[undefined, ...appointments].map((item) => {
                       const selected = item?.id === appointmentId;
                       const date = item ? Date.parse(item.appointmentDate) : NaN;
@@ -1586,7 +1714,7 @@ export default function ServiceAdvisorIntakeScreen() {
                           <Text style={[styles.optionPillText, selected && styles.optionPillTextActive]}>
                             {item
                               ? `${item.appointmentCode || 'Lịch bảo dưỡng'}${Number.isFinite(date) ? ` · ${appointmentTime.format(date)}` : ''} · ${appointmentStatusLabel(item.status)}${punctuality ? ` (${punctuality})` : ''}`
-                              : 'Tiếp nhận trực tiếp'}
+                              : 'Tiếp nhận trực tiếp (không gắn lịch hẹn)'}
                           </Text>
                         </TouchableOpacity>
                       );
@@ -1603,7 +1731,7 @@ export default function ServiceAdvisorIntakeScreen() {
                             <ActivityIndicator size="small" color={COLORS.brand700} />
                           ) : (
                             <>
-                              <Ionicons name="checkmark-circle-outline" size={16} color={COLORS.brand700} />
+                              <Ionicons name="checkmark-circle-outline" size={16} color={COLORS.brand700} accessible={false} />
                               <Text style={styles.appointmentStepBtnText}>
                                 {selectedAppointment.status === 'PENDING_CONFIRMATION'
                                   ? 'Xác nhận lịch hẹn'
@@ -1612,41 +1740,34 @@ export default function ServiceAdvisorIntakeScreen() {
                             </>
                           )}
                         </TouchableOpacity>
-                        <TouchableOpacity
-                          style={styles.appointmentStepBtn}
-                          onPress={() => void handleCheckInAppointmentToReception(selectedAppointment)}
-                          disabled={formLocked || loading || updatingAppointmentId !== null || checkingInAppointmentId !== null}
-                          accessibilityRole="button"
-                        >
-                          {checkingInAppointmentId === selectedAppointment.id ? (
-                            <ActivityIndicator size="small" color={COLORS.brand700} />
-                          ) : (
-                            <>
-                              <Ionicons name="clipboard-outline" size={16} color={COLORS.brand700} accessible={false} />
-                              <Text style={styles.appointmentStepBtnText}>
-                                Check-in tạo phiếu tiếp nhận
-                              </Text>
-                            </>
-                          )}
-                        </TouchableOpacity>
                       </View>
                     )}
                   </>
                 )}
-                <Text style={styles.fieldLabel}>Mã khách hàng (UUID) *</Text>
-                <TextInput
-                  accessibilityLabel="UUID khách hàng"
-                  style={styles.inputBox}
-                  value={intakeCustomerId}
-                  onChangeText={setCustomerId}
-                  editable={!selectedAppointment && !formLocked && !loading}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  placeholder="Nhập UUID từ hồ sơ khách hàng"
-                  placeholderTextColor={COLORS.placeholder}
+                <WorkshopCustomerPicker
+                  customerId={intakeCustomerId}
+                  customerName={
+                    selectedAppointment
+                      ? vehicle.customer_id === selectedAppointment.customerId
+                        ? vehicle.customer_name
+                        : null
+                      : selectedCustomerMeta.fullName ?? vehicle.customer_name
+                  }
+                  customerPhone={
+                    selectedAppointment
+                      ? vehicle.customer_id === selectedAppointment.customerId
+                        ? vehicle.customer_phone
+                        : null
+                      : selectedCustomerMeta.phone ?? vehicle.customer_phone
+                  }
+                  locked={Boolean(selectedAppointment)}
+                  lockedReason="Khách hàng được gắn tự động từ lịch hẹn đã chọn."
+                  disabled={formLocked || loading}
+                  onChangeCustomer={({ customerId: nextId, fullName, phone }) => {
+                    setCustomerId(nextId);
+                    setSelectedCustomerMeta({ fullName, phone });
+                  }}
                 />
-                <Text style={styles.infoLabel}>{selectedAppointment
-                  ? 'Mã khách lấy từ lịch hẹn đã chọn.' : 'Đối chiếu UUID với hồ sơ khách trước khi lập phiếu.'}</Text>
               </>
             )}
             <View style={styles.odoLabelRow}>
@@ -1855,7 +1976,7 @@ export default function ServiceAdvisorIntakeScreen() {
                     >
                       <Image source={{ uri: asset.uri }} style={styles.thumbImage} />
                       <View style={styles.zoneTagOnThumb}>
-                        <Text style={styles.zoneTagOnThumbText}>
+                        <Text style={styles.zoneTagOnThumbText} numberOfLines={1} ellipsizeMode="tail">
                           {zone}
                         </Text>
                       </View>
@@ -2702,6 +2823,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 5,
     left: 5,
+    right: 40,
     backgroundColor: 'rgba(17, 17, 19, 0.88)',
     paddingHorizontal: 6,
     paddingVertical: 2,
@@ -2981,10 +3103,31 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     color: COLORS.peacock,
   },
+  intakeModeSegment: {
+    marginBottom: SPACING.md,
+  },
+  intakeModeHint: {
+    fontFamily: FONTS.medium,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: COLORS.muted,
+    marginBottom: SPACING.sm,
+  },
+  receptionAppointmentBox: {
+    marginBottom: SPACING.sm,
+  },
   historyItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    minHeight: 52,
     paddingVertical: 10,
     borderTopWidth: 1,
     borderTopColor: COLORS.line,
+  },
+  historyItemBody: {
+    flex: 1,
+    minWidth: 0,
     gap: 4,
   },
   historyItemTop: {
@@ -3010,7 +3153,7 @@ const styles = StyleSheet.create({
   },
   historyTypeText: {
     fontFamily: FONTS.bold,
-    fontSize: 11.5,
+    fontSize: 12,
     color: COLORS.peacockDark,
   },
   historyMetaLine: {

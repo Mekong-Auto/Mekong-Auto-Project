@@ -23,6 +23,8 @@ import {
 } from '../services/salesService';
 import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SPACING, TYPOGRAPHY } from '../theme/tokens';
 import { useRoleTheme } from '../theme/RoleThemeContext';
+import { formatVndInput, parseVndInput } from '../utils/currencyInput';
+import { MotionPressable } from './MotionPrimitives';
 
 const LEAD_SOURCES: { value: Lead['source']; label: string }[] = [
   { value: 'SHOWROOM_DIRECT', label: 'Tại showroom' },
@@ -39,19 +41,25 @@ const MODEL_ENTRIES = Object.entries(SALES_VEHICLE_MODELS).map(([id, name]) => (
 }));
 
 function parseOptionalBudget(value: string): number | undefined {
-  const digits = value.replace(/[^\d]/g, '');
-  if (!digits) return undefined;
-  const parsed = Number(digits);
-  return Number.isSafeInteger(parsed) ? parsed : NaN;
+  if (!value.trim()) return undefined;
+  return parseVndInput(value, NaN);
+}
+
+export interface SalesLeadInitialValues {
+  fullName?: string;
+  phone?: string;
+  email?: string;
 }
 
 export function SalesLeadCreateModal({
   visible,
+  initialValues,
   onClose,
   onCreated,
   onDismiss,
 }: {
   visible: boolean;
+  initialValues?: SalesLeadInitialValues | null;
   onClose: () => void;
   onCreated: (lead: Lead) => void;
   onDismiss?: () => void;
@@ -68,6 +76,17 @@ export function SalesLeadCreateModal({
   const [budgetMaxInput, setBudgetMaxInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [appliedInitial, setAppliedInitial] = useState<SalesLeadInitialValues | null | undefined>(null);
+
+  if (visible && initialValues && initialValues !== appliedInitial) {
+    setAppliedInitial(initialValues);
+    setFullName(initialValues.fullName ?? '');
+    setPhone(initialValues.phone ?? '');
+    setEmail(initialValues.email ?? '');
+    setError('');
+  } else if (!visible && appliedInitial !== null) {
+    setAppliedInitial(null);
+  }
 
   const resetForm = () => {
     setFullName('');
@@ -219,7 +238,7 @@ export function SalesLeadCreateModal({
 
               <Text style={[styles.label, { color: theme.ink }]}>Dòng xe quan tâm *</Text>
               <Text style={[styles.helper, { color: theme.muted }]}>
-                3 dòng xe Corolla Cross, Corolla Altis, Hilux hiện hỗ trợ chấm điểm AI tự động.
+                Cả 8 dòng xe Toyota đều hỗ trợ chấm điểm AI tự động theo nguồn khách và ngân sách.
               </Text>
               <View style={styles.chipWrap}>
                 {MODEL_ENTRIES.map((model) => {
@@ -274,26 +293,26 @@ export function SalesLeadCreateModal({
                 <View style={styles.budgetCol}>
                   <Text style={[styles.label, { color: theme.ink }]}>Ngân sách từ (VNĐ)</Text>
                   <TextInput
-                    style={[styles.input, { borderColor: theme.line, backgroundColor: theme.mist, color: theme.ink }]}
+                    style={[styles.input, styles.moneyInput, { borderColor: theme.line, backgroundColor: theme.mist, color: theme.ink }]}
                     accessibilityLabel="Ngân sách tối thiểu"
-                    placeholder="VD: 700000000"
+                    placeholder="VD: 700.000.000"
                     placeholderTextColor={theme.muted}
                     keyboardType="numeric"
                     value={budgetMinInput}
-                    onChangeText={(value) => { setBudgetMinInput(value); setError(''); }}
+                    onChangeText={(value) => { setBudgetMinInput(formatVndInput(value)); setError(''); }}
                     editable={!submitting}
                   />
                 </View>
                 <View style={styles.budgetCol}>
                   <Text style={[styles.label, { color: theme.ink }]}>Đến (VNĐ)</Text>
                   <TextInput
-                    style={[styles.input, { borderColor: theme.line, backgroundColor: theme.mist, color: theme.ink }]}
+                    style={[styles.input, styles.moneyInput, { borderColor: theme.line, backgroundColor: theme.mist, color: theme.ink }]}
                     accessibilityLabel="Ngân sách tối đa"
-                    placeholder="VD: 950000000"
+                    placeholder="VD: 950.000.000"
                     placeholderTextColor={theme.muted}
                     keyboardType="numeric"
                     value={budgetMaxInput}
-                    onChangeText={(value) => { setBudgetMaxInput(value); setError(''); }}
+                    onChangeText={(value) => { setBudgetMaxInput(formatVndInput(value)); setError(''); }}
                     editable={!submitting}
                   />
                 </View>
@@ -310,8 +329,9 @@ export function SalesLeadCreateModal({
               </View>
             )}
 
-            <TouchableOpacity
-              style={[styles.submitBtn, { backgroundColor: theme.primary }, submitting && styles.submitBtnBusy]}
+            <MotionPressable
+              haptic="medium"
+              contentStyle={[styles.submitBtn, { backgroundColor: theme.primary }, submitting && styles.submitBtnBusy]}
               accessibilityRole="button"
               accessibilityState={{ disabled: submitting, busy: submitting }}
               disabled={submitting}
@@ -325,10 +345,10 @@ export function SalesLeadCreateModal({
               ) : (
                 <>
                   <Text style={styles.submitBtnText}>Tạo khách hàng tiềm năng</Text>
-                  <Ionicons name="arrow-forward" size={16} color={COLORS.white} />
+                  <Ionicons name="arrow-forward" size={16} color={COLORS.white} accessible={false} />
                 </>
               )}
-            </TouchableOpacity>
+            </MotionPressable>
           </ScrollView>
         </KeyboardAvoidingView>
       </View>
@@ -420,6 +440,9 @@ const styles = StyleSheet.create({
   budgetCol: {
     flex: 1,
     minWidth: 0,
+  },
+  moneyInput: {
+    fontVariant: ['tabular-nums'],
   },
   errorBox: {
     flexDirection: 'row',

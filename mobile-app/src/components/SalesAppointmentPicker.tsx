@@ -199,7 +199,7 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm },
   title: { color: COLORS.ink, fontSize: 19, fontFamily: FONTS.extraBold, flex: 1 },
   closeBtn: {
-    width: 36, height: 36, borderRadius: 18, backgroundColor: COLORS.mist,
+    width: 44, height: 44, borderRadius: 22, backgroundColor: COLORS.mist,
     alignItems: 'center', justifyContent: 'center',
   },
   monthBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 },
