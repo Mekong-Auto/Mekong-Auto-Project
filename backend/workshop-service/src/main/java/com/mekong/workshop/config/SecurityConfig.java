@@ -87,7 +87,8 @@ public class SecurityConfig {
                                 "/api/v1/services/pre-delivery-accessories/*/confirm",
                                 "/api/v1/services/pre-delivery-accessories/*/request-revision",
                                 "/api/v1/services/pre-delivery-accessories/*/reject",
-                                "/api/v1/services/pre-delivery-accessories/*/sync-execution")
+                                "/api/v1/services/pre-delivery-accessories/*/sync-execution",
+                                "/api/v1/services/pre-delivery-accessories/*/reconcile-cancellation")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "ADMIN", "SYSTEM_ADMIN",
                                         "GENERAL_MANAGER", "MANAGER", "GM", "SERVICE_MANAGER")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/admin/service-bays/*/active")

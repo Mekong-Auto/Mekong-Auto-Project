@@ -24,6 +24,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = PreDeliveryAccessoryController.class)
@@ -31,6 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestPropertySource(properties = "workshop.cors.allowed-origins=http://localhost:5173")
 class PreDeliveryAccessoryControllerSecurityTest {
     private static final UUID REQUEST_ID = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+    private static final UUID OWNER_STAFF_ID = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac");
 
     @Autowired
     private MockMvc mockMvc;
@@ -41,31 +43,77 @@ class PreDeliveryAccessoryControllerSecurityTest {
     @Test
     void salesRolesCanUseOnlyTheThreeSalesFacingAccessoryRoutes() throws Exception {
         when(service.get(REQUEST_ID)).thenReturn(snapshot());
+        when(service.get(REQUEST_ID, OWNER_STAFF_ID)).thenReturn(snapshot());
         when(service.put(eq(REQUEST_ID), any(), any()))
                 .thenReturn(new PreDeliveryAccessoryService.PutResult(snapshot(), false));
+        when(service.put(eq(REQUEST_ID), any(), any(), eq(OWNER_STAFF_ID)))
+                .thenReturn(new PreDeliveryAccessoryService.PutResult(snapshot(), false));
         when(service.cancel(eq(REQUEST_ID), any(), any())).thenReturn(snapshot());
+        when(service.cancel(eq(REQUEST_ID), any(), any(), eq(OWNER_STAFF_ID))).thenReturn(snapshot());
 
-        for (String role : List.of("CAR_SALES_STAFF", "SALES_MANAGER")) {
-            mockMvc.perform(get("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID)
-                            .with(user("sales").roles(role)))
-                    .andExpect(status().isOk());
-            mockMvc.perform(put("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID)
-                            .with(user("sales").roles(role))
-                            .header("Idempotency-Key", UUID.randomUUID().toString())
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(validPutPayload()))
-                    .andExpect(status().isAccepted());
-            mockMvc.perform(post("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/cancel")
-                            .with(user("sales").roles(role))
-                            .header("Idempotency-Key", UUID.randomUUID().toString())
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"requestVersion\":1,\"reason\":\"cancel\"}"))
-                    .andExpect(status().isOk());
-        }
+        // CAR_SALES_STAFF must pass UUID subject and is scoped to ownerSalesStaffId
+        mockMvc.perform(get("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID)
+                        .with(user(OWNER_STAFF_ID.toString()).roles("CAR_SALES_STAFF")))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID)
+                        .with(user(OWNER_STAFF_ID.toString()).roles("CAR_SALES_STAFF"))
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validPutPayload()))
+                .andExpect(status().isAccepted());
+        mockMvc.perform(post("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/cancel")
+                        .with(user(OWNER_STAFF_ID.toString()).roles("CAR_SALES_STAFF"))
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestVersion\":1,\"reason\":\"cancel\"}"))
+                .andExpect(status().isOk());
 
-        verify(service, org.mockito.Mockito.times(2)).get(REQUEST_ID);
-        verify(service, org.mockito.Mockito.times(2)).put(eq(REQUEST_ID), any(), any());
-        verify(service, org.mockito.Mockito.times(2)).cancel(eq(REQUEST_ID), any(), any());
+        // SALES_MANAGER bypasses ownerSalesStaffId restriction
+        mockMvc.perform(get("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID)
+                        .with(user("sales.manager").roles("SALES_MANAGER")))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID)
+                        .with(user("sales.manager").roles("SALES_MANAGER"))
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validPutPayload()))
+                .andExpect(status().isAccepted());
+        mockMvc.perform(post("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/cancel")
+                        .with(user("sales.manager").roles("SALES_MANAGER"))
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestVersion\":1,\"reason\":\"cancel\"}"))
+                .andExpect(status().isOk());
+
+        verify(service).get(REQUEST_ID, OWNER_STAFF_ID);
+        verify(service).put(eq(REQUEST_ID), any(), any(), eq(OWNER_STAFF_ID));
+        verify(service).cancel(eq(REQUEST_ID), any(), any(), eq(OWNER_STAFF_ID));
+        verify(service).get(REQUEST_ID);
+        verify(service).put(eq(REQUEST_ID), any(), any());
+        verify(service).cancel(eq(REQUEST_ID), any(), any());
+    }
+
+    @Test
+    void carSalesStaffWithoutUuidSubjectIsForbidden() throws Exception {
+        mockMvc.perform(get("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID)
+                        .with(user("sales.staff01").roles("CAR_SALES_STAFF")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("SALES_STAFF_ID_INVALID"));
+        mockMvc.perform(put("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID)
+                        .with(user("sales.staff01").roles("CAR_SALES_STAFF"))
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validPutPayload()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("SALES_STAFF_ID_INVALID"));
+        mockMvc.perform(post("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/cancel")
+                        .with(user("sales.staff01").roles("CAR_SALES_STAFF"))
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestVersion\":1,\"reason\":\"cancel\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("SALES_STAFF_ID_INVALID"));
+        verifyNoInteractions(service);
     }
 
     @Test
@@ -79,13 +127,14 @@ class PreDeliveryAccessoryControllerSecurityTest {
                 "/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/confirm",
                 "/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/request-revision",
                 "/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/reject",
-                "/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/sync-execution");
+                "/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/sync-execution",
+                "/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/reconcile-cancellation");
 
         for (String role : List.of("CAR_SALES_STAFF", "SALES_MANAGER")) {
             for (String path : protectedPaths) {
-                mockMvc.perform(get(path).with(user("sales").roles(role)))
+                mockMvc.perform(get(path).with(user(OWNER_STAFF_ID.toString()).roles(role)))
                         .andExpect(status().isForbidden());
-                mockMvc.perform(post(path).with(user("sales").roles(role))
+                mockMvc.perform(post(path).with(user(OWNER_STAFF_ID.toString()).roles(role))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{}"))
                         .andExpect(status().isForbidden());
@@ -98,12 +147,16 @@ class PreDeliveryAccessoryControllerSecurityTest {
     void workshopRolesCanReadSummaryAndUseInternalLifecycle() throws Exception {
         when(service.get(REQUEST_ID)).thenReturn(snapshot());
         when(service.evaluatePricing(REQUEST_ID)).thenReturn(snapshot());
+        when(service.reconcileCancellation(REQUEST_ID)).thenReturn(snapshot());
         for (String role : List.of("SERVICE_ADVISOR", "FOREMAN_QC", "SYSTEM_ADMIN", "GENERAL_MANAGER",
                 "ADMIN", "MANAGER", "GM", "SERVICE_MANAGER")) {
             mockMvc.perform(get("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID)
                             .with(user("workshop").roles(role)))
                     .andExpect(status().isOk());
             mockMvc.perform(post("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/evaluate-pricing")
+                            .with(user("workshop").roles(role)))
+                    .andExpect(status().isOk());
+            mockMvc.perform(post("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/reconcile-cancellation")
                             .with(user("workshop").roles(role)))
                     .andExpect(status().isOk());
         }
