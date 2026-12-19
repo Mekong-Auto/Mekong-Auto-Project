@@ -17,9 +17,19 @@ import com.mekong.workshop.entity.MaintenancePackage;
 import com.mekong.workshop.entity.MaintenancePackageOperation;
 import com.mekong.workshop.entity.ServiceOperation;
 import com.mekong.workshop.dto.InvoiceDTO;
+import com.mekong.workshop.dto.PartsBackorderCancelRequest;
+import com.mekong.workshop.dto.PartsBackorderCancelResponse;
+import com.mekong.workshop.dto.PartsBackorderHoldReleaseRequest;
+import com.mekong.workshop.dto.PartsBackorderItemResponse;
+import com.mekong.workshop.dto.PartsBackorderResponse;
+import com.mekong.workshop.dto.PartsCatalogItemDTO;
+import com.mekong.workshop.dto.PartsJobCardItemResponse;
 import com.mekong.workshop.dto.PartsReleaseRequest;
+import com.mekong.workshop.dto.PartsReservationItemDTO;
+import com.mekong.workshop.dto.PartsReservationRequest;
 import com.mekong.workshop.dto.PartsIssueItemDTO;
 import com.mekong.workshop.dto.PartsIssueRequest;
+import com.mekong.workshop.dto.PolicyPartsRequest;
 import com.mekong.workshop.dto.QuotationPart;
 import com.mekong.workshop.dto.ServiceProgressEvent;
 import com.mekong.workshop.dto.TaskProgressPayload;
@@ -2278,6 +2288,7 @@ public class JobCardService {
                         Comparator.nullsFirst(Comparator.naturalOrder())))
                 .orElse(null);
         if (quotation == null || !hasReservedPartItems(quotation)) {
+            issuePolicyPartsBestEffort(jobCard);
             return;
         }
         try {
@@ -2285,11 +2296,11 @@ public class JobCardService {
                     objectMapper.getTypeFactory().constructCollectionType(List.class, QuotationPart.class));
             List<JobTask> tasks = jobTaskRepository == null
                     ? List.of() : jobTaskRepository.findByJobCardId(jobCard.getId());
-            List<QuotationPart> eligibleParts = QuotationLineEligibility.eligibleParts(parts, tasks);
-            if (eligibleParts.isEmpty()) {
+            List<QuotationPart> reservableParts = QuotationLineEligibility.reservableParts(parts, tasks);
+            if (reservableParts.isEmpty()) {
                 return;
             }
-            List<PartsIssueItemDTO> items = eligibleParts.stream()
+            List<PartsIssueItemDTO> items = reservableParts.stream()
                     .map(part -> new PartsIssueItemDTO(part.getPartNumber(), part.getQuantity()))
                     .toList();
             UUID requestId = UUID.nameUUIDFromBytes(
@@ -2310,6 +2321,144 @@ public class JobCardService {
         }
     }
 
+    private void issuePolicyPartsBestEffort(JobCard jobCard) {
+        if (partsClient == null || !hasPolicyContext(jobCard)) {
+            return;
+        }
+        try {
+            List<PartsJobCardItemResponse> parts = partsClient.getJobCardParts(jobCard.getId());
+            if (parts == null || parts.isEmpty()) {
+                return;
+            }
+            List<PartsIssueItemDTO> pendingItems = parts.stream()
+                    .filter(item -> item != null && item.partNumber() != null && !item.partNumber().isBlank())
+                    .map(item -> {
+                        int requested = item.quantityRequested() == null ? 0 : item.quantityRequested();
+                        int issued = item.quantityIssued() == null ? 0 : item.quantityIssued();
+                        return new PartsIssueItemDTO(item.partNumber().trim(), requested - issued);
+                    })
+                    .filter(item -> item.quantity() != null && item.quantity() > 0)
+                    .toList();
+            if (pendingItems.isEmpty()) {
+                return;
+            }
+            UUID policyQuotationId = policyPartsQuotationId(jobCard.getId());
+            UUID requestId = UUID.nameUUIDFromBytes(
+                    ("policy-issue:" + jobCard.getId() + ":" + pendingItems.size())
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            partsClient.issueParts(jobCard.getId(), new PartsIssueRequest(
+                    requestId, policyQuotationId, 1, pendingItems,
+                    "Xuất phụ tùng chính sách bảo hành/triệu hồi", null));
+        } catch (org.springframework.web.server.ResponseStatusException exception) {
+            if (exception.getStatusCode().value() == HttpStatus.SERVICE_UNAVAILABLE.value()) {
+                org.slf4j.LoggerFactory.getLogger(JobCardService.class)
+                        .warn("Policy parts issue unavailable for job card {}", jobCard.getId(), exception);
+                return;
+            }
+            throw exception;
+        }
+    }
+
+    @Transactional
+    public void reservePolicyParts(UUID jobCardId, PolicyPartsRequest request, String changedBy) {
+        JobCard jobCard = lockActivePolicyJobCard(jobCardId);
+        List<PartsReservationItemDTO> items = resolveAndValidatePolicyPartItems(jobCard, request);
+        String notes = request != null && request.notes() != null && !request.notes().isBlank()
+                ? request.notes().trim() : "Giữ chỗ phụ tùng bảo hành/triệu hồi";
+        partsClient.reserveParts(jobCardId, new PartsReservationRequest(
+                policyPartsQuotationId(jobCardId), 1, items, notes));
+        recordChange(jobCard, null, "POLICY_PARTS_RESERVED", "policy_parts",
+                null, Integer.toString(items.size()), notes, changedBy);
+    }
+
+    @Transactional
+    public void issuePolicyParts(UUID jobCardId, PolicyPartsRequest request, String changedBy) {
+        JobCard jobCard = lockActivePolicyJobCard(jobCardId);
+        List<PartsReservationItemDTO> items = resolveAndValidatePolicyPartItems(jobCard, request);
+        List<PartsIssueItemDTO> issueItems = items.stream()
+                .map(item -> new PartsIssueItemDTO(item.partNumber(), item.quantity()))
+                .toList();
+        String notes = request != null && request.notes() != null && !request.notes().isBlank()
+                ? request.notes().trim() : "Xuất kho phụ tùng bảo hành/triệu hồi";
+        UUID requestId = UUID.nameUUIDFromBytes(
+                ("policy-manual-issue:" + jobCardId + ":" + issueItems.stream()
+                        .map(item -> item.partNumber() + "x" + item.quantity())
+                        .collect(java.util.stream.Collectors.joining(",")))
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        partsClient.issueParts(jobCardId, new PartsIssueRequest(
+                requestId, policyPartsQuotationId(jobCardId), 1, issueItems, notes, null));
+        recordChange(jobCard, null, "POLICY_PARTS_ISSUED", "policy_parts",
+                null, Integer.toString(issueItems.size()), notes, changedBy);
+    }
+
+    private JobCard lockActivePolicyJobCard(UUID jobCardId) {
+        JobCard jobCard = jobCardRepository.findByIdForUpdate(jobCardId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                        "Không tìm thấy phiếu sửa chữa."));
+        if (List.of("COMPLETED", "CLOSED", "CANCELLED", "PAYMENT_PENDING").contains(jobCard.getStatus())) {
+            throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
+                    "Không thể giữ chỗ hoặc xuất phụ tùng chính sách ở trạng thái hiện tại.");
+        }
+        if (!hasPolicyContext(jobCard)) {
+            throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "POLICY_PARTS_NOT_APPLICABLE",
+                    "Phiếu sửa chữa không có hạng mục bảo hành hoặc triệu hồi.");
+        }
+        return jobCard;
+    }
+
+    private boolean hasPolicyContext(JobCard jobCard) {
+        if (jobCard.getRecallCampaignId() != null || jobCard.getWarrantyClaimId() != null
+                || Set.of("WARRANTY_ONLY", "RECALL_ONLY", "MIXED")
+                        .contains(normalizeValue(jobCard.getBillingMode()))) {
+            return true;
+        }
+        return jobTaskRepository != null && jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
+                .anyMatch(QuotationLineEligibility::isPolicyTask);
+    }
+
+    private List<PartsReservationItemDTO> resolveAndValidatePolicyPartItems(
+            JobCard jobCard, PolicyPartsRequest request) {
+        List<PartsReservationItemDTO> rawItems = request == null || request.items() == null
+                ? List.of() : request.items();
+        if (rawItems.isEmpty() && jobCard.getRecallCampaignId() != null && recallCampaignRepository != null) {
+            String requiredPart = recallCampaignRepository.findById(jobCard.getRecallCampaignId())
+                    .map(com.mekong.workshop.entity.RecallCampaignEntity::getRequiredPartCode)
+                    .orElse(null);
+            if (requiredPart != null && !requiredPart.isBlank()) {
+                rawItems = List.of(new PartsReservationItemDTO(requiredPart.trim(), 1));
+            }
+        }
+        if (rawItems.isEmpty()) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "POLICY_PARTS_REQUIRED",
+                    "Cần cung cấp danh sách phụ tùng bảo hành/triệu hồi.");
+        }
+        List<PartsReservationItemDTO> validated = new java.util.ArrayList<>();
+        for (PartsReservationItemDTO item : rawItems) {
+            if (item == null || item.partNumber() == null || item.partNumber().isBlank()
+                    || item.quantity() == null || item.quantity() <= 0) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "POLICY_PARTS_INVALID",
+                        "Mỗi phụ tùng cần mã hàng và số lượng lớn hơn 0.");
+            }
+            String partNumber = item.partNumber().trim();
+            PartsCatalogItemDTO catalogItem = partsClient.getPartCatalogItem(partNumber);
+            if (catalogItem == null || catalogItem.partNumber() == null || catalogItem.status() == null) {
+                throw new BusinessException(HttpStatus.BAD_GATEWAY, "PARTS_CATALOG_INVALID_RESPONSE",
+                        "Parts service trả về thông tin phụ tùng không hợp lệ.");
+            }
+            if (!"ACTIVE".equalsIgnoreCase(catalogItem.status())) {
+                throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "PART_NOT_ACTIVE",
+                        "Phụ tùng " + catalogItem.partNumber() + " đã ngừng kinh doanh.");
+            }
+            validated.add(new PartsReservationItemDTO(catalogItem.partNumber(), item.quantity()));
+        }
+        return validated;
+    }
+
+    private UUID policyPartsQuotationId(UUID jobCardId) {
+        return UUID.nameUUIDFromBytes(("policy-parts:" + jobCardId)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
     @Transactional
     public JobCard cancel(UUID id, String reason, String changedBy) {
         JobCard jobCard = jobCardRepository.findByIdForUpdate(id)
@@ -2324,20 +2473,35 @@ public class JobCardService {
             throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_HAS_FINISHED_TASKS",
                     "Không thể hủy Job Card đã có hạng mục hoàn thành.");
         }
+        String cancelReason = reason == null || reason.isBlank() ? "Job card cancelled" : reason.trim();
         List<ServiceQuotation> quotations = serviceQuotationRepository.findByJobCardIdForUpdate(id);
+        boolean quotationReleased = false;
         for (ServiceQuotation quotation : quotations) {
             if (quotation.getPartsReservedAt() != null && hasReservedPartItems(quotation)) {
                 partsClient.releaseParts(id, new PartsReleaseRequest(
                         quotation.getId(),
                         quotation.getQuotationVersion(),
                         "JOB_CARD_CANCELLED",
-                        reason == null || reason.isBlank() ? "Job card cancelled" : reason.trim()));
+                        cancelReason));
                 quotation.setPartsReservedAt(null);
+                quotationReleased = true;
             }
             if (quotation.isCurrent()) {
                 quotation.setCurrent(false);
             }
         }
+        if (!quotationReleased && partsClient != null) {
+            List<PartsJobCardItemResponse> jobCardParts = partsClient.getJobCardParts(id);
+            boolean hasUnissuedPolicyParts = jobCardParts != null && jobCardParts.stream()
+                    .anyMatch(item -> item != null
+                            && item.quantityRequested() != null && item.quantityRequested() > 0
+                            && (item.quantityIssued() == null || item.quantityIssued() == 0));
+            if (hasUnissuedPolicyParts) {
+                partsClient.releaseParts(id, new PartsReleaseRequest(
+                        policyPartsQuotationId(id), 1, "JOB_CARD_CANCELLED", cancelReason));
+            }
+        }
+        releaseAndCancelBackordersForJobCard(id, cancelReason);
         if (!quotations.isEmpty()) {
             serviceQuotationRepository.saveAll(quotations);
         }
@@ -2374,6 +2538,76 @@ public class JobCardService {
         recordChange(saved, null, "RO_CANCELLED", "status", oldStatus, "CANCELLED",
                 reason == null || reason.isBlank() ? "Hủy Job Card." : reason.trim(), changedBy);
         return saved;
+    }
+
+    private void releaseAndCancelBackordersForJobCard(UUID jobCardId, String cancelReason) {
+        if (partsClient == null) {
+            return;
+        }
+        List<PartsBackorderResponse> backorders = partsClient.getBackorders(jobCardId);
+        if (backorders == null || backorders.isEmpty()) {
+            return;
+        }
+        for (PartsBackorderResponse backorder : backorders) {
+            if (backorder == null) {
+                continue;
+            }
+            String status = backorder.orderStatus() == null
+                    ? "" : backorder.orderStatus().trim().toUpperCase(java.util.Locale.ROOT);
+            if ("CANCELLED".equals(status)) {
+                continue;
+            }
+            if ("DRAFT".equals(status) || "ORDERED_FACTORY".equals(status)) {
+                PartsBackorderCancelResponse cancelled = partsClient.cancelBackorder(
+                        backorder.poId(), new PartsBackorderCancelRequest(cancelReason, null));
+                if (cancelled != null && cancelled.orderStatus() != null
+                        && !"CANCELLED".equalsIgnoreCase(cancelled.orderStatus())) {
+                    throw new BusinessException(HttpStatus.CONFLICT, "BACKORDER_CANCEL_FAILED",
+                            "Không thể hủy đơn đặt hàng backorder " + backorder.poNumber() + ".");
+                }
+                continue;
+            }
+            if ("RECEIVED".equals(status) || "PARTIALLY_RECEIVED".equals(status)) {
+                releaseBackorderHoldsForBackorder(jobCardId, backorder, cancelReason);
+                continue;
+            }
+            if ("IN_TRANSIT".equals(status)) {
+                boolean hasReceived = backorder.items() != null && backorder.items().stream()
+                        .anyMatch(item -> item != null && item.quantityReceived() != null && item.quantityReceived() > 0);
+                if (hasReceived) {
+                    releaseBackorderHoldsForBackorder(jobCardId, backorder, cancelReason);
+                }
+                throw new BusinessException(HttpStatus.CONFLICT, "BACKORDER_IN_TRANSIT",
+                        "Không thể hủy Job Card khi đơn đặt hãng backorder đang vận chuyển.");
+            }
+            throw new BusinessException(HttpStatus.CONFLICT, "BACKORDER_CANCEL_BLOCKED",
+                    "Không thể hủy Job Card do đơn backorder ở trạng thái " + status + ".");
+        }
+    }
+
+    private void releaseBackorderHoldsForBackorder(
+            UUID jobCardId, PartsBackorderResponse backorder, String cancelReason) {
+        List<UUID> partIds = backorder.items() == null ? List.of() : backorder.items().stream()
+                .filter(java.util.Objects::nonNull)
+                .map(PartsBackorderItemResponse::partId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (partIds.isEmpty()) {
+            UUID requestId = UUID.nameUUIDFromBytes(
+                    ("jc-cancel-hold:" + jobCardId + ":" + backorder.poId())
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            partsClient.releaseBackorderHolds(jobCardId, new PartsBackorderHoldReleaseRequest(
+                    requestId, null, null, null, "JOB_CARD_CANCELLED", cancelReason));
+            return;
+        }
+        for (UUID partId : partIds) {
+            UUID requestId = UUID.nameUUIDFromBytes(
+                    ("jc-cancel-hold:" + jobCardId + ":" + backorder.poId() + ":" + partId)
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            partsClient.releaseBackorderHolds(jobCardId, new PartsBackorderHoldReleaseRequest(
+                    requestId, null, partId, null, "JOB_CARD_CANCELLED", cancelReason));
+        }
     }
 
     private boolean hasReservedPartItems(ServiceQuotation quotation) {
@@ -2444,7 +2678,8 @@ public class JobCardService {
         WarrantyClaim claim = warrantyClaimRepository.findByIdForUpdate(jobCard.getWarrantyClaimId())
                 .orElseThrow(() -> new BusinessException(HttpStatus.CONFLICT, "WARRANTY_CLAIM_NOT_FOUND",
                         "Không tìm thấy hồ sơ bảo hành liên kết."));
-        if ("COMPLETED".equalsIgnoreCase(claim.getStatus())) {
+        if (Set.of("COMPLETED", "PAID", "CLOSED").contains(
+                claim.getStatus() == null ? "" : claim.getStatus().trim().toUpperCase(java.util.Locale.ROOT))) {
             return;
         }
         if (!"APPROVED".equalsIgnoreCase(claim.getStatus())) {
@@ -2612,7 +2847,8 @@ public class JobCardService {
     private boolean isWarrantyClaimApproved(JobCard jobCard) {
         return jobCard.getWarrantyClaimId() != null && warrantyClaimRepository != null
                 && warrantyClaimRepository.findById(jobCard.getWarrantyClaimId())
-                        .map(claim -> "APPROVED".equalsIgnoreCase(claim.getStatus()))
+                        .map(claim -> claim.getStatus() != null && Set.of("APPROVED", "COMPLETED", "PAID", "CLOSED")
+                                .contains(claim.getStatus().trim().toUpperCase(java.util.Locale.ROOT)))
                         .orElse(false);
     }
 

@@ -70,4 +70,16 @@ public class WarrantyClaim {
 
     @Column(name = "oem_submitted_at")
     private OffsetDateTime oemSubmittedAt;
+
+    @Column(name = "claim_type", length = 24, nullable = false)
+    private String claimType = "WARRANTY";
+
+    @Column(name = "claimed_amount", precision = 15, scale = 2)
+    private java.math.BigDecimal claimedAmount;
+
+    @Column(name = "labor_amount", precision = 15, scale = 2)
+    private java.math.BigDecimal laborAmount;
+
+    @Column(name = "parts_amount", precision = 15, scale = 2)
+    private java.math.BigDecimal partsAmount;
 }

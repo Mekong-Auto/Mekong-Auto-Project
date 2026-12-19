@@ -21,6 +21,17 @@ public final class QuotationLineEligibility {
                 && Set.of("APPROVED", "NOT_REQUIRED").contains(task.getApprovalStatus());
     }
 
+    public static boolean isPolicyTask(JobTask task) {
+        return task != null
+                && Set.of("WARRANTY", "RECALL").contains(task.getBillingParty())
+                && !"CANCELLED".equals(task.getStatus())
+                && !"REJECTED".equals(task.getApprovalStatus());
+    }
+
+    public static boolean isReservableTask(JobTask task) {
+        return isEligibleTask(task) || isPolicyTask(task);
+    }
+
     public static List<QuotationPart> eligibleParts(
             List<QuotationPart> parts, Collection<JobTask> tasks) {
         Set<UUID> eligibleTaskIds = tasks == null ? Set.of() : tasks.stream()
@@ -31,6 +42,19 @@ public final class QuotationLineEligibility {
         return parts == null ? List.of() : parts.stream()
                 .filter(part -> part != null
                         && (part.getTaskId() == null || eligibleTaskIds.contains(part.getTaskId())))
+                .toList();
+    }
+
+    public static List<QuotationPart> reservableParts(
+            List<QuotationPart> parts, Collection<JobTask> tasks) {
+        Set<UUID> reservableTaskIds = tasks == null ? Set.of() : tasks.stream()
+                .filter(QuotationLineEligibility::isReservableTask)
+                .map(JobTask::getId)
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
+        return parts == null ? List.of() : parts.stream()
+                .filter(part -> part != null
+                        && (part.getTaskId() == null || reservableTaskIds.contains(part.getTaskId())))
                 .toList();
     }
 }

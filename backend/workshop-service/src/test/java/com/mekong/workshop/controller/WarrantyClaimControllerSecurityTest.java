@@ -97,6 +97,30 @@ class WarrantyClaimControllerSecurityTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void createClaimFromJobCardIsRestrictedToStaffRoles() throws Exception {
+        java.util.UUID jobCardId = java.util.UUID.randomUUID();
+        WarrantyClaim claim = new WarrantyClaim();
+        claim.setId(99L);
+        claim.setClaimType("RECALL");
+        claim.setStatus("SUBMITTED");
+        when(warrantyClaimService.createFromJobCard(eq(jobCardId), isNull(), any(Authentication.class)))
+                .thenReturn(claim);
+
+        mockMvc.perform(post("/api/v1/services/warranty-claims/from-job-card/" + jobCardId)
+                        .with(user("warranty").roles("WARRANTY_SPECIALIST")))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/v1/services/warranty-claims/from-job-card/" + jobCardId)
+                        .with(user("advisor").roles("SERVICE_ADVISOR")))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/v1/services/warranty-claims/from-job-card/" + jobCardId)
+                        .with(user("customer").roles("CUSTOMER")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/services/warranty-claims/from-job-card/" + jobCardId)
+                        .with(anonymous()))
+                .andExpect(status().isUnauthorized());
+    }
+
     @Configuration
     @EnableWebSecurity
     @EnableMethodSecurity
