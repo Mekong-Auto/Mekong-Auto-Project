@@ -334,6 +334,205 @@ class RestWorkshopPreDeliveryClientTest {
         }
     }
 
+    @Test
+    void verifiesWorkshopB710b6cContractForPut202And200ReplayGetWithPricingAndAllThreeCancelOutcomes()
+            throws Exception {
+        AtomicInteger putCount = new AtomicInteger();
+        AtomicReference<String> cancelMode = new AtomicReference<>("CANCELLED");
+        UUID cancelOpId1 = UUID.fromString("99999999-1111-4111-8111-111111111002");
+        UUID cancelOpId2 = UUID.fromString("99999999-1111-4111-8111-111111111003");
+        UUID cancelOpId3 = UUID.fromString("99999999-1111-4111-8111-111111111004");
+
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/v1/services/pre-delivery-accessories/", exchange -> {
+            String method = exchange.getRequestMethod();
+            String path = exchange.getRequestURI().getPath();
+            String idemKey = exchange.getRequestHeaders().getFirst("Idempotency-Key");
+            int status = 200;
+            String responseJson;
+
+            if ("PUT".equals(method)) {
+                status = putCount.incrementAndGet() == 1 ? 202 : 200;
+                responseJson = """
+                        {
+                          "salesRequestId":"%s",
+                          "requestVersion":1,
+                          "contractId":"%s",
+                          "vin":"RL4BZ3CDX00000001",
+                          "eventSequence":1,
+                          "workItemsHash":"%s",
+                          "confirmation":{
+                            "status":"PENDING_REVIEW",
+                            "confirmedBy":null,
+                            "confirmedAt":null,
+                            "estimatedStartAt":null,
+                            "estimatedCompletionAt":null,
+                            "reason":null,
+                            "advisorNotes":null
+                          },
+                          "sourcedPricing":null,
+                          "executionStatus":"NOT_STARTED",
+                          "mandatoryItemsCompleted":false,
+                          "qcStatus":"PENDING",
+                          "jobCardId":null,
+                          "qcInspectionId":null,
+                          "verifiedVersion":null,
+                          "verifiedWorkItemsHash":null,
+                          "completedAt":null,
+                          "qcInspectedAt":null,
+                          "cancellation":null
+                        }
+                        """.formatted(REQUEST_ID, CONTRACT_ID, HASH);
+            } else if ("GET".equals(method)) {
+                responseJson = """
+                        {
+                          "salesRequestId":"%s",
+                          "requestVersion":1,
+                          "contractId":"%s",
+                          "vin":"RL4BZ3CDX00000001",
+                          "eventSequence":3,
+                          "workItemsHash":"%s",
+                          "confirmation":{
+                            "status":"CONFIRMED",
+                            "confirmedBy":"11111111-1111-4111-8111-111111111106",
+                            "confirmedAt":"2026-12-19T08:00:00+07:00",
+                            "estimatedStartAt":"2026-12-20T08:00:00+07:00",
+                            "estimatedCompletionAt":"2026-12-20T16:00:00+07:00",
+                            "reason":"Du phu tung va nhan luc",
+                            "advisorNotes":"Uu tien giao xe"
+                          },
+                          "sourcedPricing":{
+                            "source":"WORKSHOP_PARTS_QUOTE",
+                            "pricingReference":"WQ-2026-0001",
+                            "currency":"VND",
+                            "partsTotalAmount":6500000.00,
+                            "laborTotalAmount":800000.00,
+                            "estimatedTotalAmount":7300000.00,
+                            "validUntil":"2026-12-25T17:00:00+07:00",
+                            "note":"Gia tham chieu tu Workshop"
+                          },
+                          "executionStatus":"COMPLETED",
+                          "mandatoryItemsCompleted":true,
+                          "qcStatus":"PASSED",
+                          "jobCardId":"770e8400-e29b-41d4-a716-446655440001",
+                          "qcInspectionId":"880e8400-e29b-41d4-a716-446655440001",
+                          "verifiedVersion":1,
+                          "verifiedWorkItemsHash":"%s",
+                          "completedAt":"2026-12-19T14:00:00+07:00",
+                          "qcInspectedAt":"2026-12-19T14:30:00+07:00",
+                          "cancellation":null
+                        }
+                        """.formatted(REQUEST_ID, CONTRACT_ID, HASH, HASH);
+            } else if ("POST".equals(method) && path.endsWith("/cancel")) {
+                String outcome = cancelMode.get();
+                String execStatus = "CANCELLED".equals(outcome) ? "CANCELLED" : "IN_PROGRESS";
+                responseJson = """
+                        {
+                          "salesRequestId":"%s",
+                          "requestVersion":1,
+                          "contractId":"%s",
+                          "vin":"RL4BZ3CDX00000001",
+                          "eventSequence":4,
+                          "workItemsHash":"%s",
+                          "confirmation":{
+                            "status":"CONFIRMED",
+                            "confirmedBy":"11111111-1111-4111-8111-111111111106",
+                            "confirmedAt":"2026-12-19T08:00:00+07:00",
+                            "estimatedStartAt":null,
+                            "estimatedCompletionAt":null,
+                            "reason":null,
+                            "advisorNotes":null
+                          },
+                          "sourcedPricing":null,
+                          "executionStatus":"%s",
+                          "mandatoryItemsCompleted":false,
+                          "qcStatus":"PENDING",
+                          "jobCardId":"770e8400-e29b-41d4-a716-446655440001",
+                          "qcInspectionId":null,
+                          "verifiedVersion":null,
+                          "verifiedWorkItemsHash":null,
+                          "completedAt":null,
+                          "qcInspectedAt":null,
+                          "cancellation":{
+                            "cancelOperationId":"%s",
+                            "outcome":"%s",
+                            "reason":"Yeu cau huy goi phu kien"
+                          }
+                        }
+                        """.formatted(REQUEST_ID, CONTRACT_ID, HASH, execStatus, idemKey, outcome);
+            } else {
+                exchange.sendResponseHeaders(404, -1);
+                return;
+            }
+            byte[] bytes = responseJson.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(status, bytes.length);
+            try (var os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+        server.start();
+        try {
+            WorkshopPreDeliveryClient client = buildClient(server.getAddress().getPort(), 1000, 2000);
+            setJwtAuth();
+
+            var putPayload = new WorkshopPutAccessoryPayload(
+                    1, CONTRACT_ID, CUSTOMER_ID, STAFF_ID, "RL4BZ3CDX00000001", 1, 1, null,
+                    "HD-2026-0001-PK01", Map.of("packageCode", "PK-PHIM-CACH-NHIET"), HASH,
+                    List.of(new WorkshopPutAccessoryPayload.Item(
+                            UUID.fromString("44444444-4444-4444-8444-444444444001"),
+                            "PT-003960", "Phim cach nhiet cao cap", 1, true)));
+
+            // 1. PUT 202 (initial) & PUT 200 (replay) both return WorkshopSummarySnapshot directly
+            WorkshopSubmitAck createdAck = client.putRequest(REQUEST_ID, OPERATION_ID, putPayload);
+            assertThat(createdAck.salesRequestId()).isEqualTo(REQUEST_ID);
+            assertThat(createdAck.requestVersion()).isEqualTo(1);
+            assertThat(createdAck.workItemsHash()).isEqualTo(HASH);
+            assertThat(createdAck.eventSequence()).isEqualTo(1L);
+            assertThat(createdAck.confirmationStatus()).isEqualTo("PENDING_REVIEW");
+            assertThat(createdAck.executionStatus()).isEqualTo("NOT_STARTED");
+
+            WorkshopSubmitAck replayedAck = client.putRequest(REQUEST_ID, OPERATION_ID, putPayload);
+            assertThat(replayedAck).isEqualTo(createdAck);
+
+            // 2. GET returns sourcedPricing, execution, QC, Job Card, sequence, verifiedVersion/hash
+            WorkshopSummarySnapshot summary = client.getSummary(REQUEST_ID);
+            assertThat(summary.eventSequence()).isEqualTo(3L);
+            assertThat(summary.sourcedPricing()).isNotNull();
+            assertThat(summary.sourcedPricing().currency()).isEqualTo("VND");
+            assertThat(summary.sourcedPricing().estimatedTotalAmount()).isEqualByComparingTo("7300000.00");
+            assertThat(summary.executionStatus()).isEqualTo("COMPLETED");
+            assertThat(summary.mandatoryItemsCompleted()).isTrue();
+            assertThat(summary.qcStatus()).isEqualTo("PASSED");
+            assertThat(summary.jobCardId()).isEqualTo(UUID.fromString("770e8400-e29b-41d4-a716-446655440001"));
+            assertThat(summary.qcInspectionId()).isEqualTo(UUID.fromString("880e8400-e29b-41d4-a716-446655440001"));
+            assertThat(summary.verifiedVersion()).isEqualTo(1);
+            assertThat(summary.verifiedWorkItemsHash()).isEqualTo(HASH);
+
+            // 3. POST .../cancel handles all 3 outcomes and echoes cancelOperationId
+            cancelMode.set("CANCELLED");
+            WorkshopSummarySnapshot cancelled = client.requestCancel(
+                    REQUEST_ID, cancelOpId1, new WorkshopCancelAccessoryPayload(1, "Huy truoc khi xuat"));
+            assertThat(cancelled.cancellation().cancelOperationId()).isEqualTo(cancelOpId1);
+            assertThat(cancelled.cancellation().outcome()).isEqualTo("CANCELLED");
+            assertThat(cancelled.executionStatus()).isEqualTo("CANCELLED");
+
+            cancelMode.set("CANCELLATION_PENDING_WORKSHOP");
+            WorkshopSummarySnapshot pending = client.requestCancel(
+                    REQUEST_ID, cancelOpId2, new WorkshopCancelAccessoryPayload(1, "Cho nha phu tung"));
+            assertThat(pending.cancellation().cancelOperationId()).isEqualTo(cancelOpId2);
+            assertThat(pending.cancellation().outcome()).isEqualTo("CANCELLATION_PENDING_WORKSHOP");
+
+            cancelMode.set("REJECTED_BY_WORKSHOP");
+            WorkshopSummarySnapshot rejected = client.requestCancel(
+                    REQUEST_ID, cancelOpId3, new WorkshopCancelAccessoryPayload(1, "Da lap dat xong"));
+            assertThat(rejected.cancellation().cancelOperationId()).isEqualTo(cancelOpId3);
+            assertThat(rejected.cancellation().outcome()).isEqualTo("REJECTED_BY_WORKSHOP");
+        } finally {
+            server.stop(0);
+        }
+    }
+
     private WorkshopPreDeliveryClient buildClient(int port, int connectTimeoutMs, int readTimeoutMs) {
         return new WorkshopPreDeliveryClientConfig().workshopPreDeliveryClient(
                 new WorkshopPreDeliveryProperties(

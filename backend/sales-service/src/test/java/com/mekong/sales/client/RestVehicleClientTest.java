@@ -100,7 +100,7 @@ class RestVehicleClientTest {
             assertThat(client.listVariantsByModelId(4)).containsExactly(
                     new VehicleCatalogVariantResponse(13, 4, "Camry HEV", new BigDecimal("1542000000.00")));
             assertThat(client.findVehicleDisplayByVins(List.of(VIN)))
-                    .containsEntry(VIN, new VehicleDisplayInfo(4, "Toyota Camry", 13, "Camry HEV"));
+                    .containsEntry(VIN, new VehicleDisplayInfo(4, "CAMRY", "Toyota Camry", 13, "Camry HEV"));
         } finally {
             server.stop(0);
         }
