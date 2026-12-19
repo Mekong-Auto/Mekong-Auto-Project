@@ -6,10 +6,10 @@ INSERT INTO public.customer_vehicles
 VALUES
     ('RL4BZ3CDX00000001', '51A-TEST01', '11111111-1111-4111-8111-111111111201', 'Toyota', 'Vios',
      '1.5G CVT', 'Bạc', 2026, 15000, CURRENT_DATE + INTERVAL '3 years', 100000,
-     CURRENT_DATE - INTERVAL '30 days', 'COROLLA-ALTIS'),
+     CURRENT_DATE - INTERVAL '30 days', 'VIOS'),
     ('RL4BZ3CDX00000002', '51A-TEST02', '11111111-1111-4111-8111-111111111201', 'Toyota', 'Fortuner',
      '2.4G 4x2', 'Trắng', 2026, 10000, CURRENT_DATE + INTERVAL '3 years', 100000,
-     CURRENT_DATE - INTERVAL '45 days', 'COROLLA-CROSS'),
+     CURRENT_DATE - INTERVAL '45 days', 'FORTUNER'),
     ('RL4BZ3CDX00000003', '51A-TEST03', '11111111-1111-4111-8111-111111111201', 'Toyota', 'Hilux',
      '2.4E 4x2', 'Xám', 2026, 12000, CURRENT_DATE + INTERVAL '3 years', 100000,
      CURRENT_DATE - INTERVAL '60 days', 'HILUX')
@@ -30,8 +30,8 @@ ON CONFLICT (vin) DO UPDATE SET
         WHEN 'RL4BZ3CDX00000003' THEN 60
         ELSE 0 END) || ' days')::interval,
     model_code = CASE customer_vehicles.vin
-        WHEN 'RL4BZ3CDX00000001' THEN 'COROLLA-ALTIS'
-        WHEN 'RL4BZ3CDX00000002' THEN 'COROLLA-CROSS'
+        WHEN 'RL4BZ3CDX00000001' THEN 'VIOS'
+        WHEN 'RL4BZ3CDX00000002' THEN 'FORTUNER'
         WHEN 'RL4BZ3CDX00000003' THEN 'HILUX'
         ELSE customer_vehicles.model_code
     END;
@@ -71,11 +71,11 @@ SELECT
     100000,
     CURRENT_DATE - ((seed_number % 24) || ' days')::interval,
     CASE (seed_number - 4) % 5
-        WHEN 0 THEN 'COROLLA-ALTIS'
-        WHEN 1 THEN 'COROLLA-CROSS'
+        WHEN 0 THEN 'VIOS'
+        WHEN 1 THEN 'FORTUNER'
         WHEN 2 THEN 'HILUX'
-        WHEN 3 THEN 'COROLLA-ALTIS'
-        ELSE 'COROLLA-CROSS'
+        WHEN 3 THEN 'CAMRY'
+        ELSE 'INNOVA-CROSS'
     END
 FROM generate_series(4, 50) AS g(seed_number)
 ON CONFLICT (vin) DO UPDATE SET
@@ -199,7 +199,7 @@ VALUES
     ('11111111-1111-4111-8111-111111111106', 'Cố vấn dịch vụ demo', 'SERVICE_ADVISOR', '0900000001', 'service.advisor'),
     ('11111111-1111-4111-8111-111111111107', 'Quản đốc xưởng demo', 'FOREMAN_QC', '0900000002', 'foreman.qc'),
     ('11111111-1111-4111-8111-111111111108', 'Kỹ thuật viên A demo', 'TECHNICIAN', '0900000003', 'tech.staff01'),
-    ('11111111-1111-4111-8111-111111111112', 'Kỹ thuật viên B demo', 'TECHNICIAN', '0900000004', 'tech.staff02')
+    ('11111111-1111-4111-8111-111111111113', 'Kỹ thuật viên B demo', 'TECHNICIAN', '0900000004', 'tech.staff02')
 ON CONFLICT (personnel_id) DO UPDATE SET
     full_name = EXCLUDED.full_name,
     role_code = EXCLUDED.role_code,
@@ -216,7 +216,7 @@ FROM (VALUES
      '11111111-1111-4111-8111-111111111108'::uuid, 'Chẩn đoán hệ thống phanh', 0.80::numeric, 350000::numeric,
      'IN_PROGRESS', 'BAY-01', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '2 hours', NULL::timestamp),
     ('a1000001-1000-4000-8000-000000000002'::uuid, '33333333-3333-3333-3333-333333333333'::uuid,
-     '11111111-1111-4111-8111-111111111112'::uuid, 'Kiểm tra má phanh trước', 0.60::numeric, 350000::numeric,
+     '11111111-1111-4111-8111-111111111113'::uuid, 'Kiểm tra má phanh trước', 0.60::numeric, 350000::numeric,
      'PENDING', 'BAY-02', NULL::timestamp, NULL::timestamp),
     ('a1000001-1000-4000-8000-000000000003'::uuid, '33333333-3333-3333-3333-333333333333'::uuid,
      '11111111-1111-4111-8111-111111111108'::uuid, 'Kiểm tra độ mòn đĩa phanh', 0.50::numeric, 350000::numeric,

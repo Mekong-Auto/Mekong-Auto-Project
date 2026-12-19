@@ -6,7 +6,7 @@ INSERT INTO public.customer_vehicles
 VALUES
     ('RL4BZ3CDX00000001', '51A-TEST01', '11111111-1111-4111-8111-111111111201',
      'Toyota', 'Vios', '1.5G CVT', 'Bạc', 2026, 15000,
-     CURRENT_DATE + INTERVAL '3 years', 100000, CURRENT_DATE - INTERVAL '30 days', 'COROLLA-ALTIS')
+     CURRENT_DATE + INTERVAL '3 years', 100000, CURRENT_DATE - INTERVAL '30 days', 'VIOS')
 ON CONFLICT (vin) DO UPDATE SET
     license_plate = EXCLUDED.license_plate,
     customer_id = EXCLUDED.customer_id,
@@ -25,6 +25,7 @@ WITH mobile_card AS (
     INSERT INTO public.job_cards
         (job_card_id, job_card_number, vin, customer_id, service_advisor_id, foreman_id,
          intake_odometer, fuel_level, intake_images, initial_symptoms, service_type, status,
+         handed_off_at, handed_off_by,
          start_time, end_time, promised_at, created_at)
     VALUES
         ('33333333-3333-3333-3333-333333333333', 'JC-DEMO-VIOS-001', 'RL4BZ3CDX00000001',
@@ -33,7 +34,10 @@ WITH mobile_card AS (
          '11111111-1111-4111-8111-111111111107',
          15000, 'HALF', '[]',
          'Toyota Vios: kiểm tra phanh và tiếng kêu khi chạy đường bộ.',
-         'GENERAL_REPAIR', 'IN_PROGRESS', CURRENT_TIMESTAMP - INTERVAL '3 hours', NULL,
+         'GENERAL_REPAIR', 'IN_PROGRESS',
+         CURRENT_TIMESTAMP - INTERVAL '3 hours 30 minutes',
+         '11111111-1111-4111-8111-111111111106',
+         CURRENT_TIMESTAMP - INTERVAL '3 hours', NULL,
          CURRENT_TIMESTAMP + INTERVAL '1 day', CURRENT_TIMESTAMP - INTERVAL '4 hours')
     ON CONFLICT (job_card_number) DO UPDATE SET
         vin = EXCLUDED.vin,
@@ -46,6 +50,8 @@ WITH mobile_card AS (
         initial_symptoms = EXCLUDED.initial_symptoms,
         service_type = EXCLUDED.service_type,
         status = 'IN_PROGRESS',
+        handed_off_at = COALESCE(job_cards.handed_off_at, EXCLUDED.handed_off_at),
+        handed_off_by = COALESCE(job_cards.handed_off_by, EXCLUDED.handed_off_by),
         end_time = NULL,
         promised_at = EXCLUDED.promised_at
     RETURNING job_card_id
@@ -60,7 +66,7 @@ CROSS JOIN (VALUES
     ('a1000001-1000-4000-8000-000000000001'::uuid,
      '11111111-1111-4111-8111-111111111108'::uuid, 'Chẩn đoán hệ thống phanh', 0.80::numeric),
     ('a1000001-1000-4000-8000-000000000002'::uuid,
-     '11111111-1111-4111-8111-111111111112'::uuid, 'Kiểm tra má phanh trước', 0.60::numeric),
+     '11111111-1111-4111-8111-111111111113'::uuid, 'Kiểm tra má phanh trước', 0.60::numeric),
     ('a1000001-1000-4000-8000-000000000006'::uuid,
      NULL::uuid, 'Kiểm tra xe sau sửa chữa', 0.50::numeric)
 ) AS task(task_id, technician_id, task_name, labor_hours)

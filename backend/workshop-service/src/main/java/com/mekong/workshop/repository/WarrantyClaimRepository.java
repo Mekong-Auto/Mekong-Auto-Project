@@ -28,4 +28,7 @@ public interface WarrantyClaimRepository extends JpaRepository<WarrantyClaim, Lo
             + "order by claim.claimDate desc, claim.id desc")
     List<WarrantyClaim> findOpenByVinForUpdate(
             @Param("vin") String vin, @Param("statuses") List<String> statuses);
+
+    Optional<WarrantyClaim> findFirstByJobCardIdAndClaimTypeIgnoreCaseOrderByIdDesc(
+            UUID jobCardId, String claimType);
 }

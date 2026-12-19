@@ -1190,6 +1190,12 @@ class JobTaskServiceTest {
     @Test
     void allowsPauseResumeAndFinishInOrder() {
         task.setStatus("IN_PROGRESS");
+        ServiceQuotation approved = new ServiceQuotation();
+        approved.setId(UUID.randomUUID());
+        approved.setJobCardId(jobCardId);
+        approved.setStatus("APPROVED");
+        approved.setCurrent(true);
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(approved));
         when(jobTaskRepository.save(task)).thenReturn(task);
         when(jobTaskRepository.findById(taskId)).thenReturn(Optional.of(task));
 
@@ -1206,6 +1212,12 @@ class JobTaskServiceTest {
         task.setApprovalStatus("NOT_REQUIRED");
         task.setTechnicianId(UUID.randomUUID());
         task.setBayId((short) 1);
+        ServiceQuotation approved = new ServiceQuotation();
+        approved.setId(UUID.randomUUID());
+        approved.setJobCardId(jobCardId);
+        approved.setStatus("APPROVED");
+        approved.setCurrent(true);
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(approved));
         when(jobTaskRepository.save(task)).thenReturn(task);
 
         assertEquals("IN_PROGRESS",

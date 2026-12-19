@@ -3,7 +3,13 @@ import { formatDate } from '../lib/format';
 import { getApiErrorCode } from '../lib/api-error';
 import { normalizeVin } from '../lib/workshop-vin';
 
-export type AppointmentServiceType = 'PERIODIC_MAINTENANCE' | 'RECALL' | 'GENERAL_REPAIR';
+export type AppointmentServiceType =
+  | 'PERIODIC_MAINTENANCE'
+  | 'RECALL'
+  | 'GENERAL_REPAIR'
+  | 'INSPECTION_PACKAGE';
+
+export type AppointmentRequestMode = 'INSPECTION' | 'REPAIR_ON_REQUEST';
 
 /** Hạng mục BE chấp nhận khi đặt lịch (gói bảo dưỡng hoặc thao tác đơn lẻ). */
 export interface AppointmentItemPayload {
@@ -13,6 +19,9 @@ export interface AppointmentItemPayload {
 
 export interface ServiceBookingPayload {
   serviceType: AppointmentServiceType;
+  requestMode?: AppointmentRequestMode;
+  inspectionPackageCode?: string;
+  systemCodes?: string[];
   packageKm?: number;
   vin: string;
   plate?: string;
@@ -132,6 +141,9 @@ export async function createServiceBooking(payload: ServiceBookingPayload): Prom
       vin,
       appointmentDate: `${payload.date}T${slotStart(payload.timeSlot)}:00`,
       serviceType: payload.serviceType,
+      ...(payload.requestMode ? { requestMode: payload.requestMode } : {}),
+      ...(payload.inspectionPackageCode ? { inspectionPackageCode: payload.inspectionPackageCode } : {}),
+      ...(payload.systemCodes?.length ? { systemCodes: payload.systemCodes } : {}),
       ...(payload.packageKm ? { mileageMilestone: payload.packageKm } : {}),
       ...(payload.plate ? { licensePlate: payload.plate } : {}),
       ...(payload.note ? { note: payload.note } : {}),

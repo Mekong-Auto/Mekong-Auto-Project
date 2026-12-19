@@ -33,6 +33,7 @@ import {
   describeAvailabilityReason,
   listMyVehicles,
   type AppointmentItemPayload,
+  type AppointmentRequestMode,
   type AppointmentServiceType,
 } from '../services/bookings';
 import {
@@ -369,9 +370,38 @@ export function ServiceBookingPage() {
   };
 
   const submit = () => {
-    // BE chưa có trường hình thức/gói (BE-P3-39); ghi token vào note để cổng nhân viên
-    // dựng sẵn gói + hệ thống. Tiền tố [CHỈ KIỂM TRA] khớp heuristic
-    // ReceptionService.isInspectionRequest sau khi BE viết hoa ghi chú.
+    const selectedSystemCodes =
+      showsInspectionPackage
+        ? inspectionPackage.systemSelection === 'ALL'
+          ? customerInspectionSystems.map((item) => item.code)
+          : inspectionSystems
+        : [];
+    const usesInspectionPackage =
+      showsInspectionPackage && Boolean(inspectionPackage.code) && selectedSystemCodes.length > 0;
+
+    let apiServiceType: AppointmentServiceType = service.apiType;
+    let apiRequestMode: AppointmentRequestMode | undefined;
+    let inspectionPackageCode: string | undefined;
+    let systemCodes: string[] | undefined;
+
+    if (serviceType === 'repair') {
+      apiServiceType = 'GENERAL_REPAIR';
+      apiRequestMode = 'REPAIR_ON_REQUEST';
+    } else if (isCheckRequest) {
+      if (requestMode === 'repair-request') {
+        apiServiceType = 'GENERAL_REPAIR';
+        apiRequestMode = 'REPAIR_ON_REQUEST';
+      } else if (usesInspectionPackage) {
+        apiServiceType = 'INSPECTION_PACKAGE';
+        inspectionPackageCode = inspectionPackage.code;
+        systemCodes = selectedSystemCodes;
+        apiRequestMode = undefined;
+      } else {
+        apiServiceType = 'GENERAL_REPAIR';
+        apiRequestMode = 'INSPECTION';
+      }
+    }
+
     const noteText = isCheckRequest
       ? requestMode === 'inspection'
         ? buildInspectionBookingNote({
@@ -382,7 +412,10 @@ export function ServiceBookingPage() {
         : [REPAIR_REQUEST_NOTE_PREFIX, note.trim()].filter(Boolean).join(' ')
       : note.trim();
     mutation.mutate({
-      serviceType: service.apiType,
+      serviceType: apiServiceType,
+      requestMode: apiRequestMode,
+      inspectionPackageCode,
+      systemCodes,
       packageKm: serviceType === 'maintenance' ? pkg.km : undefined,
       vin: normalizeVin(vin),
       plate: plate.trim() || undefined,
