@@ -418,6 +418,8 @@ services:
       - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
       - OEM_MOCK_URL=${OEM_MOCK_URL:-http://mockoon-oem:3001}
       - PARTS_SERVICE_URL=${PARTS_SERVICE_URL:-http://parts-service:8085}
+      - WORKSHOP_FINANCE_ENABLED=${WORKSHOP_FINANCE_ENABLED:-true}
+      - FINANCE_SERVICE_URL=${FINANCE_SERVICE_URL:-http://finance-service:8086}
       - MINIO_ENDPOINT=http://minio:9000
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-minioadmin}
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
@@ -443,6 +445,8 @@ services:
       minio-init:
         condition: service_completed_successfully
       parts-service:
+        condition: service_started
+      finance-service:
         condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "code=$$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8084/); [ \"$$code\" = \"200\" ] || [ \"$$code\" = \"401\" ]"]
