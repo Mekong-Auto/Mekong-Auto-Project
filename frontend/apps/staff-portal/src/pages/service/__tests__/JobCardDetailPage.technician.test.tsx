@@ -3,7 +3,7 @@
  */
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { StaffJobCard, StaffJobTask } from '@mekong/api-client';
@@ -125,7 +125,9 @@ describe('Chi tiết Job Card — chế độ kỹ thuật viên', () => {
     // Banner nhắc vai trò KTV.
     expect(screen.getByText(/Bạn đang xem với vai trò kỹ thuật viên/)).toBeTruthy();
 
-    // Ô ghi chú kết quả (TechnicianTaskNotes) và liên kết neo checklist kiểm tra.
+    // Ô ghi chú kết quả (TechnicianTaskNotes) ẩn sẵn, bấm nút mới mở; liên kết neo checklist kiểm tra.
+    expect(screen.queryByLabelText('Ghi chú kết quả')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Ghi chú kết quả/i }));
     expect(screen.getByLabelText('Ghi chú kết quả')).toBeTruthy();
     expect(document.getElementById('inspection-flow')).toBeTruthy();
 

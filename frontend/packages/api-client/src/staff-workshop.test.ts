@@ -15,6 +15,9 @@ import {
   confirmStaffPreDeliveryAccessory,
   createStaffAppointment,
   createStaffJobCardFromReception,
+  createStaffWarrantyClaimFromJobCard,
+  createStaffWarrantyReturnedPart,
+  createStaffWarrantyReturnedPartForClaim,
   decideStaffJobTaskApproval,
   dispatchStaffJobCard,
   evaluateStaffPreDeliveryPricing,
@@ -23,17 +26,22 @@ import {
   getStaffSalesDeliverySyncStatus,
   getStaffServiceBays,
   handoverStaffJobCard,
+  issueStaffPolicyParts,
   listStaffInspectionGroups,
   listStaffInspectionPackages,
   listStaffJobCardsPage,
   listStaffTechnicians,
   listStaffTechnicianTasksPage,
   listStaffVehicleOwnershipHistory,
+  listStaffWarrantyReturnedParts,
+  listStaffWarrantyReturnedPartsByClaim,
   payoutStaffWarrantyClaimFromOem,
   quoteStaffInspectionPackage,
+  reconcileStaffPreDeliveryCancellation,
   reconcileStaffSalesDeliveries,
   rejectStaffPreDeliveryAccessory,
   requestRevisionStaffPreDeliveryAccessory,
+  reserveStaffPolicyParts,
   setStaffServiceBayActive,
   submitStaffWarrantyClaimToOem,
   syncStaffPreDeliveryExecution,
@@ -45,6 +53,7 @@ import {
   updateStaffReceptionInspectionSelection,
   updateStaffReceptionPreliminaryDiagnosis,
   updateStaffWarrantyClaimStatus,
+  updateStaffWarrantyReturnedPartStatus,
 } from './staff-workshop';
 
 beforeEach(() => {
@@ -456,5 +465,99 @@ describe('staff-workshop API client — FE-WS-01/02/03', () => {
       { requestVersion: 3, reason: 'Khách đổi ý' },
       { headers: { 'Idempotency-Key': '00000000-0000-4000-8000-000000000001' } },
     );
+    await reconcileStaffPreDeliveryCancellation('req-1');
+    expect(http.post).toHaveBeenLastCalledWith('/pre-delivery-accessories/req-1/reconcile-cancellation');
+  });
+
+  it('createStaffWarrantyClaimFromJobCard trim field, bỏ field rỗng và gửi null khi không có body', async () => {
+    http.post.mockResolvedValue({ data: { id: 8, status: 'SUBMITTED' } });
+
+    await createStaffWarrantyClaimFromJobCard('job-1');
+    expect(http.post).toHaveBeenLastCalledWith('/warranty-claims/from-job-card/job-1', null);
+
+    await createStaffWarrantyClaimFromJobCard('  job-1  ', {
+      claimType: ' RECALL ',
+      issueDescription: '  Có tiếng kêu  ',
+      oemLaborRate: 300_000,
+      evidenceImages: '  []  ',
+    });
+    expect(http.post).toHaveBeenLastCalledWith('/warranty-claims/from-job-card/job-1', {
+      claimType: 'RECALL',
+      issueDescription: 'Có tiếng kêu',
+      oemLaborRate: 300_000,
+      evidenceImages: '[]',
+    });
+  });
+
+  it('API phụ tùng thu hồi bảo hành gọi đúng endpoint, params và body', async () => {
+    http.get.mockResolvedValue({ data: [] });
+    http.post.mockResolvedValue({ data: { id: 'part-1' } });
+    http.patch.mockResolvedValue({ data: { id: 'part-1', returnStatus: 'SHIPPED_TO_OEM' } });
+
+    await listStaffWarrantyReturnedParts();
+    expect(http.get).toHaveBeenLastCalledWith('/returned-parts', undefined);
+    await listStaffWarrantyReturnedParts({ warrantyClaimId: 7, jobCardId: ' job-1 ' });
+    expect(http.get).toHaveBeenLastCalledWith('/returned-parts', {
+      params: { warrantyClaimId: 7, jobCardId: 'job-1' },
+    });
+    await listStaffWarrantyReturnedPartsByClaim(7);
+    expect(http.get).toHaveBeenLastCalledWith('/warranty-claims/7/returned-parts');
+
+    await createStaffWarrantyReturnedPartForClaim(7, {
+      partNumber: ' 1A0-18-110 ',
+      partName: '  Cuộn đánh lửa ',
+      quantity: 2,
+      trackingNumber: '  TRK-1 ',
+      note: '  Gửi kho  ',
+    });
+    expect(http.post).toHaveBeenLastCalledWith('/warranty-claims/7/returned-parts', {
+      partNumber: '1A0-18-110',
+      partName: 'Cuộn đánh lửa',
+      quantity: 2,
+      trackingNumber: 'TRK-1',
+      note: 'Gửi kho',
+    });
+
+    await createStaffWarrantyReturnedPart({
+      warrantyClaimId: 7,
+      jobCardId: ' job-1 ',
+      partNumber: 'P1',
+      partName: 'Part 1',
+      quantity: 1,
+    });
+    expect(http.post).toHaveBeenLastCalledWith('/returned-parts', {
+      warrantyClaimId: 7,
+      jobCardId: 'job-1',
+      partNumber: 'P1',
+      partName: 'Part 1',
+      quantity: 1,
+    });
+
+    await updateStaffWarrantyReturnedPartStatus(' part-1 ', {
+      returnStatus: ' SHIPPED_TO_OEM ',
+      trackingNumber: ' TRK-2 ',
+      note: ' Đã gửi ',
+    });
+    expect(http.patch).toHaveBeenLastCalledWith('/returned-parts/part-1/status', {
+      returnStatus: 'SHIPPED_TO_OEM',
+      trackingNumber: 'TRK-2',
+      note: 'Đã gửi',
+    });
+  });
+
+  it('API phụ tùng chính sách reserve/issue gọi POST đúng endpoint, gửi null khi rỗng', async () => {
+    http.post.mockResolvedValue({ data: undefined });
+
+    await reserveStaffPolicyParts('job-1');
+    expect(http.post).toHaveBeenLastCalledWith('/job-cards/job-1/policy-parts/reserve', null);
+
+    await issueStaffPolicyParts('job-1', {
+      items: [{ partNumber: ' 1A0-18-110 ', quantity: 2 }],
+      notes: '  Xuất triệu hồi  ',
+    });
+    expect(http.post).toHaveBeenLastCalledWith('/job-cards/job-1/policy-parts/issue', {
+      items: [{ partNumber: '1A0-18-110', quantity: 2 }],
+      notes: 'Xuất triệu hồi',
+    });
   });
 });

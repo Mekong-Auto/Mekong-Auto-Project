@@ -221,6 +221,7 @@ const SERVICE_TYPE_LABEL: Record<string, string> = {
   GENERAL_REPAIR: 'Sửa chữa chung',
   BODY_PAINT: 'Đồng sơn',
   RECALL_SERVICE: 'Triệu hồi',
+  INSPECTION_PACKAGE: 'Gói kiểm tra',
   WARRANTY_CLAIM: 'Bảo hành',
 };
 

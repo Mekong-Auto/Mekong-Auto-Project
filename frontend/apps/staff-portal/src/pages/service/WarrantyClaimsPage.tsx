@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Plus, Send, ShieldAlert, XCircle } from 'lucide-react';
 import {
   createStaffWarrantyClaim,
+  createStaffWarrantyClaimFromJobCard,
   describeWorkshopError,
   listStaffWarrantyClaims,
   payoutStaffWarrantyClaimFromOem,
@@ -22,10 +23,12 @@ import {
   PageHeader,
   SearchInput,
   Segmented,
+  Select,
   Textarea,
 } from '@mekong/ui';
 import { formatDate, formatDateTime, formatVND } from '@mekong/ui';
 import { useAuth } from '@mekong/auth';
+import { ReturnedPartsPanel } from '../../features/service/components/ReturnedPartsPanel';
 import { warrantyStatusOf } from '../../shared/lib/warranty-status';
 import { FilterBar } from '../../shared/components/filter-bar';
 import { PaginationBar, useClientPagination } from '../../shared/components/pagination';
@@ -60,7 +63,31 @@ const DECISION_ROLES = [
   'GM',
 ];
 
+/** Phụ tùng thu hồi: không gồm MANAGER/GM theo ma trận quyền BE. */
+const RETURNED_PART_ROLES = [
+  'WARRANTY_SPECIALIST',
+  'FOREMAN_QC',
+  'SERVICE_ADVISOR',
+  'SERVICE_MANAGER',
+  'ADMIN',
+  'SYSTEM_ADMIN',
+  'GENERAL_MANAGER',
+];
+
 const EMPTY_FORM = { vin: '', customerName: '', issue: '' };
+const EMPTY_JOB_CARD_CLAIM_FORM = {
+  jobCardId: '',
+  claimType: 'WARRANTY',
+  issueDescription: '',
+  oemLaborRate: '',
+};
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function claimTypeLabel(value?: string | null): string {
+  if (value === 'RECALL') return 'Triệu hồi';
+  if (value === 'WARRANTY') return 'Bảo hành';
+  return 'Chưa xác định';
+}
 
 export function WarrantyClaimsPage() {
   const queryClient = useQueryClient();
@@ -68,6 +95,7 @@ export function WarrantyClaimsPage() {
   const roleSet = new Set((user?.roles ?? []).map(normalizeRole));
   const canUpdateClaim = UPDATE_ROLES.some((role) => roleSet.has(role));
   const canApproveClaim = DECISION_ROLES.some((role) => roleSet.has(role));
+  const canManageReturnedParts = RETURNED_PART_ROLES.some((role) => roleSet.has(role));
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
   const [fromDay, setFromDay] = useState('');
@@ -75,6 +103,9 @@ export function WarrantyClaimsPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [fromJobCardOpen, setFromJobCardOpen] = useState(false);
+  const [jobCardClaimForm, setJobCardClaimForm] = useState(EMPTY_JOB_CARD_CLAIM_FORM);
+  const [jobCardClaimError, setJobCardClaimError] = useState<string | null>(null);
   const [oemSubmitClaim, setOemSubmitClaim] = useState<StaffWarrantyClaim | null>(null);
   const [oemForm, setOemForm] = useState({ claimedAmount: '', notes: '' });
   const [flash, setFlash] = useState<string | null>(null);
@@ -164,7 +195,12 @@ export function WarrantyClaimsPage() {
   const openOemSubmitModal = (claim: StaffWarrantyClaim) => {
     setOemSubmitClaim(claim);
     setOemForm({
-      claimedAmount: claim.approvedAmount != null ? String(claim.approvedAmount) : '',
+      claimedAmount:
+        claim.claimedAmount != null
+          ? String(claim.claimedAmount)
+          : claim.approvedAmount != null
+            ? String(claim.approvedAmount)
+            : '',
       notes: '',
     });
     setError(null);
@@ -209,6 +245,47 @@ export function WarrantyClaimsPage() {
     },
   });
 
+  const fromJobCardMutation = useMutation({
+    mutationFn: () => {
+      const jobCardId = jobCardClaimForm.jobCardId.trim();
+      if (!UUID_RE.test(jobCardId)) {
+        throw new Error('Job Card ID phải là UUID hợp lệ.');
+      }
+      let oemLaborRate: number | undefined;
+      const rawRate = jobCardClaimForm.oemLaborRate.trim().replace(/,/g, '');
+      if (rawRate) {
+        const parsed = Number(rawRate);
+        if (!Number.isFinite(parsed)) {
+          throw new Error('Đơn giá công OEM không hợp lệ.');
+        }
+        oemLaborRate = parsed;
+      }
+      return createStaffWarrantyClaimFromJobCard(jobCardId, {
+        claimType: jobCardClaimForm.claimType,
+        ...(jobCardClaimForm.issueDescription.trim()
+          ? { issueDescription: jobCardClaimForm.issueDescription.trim() }
+          : {}),
+        ...(oemLaborRate != null ? { oemLaborRate } : {}),
+      });
+    },
+    onSuccess: (claim) => {
+      void queryClient.invalidateQueries({ queryKey: ['staff-warranty-claims'] });
+      setFromJobCardOpen(false);
+      setJobCardClaimForm(EMPTY_JOB_CARD_CLAIM_FORM);
+      setJobCardClaimError(null);
+      notify(`Đã lập hồ sơ #${claim.id} từ Job Card.`);
+    },
+    onError: (mutationError) => {
+      if (mutationError instanceof Error && /UUID hợp lệ|không hợp lệ/.test(mutationError.message)) {
+        setJobCardClaimError(mutationError.message);
+        return;
+      }
+      setJobCardClaimError(
+        describeWorkshopError(mutationError, 'Không lập được hồ sơ từ Job Card. Kiểm tra trạng thái Job Card.'),
+      );
+    },
+  });
+
   const updateStatus = (claim: StaffWarrantyClaim, status: string) => {
     let reason: string | undefined;
     if (status === 'REJECTED') {
@@ -243,6 +320,18 @@ export function WarrantyClaimsPage() {
             <Badge tone="brand" className="px-3 py-1.5 text-[11px]">
               {submitted + inProgress} đang xử lý
             </Badge>
+            {canUpdateClaim ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setJobCardClaimError(null);
+                  setJobCardClaimForm(EMPTY_JOB_CARD_CLAIM_FORM);
+                  setFromJobCardOpen(true);
+                }}
+              >
+                <Plus size={15} /> Lập từ Job Card
+              </Button>
+            ) : null}
             <Button onClick={() => setCreateOpen(true)}>
               <Plus size={15} /> Lập hồ sơ
             </Button>
@@ -349,6 +438,7 @@ export function WarrantyClaimsPage() {
                 render: (row) => (
                   <div>
                     <p className="font-mono text-[11px] whitespace-nowrap text-ink">WC-{row.id}</p>
+                    <p className="text-[10.5px] text-muted">{claimTypeLabel(row.claimType)}</p>
                     <p className="text-[10.5px] text-muted">{row.claimDate ? formatDate(row.claimDate) : '-'}</p>
                   </div>
                 ),
@@ -485,6 +575,7 @@ export function WarrantyClaimsPage() {
 
             <div className="grid gap-2 text-[11.5px] sm:grid-cols-2">
               {[
+                ['Loại claim', claimTypeLabel(selected.claimType)],
                 ['VIN', selected.vin],
                 [
                   'Khách hàng',
@@ -507,6 +598,29 @@ export function WarrantyClaimsPage() {
                 </div>
               ))}
             </div>
+
+            {selected.laborAmount != null || selected.partsAmount != null || selected.claimedAmount != null ? (
+              <div className="grid gap-2 rounded-xl border border-line p-3 text-[11.5px] sm:grid-cols-3">
+                <div>
+                  <p className="text-[10px] tracking-wide text-muted uppercase">Công OEM</p>
+                  <p className="mt-0.5 font-bold text-ink">
+                    {selected.laborAmount != null ? formatVND(selected.laborAmount) : '-'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] tracking-wide text-muted uppercase">Phụ tùng OEM</p>
+                  <p className="mt-0.5 font-bold text-ink">
+                    {selected.partsAmount != null ? formatVND(selected.partsAmount) : '-'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] tracking-wide text-muted uppercase">Tổng đề nghị</p>
+                  <p className="mt-0.5 font-bold text-ink">
+                    {selected.claimedAmount != null ? formatVND(selected.claimedAmount) : '-'}
+                  </p>
+                </div>
+              </div>
+            ) : null}
 
             {hasOemRef(selected) || selected.approvedAmount != null || selected.paidAt ? (
               <div className="grid gap-2 rounded-xl border border-brand/20 bg-brand/[0.03] p-3 text-[11.5px] sm:grid-cols-3">
@@ -544,6 +658,13 @@ export function WarrantyClaimsPage() {
             ) : null}
 
             <div className="rounded-xl bg-mist p-3 text-[11.5px] text-ink-3">{selected.issueDescription ?? '-'}</div>
+
+            <ReturnedPartsPanel
+              claimId={selected.id}
+              jobCardId={selected.jobCardId ?? undefined}
+              canManage={canManageReturnedParts}
+              onNotify={notify}
+            />
 
             <div>
               <p className="mb-2 text-[11px] font-bold text-ink">Tiến trình hồ sơ</p>
@@ -628,6 +749,92 @@ export function WarrantyClaimsPage() {
               placeholder="Mô tả hiện tượng, điều kiện phát sinh."
             />
           </Field>
+        </div>
+      </Modal>
+
+      <Modal
+        open={fromJobCardOpen}
+        onClose={() => {
+          if (fromJobCardMutation.isPending) return;
+          setFromJobCardOpen(false);
+          setJobCardClaimError(null);
+        }}
+        title="Lập hồ sơ claim từ Job Card"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => setFromJobCardOpen(false)}
+              disabled={fromJobCardMutation.isPending}
+            >
+              Hủy
+            </Button>
+            <Button
+              onClick={() => {
+                setJobCardClaimError(null);
+                fromJobCardMutation.mutate();
+              }}
+              disabled={!jobCardClaimForm.jobCardId.trim() || fromJobCardMutation.isPending}
+            >
+              Tạo hồ sơ
+            </Button>
+          </>
+        }
+      >
+        <div className="grid gap-3">
+          <Field
+            label="Job Card ID (UUID)"
+            required
+            hint="Job Card phải ở QC_PASSED, PAYMENT_PENDING, COMPLETED hoặc CLOSED."
+          >
+            <Input
+              value={jobCardClaimForm.jobCardId}
+              onChange={(event) =>
+                setJobCardClaimForm({ ...jobCardClaimForm, jobCardId: event.target.value })
+              }
+              placeholder="00000000-0000-4000-8000-000000000000"
+              className="font-mono"
+            />
+          </Field>
+          <Field label="Loại claim" required hint="BE kiểm ngữ cảnh bảo hành/triệu hồi của Job Card.">
+            <Select
+              value={jobCardClaimForm.claimType}
+              onChange={(event) =>
+                setJobCardClaimForm({ ...jobCardClaimForm, claimType: event.target.value })
+              }
+            >
+              <option value="WARRANTY">WARRANTY — Bảo hành</option>
+              <option value="RECALL">RECALL — Triệu hồi</option>
+            </Select>
+          </Field>
+          <Field label="Nội dung lỗi">
+            <Textarea
+              value={jobCardClaimForm.issueDescription}
+              onChange={(event) =>
+                setJobCardClaimForm({ ...jobCardClaimForm, issueDescription: event.target.value })
+              }
+              placeholder="Không bắt buộc; BE tự lấy theo Job Card/chính sách nếu bỏ trống."
+            />
+          </Field>
+          <Field label="Đơn giá công OEM (VND/giờ)" hint="Không bắt buộc; không được âm.">
+            <Input
+              value={jobCardClaimForm.oemLaborRate}
+              onChange={(event) =>
+                setJobCardClaimForm({ ...jobCardClaimForm, oemLaborRate: event.target.value })
+              }
+              placeholder="Ví dụ 300000"
+              inputMode="decimal"
+            />
+          </Field>
+          {jobCardClaimError ? (
+            <p className="rounded-lg bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-700">
+              {jobCardClaimError}
+            </p>
+          ) : null}
+          <p className="text-[10.5px] leading-relaxed text-muted">
+            BE tự tính công/phụ tùng chính sách và tổng đề nghị; claim mới ở SUBMITTED và không cho trùng claim cùng loại
+            đang xử lý trên cùng Job Card.
+          </p>
         </div>
       </Modal>
 

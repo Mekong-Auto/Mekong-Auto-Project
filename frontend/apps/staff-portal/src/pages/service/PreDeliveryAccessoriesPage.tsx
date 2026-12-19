@@ -7,6 +7,7 @@ import {
   describeWorkshopError,
   evaluateStaffPreDeliveryPricing,
   getStaffPreDeliveryAccessory,
+  reconcileStaffPreDeliveryCancellation,
   rejectStaffPreDeliveryAccessory,
   requestRevisionStaffPreDeliveryAccessory,
   syncStaffPreDeliveryExecution,
@@ -67,6 +68,7 @@ type ActionInput = { id: string } & (
   | { kind: 'reject'; payload: StaffPreDeliveryAccessoryDecisionPayload }
   | { kind: 'sync'; jobCardId: string }
   | { kind: 'cancel'; requestVersion: number; reason?: string; idempotencyKey: string }
+  | { kind: 'reconcile' }
 );
 
 const ACTION_DONE_LABEL: Record<ActionInput['kind'], string> = {
@@ -76,6 +78,7 @@ const ACTION_DONE_LABEL: Record<ActionInput['kind'], string> = {
   reject: 'Đã từ chối yêu cầu phụ kiện.',
   sync: 'Đã đồng bộ thực hiện phụ kiện.',
   cancel: 'Đã hủy yêu cầu phụ kiện.',
+  reconcile: 'Đã đối soát hủy yêu cầu phụ kiện.',
 };
 
 function Info({ label, value }: { label: string; value: string }) {
@@ -196,6 +199,8 @@ export function PreDeliveryAccessoriesPage() {
             { requestVersion: input.requestVersion, ...(input.reason ? { reason: input.reason } : {}) },
             input.idempotencyKey,
           );
+        case 'reconcile':
+          return reconcileStaffPreDeliveryCancellation(input.id);
       }
     },
     onSuccess: (next, input) => {
@@ -467,6 +472,23 @@ export function PreDeliveryAccessoriesPage() {
                 </Button>
               </div>
             </div>
+
+            {snapshot.cancellation?.outcome === 'CANCELLATION_PENDING_WORKSHOP' ? (
+              <div className="border-t border-line pt-4">
+                <p className="mb-1 text-[12px] font-bold text-ink">Đối soát hủy đang chờ</p>
+                <p className="mb-2 text-[10.5px] leading-relaxed text-muted">
+                  Yêu cầu đang chờ xưởng đối soát hủy (CANCELLATION_PENDING_WORKSHOP). BE kiểm trạng thái thực hiện/giữ
+                  phụ tùng để trả CANCELLED hoặc REJECTED_BY_WORKSHOP (hoặc giữ chờ nếu còn phần đã xuất).
+                </p>
+                <Button
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => actionMutation.mutate({ id: snapshot.salesRequestId, kind: 'reconcile' })}
+                >
+                  Đối soát hủy
+                </Button>
+              </div>
+            ) : null}
           </div>
         </Card>
       ) : null}

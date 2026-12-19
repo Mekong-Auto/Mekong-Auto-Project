@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
   rejectStaffPreDeliveryAccessory: vi.fn(),
   syncStaffPreDeliveryExecution: vi.fn(),
   cancelStaffPreDeliveryAccessory: vi.fn(),
+  reconcileStaffPreDeliveryCancellation: vi.fn(),
 }));
 
 const authState = vi.hoisted(() => ({
@@ -101,6 +102,9 @@ beforeEach(() => {
     snapshot({ executionStatus: 'IN_PROGRESS' }),
   );
   api.cancelStaffPreDeliveryAccessory.mockReset().mockResolvedValue(
+    snapshot({ cancellation: { cancelOperationId: 'op-1', outcome: 'CANCELLED', reason: 'Khách đổi ý' } }),
+  );
+  api.reconcileStaffPreDeliveryCancellation.mockReset().mockResolvedValue(
     snapshot({ cancellation: { cancelOperationId: 'op-1', outcome: 'CANCELLED', reason: 'Khách đổi ý' } }),
   );
 });
@@ -197,5 +201,32 @@ describe('Phụ kiện trước giao xe — BE pre-delivery-accessories', () => 
     expect(
       await screen.findByText('Phiên bản yêu cầu phụ kiện đã đổi ở nơi khác. Tải lại dữ liệu rồi thử lại.'),
     ).toBeTruthy();
+  });
+
+  it('xưởng đối soát hủy đang chờ và cập nhật snapshot', async () => {
+    api.getStaffPreDeliveryAccessory.mockResolvedValue(
+      snapshot({
+        cancellation: {
+          cancelOperationId: 'op-1',
+          outcome: 'CANCELLATION_PENDING_WORKSHOP',
+          reason: 'Khách đổi ý',
+        },
+      }),
+    );
+    api.reconcileStaffPreDeliveryCancellation.mockResolvedValue(
+      snapshot({
+        cancellation: { cancelOperationId: 'op-1', outcome: 'CANCELLED', reason: 'Khách đổi ý' },
+      }),
+    );
+    renderPage();
+    await lookup();
+    await screen.findByText('Hủy: CANCELLATION_PENDING_WORKSHOP');
+
+    expect(screen.getByText('Đối soát hủy đang chờ')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Đối soát hủy' }));
+    await waitFor(() =>
+      expect(api.reconcileStaffPreDeliveryCancellation).toHaveBeenCalledWith(REQUEST_ID),
+    );
+    expect(await screen.findByText('Đã đối soát hủy yêu cầu phụ kiện.')).toBeTruthy();
   });
 });

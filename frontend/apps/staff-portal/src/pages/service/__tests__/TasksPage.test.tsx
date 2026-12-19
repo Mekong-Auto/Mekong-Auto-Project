@@ -244,6 +244,8 @@ describe('Việc của tôi — phân trang/lọc & cập nhật task (FE-WS-03)
     renderPage();
 
     expect(await screen.findByText('Thay dầu')).toBeTruthy();
+    expect(screen.queryByLabelText('Ghi chú kết quả')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Ghi chú kết quả/i }));
     const notes = screen.getByLabelText('Ghi chú kết quả');
     fireEvent.change(notes, { target: { value: 'Đã thay 4L dầu 5W-30' } });
     fireEvent.click(screen.getByRole('button', { name: /Lưu ghi chú/i }));
@@ -265,6 +267,7 @@ describe('Việc của tôi — phân trang/lọc & cập nhật task (FE-WS-03)
     renderPage();
 
     expect(await screen.findByText('Thay dầu')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Ghi chú kết quả/i }));
     fireEvent.change(screen.getByLabelText('Ghi chú kết quả'), { target: { value: 'Ghi chú thử' } });
     fireEvent.click(screen.getByRole('button', { name: /Lưu ghi chú/i }));
 

@@ -297,6 +297,8 @@ export interface StaffMaintenancePackage {
 export interface StaffWarrantyClaim {
   id: number;
   vin: string;
+  /** WARRANTY | RECALL (migration 049). */
+  claimType?: 'WARRANTY' | 'RECALL' | string | null;
   customerName?: string | null;
   customerPhone?: string | null;
   licensePlate?: string | null;
@@ -312,6 +314,9 @@ export interface StaffWarrantyClaim {
   /** Mã hồ sơ phía hãng sau khi submit-oem thành công. */
   oemRef?: string | null;
   approvedAmount?: number | null;
+  laborAmount?: number | null;
+  partsAmount?: number | null;
+  claimedAmount?: number | null;
   paidAt?: string | null;
   jobCardId?: string | null;
 }
@@ -426,6 +431,7 @@ export type StaffJobCardServiceType =
   | 'PERIODIC_MAINTENANCE'
   | 'GENERAL_REPAIR'
   | 'BODY_PAINT'
+  | 'INSPECTION_PACKAGE'
   | 'RECALL_SERVICE'
   | 'WARRANTY_CLAIM';
 
@@ -1243,6 +1249,144 @@ export async function updateStaffWarrantyClaimStatus(
   return data;
 }
 
+export interface CreateStaffWarrantyClaimFromJobCardPayload {
+  claimType?: 'WARRANTY' | 'RECALL' | string;
+  issueDescription?: string;
+  oemLaborRate?: number;
+  evidenceImages?: string;
+}
+
+/** Lập hồ sơ bảo hành/triệu hồi từ Job Card đã QC_PASSED/PAYMENT_PENDING/COMPLETED/CLOSED. */
+export async function createStaffWarrantyClaimFromJobCard(
+  jobCardId: string,
+  payload: CreateStaffWarrantyClaimFromJobCardPayload = {},
+): Promise<StaffWarrantyClaim> {
+  const body: CreateStaffWarrantyClaimFromJobCardPayload = {};
+  if (payload.claimType?.trim()) body.claimType = payload.claimType.trim();
+  if (payload.issueDescription?.trim()) body.issueDescription = payload.issueDescription.trim();
+  if (payload.oemLaborRate != null && Number.isFinite(payload.oemLaborRate)) {
+    body.oemLaborRate = payload.oemLaborRate;
+  }
+  if (payload.evidenceImages?.trim()) body.evidenceImages = payload.evidenceImages.trim();
+  const { data } = await staffWorkshopHttp.post<StaffWarrantyClaim>(
+    `/warranty-claims/from-job-card/${encodeURIComponent(jobCardId.trim())}`,
+    Object.keys(body).length > 0 ? body : null,
+  );
+  return data;
+}
+
+export type StaffWarrantyReturnedPartStatus =
+  | 'PENDING_RETURN'
+  | 'RECEIVED_AT_WAREHOUSE'
+  | 'SHIPPED_TO_OEM'
+  | 'SCRAPPED';
+
+export interface StaffWarrantyReturnedPart {
+  id: string;
+  warrantyClaimId?: number | null;
+  jobCardId?: string | null;
+  partNumber: string;
+  partName: string;
+  quantity: number;
+  returnStatus: StaffWarrantyReturnedPartStatus | string;
+  trackingNumber?: string | null;
+  note?: string | null;
+  handledBy?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface CreateStaffWarrantyReturnedPartPayload {
+  warrantyClaimId?: number;
+  jobCardId?: string;
+  partNumber: string;
+  partName: string;
+  quantity: number;
+  trackingNumber?: string;
+  note?: string;
+}
+
+export interface UpdateStaffWarrantyReturnedPartStatusPayload {
+  returnStatus: StaffWarrantyReturnedPartStatus | string;
+  trackingNumber?: string;
+  note?: string;
+}
+
+function buildReturnedPartBody(
+  payload: CreateStaffWarrantyReturnedPartPayload,
+  includeClaimId: boolean,
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    partNumber: payload.partNumber.trim(),
+    partName: payload.partName.trim(),
+    quantity: payload.quantity,
+  };
+  if (includeClaimId && payload.warrantyClaimId != null) body.warrantyClaimId = payload.warrantyClaimId;
+  if (payload.jobCardId?.trim()) body.jobCardId = payload.jobCardId.trim();
+  if (payload.trackingNumber?.trim()) body.trackingNumber = payload.trackingNumber.trim();
+  if (payload.note?.trim()) body.note = payload.note.trim();
+  return body;
+}
+
+export async function listStaffWarrantyReturnedParts(
+  params: { warrantyClaimId?: number; jobCardId?: string } = {},
+): Promise<StaffWarrantyReturnedPart[]> {
+  const query: Record<string, string | number> = {};
+  if (params.warrantyClaimId != null) query.warrantyClaimId = params.warrantyClaimId;
+  if (params.jobCardId?.trim()) query.jobCardId = params.jobCardId.trim();
+  const { data } = await staffWorkshopHttp.get<StaffWarrantyReturnedPart[]>(
+    '/returned-parts',
+    Object.keys(query).length > 0 ? { params: query } : undefined,
+  );
+  return data;
+}
+
+export async function listStaffWarrantyReturnedPartsByClaim(
+  claimId: number,
+): Promise<StaffWarrantyReturnedPart[]> {
+  const { data } = await staffWorkshopHttp.get<StaffWarrantyReturnedPart[]>(
+    `/warranty-claims/${claimId}/returned-parts`,
+  );
+  return data;
+}
+
+export async function createStaffWarrantyReturnedPartForClaim(
+  claimId: number,
+  payload: CreateStaffWarrantyReturnedPartPayload,
+): Promise<StaffWarrantyReturnedPart> {
+  const { data } = await staffWorkshopHttp.post<StaffWarrantyReturnedPart>(
+    `/warranty-claims/${claimId}/returned-parts`,
+    buildReturnedPartBody(payload, false),
+  );
+  return data;
+}
+
+export async function createStaffWarrantyReturnedPart(
+  payload: CreateStaffWarrantyReturnedPartPayload,
+): Promise<StaffWarrantyReturnedPart> {
+  const { data } = await staffWorkshopHttp.post<StaffWarrantyReturnedPart>(
+    '/returned-parts',
+    buildReturnedPartBody(payload, true),
+  );
+  return data;
+}
+
+export async function updateStaffWarrantyReturnedPartStatus(
+  partId: string,
+  payload: UpdateStaffWarrantyReturnedPartStatusPayload,
+): Promise<StaffWarrantyReturnedPart> {
+  const body: UpdateStaffWarrantyReturnedPartStatusPayload = {
+    returnStatus: payload.returnStatus.trim(),
+  };
+  if (payload.trackingNumber?.trim()) body.trackingNumber = payload.trackingNumber.trim();
+  if (payload.note?.trim()) body.note = payload.note.trim();
+  const { data } = await staffWorkshopHttp.patch<StaffWarrantyReturnedPart>(
+    `/returned-parts/${encodeURIComponent(partId.trim())}/status`,
+    body,
+  );
+  return data;
+}
+
 export interface SubmitStaffWarrantyClaimToOemPayload {
   claimedAmount?: number;
   notes?: string;
@@ -1715,6 +1859,51 @@ export async function cancelStaffJobCard(jobCardId: string, reason?: string): Pr
     params: reason?.trim() ? { reason: reason.trim() } : {},
   });
   return data;
+}
+
+export interface StaffPolicyPartsItem {
+  partNumber: string;
+  quantity: number;
+}
+
+export interface StaffPolicyPartsPayload {
+  /** Bỏ trống với Job Card có chiến dịch triệu hồi để BE tự lấy requiredPartCode số lượng 1. */
+  items?: StaffPolicyPartsItem[];
+  notes?: string;
+}
+
+function buildPolicyPartsBody(payload: StaffPolicyPartsPayload): StaffPolicyPartsPayload | null {
+  const items = (payload.items ?? []).map((item) => ({
+    partNumber: item.partNumber.trim(),
+    quantity: item.quantity,
+  }));
+  const notes = payload.notes?.trim();
+  const body: StaffPolicyPartsPayload = {};
+  if (items.length > 0) body.items = items;
+  if (notes) body.notes = notes;
+  return Object.keys(body).length > 0 ? body : null;
+}
+
+/** Giữ chỗ phụ tùng chính sách (bảo hành/triệu hồi); BE trả 204. */
+export async function reserveStaffPolicyParts(
+  jobCardId: string,
+  payload: StaffPolicyPartsPayload = {},
+): Promise<void> {
+  await staffWorkshopHttp.post(
+    `/job-cards/${encodeURIComponent(jobCardId)}/policy-parts/reserve`,
+    buildPolicyPartsBody(payload),
+  );
+}
+
+/** Xuất kho phụ tùng chính sách; BE trả 204. */
+export async function issueStaffPolicyParts(
+  jobCardId: string,
+  payload: StaffPolicyPartsPayload = {},
+): Promise<void> {
+  await staffWorkshopHttp.post(
+    `/job-cards/${encodeURIComponent(jobCardId)}/policy-parts/issue`,
+    buildPolicyPartsBody(payload),
+  );
 }
 
 export interface StaffJobCardChangeLog {
@@ -2266,6 +2455,16 @@ export async function cancelStaffPreDeliveryAccessory(
     `/pre-delivery-accessories/${encodeURIComponent(salesRequestId)}/cancel`,
     payload,
     { headers: { 'Idempotency-Key': idempotencyKey } },
+  );
+  return data;
+}
+
+/** Xưởng đối soát hủy đang chờ (CANCELLATION_PENDING_WORKSHOP); BE trả snapshot mới. */
+export async function reconcileStaffPreDeliveryCancellation(
+  salesRequestId: string,
+): Promise<StaffPreDeliveryAccessorySnapshot> {
+  const { data } = await staffWorkshopHttp.post<StaffPreDeliveryAccessorySnapshot>(
+    `/pre-delivery-accessories/${encodeURIComponent(salesRequestId)}/reconcile-cancellation`,
   );
   return data;
 }

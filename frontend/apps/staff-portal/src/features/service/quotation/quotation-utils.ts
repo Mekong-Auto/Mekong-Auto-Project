@@ -85,6 +85,7 @@ export const SERVICE_TYPE_LABELS: Record<string, string> = {
   RECALL: 'Triệu hồi',
   RECALL_SERVICE: 'Triệu hồi',
   BODY_PAINT: 'Đồng sơn',
+  INSPECTION_PACKAGE: 'Gói kiểm tra',
   WARRANTY_CLAIM: 'Bảo hành',
 };
 

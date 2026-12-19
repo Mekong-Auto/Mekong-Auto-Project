@@ -74,6 +74,7 @@ import { QuotationDetailContent } from '../../features/service/quotation/Quotati
 import { InspectionFlowCard } from '../../features/service/components/InspectionFlowCard';
 import { TechnicianTaskNotes } from '../../features/service/components/TechnicianTaskNotes';
 import { WarrantyRecallPanel } from '../../features/service/components/WarrantyRecallPanel';
+import { PolicyJobCardPanel } from '../../features/service/components/PolicyJobCardPanel';
 import { SearchableSelect, type PickerOption } from '../../features/service/components/SearchableSelect';
 import { DatePicker } from '../../shared/components/date-picker';
 import {
@@ -1056,6 +1057,18 @@ export function JobCardDetailPage() {
   const photosFromReception = (job.intakePhotos ?? []).length === 0 && receptionPhotos.length > 0;
   const history = historyQuery.data ?? [];
   const editable = !LOCKED_STATUSES.includes(job.status);
+  const isPolicyJobCard =
+    ['WARRANTY_ONLY', 'RECALL_ONLY', 'MIXED'].includes(job.billingMode ?? '') ||
+    job.serviceType === 'WARRANTY_CLAIM' ||
+    job.serviceType === 'RECALL_SERVICE' ||
+    Boolean(job.recallCampaignId) ||
+    job.warrantyClaimId != null ||
+    tasks.some(
+      (task) =>
+        task.billingParty === 'WARRANTY' ||
+        task.billingParty === 'RECALL' ||
+        isZeroCostTask(task),
+    );
   const changeLogs = logsQuery.data ?? [];
   const backorders = backordersQuery.data ?? [];
   const myCsat = (csatQuery.data ?? []).find((item) => item.jobCardId === id) ?? null;
@@ -1816,6 +1829,21 @@ export function JobCardDetailPage() {
               onNotify={notify}
               onPatchMeta={patchFlowMeta}
             />
+            </div>
+          ) : null}
+
+          {isPolicyJobCard ? (
+            <div className="min-w-0 xl:col-span-2">
+              <PolicyJobCardPanel
+                jobCardId={id}
+                jobStatus={job.status}
+                serviceType={job.serviceType}
+                billingMode={job.billingMode}
+                recallCampaignId={job.recallCampaignId}
+                warrantyClaimId={job.warrantyClaimId}
+                onReload={refreshJobCard}
+                onNotify={notify}
+              />
             </div>
           ) : null}
 

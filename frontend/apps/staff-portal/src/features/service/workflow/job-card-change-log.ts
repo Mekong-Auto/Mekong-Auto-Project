@@ -16,6 +16,8 @@ const ACTION_LABELS: Record<string, string> = {
   WARRANTY_POLICY_OVERRIDE: 'Duyệt ghi đè bảo hành',
   POLICY_TASK_CREATED: 'Tạo hạng mục theo chính sách',
   POLICY_PREAPPROVED: 'Áp dụng thanh toán theo chính sách',
+  POLICY_PARTS_RESERVED: 'Giữ chỗ phụ tùng chính sách',
+  POLICY_PARTS_ISSUED: 'Xuất kho phụ tùng chính sách',
 };
 
 const FIELD_LABELS: Record<string, string> = {
@@ -40,6 +42,7 @@ const FIELD_LABELS: Record<string, string> = {
   status: 'Trạng thái',
   technician_id: 'Kỹ thuật viên',
   bay_id: 'Khoang',
+  policy_parts: 'Phụ tùng chính sách',
 };
 
 const ID_ONLY_FIELDS = new Set([

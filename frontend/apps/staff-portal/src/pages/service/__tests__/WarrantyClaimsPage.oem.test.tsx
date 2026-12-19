@@ -14,6 +14,10 @@ const api = vi.hoisted(() => ({
   payoutStaffWarrantyClaimFromOem: vi.fn(),
   updateStaffWarrantyClaimStatus: vi.fn(),
   createStaffWarrantyClaim: vi.fn(),
+  createStaffWarrantyClaimFromJobCard: vi.fn(),
+  listStaffWarrantyReturnedPartsByClaim: vi.fn(),
+  createStaffWarrantyReturnedPartForClaim: vi.fn(),
+  updateStaffWarrantyReturnedPartStatus: vi.fn(),
 }));
 
 const authState = vi.hoisted(() => ({
@@ -72,6 +76,10 @@ beforeEach(() => {
   api.payoutStaffWarrantyClaimFromOem.mockReset();
   api.updateStaffWarrantyClaimStatus.mockReset();
   api.createStaffWarrantyClaim.mockReset();
+  api.createStaffWarrantyClaimFromJobCard.mockReset();
+  api.listStaffWarrantyReturnedPartsByClaim.mockReset().mockResolvedValue([]);
+  api.createStaffWarrantyReturnedPartForClaim.mockReset();
+  api.updateStaffWarrantyReturnedPartStatus.mockReset();
 });
 
 afterEach(cleanup);
