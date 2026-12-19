@@ -52,7 +52,7 @@ class LeadScoringClientTest {
         server.verify();
     }
     @ParameterizedTest
-    @ValueSource(ints = {4, 5, 6, 7, 8})
+    @ValueSource(ints = {0, 9, 99})
     void unsupportedCatalogModelsDoNotSendHttpOrInventScores(int modelId) {
         var result = client.scoreNew(LeadSource.EVENT, modelId, min, max);
 
@@ -60,12 +60,12 @@ class LeadScoringClientTest {
         assertThat(result.score()).isNull();
         assertThat(result.temperature()).isNull();
         assertThat(result.modelVersion()).isNull();
-        // No expectations: any HTTP request is a failure, including remapping to model 1..3.
+        // No expectations: any HTTP request is a failure, including remapping to supported models.
         server.verify();
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {4, 5, 6, 7, 8})
+    @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8})
     void expandedCapabilityForwardsOriginalModelIdToMockUpstream(int modelId) {
         // Contract readiness only: this mock does not claim the deployed AI model supports these IDs.
         var builder = RestClient.builder().baseUrl("http://expanded-ai.example");
@@ -191,5 +191,74 @@ class LeadScoringClientTest {
         assertThat(client.scoreNew(null, 1, min, max).status()).isEqualTo(INSUFFICIENT_DATA);
         assertThat(client.scoreNew(LeadSource.EVENT, 1, max, min).status()).isEqualTo(UNSUPPORTED_INPUT);
         server.verify();
+    }
+
+    @Test void logsStructuredErrorCategoriesWithoutLeakingPayloadOrResponseBody() {
+        var logbackLogger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(LeadScoringClient.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
+        logbackLogger.addAppender(appender);
+        try {
+            // 1. Timeout
+            setup();
+            server.expect(anything()).andRespond(req -> {
+                throw new java.net.SocketTimeoutException("Read timed out SECRET_URL_OR_TOKEN");
+            });
+            assertThat(client.scoreNew(LeadSource.SHOWROOM_DIRECT, 2, min, max).status()).isEqualTo(UNAVAILABLE);
+            server.verify();
+
+            // 2. Connection error
+            setup();
+            server.expect(anything()).andRespond(req -> {
+                throw new java.net.ConnectException("Connection refused SECRET_HOST");
+            });
+            assertThat(client.scoreNew(LeadSource.SHOWROOM_DIRECT, 2, min, max).status()).isEqualTo(UNAVAILABLE);
+            server.verify();
+
+            // 3. HTTP 422
+            setup();
+            server.expect(anything()).andRespond(withStatus(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("{\"detail\":\"SECRET_UPSTREAM_BODY\"}"));
+            assertThat(client.scoreNew(LeadSource.EVENT, 1, min, max).status()).isEqualTo(UNSUPPORTED_INPUT);
+            server.verify();
+
+            // 4. HTTP 503
+            setup();
+            server.expect(anything()).andRespond(withStatus(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("{\"detail\":\"SECRET_5XX_BODY\"}"));
+            assertThat(client.scoreNew(LeadSource.EVENT, 1, min, max).status()).isEqualTo(UNAVAILABLE);
+            server.verify();
+
+            // 5. Invalid response (malformed JSON)
+            setup();
+            server.expect(anything()).andRespond(withSuccess("SECRET_MALFORMED_BODY", MediaType.APPLICATION_JSON));
+            assertThat(client.scoreNew(LeadSource.EVENT, 1, min, max).status()).isEqualTo(INVALID_RESPONSE);
+            server.verify();
+
+            List<String> messages = appender.list.stream()
+                    .map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                    .toList();
+            assertThat(messages).hasSize(5);
+            assertThat(messages.get(0)).contains("errorType=TIMEOUT", "httpStatus=N/A", "correlationId=", "elapsedMs=");
+            assertThat(messages.get(1)).contains("errorType=CONNECTION_ERROR", "httpStatus=N/A", "correlationId=", "elapsedMs=");
+            assertThat(messages.get(2)).contains("errorType=HTTP_CLIENT_REJECTED", "httpStatus=422", "correlationId=", "elapsedMs=");
+            assertThat(messages.get(3)).contains("errorType=HTTP_5XX", "httpStatus=503", "correlationId=", "elapsedMs=");
+            assertThat(messages.get(4)).contains("errorType=MALFORMED_JSON", "httpStatus=200", "correlationId=", "elapsedMs=");
+
+            for (String msg : messages) {
+                assertThat(msg)
+                        .doesNotContain("500000000")
+                        .doesNotContain("budget_min")
+                        .doesNotContain("SECRET_URL_OR_TOKEN")
+                        .doesNotContain("SECRET_HOST")
+                        .doesNotContain("SECRET_UPSTREAM_BODY")
+                        .doesNotContain("SECRET_5XX_BODY")
+                        .doesNotContain("SECRET_MALFORMED_BODY");
+            }
+        } finally {
+            logbackLogger.detachAppender(appender);
+        }
     }
 }
