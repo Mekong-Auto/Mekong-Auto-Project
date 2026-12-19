@@ -136,6 +136,8 @@ public class JobCardService {
     private com.mekong.workshop.repository.InspectionReportItemRepository inspectionReportItemRepository;
     private InspectionReportService inspectionReportService;
     private FinancePaymentVerifier financePaymentVerifier;
+    private com.mekong.workshop.repository.MaintenancePackageModelPriceRepository maintenancePackageModelPriceRepository;
+    private java.math.BigDecimal inspectionTaxRate = new java.math.BigDecimal("0.10");
 
     public JobCardService(JobCardRepository jobCardRepository,
                           AppointmentRepository appointmentRepository,
@@ -196,6 +198,21 @@ public class JobCardService {
     @Autowired
     public void setFinancePaymentVerifier(FinancePaymentVerifier verifier) {
         this.financePaymentVerifier = verifier;
+    }
+
+    @Autowired(required = false)
+    public void setMaintenancePackageModelPriceRepository(
+            com.mekong.workshop.repository.MaintenancePackageModelPriceRepository repository) {
+        this.maintenancePackageModelPriceRepository = repository;
+    }
+
+    @org.springframework.beans.factory.annotation.Value("${workshop.inspection.tax-rate:0.10}")
+    public void setInspectionTaxRate(java.math.BigDecimal inspectionTaxRate) {
+        if (inspectionTaxRate != null
+                && inspectionTaxRate.signum() >= 0
+                && inspectionTaxRate.compareTo(java.math.BigDecimal.ONE) <= 0) {
+            this.inspectionTaxRate = inspectionTaxRate.setScale(2, java.math.RoundingMode.HALF_UP);
+        }
     }
 
     @Autowired
@@ -2724,6 +2741,16 @@ public class JobCardService {
                 throw new BusinessException(HttpStatus.CONFLICT, "INSPECTION_REPAIR_TASKS_EXIST",
                         "Không thể hoàn tất chỉ kiểm tra khi còn hạng mục sửa chữa đang mở.");
             }
+            InvoiceDTO invoice = inspectionInvoice(jobCard);
+            if (invoice.totalAmount() != null && invoice.totalAmount().signum() > 0) {
+                if (financePaymentVerifier == null) {
+                    throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE,
+                            "FINANCE_PAYMENT_VERIFICATION_UNAVAILABLE",
+                            "Chưa kết nối Finance để xác nhận hóa đơn phí kiểm tra đã thanh toán.");
+                }
+                financePaymentVerifier.requirePaid(
+                        invoice.invoiceNumber(), jobCard.getId(), invoice.totalAmount());
+            }
             jobCard.setInspectionFeeCollectedAt(LocalDateTime.now(VIETNAM_ZONE));
             jobCard.setStatus("INSPECTION_COMPLETED");
             jobCard.setEndTime(LocalDateTime.now(VIETNAM_ZONE));
@@ -2804,7 +2831,7 @@ public class JobCardService {
     }
 
     private InvoiceDTO packageInvoice(JobCard jobCard) {
-        java.math.BigDecimal subtotal = jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
+        java.math.BigDecimal laborCost = jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
                 .filter(task -> "CUSTOMER".equals(task.getBillingParty()))
                 .filter(task -> !"DIAGNOSIS".equals(task.getTaskType()))
                 .filter(task -> Set.of("APPROVED", "NOT_REQUIRED").contains(task.getApprovalStatus()))
@@ -2812,10 +2839,77 @@ public class JobCardService {
                 .map(task -> task.getStandardLaborHours().multiply(task.getHourlyRate()))
                 .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add)
                 .setScale(2, java.math.RoundingMode.HALF_UP);
+        java.math.BigDecimal partsCost = resolveMaintenancePackagePartsCost(jobCard, laborCost);
+        java.math.BigDecimal subtotal = laborCost.add(partsCost)
+                .setScale(2, java.math.RoundingMode.HALF_UP);
         java.math.BigDecimal tax = subtotal.multiply(new java.math.BigDecimal("0.10"))
                 .setScale(2, java.math.RoundingMode.HALF_UP);
         return new InvoiceDTO("SRV-" + jobCard.getJobCardNumber(), jobCard.getId(), null,
                 jobCard.getCustomerId(), subtotal, tax, subtotal.add(tax).setScale(2, java.math.RoundingMode.HALF_UP));
+    }
+
+    private java.math.BigDecimal resolveMaintenancePackagePartsCost(
+            JobCard jobCard, java.math.BigDecimal laborCost) {
+        MaintenancePackage maintenancePackage = resolveMaintenancePackageForJobCard(jobCard);
+        if (maintenancePackage == null) {
+            return java.math.BigDecimal.ZERO.setScale(2, java.math.RoundingMode.HALF_UP);
+        }
+        String modelCode = resolveVehicleModel(jobCard.getVin());
+        if (modelCode != null && maintenancePackageModelPriceRepository != null
+                && maintenancePackage.getId() != null) {
+            java.math.BigDecimal modelPartsCost = maintenancePackageModelPriceRepository
+                    .findByMaintenancePackageIdInAndModelCodeIgnoreCase(
+                            List.of(maintenancePackage.getId()), modelCode)
+                    .stream()
+                    .findFirst()
+                    .map(com.mekong.workshop.entity.MaintenancePackageModelPrice::getPartsCost)
+                    .orElse(null);
+            if (modelPartsCost != null && modelPartsCost.signum() >= 0) {
+                return modelPartsCost.setScale(2, java.math.RoundingMode.HALF_UP);
+            }
+        }
+        if (maintenancePackage.getEstimatedCost() != null
+                && maintenancePackage.getEstimatedCost().compareTo(laborCost) > 0) {
+            return maintenancePackage.getEstimatedCost().subtract(laborCost)
+                    .setScale(2, java.math.RoundingMode.HALF_UP);
+        }
+        return java.math.BigDecimal.ZERO.setScale(2, java.math.RoundingMode.HALF_UP);
+    }
+
+    private MaintenancePackage resolveMaintenancePackageForJobCard(JobCard jobCard) {
+        if (maintenancePackageRepository == null || jobCard == null) {
+            return null;
+        }
+        if (jobCard.getReceptionId() != null && serviceRequestItemRepository != null) {
+            List<ServiceRequestItem> items = serviceRequestItemRepository
+                    .findByReceptionIdOrderByCreatedAtAscIdAsc(jobCard.getReceptionId());
+            for (ServiceRequestItem item : items) {
+                if (item == null || !"MAINTENANCE_PACKAGE".equalsIgnoreCase(item.getItemType())
+                        || "CANCELLED".equalsIgnoreCase(item.getApprovalStatus())
+                        || "REJECTED".equalsIgnoreCase(item.getApprovalStatus())) {
+                    continue;
+                }
+                if (item.getItemCode() != null && !item.getItemCode().isBlank()) {
+                    MaintenancePackage found = maintenancePackageRepository
+                            .findByCodeIgnoreCaseAndActiveTrue(item.getItemCode().trim())
+                            .orElse(null);
+                    if (found != null) {
+                        return found;
+                    }
+                }
+            }
+        }
+        if (jobCard.getAppointmentId() != null && appointmentRepository != null) {
+            Appointment appointment = appointmentRepository.findById(jobCard.getAppointmentId()).orElse(null);
+            if (appointment != null && appointment.getMileageMilestone() != null) {
+                List<MaintenancePackage> packages = maintenancePackageRepository
+                        .findByActiveTrueAndMileageMilestone(appointment.getMileageMilestone());
+                if (!packages.isEmpty()) {
+                    return packages.get(0);
+                }
+            }
+        }
+        return null;
     }
 
     private InvoiceDTO policyInvoice(JobCard jobCard) {
@@ -2880,10 +2974,17 @@ public class JobCardService {
     }
 
     private InvoiceDTO inspectionInvoice(JobCard jobCard) {
-        java.math.BigDecimal fee = jobCard.getInspectionFeePayable() == null
-                ? java.math.BigDecimal.ZERO : jobCard.getInspectionFeePayable();
+        java.math.BigDecimal fee = (jobCard.getInspectionFeePayable() == null
+                ? java.math.BigDecimal.ZERO : jobCard.getInspectionFeePayable())
+                .setScale(2, java.math.RoundingMode.HALF_UP);
+        java.math.BigDecimal rate = inspectionTaxRate == null
+                ? new java.math.BigDecimal("0.10") : inspectionTaxRate;
+        java.math.BigDecimal tax = fee.multiply(rate)
+                .setScale(2, java.math.RoundingMode.HALF_UP);
+        java.math.BigDecimal total = fee.add(tax)
+                .setScale(2, java.math.RoundingMode.HALF_UP);
         return new InvoiceDTO("SRV-" + jobCard.getJobCardNumber(), jobCard.getId(), null,
-                jobCard.getCustomerId(), fee, java.math.BigDecimal.ZERO.setScale(2), fee);
+                jobCard.getCustomerId(), fee, tax, total);
     }
 
     private boolean isPackageOnlyReady(UUID jobCardId) {
