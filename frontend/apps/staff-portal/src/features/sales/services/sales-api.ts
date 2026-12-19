@@ -22,6 +22,15 @@ export async function getSalesApi<T>(
 }
 
 export async function getSalesApiBlob(path: string, accessToken: string): Promise<Blob> {
+  return getSalesApiFile(path, accessToken, 'image/jpeg,image/png', ['image/jpeg', 'image/png']);
+}
+
+export async function getSalesApiFile(
+  path: string,
+  accessToken: string,
+  accept: string,
+  allowedContentTypes: string[],
+): Promise<Blob> {
   if (accessToken.startsWith('demo.')) {
     throw new SalesApiError('Phiên Staff Portal hiện tại là phiên demo, chưa có token đăng nhập Sales API hợp lệ.');
   }
@@ -35,7 +44,7 @@ export async function getSalesApiBlob(path: string, accessToken: string): Promis
   );
   const response = await fetch(url, {
     headers: {
-      Accept: 'image/jpeg,image/png',
+      Accept: accept,
       Authorization: `Bearer ${accessToken}`,
     },
   });
@@ -59,8 +68,8 @@ export async function getSalesApiBlob(path: string, accessToken: string): Promis
   }
 
   const contentType = response.headers.get('Content-Type')?.split(';')[0].trim();
-  if (contentType !== 'image/jpeg' && contentType !== 'image/png') {
-    throw new SalesApiError('Sales API trả về ảnh giấy phép lái xe không đúng định dạng.');
+  if (!contentType || !allowedContentTypes.includes(contentType)) {
+    throw new SalesApiError('Sales API trả về tài liệu không đúng định dạng được phép.');
   }
   return response.blob();
 }

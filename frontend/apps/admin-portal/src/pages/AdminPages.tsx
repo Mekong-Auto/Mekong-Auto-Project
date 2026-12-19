@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiEndpoints } from '@mekong/api-client';
 import { getRoleLabel, useAuth } from '@mekong/auth';
 import { AlertTriangle, BadgeCheck, BarChart3, ShieldCheck, Wrench } from 'lucide-react';
+import { AdminContractReviewQueue } from './AdminContractReviewQueue';
 
 export function AdminOverviewPage({ section }: { section: 'system' | 'executive' | 'sales-manager' }) {
   const { user } = useAuth();
@@ -19,7 +20,7 @@ export function AdminOverviewPage({ section }: { section: 'system' | 'executive'
     'sales-manager': {
       eyebrow: 'SALES_MANAGER',
       title: 'Quản lý Kinh doanh & Phê duyệt',
-      desc: 'Giám sát Lead, phê duyệt chiết khấu vượt hạn mức và quản lý giữ VIN.',
+      desc: 'Giám sát Lead, phê duyệt báo giá và hợp đồng, xác minh bản hợp đồng đã ký.',
     },
   }[section];
 
@@ -52,6 +53,7 @@ export function AdminOverviewPage({ section }: { section: 'system' | 'executive'
           <p className="mt-1 font-mono text-[11px] text-muted">{(user?.roles ?? []).join(', ')}</p>
         </div>
       </div>
+      {section === 'sales-manager' ? <AdminContractReviewQueue /> : null}
     </div>
   );
 }

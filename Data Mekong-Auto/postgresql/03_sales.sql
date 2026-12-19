@@ -359,16 +359,57 @@ CREATE TABLE IF NOT EXISTS sales_contracts (
         CHECK (payment_method_expected IN ('CASH', 'BANK_TRANSFER', 'FINANCING', 'OTHER')),
     contract_status VARCHAR(20) NOT NULL DEFAULT 'DRAFT'
         CHECK (contract_status IN ('DRAFT', 'DEPOSITED', 'DISBURSED', 'FULLY_PAID', 'CANCELLED')),
+    workflow_status VARCHAR(40) NOT NULL DEFAULT 'DRAFT',
     pdi_passed_snapshot BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     signed_at TIMESTAMPTZ NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_sales_contracts_workflow_status
+        CHECK (workflow_status IN ('DRAFT', 'PENDING_REVIEW', 'CHANGES_REQUESTED', 'APPROVED', 'PENDING_SIGNATURE_VERIFICATION', 'VERIFIED')),
     CONSTRAINT chk_contract_fully_paid_amount
         CHECK (contract_status <> 'FULLY_PAID' OR paid_amount >= total_price)
 );
 
 CREATE INDEX IF NOT EXISTS idx_sales_contracts_customer ON sales_contracts(customer_id);
 CREATE INDEX IF NOT EXISTS idx_sales_contracts_staff_status ON sales_contracts(sales_staff_id, contract_status);
+CREATE INDEX IF NOT EXISTS idx_sales_contracts_workflow_status ON sales_contracts(workflow_status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS sales_contract_workflow_events (
+    event_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    contract_id UUID NOT NULL REFERENCES sales_contracts(contract_id) ON DELETE RESTRICT,
+    action VARCHAR(48) NOT NULL CHECK (action IN (
+        'CONTRACT_CREATED', 'SUBMITTED_FOR_REVIEW', 'APPROVED', 'CHANGES_REQUESTED',
+        'SIGNED_DOCUMENT_UPLOADED', 'DOCUMENT_RESUBMISSION_REQUESTED', 'SIGNATURE_VERIFIED'
+    )),
+    previous_status VARCHAR(40) NOT NULL,
+    next_status VARCHAR(40) NOT NULL,
+    actor_id UUID NOT NULL,
+    note VARCHAR(1000),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_sales_contract_workflow_events_contract
+    ON sales_contract_workflow_events(contract_id, created_at);
+
+CREATE TABLE IF NOT EXISTS sales_contract_signed_documents (
+    document_id UUID PRIMARY KEY,
+    contract_id UUID NOT NULL REFERENCES sales_contracts(contract_id) ON DELETE RESTRICT,
+    storage_key VARCHAR(512) NOT NULL UNIQUE,
+    content_type VARCHAR(100) NOT NULL CHECK (content_type IN ('application/pdf', 'image/jpeg', 'image/png')),
+    size_bytes BIGINT NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 10485760),
+    uploaded_by UUID NOT NULL,
+    uploaded_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    document_status VARCHAR(16) NOT NULL DEFAULT 'PENDING'
+        CHECK (document_status IN ('PENDING', 'VERIFIED', 'REJECTED')),
+    verified_by UUID,
+    verified_at TIMESTAMPTZ,
+    verification_note VARCHAR(1000),
+    CHECK (
+        (document_status = 'VERIFIED' AND verified_at IS NOT NULL AND verified_by IS NOT NULL)
+        OR (document_status <> 'VERIFIED' AND verified_at IS NULL AND verified_by IS NULL)
+    )
+);
+CREATE INDEX IF NOT EXISTS idx_sales_contract_signed_documents_contract
+    ON sales_contract_signed_documents(contract_id, uploaded_at DESC);
 
 DROP TRIGGER IF EXISTS trg_sales_contracts_updated_at ON sales_contracts;
 CREATE TRIGGER trg_sales_contracts_updated_at

@@ -1,79 +1,238 @@
 import { useMemo, useState } from 'react';
-import { BadgeCheck, Check, Clock3, Info, X } from 'lucide-react';
-import { quotes as seedQuotes, vinHolds as seedHolds } from '../../data/mock';
-import type { Quote, VinHold } from '../../data/types';
-import { Badge, Button, Card, CardHead, DataTable, PageHeader, Segmented, buttonClass } from '@mekong/ui';
-import { formatCompact, formatDateTime, formatVND } from '@mekong/ui';
-import { approvalTier, requiresApproval } from '../../features/sales/lib/approval';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@mekong/auth';
+import {
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  Field,
+  Modal,
+  PageHeader,
+  Segmented,
+  Textarea,
+  formatDateTime,
+  formatVND,
+} from '@mekong/ui';
+import { Check, Clock3, X } from 'lucide-react';
+import { listAllLeads } from '../../features/sales/services/leads';
+import {
+  approveQuotation,
+  listQuotations,
+  rejectQuotation,
+} from '../../features/sales/services/quotations';
+import {
+  cancelVinReservation,
+  extendVinReservation,
+  listAllVinReservations,
+  type VinReservation,
+} from '../../features/sales/services/contracts';
+import type { LeadListFilters, LeadResponse, QuotationResponse } from '../../features/sales/types';
 
 type Tab = 'DISCOUNT' | 'VIN';
 
-const MATRIX = [
-  { who: 'Tư vấn bán xe', limit: '≤ 2%', note: 'Tự quyết trong hạn mức' },
-  { who: 'Trưởng phòng kinh doanh', limit: '≤ 5%', note: 'Duyệt trên hệ thống' },
-  { who: 'Giám đốc đại lý', limit: '> 5% hoặc hoàn cọc', note: 'Duyệt ngoại lệ' },
-];
+const EMPTY_QUOTATIONS: QuotationResponse[] = [];
+const EMPTY_RESERVATIONS: VinReservation[] = [];
+
+const leadFilters: LeadListFilters = {
+  page: 1,
+  pageSize: 100,
+  q: '',
+  status: '',
+  source: '',
+  priority: '',
+  overdue: false,
+  sort: 'createdAt,desc',
+};
+
+function customerName(lead?: LeadResponse): string {
+  return lead?.customer?.fullName ?? lead?.contactFullName ?? 'Chưa có tên khách hàng';
+}
+
+function messageOf(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
+function activeHold(reservation: VinReservation): boolean {
+  return reservation.status === 'PENDING_DEPOSIT' || reservation.status === 'LOCKED';
+}
 
 export function ApprovalsPage() {
-  const [quotes, setQuotes] = useState<Quote[]>(seedQuotes);
-  const [holds, setHolds] = useState<VinHold[]>(seedHolds);
+  const { session, user } = useAuth();
+  const queryClient = useQueryClient();
+  const accessToken = session?.accessToken ?? '';
+  const apiReady = Boolean(accessToken && !accessToken.startsWith('demo.'));
+  const roles = (user?.roles ?? []).map((role) => role.replace(/^ROLE_/, ''));
+  const canView = roles.some((role) => ['SALES_MANAGER', 'GENERAL_MANAGER'].includes(role));
+  const canApprove = roles.includes('SALES_MANAGER');
   const [tab, setTab] = useState<Tab>('DISCOUNT');
-  const [flash, setFlash] = useState<string | null>(null);
+  const [rejectingQuote, setRejectingQuote] = useState<QuotationResponse | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [actionMessage, setActionMessage] = useState('');
+  const [actionError, setActionError] = useState('');
 
+  const quotationsQuery = useQuery({
+    queryKey: ['sales', 'quotations', user?.id],
+    queryFn: ({ signal }) => listQuotations(accessToken, signal),
+    enabled: apiReady && canView,
+  });
+  const reservationsQuery = useQuery({
+    queryKey: ['sales', 'approval-vin-reservations', user?.id],
+    queryFn: () => listAllVinReservations(accessToken, { expired: false }),
+    enabled: apiReady && canView,
+  });
+  const leadsQuery = useQuery({
+    queryKey: ['sales', 'approval-leads', user?.id],
+    queryFn: () => listAllLeads(leadFilters, accessToken),
+    enabled: apiReady && canView,
+    staleTime: 30_000,
+  });
+
+  const quotations = quotationsQuery.data?.items ?? EMPTY_QUOTATIONS;
+  const leadsById = useMemo(
+    () => new Map((leadsQuery.data?.items ?? []).map((lead) => [lead.id, lead])),
+    [leadsQuery.data?.items],
+  );
   const pendingQuotes = useMemo(
-    () => quotes.filter((quote) => quote.status === 'SENT' && requiresApproval(quote.price, quote.discount)),
-    [quotes],
+    () => quotations.filter((quotation) => quotation.approvalStatus === 'PENDING'),
+    [quotations],
   );
-  const expiredHolds = useMemo(
-    () => holds.filter((hold) => hold.status === 'HOLD_PENDING_DEPOSIT' && new Date(hold.expiresAt).getTime() < Date.now()),
-    [holds],
+  const activeReservations = useMemo(
+    () => (reservationsQuery.data ?? EMPTY_RESERVATIONS).filter(activeHold),
+    [reservationsQuery.data],
   );
 
-  const decide = (quote: Quote, approved: boolean) => {
-    setQuotes((rows) => rows.map((row) => (row.id === quote.id ? { ...row, status: approved ? 'APPROVED' : 'EXPIRED' } : row)));
-    setFlash(`${approved ? 'Đã duyệt' : 'Đã từ chối'} ${quote.id} · ${quote.customer}`);
-    setTimeout(() => setFlash(null), 3000);
+  const invalidateSalesData = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['sales', 'quotations', user?.id] }),
+      queryClient.invalidateQueries({ queryKey: ['sales', 'approval-vin-reservations', user?.id] }),
+      queryClient.invalidateQueries({ queryKey: ['sales', 'contract-candidates', user?.id] }),
+      queryClient.invalidateQueries({ queryKey: ['sales', 'vin-hold-reservations', user?.id] }),
+    ]);
   };
 
-  const resolveHold = (hold: VinHold, action: 'EXTEND' | 'CANCEL') => {
-    setHolds((rows) =>
-      rows.map((row) =>
-        row.id === hold.id
-          ? action === 'EXTEND'
-            ? { ...row, expiresAt: new Date(Date.now() + 72 * 3600 * 1000).toISOString() }
-            : { ...row, status: 'CANCELLED' }
-          : row,
-      ),
-    );
-    setFlash(`${action === 'EXTEND' ? 'Đã gia hạn giữ' : 'Đã huỷ giữ'} VIN ${hold.vin}`);
-    setTimeout(() => setFlash(null), 3000);
-  };
+  const approveMutation = useMutation({
+    onMutate: () => {
+      setActionMessage('');
+      setActionError('');
+    },
+    mutationFn: (quotation: QuotationResponse) => {
+      if (!apiReady || !canApprove) throw new Error('Chỉ trưởng phòng kinh doanh mới được phê duyệt báo giá.');
+      return approveQuotation(quotation.id, accessToken);
+    },
+    onSuccess: async (quotation) => {
+      setActionError('');
+      setActionMessage(`Đã phê duyệt báo giá ${quotation.quotationCode}.`);
+      await invalidateSalesData();
+    },
+    onError: (error) => {
+      setActionMessage('');
+      setActionError(messageOf(error, 'Không thể phê duyệt báo giá.'));
+    },
+  });
+
+  const rejectMutation = useMutation({
+    onMutate: () => {
+      setActionMessage('');
+      setActionError('');
+    },
+    mutationFn: ({ quotation, reason }: { quotation: QuotationResponse; reason: string }) => {
+      if (!apiReady || !canApprove) throw new Error('Chỉ trưởng phòng kinh doanh mới được từ chối báo giá.');
+      return rejectQuotation(quotation.id, reason, accessToken);
+    },
+    onSuccess: async (quotation) => {
+      setActionError('');
+      setActionMessage(`Đã từ chối báo giá ${quotation.quotationCode} và lưu lý do.`);
+      setRejectingQuote(null);
+      setRejectReason('');
+      await invalidateSalesData();
+    },
+    onError: (error) => {
+      setActionMessage('');
+      setActionError(messageOf(error, 'Không thể từ chối báo giá.'));
+    },
+  });
+
+  const extendMutation = useMutation({
+    onMutate: () => {
+      setActionMessage('');
+      setActionError('');
+    },
+    mutationFn: (reservation: VinReservation) => {
+      if (!apiReady || !canApprove) throw new Error('Chỉ trưởng phòng kinh doanh mới được gia hạn giữ VIN.');
+      return extendVinReservation(reservation.id, 60, accessToken);
+    },
+    onSuccess: async (reservation) => {
+      setActionError('');
+      setActionMessage(`Đã gia hạn giữ VIN ${reservation.vin} thêm 60 phút.`);
+      await invalidateSalesData();
+    },
+    onError: (error) => {
+      setActionMessage('');
+      setActionError(messageOf(error, 'Không thể gia hạn giữ VIN.'));
+    },
+  });
+
+  const cancelMutation = useMutation({
+    onMutate: () => {
+      setActionMessage('');
+      setActionError('');
+    },
+    mutationFn: (reservation: VinReservation) => {
+      if (!apiReady || !canApprove) throw new Error('Chỉ trưởng phòng kinh doanh mới được hủy giữ VIN tại hàng chờ quản lý.');
+      return cancelVinReservation(reservation.id, accessToken, 'Hủy từ hàng chờ quản lý');
+    },
+    onSuccess: async (reservation) => {
+      setActionError('');
+      setActionMessage(`Đã hủy giữ VIN ${reservation.vin}.`);
+      await invalidateSalesData();
+    },
+    onError: (error) => {
+      setActionMessage('');
+      setActionError(messageOf(error, 'Không thể hủy giữ VIN.'));
+    },
+  });
+
+  const loading = quotationsQuery.isLoading || reservationsQuery.isLoading || leadsQuery.isLoading;
+  const loadError = quotationsQuery.error ?? reservationsQuery.error ?? leadsQuery.error;
+  const mutationPending =
+    approveMutation.isPending || rejectMutation.isPending || extendMutation.isPending || cancelMutation.isPending;
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         eyebrow="Quản lý · Phê duyệt"
         title="Hàng chờ duyệt"
-        sub="Chỉ các trường hợp vượt hạn mức mới lên đây — trong hạn mức, nhân viên tự quyết."
-        actions={<Badge tone="warn" className="px-3 py-1.5 text-[11px]">{pendingQuotes.length + expiredHolds.length} hồ sơ</Badge>}
+        sub="Danh sách và thao tác được đồng bộ trực tiếp với Sales API; hạn mức được backend áp dụng."
+        actions={<Badge tone="warn" className="px-3 py-1.5 text-[11px]">{pendingQuotes.length + activeReservations.length} hồ sơ</Badge>}
       />
 
-      {flash ? (
-        <div className="fade-in flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[12px] font-semibold text-emerald-800">
-          <Check size={15} /> {flash}
-        </div>
+      {!apiReady ? (
+        <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-900">
+          Cần đăng nhập bằng tài khoản thật để tải và xử lý hồ sơ trên Sales API.
+        </p>
+      ) : null}
+      {apiReady && !canView ? (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
+          Tài khoản không có quyền xem hàng chờ phê duyệt.
+        </p>
+      ) : null}
+      {loadError ? (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
+          Không tải được hàng chờ: {messageOf(loadError, 'Lỗi không xác định.')}
+        </p>
+      ) : null}
+      {actionError ? (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">{actionError}</p>
+      ) : null}
+      {actionMessage ? (
+        <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12px] font-semibold text-emerald-800">{actionMessage}</p>
       ) : null}
 
       <Card>
-        <CardHead title="Ma trận hạn mức duyệt" sub="Tham số đại lý — backend là nơi enforce" action={<Info size={15} className="text-muted" />} />
-        <div className="grid gap-2 p-3 sm:grid-cols-3">
-          {MATRIX.map((row) => (
-            <div key={row.who} className="rounded-xl border border-line p-3">
-              <p className="text-[11px] font-bold text-muted">{row.who}</p>
-              <p className="mt-1 text-[18px] font-extrabold text-ink">{row.limit}</p>
-              <p className="mt-0.5 text-[10.5px] text-muted">{row.note}</p>
-            </div>
-          ))}
+        <div className="p-4 text-[12px] text-muted">
+          Chỉ báo giá ở trạng thái <strong className="text-ink">Chờ duyệt</strong> mới xuất hiện tại đây.
+          Thời hạn giữ VIN đã hết không được gia hạn; chỉ các phiếu đang còn hiệu lực mới nằm trong hàng chờ xử lý.
         </div>
       </Card>
 
@@ -81,8 +240,8 @@ export function ApprovalsPage() {
         value={tab}
         onChange={setTab}
         items={[
-          { id: 'DISCOUNT', label: 'Chiết khấu vượt hạn mức', count: pendingQuotes.length },
-          { id: 'VIN', label: 'Giữ VIN quá hạn', count: expiredHolds.length },
+          { id: 'DISCOUNT', label: 'Báo giá chờ duyệt', count: pendingQuotes.length },
+          { id: 'VIN', label: 'Giữ VIN đang hiệu lực', count: activeReservations.length },
         ]}
       />
 
@@ -91,60 +250,47 @@ export function ApprovalsPage() {
           <DataTable
             rows={pendingQuotes}
             rowKey={(row) => row.id}
-            empty={<p className="px-4 py-10 text-center text-[12px] text-muted">Không còn báo giá nào chờ duyệt.</p>}
+            empty={<p className="px-4 py-10 text-center text-[12px] text-muted">{loading ? 'Đang tải báo giá…' : 'Không còn báo giá nào chờ duyệt.'}</p>}
             columns={[
-              { key: 'id', header: 'Mã', render: (row) => <span className="font-mono text-[11px] text-muted">{row.id}</span> },
+              { key: 'code', header: 'Mã báo giá', render: (row) => <span className="font-mono text-[11px] text-muted">{row.quotationCode} · v{row.versionNo}</span> },
               {
                 key: 'customer',
                 header: 'Khách hàng',
-                render: (row) => (
-                  <div>
-                    <p className="font-bold text-ink">{row.customer}</p>
-                    <p className="text-[11px] text-muted">{row.owner}</p>
-                  </div>
-                ),
+                render: (row) => {
+                  const lead = leadsById.get(row.leadId);
+                  return (
+                    <div>
+                      <p className="font-bold text-ink">{customerName(lead)}</p>
+                      <p className="text-[11px] text-muted">{lead?.leadCode ?? row.leadId}</p>
+                    </div>
+                  );
+                },
               },
-              {
-                key: 'car',
-                header: 'Phiên bản',
-                render: (row) => (
-                  <div>
-                    <p className="font-semibold">{row.model}</p>
-                    <p className="text-[11px] text-muted">{row.version}</p>
-                  </div>
-                ),
-              },
-              { key: 'price', header: 'Giá niêm yết', align: 'right', render: (row) => formatVND(row.price) },
+              { key: 'base', header: 'Giá xe', align: 'right', render: (row) => formatVND(Number(row.basePrice)) },
               {
                 key: 'discount',
                 header: 'Chiết khấu',
                 align: 'right',
                 render: (row) => (
                   <span className="font-bold text-amber-700">
-                    {((row.discount / row.price) * 100).toFixed(1)}%
+                    {formatVND(Number(row.discountAmount))}
+                    <span className="ml-1 text-[10px]">
+                      ({Number(row.basePrice) > 0 ? ((Number(row.discountAmount) / Number(row.basePrice)) * 100).toFixed(1) : '0.0'}%)
+                    </span>
                   </span>
                 ),
               },
-              { key: 'total', header: 'Tổng', align: 'right', render: (row) => <span className="font-extrabold tabular-nums">{formatCompact(row.total)}</span> },
-              {
-                key: 'tier',
-                header: 'Mức duyệt',
-                render: (row) => (
-                  <Badge tone={approvalTier(row.price, row.discount) === 'GM' ? 'danger' : 'warn'}>
-                    {approvalTier(row.price, row.discount) === 'GM' ? 'Giám đốc' : 'Trưởng phòng'}
-                  </Badge>
-                ),
-              },
+              { key: 'total', header: 'Tổng báo giá', align: 'right', render: (row) => <span className="font-extrabold tabular-nums">{formatVND(Number(row.totalAmount))}</span> },
               {
                 key: 'action',
                 header: '',
                 align: 'right',
                 render: (row) => (
                   <div className="flex justify-end gap-1.5">
-                    <Button size="sm" variant="outline" onClick={() => decide(row, false)}>
+                    <Button size="sm" variant="outline" disabled={!canApprove || mutationPending} onClick={() => setRejectingQuote(row)}>
                       <X size={13} /> Từ chối
                     </Button>
-                    <Button size="sm" onClick={() => decide(row, true)}>
+                    <Button size="sm" disabled={!canApprove || mutationPending} onClick={() => approveMutation.mutate(row)}>
                       <Check size={13} /> Duyệt
                     </Button>
                   </div>
@@ -156,44 +302,57 @@ export function ApprovalsPage() {
       ) : (
         <Card>
           <DataTable
-            rows={expiredHolds}
-            rowKey={(row) => row.vin}
-            empty={<p className="px-4 py-10 text-center text-[12px] text-muted">Không có VIN nào quá hạn giữ.</p>}
+            rows={activeReservations}
+            rowKey={(row) => row.id}
+            empty={<p className="px-4 py-10 text-center text-[12px] text-muted">{loading ? 'Đang tải phiếu giữ VIN…' : 'Không có phiếu giữ VIN đang hiệu lực.'}</p>}
             columns={[
               { key: 'vin', header: 'VIN', render: (row) => <span className="font-mono text-[10.5px] text-muted">{row.vin}</span> },
               {
-                key: 'car',
-                header: 'Xe',
-                render: (row) => (
-                  <div>
-                    <p className="font-bold text-ink">{row.model}</p>
-                    <p className="text-[11px] text-muted">{row.color}</p>
-                  </div>
-                ),
+                key: 'customer',
+                header: 'Khách hàng',
+                render: (row) => {
+                  const lead = leadsById.get(row.leadId);
+                  return (
+                    <div>
+                      <p className="font-bold text-ink">{customerName(lead)}</p>
+                      <p className="text-[11px] text-muted">{lead?.leadCode ?? row.leadId}</p>
+                    </div>
+                  );
+                },
               },
-              { key: 'customer', header: 'Khách hàng', render: (row) => row.customer },
               {
-                key: 'expired',
-                header: 'Hết hạn',
+                key: 'status',
+                header: 'Trạng thái',
+                render: (row) => <Badge tone={row.status === 'LOCKED' ? 'success' : 'warn'}>{row.status === 'LOCKED' ? 'Đã cọc' : 'Chờ cọc'}</Badge>,
+              },
+              {
+                key: 'expires',
+                header: 'Giữ đến',
                 render: (row) => (
-                  <span className="inline-flex items-center gap-1 text-[11.5px] font-bold text-red-600">
+                  <span className="inline-flex items-center gap-1 text-[11.5px] font-bold text-amber-700">
                     <Clock3 size={12} /> {formatDateTime(row.expiresAt)}
                   </span>
                 ),
               },
-              { key: 'advisor', header: 'Tư vấn', render: (row) => <span className="text-muted">{row.advisor}</span> },
               {
                 key: 'action',
                 header: '',
                 align: 'right',
                 render: (row) => (
                   <div className="flex justify-end gap-1.5">
-                    <button type="button" className={buttonClass('outline', 'sm')} onClick={() => resolveHold(row, 'CANCEL')}>
-                      Huỷ giữ
-                    </button>
-                    <button type="button" className={buttonClass('primary', 'sm')} onClick={() => resolveHold(row, 'EXTEND')}>
-                      <BadgeCheck size={13} /> Gia hạn 72h
-                    </button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!canApprove || mutationPending}
+                      onClick={() => {
+                        if (window.confirm(`Hủy phiếu giữ VIN ${row.vin}?`)) cancelMutation.mutate(row);
+                      }}
+                    >
+                      Hủy giữ
+                    </Button>
+                    <Button size="sm" disabled={!canApprove || mutationPending} onClick={() => extendMutation.mutate(row)}>
+                      Gia hạn 60 phút
+                    </Button>
                   </div>
                 ),
               },
@@ -201,6 +360,42 @@ export function ApprovalsPage() {
           />
         </Card>
       )}
+
+      <Modal
+        open={Boolean(rejectingQuote)}
+        onClose={() => {
+          if (rejectMutation.isPending) return;
+          setRejectingQuote(null);
+          setRejectReason('');
+        }}
+        title="Từ chối báo giá"
+        footer={
+          <>
+            <Button variant="ghost" disabled={rejectMutation.isPending} onClick={() => setRejectingQuote(null)}>Đóng</Button>
+            <Button
+              variant="danger"
+              disabled={!rejectingQuote || !rejectReason.trim() || rejectMutation.isPending}
+              onClick={() => {
+                if (rejectingQuote) rejectMutation.mutate({ quotation: rejectingQuote, reason: rejectReason.trim() });
+              }}
+            >
+              Từ chối báo giá
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-[12px] text-muted">
+            {rejectingQuote ? `${rejectingQuote.quotationCode} · ${customerName(leadsById.get(rejectingQuote.leadId))}` : ''}
+          </p>
+          <Field label="Lý do từ chối" required>
+            <Textarea value={rejectReason} onChange={(event) => setRejectReason(event.target.value)} rows={4} maxLength={500} />
+          </Field>
+          {rejectMutation.error ? (
+            <p role="alert" className="text-[12px] text-red-700">{messageOf(rejectMutation.error, 'Không thể từ chối báo giá.')}</p>
+          ) : null}
+        </div>
+      </Modal>
     </div>
   );
 }
