@@ -66,7 +66,7 @@ CROSS JOIN (VALUES
     ('a1000001-1000-4000-8000-000000000001'::uuid,
      '11111111-1111-4111-8111-111111111108'::uuid, 'Chẩn đoán hệ thống phanh', 0.80::numeric),
     ('a1000001-1000-4000-8000-000000000002'::uuid,
-     '11111111-1111-4111-8111-111111111112'::uuid, 'Kiểm tra má phanh trước', 0.60::numeric),
+     '11111111-1111-4111-8111-111111111113'::uuid, 'Kiểm tra má phanh trước', 0.60::numeric),
     ('a1000001-1000-4000-8000-000000000006'::uuid,
      NULL::uuid, 'Kiểm tra xe sau sửa chữa', 0.50::numeric)
 ) AS task(task_id, technician_id, task_name, labor_hours)

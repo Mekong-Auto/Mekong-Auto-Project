@@ -106,7 +106,7 @@ inserted_tasks AS (
            NULL,
            CASE WHEN task_number = 1
                 THEN '11111111-1111-4111-8111-111111111108'::UUID
-                ELSE '11111111-1111-4111-8111-111111111112'::UUID
+                ELSE '11111111-1111-4111-8111-111111111113'::UUID
            END,
            CASE WHEN task_number = 1 THEN 'Bảo dưỡng định kỳ' ELSE 'Kiểm tra an toàn xe' END,
            CASE WHEN task_number = 1 THEN 1.00 ELSE 0.50 END,
