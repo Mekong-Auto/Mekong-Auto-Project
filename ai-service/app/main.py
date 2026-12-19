@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+import logging
+import os
+import time
+from contextlib import asynccontextmanager
+
 import sklearn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
@@ -9,11 +14,35 @@ from app.api.schemas import LeadScoreRequest, LeadScoreResponse
 from app.config import MODEL_PATH, MODEL_VERSION
 from app.services.lead_scoring_service import LeadScoringService
 
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+logger = logging.getLogger("mekong_ai")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        app.state.lead_scoring_service = LeadScoringService(str(MODEL_PATH))
+    except RuntimeError as exc:
+        raise RuntimeError(f"Failed to load model at startup: {exc}") from exc
+    yield
+
+
 app = FastAPI(
     title="Mekong Auto AI Service",
     description="Lead scoring API for independent AI service execution without database or .NET dependency.",
     version="1.0.0",
+    lifespan=lifespan,
 )
+
+
+@app.middleware("http")
+async def request_timing(request: Request, call_next):
+    started = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+    response.headers["X-Process-Time-Ms"] = str(elapsed_ms)
+    logger.info("%s %s status=%s duration_ms=%s", request.method, request.url.path, response.status_code, elapsed_ms)
+    return response
 
 
 def _coerce_legacy_payload(payload: dict) -> LeadScoreRequest:
@@ -87,14 +116,6 @@ def get_lead_scoring_service() -> LeadScoringService:
     return service
 
 
-@app.on_event("startup")
-def startup_event() -> None:
-    try:
-        app.state.lead_scoring_service = LeadScoringService(str(MODEL_PATH))
-    except RuntimeError as exc:
-        raise RuntimeError(f"Failed to load model at startup: {exc}") from exc
-
-
 @app.get("/")
 def health_check() -> dict:
     return {
@@ -104,6 +125,19 @@ def health_check() -> dict:
         "model_path": str(MODEL_PATH),
         "sklearn_version": sklearn.__version__,
     }
+
+
+@app.get("/health/live")
+def liveness() -> dict:
+    return {"status": "UP"}
+
+
+@app.get("/health/ready")
+def readiness() -> dict:
+    service = getattr(app.state, "lead_scoring_service", None)
+    if service is None:
+        raise HTTPException(status_code=503, detail="Model is not loaded")
+    return {"status": "READY", "model_version": MODEL_VERSION}
 
 
 def _handle_prediction(payload: LeadScoreRequest) -> LeadScoreResponse:
@@ -151,5 +185,6 @@ def score_legacy_lead(payload: dict) -> LeadScoreResponse:
 
 @app.exception_handler(HTTPException)
 async def http_exception_handler(_, exc: HTTPException):
-    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    detail = str(exc.detail).replace("nan", "null").replace("inf", "null")
+    return JSONResponse(status_code=exc.status_code, content={"detail": detail})
 

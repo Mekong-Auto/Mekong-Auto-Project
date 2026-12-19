@@ -18,6 +18,20 @@ const CODE_MESSAGES: Record<string, string> = {
   RECEPTION_CLOSED: 'Phiếu tiếp nhận đã đóng nên không duyệt hạng mục được nữa.',
   REJECTION_REASON_REQUIRED: 'Cần ghi lý do từ chối để xưởng tư vấn phương án khác.',
   CUSTOMER_APPROVAL_REQUIRED: 'Chỉ chủ xe đăng nhập mới được duyệt hạng mục này.',
+  REQUEST_MODE_REQUIRED:
+    'Vui lòng chọn hình thức yêu cầu (Chỉ kiểm tra hoặc Sửa chữa theo yêu cầu) cho lịch sửa chữa chung.',
+  REQUEST_MODE_NOT_APPLICABLE:
+    'Hình thức yêu cầu không áp dụng cho loại dịch vụ này. Vui lòng kiểm tra lại lựa chọn.',
+  INSPECTION_SELECTION_REQUIRED:
+    'Vui lòng chọn đầy đủ gói kiểm tra và ít nhất một hệ thống cần kiểm tra.',
+  INSPECTION_SERVICE_TYPE_REQUIRED:
+    'Gói kiểm tra chỉ áp dụng cho loại lịch kiểm tra theo gói. Vui lòng tải lại và chọn lại dịch vụ.',
+  INSPECTION_FEE_UNAVAILABLE:
+    'Xưởng chưa cấu hình hạng mục phí kiểm tra. Vui lòng liên hệ hotline 1900 6868 để được hỗ trợ.',
+  INSPECTION_FEE_NOT_APPLICABLE:
+    'Hạng mục phí kiểm tra chưa áp dụng cho dòng xe đã chọn. Vui lòng liên hệ xưởng để được tư vấn.',
+  INVALID_SERVICE_TYPE:
+    'Loại dịch vụ không khớp với hạng mục đã chọn. Vui lòng kiểm tra lại thông tin đặt lịch.',
 };
 
 export function getApiErrorCode(error: unknown): string | undefined {

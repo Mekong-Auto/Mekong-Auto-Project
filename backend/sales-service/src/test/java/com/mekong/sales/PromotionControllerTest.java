@@ -45,6 +45,9 @@ class PromotionControllerTest {
     @MockitoBean RegistrationExpenseRepository registrationExpenses;
     @MockitoBean BankLoanDossierRepository bankLoanDossiers;
     @MockitoBean VehicleHandoverRepository handovers;
+    @MockitoBean PreDeliveryAccessoryRequestRepository preDeliveryAccessoryRequests;
+    @MockitoBean PreDeliveryAccessoryItemRepository preDeliveryAccessoryItems;
+    @MockitoBean PreDeliveryAccessoryOperationRepository preDeliveryAccessoryOperations;
     @MockitoBean LeadActivityRepository leadActivities;
     @MockitoBean JdbcTemplate jdbc;
     @MockitoBean VinReservationRepository vinReservations;

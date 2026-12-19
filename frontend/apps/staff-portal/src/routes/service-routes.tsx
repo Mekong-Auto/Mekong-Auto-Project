@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react';
 import type { RouteObject } from 'react-router-dom';
 import { RequirePermission, RequireRole } from '../app/guards';
+import { ServiceErrorBoundary } from './ServiceErrorBoundary';
 import { AppointmentsPage } from '../pages/service/AppointmentsPage';
 import { HandoverPage } from '../pages/service/HandoverPage';
 import { JobCardDetailPage } from '../pages/service/JobCardDetailPage';
@@ -16,110 +18,114 @@ import { TasksPage } from '../pages/service/TasksPage';
 import { WarrantyClaimsPage } from '../pages/service/WarrantyClaimsPage';
 import { WarrantyPage } from '../pages/service/WarrantyPage';
 
+function withServiceBoundary(element: ReactNode): ReactNode {
+  return <ServiceErrorBoundary>{element}</ServiceErrorBoundary>;
+}
+
 /** Route module Service/Workshop — ownership của FE 2. */
 export const serviceRoutes: RouteObject[] = [
   {
     path: 'service/appointments',
-    element: (
+    element: withServiceBoundary(
       <RequirePermission permission="APPOINTMENT_VIEW">
         <AppointmentsPage />
-      </RequirePermission>
+      </RequirePermission>,
     ),
   },
   {
     path: 'service/quotations',
-    element: (
+    element: withServiceBoundary(
       <RequirePermission permission="QUOTE_CREATE">
         <QuotationsPage />
-      </RequirePermission>
+      </RequirePermission>,
     ),
   },
   {
     path: 'service/maintenance',
-    element: (
+    element: withServiceBoundary(
       <RequirePermission permission="MAINTENANCE_VIEW">
         <MaintenancePage />
-      </RequirePermission>
+      </RequirePermission>,
     ),
   },
   {
     path: 'service/handover',
-    element: (
+    element: withServiceBoundary(
       <RequirePermission permission="HANDOVER_MANAGE">
         <HandoverPage />
-      </RequirePermission>
+      </RequirePermission>,
     ),
   },
   {
     path: 'service/warranty-claims',
-    element: (
+    element: withServiceBoundary(
       <RequirePermission permission="WARRANTY_VIEW">
         <WarrantyClaimsPage />
-      </RequirePermission>
+      </RequirePermission>,
     ),
   },
   {
     path: 'service/recalls',
-    element: (
+    element: withServiceBoundary(
       <RequirePermission permission="RECALL_VIEW">
         <RecallCampaignsPage />
-      </RequirePermission>
+      </RequirePermission>,
     ),
   },
   {
     path: 'service/kanban',
-    element: (
+    element: withServiceBoundary(
       <RequirePermission permission="JOB_CARD_VIEW">
         <KanbanPage />
-      </RequirePermission>
+      </RequirePermission>,
     ),
   },
   {
     path: 'service/job-cards',
-    element: (
+    element: withServiceBoundary(
       <RequirePermission permission="JOB_CARD_VIEW">
         <JobCardsPage />
-      </RequirePermission>
+      </RequirePermission>,
     ),
   },
   {
     path: 'service/job-cards/:id',
-    element: (
+    element: withServiceBoundary(
       <RequirePermission permission="JOB_CARD_VIEW">
         <JobCardDetailPage />
-      </RequirePermission>
+      </RequirePermission>,
     ),
   },
   {
     path: 'service/tasks',
-    element: (
+    element: withServiceBoundary(
       <RequirePermission permission="JOB_CARD_UPDATE">
         <TasksPage />
-      </RequirePermission>
+      </RequirePermission>,
     ),
   },
   {
     path: 'service/reception',
-    element: (
+    element: withServiceBoundary(
       <RequirePermission permission="APPOINTMENT_MANAGE">
         <ReceptionPage />
-      </RequirePermission>
+      </RequirePermission>,
     ),
   },
   {
     path: 'service/qc',
-    element: (
+    element: withServiceBoundary(
       <RequirePermission permission="QC_APPROVE">
         <QcPage />
-      </RequirePermission>
+      </RequirePermission>,
     ),
   },
   {
     path: 'service/warranty',
-    element: (
+    element: withServiceBoundary(
       <RequireRole roles={['WARRANTY_SPECIALIST', 'SERVICE_ADVISOR', 'SYSTEM_ADMIN', 'GENERAL_MANAGER']}>
         <WarrantyPage />
-      </RequireRole>
+      </RequireRole>,
     ),
   },
   {

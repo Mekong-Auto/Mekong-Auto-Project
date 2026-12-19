@@ -63,12 +63,14 @@ const serviceTypeLabel: Record<string, string> = {
   PERIODIC_MAINTENANCE: 'Bảo dưỡng định kỳ',
   RECALL: 'Xử lý triệu hồi',
   GENERAL_REPAIR: 'Sửa chữa chung',
+  INSPECTION_PACKAGE: 'Kiểm tra theo gói',
 };
 
 const serviceTypeShort: Record<string, string> = {
   PERIODIC_MAINTENANCE: 'Bảo dưỡng',
   RECALL: 'Triệu hồi',
   GENERAL_REPAIR: 'Sửa chữa',
+  INSPECTION_PACKAGE: 'Kiểm tra',
 };
 
 const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];

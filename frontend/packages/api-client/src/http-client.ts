@@ -33,17 +33,10 @@ export const workshopHttp = axios.create({
 
 let workshopAccessToken: string | undefined;
 
-/** Gắn JWT của khách cho các API workshop; gọi lại khi đăng nhập/đăng xuất/refresh token. */
+/** Gắn JWT phiên hiện tại cho các API workshop (customer & staff); gọi lại khi đăng nhập/đăng xuất/refresh token. */
 export function setWorkshopAccessToken(token?: string | null): void {
   workshopAccessToken = token && !token.startsWith('demo') ? token : undefined;
 }
-
-workshopHttp.interceptors.request.use((config) => {
-  if (workshopAccessToken && !config.headers.Authorization) {
-    config.headers.Authorization = `Bearer ${workshopAccessToken}`;
-  }
-  return config;
-});
 
 /**
  * Client tra cứu công khai (chỉ triệu hồi).
@@ -58,8 +51,7 @@ export const publicWorkshopHttp = axios.create({
 
 /**
  * Client nghiệp vụ staff (cố vấn dịch vụ, chuyên viên bảo hành).
- * Base URL `/api/staff-workshop` — vite dev proxy chuyển tới
- * `http://localhost:8084/api/v1/services` và gắn Basic Auth của tài khoản staff.
+ * Base URL `/api/staff-workshop` — proxy chuyển tới `workshop-service` và gửi kèm JWT Bearer.
  */
 export const staffWorkshopHttp = axios.create({
   baseURL: '/api/staff-workshop',
@@ -67,22 +59,14 @@ export const staffWorkshopHttp = axios.create({
   headers: { Accept: 'application/json' },
 });
 
-let staffWorkshopDevUser: string | undefined;
-
-/**
- * Dev-only: tài khoản staff đang đăng nhập trên UI để Vite proxy chọn đúng Basic Auth
- * (xem `vite.config.ts`). Không gửi lên server thật vì proxy xoá header và interceptor chỉ chạy khi DEV.
- */
-export function setStaffWorkshopDevUser(username?: string | null): void {
-  staffWorkshopDevUser = username?.trim() || undefined;
+for (const client of [workshopHttp, staffWorkshopHttp]) {
+  client.interceptors.request.use((config) => {
+    if (workshopAccessToken && !config.headers.Authorization) {
+      config.headers.Authorization = `Bearer ${workshopAccessToken}`;
+    }
+    return config;
+  });
 }
-
-staffWorkshopHttp.interceptors.request.use((config) => {
-  if (import.meta.env.DEV && staffWorkshopDevUser) {
-    config.headers['X-Staff-Dev-User'] = staffWorkshopDevUser;
-  }
-  return config;
-});
 
 for (const client of [workshopHttp, publicWorkshopHttp, staffWorkshopHttp]) {
   client.interceptors.response.use(

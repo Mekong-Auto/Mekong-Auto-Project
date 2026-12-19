@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
@@ -26,9 +27,12 @@ class LeadScoreRequest(BaseModel):
     @field_validator("budget_min", "budget_max", "budget_ratio", "ai_score")
     @classmethod
     def validate_non_negative_float(cls, value: float) -> float:
-        if value is None or value != value:
+        if value is None:
             raise ValueError("Field must be a valid number")
-        return float(value)
+        normalized = float(value)
+        if not math.isfinite(normalized):
+            raise ValueError("Field must be a finite number")
+        return normalized
 
     @field_validator("source", "interested_model_id", "lead_status", "ai_classification")
     @classmethod
