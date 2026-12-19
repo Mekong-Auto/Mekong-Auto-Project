@@ -1089,10 +1089,16 @@ public class JobTaskService {
         BigDecimal previousParts = quotation.getTotalPartsCost() == null
                 ? BigDecimal.ZERO : quotation.getTotalPartsCost();
         BigDecimal oldSubtotal = previousLabor.add(previousParts).add(inspectionFee);
-        BigDecimal taxRate = oldSubtotal.signum() == 0
-                ? new BigDecimal("0.10")
-                : (quotation.getTaxAmount() == null ? BigDecimal.ZERO : quotation.getTaxAmount())
-                        .divide(oldSubtotal, 6, java.math.RoundingMode.HALF_UP);
+        BigDecimal taxRate;
+        if (quotation.getTaxRate() != null) {
+            taxRate = quotation.getTaxRate().setScale(2, java.math.RoundingMode.HALF_UP);
+        } else {
+            taxRate = oldSubtotal.signum() == 0
+                    ? new BigDecimal("0.10")
+                    : (quotation.getTaxAmount() == null ? BigDecimal.ZERO : quotation.getTaxAmount())
+                            .divide(oldSubtotal, 6, java.math.RoundingMode.HALF_UP)
+                            .setScale(2, java.math.RoundingMode.HALF_UP);
+        }
         BigDecimal labor = tasks.stream()
                 .filter(QuotationLineEligibility::isEligibleTask)
                 .map(task -> task.getStandardLaborHours().multiply(task.getHourlyRate()))
@@ -1110,6 +1116,7 @@ public class JobTaskService {
                 .multiply(taxRate).setScale(2, java.math.RoundingMode.HALF_UP);
         quotation.setTotalLaborCost(labor);
         quotation.setTotalPartsCost(parts);
+        quotation.setTaxRate(taxRate);
         quotation.setTaxAmount(tax);
         quotation.setGrandTotal(labor.add(parts).add(inspectionFee).add(tax)
                 .setScale(2, java.math.RoundingMode.HALF_UP));

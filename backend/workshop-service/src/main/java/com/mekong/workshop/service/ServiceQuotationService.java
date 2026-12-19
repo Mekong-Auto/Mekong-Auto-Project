@@ -366,6 +366,7 @@ public class ServiceQuotationService {
                 .map(part -> priceFromCatalog(jobCardId, part))
                 .toList();
         BigDecimal partsCost = catalogPricedParts.stream()
+                .filter(part -> isBillableToCustomerOnGenerate(part))
                 .map(this::partTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
@@ -418,6 +419,20 @@ public class ServiceQuotationService {
         pricedPart.setUnitPrice(catalogItem.retailPrice().setScale(2, RoundingMode.HALF_UP));
         pricedPart.setTaskId(requestedPart.getTaskId());
         return pricedPart;
+    }
+
+    private boolean isBillableToCustomerOnGenerate(QuotationPart part) {
+        if (part == null) {
+            return false;
+        }
+        if (part.getTaskId() == null) {
+            return true;
+        }
+        return jobTaskRepository.findById(part.getTaskId())
+                .map(task -> "CUSTOMER".equals(task.getBillingParty())
+                        && !"CANCELLED".equals(task.getStatus())
+                        && !"REJECTED".equals(task.getApprovalStatus()))
+                .orElse(true);
     }
 
     private BigDecimal partTotal(QuotationPart part) {

@@ -268,6 +268,14 @@ public class JobCardService {
         jobCard.setStatus(initialStatus);
         if (jobCard.getServiceType() == null || jobCard.getServiceType().isBlank()) {
             jobCard.setServiceType("GENERAL_REPAIR");
+        } else {
+            String normalizedServiceType = com.mekong.workshop.util.WorkshopServiceTypes
+                    .normalizeJobCardServiceType(jobCard.getServiceType());
+            if (normalizedServiceType == null) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_SERVICE_TYPE",
+                        "Loại dịch vụ của phiếu sửa chữa không hợp lệ.");
+            }
+            jobCard.setServiceType(normalizedServiceType);
         }
         if (jobCard.getCreatedAt() == null) {
             jobCard.setCreatedAt(LocalDateTime.now(VIETNAM_ZONE));
@@ -603,9 +611,11 @@ public class JobCardService {
         JobCard saved = createWithStatus(jobCard, changedBy, "INTAKE", authentication);
         if (reception != null) {
             copyReceptionIntakePhotos(saved.getId(), receptionPhotos);
-            createTasksFromReception(saved, reception, appointment.getServiceType(), changedBy);
+            createTasksFromReception(saved, reception, saved.getServiceType(), changedBy);
             recordChange(saved, null, "CREATED_FROM_RECEPTION", "reception_id", null,
                     reception.getId().toString(), "Gắn Reception khi tạo Job Card từ lịch hẹn.", changedBy);
+        } else if (saved.getInspectionPackageCode() != null && inspectionCatalogService != null) {
+            createInspectionGroupTasks(saved, null, changedBy);
         }
         return new JobCardIntakeResult(saved, true);
     }
@@ -657,11 +667,13 @@ public class JobCardService {
         }
         List<ServiceRequestItem> requestItems =
                 serviceRequestItemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId);
-        String serviceType = resolveReceptionServiceType(reception);
+        String serviceType = resolveReceptionServiceType(reception, requestItems);
         if (request != null && request.serviceType() != null && !request.serviceType().isBlank()) {
-            String requestedServiceType = request.serviceType().trim().toUpperCase(java.util.Locale.ROOT);
-            if ("RECALL".equals(requestedServiceType)) {
-                requestedServiceType = "RECALL_SERVICE";
+            String requestedServiceType = com.mekong.workshop.util.WorkshopServiceTypes
+                    .normalizeJobCardServiceType(request.serviceType());
+            if (requestedServiceType == null) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_SERVICE_TYPE",
+                        "Loại dịch vụ của phiếu sửa chữa không hợp lệ.");
             }
             if (reception.getAppointmentId() != null
                     && !requestedServiceType.equals(serviceType)) {
@@ -872,14 +884,25 @@ public class JobCardService {
                         "Cần có Quản đốc FOREMAN_QC đang hoạt động để mở Job Card."));
     }
 
-    private String resolveReceptionServiceType(Reception reception) {
-        if (reception.getAppointmentId() == null || appointmentRepository == null) {
-            return "GENERAL_REPAIR";
+    private String resolveReceptionServiceType(Reception reception, List<ServiceRequestItem> requestItems) {
+        if (reception.getAppointmentId() != null && appointmentRepository != null) {
+            return appointmentRepository.findById(reception.getAppointmentId())
+                    .map(Appointment::getServiceType)
+                    .map(this::toJobCardServiceType)
+                    .orElse("GENERAL_REPAIR");
         }
-        return appointmentRepository.findById(reception.getAppointmentId())
-                .map(Appointment::getServiceType)
-                .map(this::toJobCardServiceType)
-                .orElse("GENERAL_REPAIR");
+        if (reception.getInspectionPackageCode() != null && !reception.getInspectionPackageCode().isBlank()) {
+            return "INSPECTION_PACKAGE";
+        }
+        boolean hasActiveMaintenancePackage = requestItems != null && requestItems.stream()
+                .filter(item -> item != null
+                        && !"CANCELLED".equals(item.getApprovalStatus())
+                        && !"REJECTED".equals(item.getApprovalStatus()))
+                .anyMatch(item -> "MAINTENANCE_PACKAGE".equals(item.getItemType()));
+        if (hasActiveMaintenancePackage) {
+            return "PERIODIC_MAINTENANCE";
+        }
+        return "GENERAL_REPAIR";
     }
 
     private String appendReceptionNotes(String initialSymptoms, Reception reception) {
@@ -1049,13 +1072,11 @@ public class JobCardService {
                 .map(MaintenancePackageOperation::getOperationId).toList())
                 .stream().filter(ServiceOperation::isActive)
                 .forEach(operation -> operationsById.put(operation.getId(), operation));
-        String model = customerVehicleRepository.findById(reception.getVin())
-                .map(CustomerVehicle::getModelCode).orElse(null);
+        String vehicleModel = resolveVehicleModel(reception.getVin());
         List<ServiceOperation> operations = links.stream()
                 .map(link -> operationsById.get(link.getOperationId()))
                 .filter(java.util.Objects::nonNull)
-                .filter(operation -> operation.getModel() == null || model == null
-                        || operation.getModel().equalsIgnoreCase(model))
+                .filter(operation -> isOperationApplicableToModel(operation, vehicleModel))
                 .toList();
         if (operations.isEmpty()) {
             throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY,
@@ -1296,8 +1317,9 @@ public class JobCardService {
             task.setApprovalStatus("NOT_REQUIRED");
             task.setApprovalOrigin("IN_PACKAGE");
             task.setSourceType("INSPECTION_PACKAGE");
-            task.setNotes("[NHÓM:" + group.getCode() + "]\n"
-                    + (reception.getCheckInNote() == null ? "" : reception.getCheckInNote()));
+            String checkInNote = reception == null || reception.getCheckInNote() == null
+                    ? "" : reception.getCheckInNote();
+            task.setNotes("[NHÓM:" + group.getCode() + "]\n" + checkInNote);
             task.setUpdatedAt(OffsetDateTime.now(VIETNAM_ZONE));
             JobTask saved = jobTaskRepository.save(task);
             recordChange(jobCard, saved, "TASK_CREATED", "source_type", null, "INSPECTION_PACKAGE",
@@ -1535,10 +1557,9 @@ public class JobCardService {
     }
 
     private String toJobCardServiceType(String appointmentServiceType) {
-        if ("RECALL".equals(appointmentServiceType)) {
-            return "RECALL_SERVICE";
-        }
-        return appointmentServiceType;
+        String normalized = com.mekong.workshop.util.WorkshopServiceTypes
+                .normalizeJobCardServiceType(appointmentServiceType);
+        return normalized == null ? "GENERAL_REPAIR" : normalized;
     }
 
     private void validateFuelLevel(String fuelLevel) {
@@ -2573,6 +2594,9 @@ public class JobCardService {
                 .contains(normalizeValue(jobCard.getBillingMode()))) {
             return false;
         }
+        if (jobCard.getInspectionFeePayable() != null && jobCard.getInspectionFeePayable().signum() > 0) {
+            return false;
+        }
         List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
                 .filter(task -> !"CANCELLED".equals(task.getStatus()))
                 .toList();
@@ -2580,6 +2604,7 @@ public class JobCardService {
                 .anyMatch(task -> Set.of("WARRANTY", "RECALL").contains(task.getBillingParty()));
         boolean hasBillableCustomerTask = tasks.stream()
                 .anyMatch(task -> "CUSTOMER".equals(task.getBillingParty())
+                        && !"DIAGNOSIS".equals(task.getTaskType())
                         && Set.of("APPROVED", "NOT_REQUIRED").contains(task.getApprovalStatus()));
         return hasPolicyTask && !hasBillableCustomerTask;
     }
