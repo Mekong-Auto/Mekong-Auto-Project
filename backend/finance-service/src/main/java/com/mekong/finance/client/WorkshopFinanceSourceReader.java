@@ -89,7 +89,11 @@ public class WorkshopFinanceSourceReader implements FinanceSourceReader {
                 currentQuotation.totalLaborCost(), "totalLaborCost");
         BigDecimal partsCost = MoneyUtils.requireNonNegativeScale2(
                 currentQuotation.totalPartsCost(), "totalPartsCost");
-        BigDecimal subtotal = laborCost.add(partsCost).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal inspectionFee = currentQuotation.totalInspectionFee() == null
+                ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                : MoneyUtils.requireNonNegativeScale2(
+                        currentQuotation.totalInspectionFee(), "totalInspectionFee");
+        BigDecimal subtotal = laborCost.add(partsCost).add(inspectionFee).setScale(2, RoundingMode.HALF_UP);
         BigDecimal taxRate = MoneyUtils.requireTaxRate(currentQuotation.taxRate(), "taxRate");
         BigDecimal taxAmount = MoneyUtils.requireNonNegativeScale2(
                 currentQuotation.taxAmount(), "taxAmount");
@@ -102,7 +106,7 @@ public class WorkshopFinanceSourceReader implements FinanceSourceReader {
         }
 
         List<FinanceSourceItemSnapshot> items = buildAndVerifyItems(
-                currentQuotation, laborCost, partsCost, subtotal, taxRate, taxAmount, grandTotal);
+                currentQuotation, laborCost, partsCost, inspectionFee, subtotal, taxRate, taxAmount, grandTotal);
 
         String fingerprint = buildFingerprint(
                 jobCard, currentQuotation, subtotal, taxRate, taxAmount, grandTotal, items);
@@ -206,6 +210,7 @@ public class WorkshopFinanceSourceReader implements FinanceSourceReader {
             WorkshopQuotationDto quotation,
             BigDecimal laborCost,
             BigDecimal partsCost,
+            BigDecimal inspectionFee,
             BigDecimal invoiceSubtotal,
             BigDecimal invoiceTaxRate,
             BigDecimal invoiceTaxAmount,
@@ -221,6 +226,17 @@ public class WorkshopFinanceSourceReader implements FinanceSourceReader {
                     invoiceTaxRate,
                     laborTax,
                     laborCost.add(laborTax).setScale(2, RoundingMode.HALF_UP)));
+        }
+        if (inspectionFee.compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal inspectionTax = inspectionFee.multiply(invoiceTaxRate).setScale(2, RoundingMode.HALF_UP);
+            result.add(new FinanceSourceItemSnapshot(
+                    InvoiceItemType.SERVICE_FEE,
+                    "Phí kiểm tra",
+                    1,
+                    inspectionFee,
+                    invoiceTaxRate,
+                    inspectionTax,
+                    inspectionFee.add(inspectionTax).setScale(2, RoundingMode.HALF_UP)));
         }
 
         List<WorkshopQuotationPartDto> parsedParts = parsePartsItems(quotation.partsItems());
@@ -367,6 +383,7 @@ public class WorkshopFinanceSourceReader implements FinanceSourceReader {
             UUID jobCardId,
             BigDecimal totalLaborCost,
             BigDecimal totalPartsCost,
+            BigDecimal totalInspectionFee,
             BigDecimal taxRate,
             BigDecimal taxAmount,
             BigDecimal grandTotal,
