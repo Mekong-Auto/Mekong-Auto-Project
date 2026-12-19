@@ -178,6 +178,7 @@ afterEach(() => {
   mockHooks.feedbackMutation.error = null;
   mockHooks.statusMutation.reset.mockClear();
   mockHooks.feedbackMutation.reset.mockClear();
+  mockHooks.patchMutation.mutate.mockReset();
   mockHooks.patchMutation.reset.mockClear();
   mockHooks.uploadMutation.isPending = false;
   mockHooks.uploadMutation.mutate.mockReset();
@@ -410,6 +411,47 @@ describe('TestDrivesPage booking form', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('edits appointment date and time with available slots and rejects conflicts', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2099, 11, 1, 7));
+    render(
+      <MemoryRouter>
+        <TestDrivesPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByTitle(/08:00.*MR2KUAA94N0040869/));
+    fireEvent.click(screen.getByRole('button', { name: 'Chỉnh lịch' }));
+
+    const dateInput = screen.getByLabelText(/Ngày lái thử/) as HTMLInputElement;
+    const timeInput = screen.getByLabelText(/Giờ lái thử/) as HTMLInputElement;
+    expect(dateInput.type).toBe('date');
+    expect(dateInput.value).toBe('2099-12-01');
+    expect(timeInput.type).toBe('time');
+    expect(timeInput.value).toBe('08:00');
+
+    const availableSlot = screen.getByRole('button', { name: '09:00 – 10:00' });
+    const conflictingSlot = screen.getByRole('button', { name: '10:00 – 11:00' }) as HTMLButtonElement;
+    expect(availableSlot.getAttribute('aria-pressed')).toBe('false');
+    expect(conflictingSlot.disabled).toBe(true);
+
+    fireEvent.change(timeInput, { target: { value: '10:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+    expect(screen.getByRole('alert').textContent).toContain('đã có lịch trong khung giờ này');
+    expect(mockHooks.patchMutation.mutate).not.toHaveBeenCalled();
+
+    fireEvent.click(availableSlot);
+    expect(timeInput.value).toBe('09:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+    expect(mockHooks.patchMutation.mutate.mock.calls[0][0]).toEqual({
+      id: 'appointment-1',
+      request: {
+        vin: 'MR2KUAA94N0040869',
+        appointmentDate: new Date(2099, 11, 1, 9).toISOString(),
+      },
+    });
+  });
+
   it('localizes edit errors and closes editing if the selected appointment is no longer scheduled', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2099, 11, 1, 7));
@@ -428,9 +470,11 @@ describe('TestDrivesPage booking form', () => {
 
     expect(mockHooks.patchMutation.reset).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/Khung giờ đã chọn không còn ở tương lai/)).toBeNull();
-    fireEvent.change(screen.getByPlaceholderText('dd/MM/yyyy HH:mm'), {
-      target: { value: '01/12/2099 18:30' },
-    });
+    fireEvent.change(screen.getByLabelText(/Ngày lái thử/), { target: { value: '2099-12-01' } });
+    const editTimeInput = screen.getByLabelText(/Giờ lái thử/) as HTMLInputElement;
+    expect(editTimeInput.min).toBe('08:00');
+    expect(editTimeInput.max).toBe('17:59');
+    fireEvent.change(editTimeInput, { target: { value: '18:30' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
     expect(screen.getByText(/Giờ lái thử phải nằm trong giờ làm việc/)).toBeTruthy();
     expect(mockHooks.patchMutation.mutate).not.toHaveBeenCalled();
