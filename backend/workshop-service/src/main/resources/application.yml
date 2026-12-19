@@ -23,6 +23,9 @@ workshop:
     base-url: ${OEM_MOCK_URL:http://localhost:3001}
   parts:
     base-url: ${PARTS_SERVICE_URL:http://localhost:8085}
+  finance:
+    enabled: ${WORKSHOP_FINANCE_ENABLED:false}
+    base-url: ${FINANCE_SERVICE_URL:http://localhost:8086}
   sales:
     base-url: ${SALES_SERVICE_URL:http://localhost:8082}
     sync:

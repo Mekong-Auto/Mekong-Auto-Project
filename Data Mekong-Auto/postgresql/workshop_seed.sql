@@ -6,10 +6,10 @@ INSERT INTO public.customer_vehicles
 VALUES
     ('RL4BZ3CDX00000001', '51A-TEST01', '11111111-1111-4111-8111-111111111201', 'Toyota', 'Vios',
      '1.5G CVT', 'Bạc', 2026, 15000, CURRENT_DATE + INTERVAL '3 years', 100000,
-     CURRENT_DATE - INTERVAL '30 days', 'COROLLA-ALTIS'),
+     CURRENT_DATE - INTERVAL '30 days', 'VIOS'),
     ('RL4BZ3CDX00000002', '51A-TEST02', '11111111-1111-4111-8111-111111111201', 'Toyota', 'Fortuner',
      '2.4G 4x2', 'Trắng', 2026, 10000, CURRENT_DATE + INTERVAL '3 years', 100000,
-     CURRENT_DATE - INTERVAL '45 days', 'COROLLA-CROSS'),
+     CURRENT_DATE - INTERVAL '45 days', 'FORTUNER'),
     ('RL4BZ3CDX00000003', '51A-TEST03', '11111111-1111-4111-8111-111111111201', 'Toyota', 'Hilux',
      '2.4E 4x2', 'Xám', 2026, 12000, CURRENT_DATE + INTERVAL '3 years', 100000,
      CURRENT_DATE - INTERVAL '60 days', 'HILUX')
@@ -30,8 +30,8 @@ ON CONFLICT (vin) DO UPDATE SET
         WHEN 'RL4BZ3CDX00000003' THEN 60
         ELSE 0 END) || ' days')::interval,
     model_code = CASE customer_vehicles.vin
-        WHEN 'RL4BZ3CDX00000001' THEN 'COROLLA-ALTIS'
-        WHEN 'RL4BZ3CDX00000002' THEN 'COROLLA-CROSS'
+        WHEN 'RL4BZ3CDX00000001' THEN 'VIOS'
+        WHEN 'RL4BZ3CDX00000002' THEN 'FORTUNER'
         WHEN 'RL4BZ3CDX00000003' THEN 'HILUX'
         ELSE customer_vehicles.model_code
     END;
@@ -71,11 +71,11 @@ SELECT
     100000,
     CURRENT_DATE - ((seed_number % 24) || ' days')::interval,
     CASE (seed_number - 4) % 5
-        WHEN 0 THEN 'COROLLA-ALTIS'
-        WHEN 1 THEN 'COROLLA-CROSS'
+        WHEN 0 THEN 'VIOS'
+        WHEN 1 THEN 'FORTUNER'
         WHEN 2 THEN 'HILUX'
-        WHEN 3 THEN 'COROLLA-ALTIS'
-        ELSE 'COROLLA-CROSS'
+        WHEN 3 THEN 'CAMRY'
+        ELSE 'INNOVA-CROSS'
     END
 FROM generate_series(4, 50) AS g(seed_number)
 ON CONFLICT (vin) DO UPDATE SET

@@ -57,7 +57,7 @@ public class InspectionReportService {
     public InspectionReportDTO getOrCreate(UUID jobCardId, Authentication authentication) {
         requireRole(authentication, "TECHNICIAN", "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN",
                 "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM");
-        JobCard card = jobCardRepository.findByIdForUpdate(jobCardId)
+        JobCard card = jobCardRepository.findById(jobCardId)
                 .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
                         "Không tìm thấy Job Card."));
         enforceReadScope(card, authentication);
@@ -66,13 +66,27 @@ public class InspectionReportService {
                     "Job Card không có gói kiểm tra.");
         }
         InspectionReport report = reportRepository.findFirstByJobCardIdOrderByCreatedAtDesc(jobCardId)
-                .orElseGet(() -> createReport(card));
+                .orElse(null);
+        if (report == null) {
+            JobCard lockedCard = jobCardRepository.findByIdForUpdate(jobCardId)
+                    .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                            "Không tìm thấy Job Card."));
+            enforceReadScope(lockedCard, authentication);
+            if (lockedCard.getInspectionPackageCode() == null) {
+                throw business(HttpStatus.CONFLICT, "INSPECTION_PACKAGE_REQUIRED",
+                        "Job Card không có gói kiểm tra.");
+            }
+            report = reportRepository.findFirstByJobCardIdOrderByCreatedAtDesc(jobCardId)
+                    .orElse(null);
+            if (report == null) {
+                report = createReport(lockedCard);
+            }
+        }
         return toDTO(report, authentication);
     }
 
     private InspectionReport createReport(JobCard card) {
         InspectionReport report = new InspectionReport();
-        report.setId(UUID.randomUUID());
         report.setJobCardId(card.getId());
         report.setInspectionPackageCode(card.getInspectionPackageCode());
         report.setStatus("DRAFT");
@@ -136,7 +150,6 @@ public class InspectionReportService {
     private void createItem(InspectionReport report, String systemCode, String itemCode,
                             String itemName, UUID technicianId) {
         InspectionReportItem item = new InspectionReportItem();
-        item.setId(UUID.randomUUID());
         item.setInspectionReportId(report.getId());
         item.setSystemGroupCode(systemCode);
         item.setItemCode(itemCode);

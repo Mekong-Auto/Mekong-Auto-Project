@@ -32,11 +32,12 @@ public interface JobCardRepository extends JpaRepository<JobCard, UUID> {
                    or card.createdAt >= :recentCutoff)
               and (
                    :roleScope = 'ALL'
-                   or (:roleScope = 'HANDED_OFF' and card.handedOffAt is not null)
+                   or (:roleScope = 'HANDED_OFF'
+                       and (card.handedOffAt is not null or card.status in ('COMPLETED', 'CLOSED')))
                    or (:roleScope = 'ADVISOR'
                        and (card.serviceAdvisorId = :personnelId or card.handedOffBy = :personnelId))
                    or (:roleScope = 'TECHNICIAN'
-                       and card.handedOffAt is not null
+                       and (card.handedOffAt is not null or card.status in ('COMPLETED', 'CLOSED'))
                        and (card.leadTechnicianId = :personnelId
                             or card.helperTechnicianId = :personnelId
                             or exists (
@@ -92,7 +93,9 @@ public interface JobCardRepository extends JpaRepository<JobCard, UUID> {
                 or card.helperTechnicianId = :technicianId
                 or exists (
                   select task.id from JobTask task
-                  where task.jobCardId = card.id and task.technicianId = :technicianId
+                  where task.jobCardId = card.id
+                    and task.technicianId = :technicianId
+                    and task.status in ('DISPATCHED', 'IN_PROGRESS', 'PAUSED')
                 )
               )
             """)
