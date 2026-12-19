@@ -332,6 +332,12 @@ public class SecurityConfig {
                                 "/api/v1/services/warranty-claims/*/payout-oem")
                                 .hasAnyRole("WARRANTY_SPECIALIST", "SERVICE_MANAGER", "ADMIN",
                                         "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM")
+                        .requestMatchers(
+                                "/api/v1/services/warranty-claims/*/returned-parts",
+                                "/api/v1/services/returned-parts",
+                                "/api/v1/services/returned-parts/**")
+                                .hasAnyRole("WARRANTY_SPECIALIST", "FOREMAN_QC", "SERVICE_ADVISOR",
+                                        "SERVICE_MANAGER", "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/warranty-claims/**")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST",
                                         "MANAGER", "GM", "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER",

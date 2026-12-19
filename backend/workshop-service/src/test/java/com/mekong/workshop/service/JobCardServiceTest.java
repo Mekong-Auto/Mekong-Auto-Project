@@ -2222,7 +2222,11 @@ class JobCardServiceTest {
 
         assertEquals("INSPECTION_COMPLETED", jobCard.getStatus());
         assertTrue(jobCard.getInspectionFeeCollectedAt() != null);
-        assertEquals(new java.math.BigDecimal("300000.00"), invoice.totalAmount());
+        assertEquals(new java.math.BigDecimal("300000.00"), invoice.subtotal());
+        assertEquals(new java.math.BigDecimal("30000.00"), invoice.taxAmount());
+        assertEquals(new java.math.BigDecimal("330000.00"), invoice.totalAmount());
+        verify(financePaymentVerifier).requirePaid(
+                invoice.invoiceNumber(), jobCardId, new java.math.BigDecimal("330000.00"));
         verify(jobCardRepository).save(jobCard);
     }
 
@@ -2270,8 +2274,12 @@ class JobCardServiceTest {
 
         InvoiceDTO invoice = jobCardService.checkout(jobCardId);
 
-        assertEquals(new BigDecimal("300000.00"), invoice.totalAmount());
+        assertEquals(new BigDecimal("300000.00"), invoice.subtotal());
+        assertEquals(new BigDecimal("30000.00"), invoice.taxAmount());
+        assertEquals(new BigDecimal("330000.00"), invoice.totalAmount());
         assertEquals("INSPECTION_COMPLETED", card.getStatus());
+        verify(financePaymentVerifier).requirePaid(
+                invoice.invoiceNumber(), jobCardId, new BigDecimal("330000.00"));
         verify(jobCardRepository).save(card);
     }
 
