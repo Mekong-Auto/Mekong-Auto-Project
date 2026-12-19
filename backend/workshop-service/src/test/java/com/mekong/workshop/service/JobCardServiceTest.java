@@ -1655,6 +1655,8 @@ class JobCardServiceTest {
             when(jobCardRepository.findByIdForUpdate(cardId)).thenReturn(Optional.of(card));
             when(jobCardRepository.save(card)).thenReturn(card);
             when(jobTaskRepository.findByJobCardId(cardId)).thenReturn(List.of(task));
+            when(serviceQuotationRepository.findByJobCardId(cardId))
+                    .thenReturn(List.of(approvedQuotation(cardId)));
 
             jobCardService.advanceStatusFromTaskProgress(cardId, "technician");
 
@@ -1680,6 +1682,8 @@ class JobCardServiceTest {
         when(jobCardRepository.findByIdForUpdate(cardId)).thenReturn(Optional.of(card));
         when(jobCardRepository.save(card)).thenReturn(card);
         when(jobTaskRepository.findByJobCardId(cardId)).thenReturn(List.of(finishedTask, cancelledTask));
+        when(serviceQuotationRepository.findByJobCardId(cardId))
+                .thenReturn(List.of(approvedQuotation(cardId)));
 
         jobCardService.advanceStatusFromTaskProgress(cardId, "technician");
 
@@ -1729,6 +1733,8 @@ class JobCardServiceTest {
         when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
         when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
         when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(finishedTask, cancelledTask));
+        when(serviceQuotationRepository.findByJobCardId(jobCardId))
+                .thenReturn(List.of(approvedQuotation(jobCardId)));
         jobCardService.setRecallDependencies(recallCampaignRepository, recallCampaignVinRepository, jobTaskRepository);
 
         JobCard updated = jobCardService.updateStatus(jobCardId, "QC_PENDING", "foreman");
@@ -1752,6 +1758,8 @@ class JobCardServiceTest {
                 .thenReturn(List.of(passedInspection(jobCardId)));
         when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
         when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(finishedTask));
+        when(serviceQuotationRepository.findByJobCardId(jobCardId))
+                .thenReturn(List.of(approvedQuotation(jobCardId)));
         jobCardService.setRecallDependencies(recallCampaignRepository, recallCampaignVinRepository, jobTaskRepository);
 
         JobCard updated = jobCardService.updateStatus(jobCardId, "QC_PASSED", "foreman");
@@ -2222,7 +2230,11 @@ class JobCardServiceTest {
 
         assertEquals("INSPECTION_COMPLETED", jobCard.getStatus());
         assertTrue(jobCard.getInspectionFeeCollectedAt() != null);
-        assertEquals(new java.math.BigDecimal("300000.00"), invoice.totalAmount());
+        assertEquals(new java.math.BigDecimal("300000.00"), invoice.subtotal());
+        assertEquals(new java.math.BigDecimal("30000.00"), invoice.taxAmount());
+        assertEquals(new java.math.BigDecimal("330000.00"), invoice.totalAmount());
+        verify(financePaymentVerifier).requirePaid(
+                invoice.invoiceNumber(), jobCardId, new java.math.BigDecimal("330000.00"));
         verify(jobCardRepository).save(jobCard);
     }
 
@@ -2270,8 +2282,12 @@ class JobCardServiceTest {
 
         InvoiceDTO invoice = jobCardService.checkout(jobCardId);
 
-        assertEquals(new BigDecimal("300000.00"), invoice.totalAmount());
+        assertEquals(new BigDecimal("300000.00"), invoice.subtotal());
+        assertEquals(new BigDecimal("30000.00"), invoice.taxAmount());
+        assertEquals(new BigDecimal("330000.00"), invoice.totalAmount());
         assertEquals("INSPECTION_COMPLETED", card.getStatus());
+        verify(financePaymentVerifier).requirePaid(
+                invoice.invoiceNumber(), jobCardId, new BigDecimal("330000.00"));
         verify(jobCardRepository).save(card);
     }
 

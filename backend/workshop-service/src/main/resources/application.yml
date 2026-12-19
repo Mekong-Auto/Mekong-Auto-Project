@@ -12,6 +12,8 @@ workshop:
     no-show-grace-minutes: ${WORKSHOP_APPOINTMENT_NO_SHOW_GRACE_MINUTES:15}
     arrival-tolerance-minutes: ${WORKSHOP_APPOINTMENT_ARRIVAL_TOLERANCE_MINUTES:15}
     reminder-grace-minutes: ${WORKSHOP_APPOINTMENT_REMINDER_GRACE_MINUTES:60}
+  inspection:
+    tax-rate: ${WORKSHOP_INSPECTION_TAX_RATE:0.10}
   identity:
     base-url: ${IDENTITY_SERVICE_BASE_URL:http://localhost:8081}
   security:
@@ -30,6 +32,9 @@ workshop:
     base-url: ${SALES_SERVICE_URL:http://localhost:8082}
     sync:
       enabled: ${WORKSHOP_SALES_SYNC_ENABLED:false}
+      scheduled-enabled: ${WORKSHOP_SALES_SYNC_SCHEDULED_ENABLED:false}
+      fixed-delay-ms: ${WORKSHOP_SALES_SYNC_FIXED_DELAY_MS:300000}
+      service-token: ${WORKSHOP_SALES_SYNC_SERVICE_TOKEN:}
       lookback-minutes: ${WORKSHOP_SALES_SYNC_LOOKBACK_MINUTES:60}
       page-size: ${WORKSHOP_SALES_SYNC_PAGE_SIZE:50}
       default-brand: ${WORKSHOP_SALES_SYNC_DEFAULT_BRAND:Toyota}

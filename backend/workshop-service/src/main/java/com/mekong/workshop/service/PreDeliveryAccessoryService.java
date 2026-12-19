@@ -102,6 +102,20 @@ public class PreDeliveryAccessoryService {
 
     @Transactional
     public PutResult put(UUID salesRequestId, String idempotencyKey, PreDeliveryAccessoryPutRequest payload) {
+        return put(salesRequestId, idempotencyKey, payload, null);
+    }
+
+    @Transactional
+    public PutResult put(
+            UUID salesRequestId,
+            String idempotencyKey,
+            PreDeliveryAccessoryPutRequest payload,
+            UUID scopedOwnerSalesStaffId) {
+        if (scopedOwnerSalesStaffId != null) {
+            PreDeliveryAccessoryRequest existingForAuth = requestRepository.findById(salesRequestId).orElse(null);
+            requireSalesOwnerAccess(existingForAuth, payload, scopedOwnerSalesStaffId);
+        }
+
         UUID operationId = parseOperationId(idempotencyKey);
         String fullPayloadHash = hashPayload(payload);
         PreDeliveryAccessoryOperation replay = findReplay(
@@ -117,6 +131,9 @@ public class PreDeliveryAccessoryService {
         }
 
         PreDeliveryAccessoryRequest request = requestRepository.findByIdForUpdate(salesRequestId).orElse(null);
+        if (scopedOwnerSalesStaffId != null) {
+            requireSalesOwnerAccess(request, payload, scopedOwnerSalesStaffId);
+        }
         boolean created = request == null;
         WorkshopSummarySnapshot before = created ? null : snapshot(request);
         if (created) {
@@ -143,13 +160,16 @@ public class PreDeliveryAccessoryService {
             }
         }
 
-        if (created || payload.requestVersion() > request.getRequestVersion()) {
+        boolean shouldPersistItems = created || payload.requestVersion() > request.getRequestVersion();
+        if (shouldPersistItems) {
             applyPayload(request, payload, fullPayloadHash);
-            persistItems(salesRequestId, payload);
         }
         request.setUpdatedAt(now());
         updateSequenceIfChanged(request, before);
         requestRepository.saveAndFlush(request);
+        if (shouldPersistItems) {
+            persistItems(salesRequestId, payload);
+        }
 
         WorkshopSummarySnapshot response = snapshot(request);
         saveOperation(operationId, salesRequestId, payload.requestVersion(), "SUBMIT",
@@ -159,9 +179,17 @@ public class PreDeliveryAccessoryService {
 
     @Transactional(readOnly = true)
     public WorkshopSummarySnapshot get(UUID salesRequestId) {
+        return get(salesRequestId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public WorkshopSummarySnapshot get(UUID salesRequestId, UUID scopedOwnerSalesStaffId) {
         PreDeliveryAccessoryRequest request = requestRepository.findById(salesRequestId)
                 .orElseThrow(() -> notFound("PRE_DELIVERY_ACCESSORY_NOT_FOUND",
                         "Pre-delivery accessory request was not found."));
+        if (scopedOwnerSalesStaffId != null) {
+            requireSalesOwnerAccess(request, scopedOwnerSalesStaffId);
+        }
         return snapshot(request);
     }
 
@@ -170,6 +198,22 @@ public class PreDeliveryAccessoryService {
             UUID salesRequestId,
             String idempotencyKey,
             PreDeliveryAccessoryCancelRequest payload) {
+        return cancel(salesRequestId, idempotencyKey, payload, null);
+    }
+
+    @Transactional
+    public WorkshopSummarySnapshot cancel(
+            UUID salesRequestId,
+            String idempotencyKey,
+            PreDeliveryAccessoryCancelRequest payload,
+            UUID scopedOwnerSalesStaffId) {
+        if (scopedOwnerSalesStaffId != null) {
+            PreDeliveryAccessoryRequest existingForAuth = requestRepository.findById(salesRequestId).orElse(null);
+            if (existingForAuth != null) {
+                requireSalesOwnerAccess(existingForAuth, scopedOwnerSalesStaffId);
+            }
+        }
+
         UUID operationId = parseOperationId(idempotencyKey);
         String fullPayloadHash = hashPayload(payload);
         PreDeliveryAccessoryOperation replay = findReplay(
@@ -181,6 +225,9 @@ public class PreDeliveryAccessoryService {
         PreDeliveryAccessoryRequest request = requestRepository.findByIdForUpdate(salesRequestId)
                 .orElseThrow(() -> notFound("PRE_DELIVERY_ACCESSORY_NOT_FOUND",
                         "Pre-delivery accessory request was not found."));
+        if (scopedOwnerSalesStaffId != null) {
+            requireSalesOwnerAccess(request, scopedOwnerSalesStaffId);
+        }
         if (!Objects.equals(request.getRequestVersion(), payload.requestVersion())) {
             throw conflict("REQUEST_VERSION_CONFLICT", "requestVersion does not match the current request.");
         }
@@ -366,7 +413,10 @@ public class PreDeliveryAccessoryService {
         WorkshopSummarySnapshot before = snapshot(request);
         request.setJobCardId(jobCard.getId());
         List<PreDeliveryAccessoryItem> items = currentItems(request);
-        reserveAccessoryParts(request, jobCard.getId(), items);
+        boolean pendingCancellation = "CANCELLATION_PENDING_WORKSHOP".equals(request.getCancelOutcome());
+        if (!pendingCancellation) {
+            reserveAccessoryParts(request, jobCard.getId(), items);
+        }
         List<PartsJobCardItemResponse> parts = partsClient.getJobCardParts(jobCard.getId());
         Map<String, Integer> issuedByPartNumber = parts.stream()
                 .filter(part -> part.partNumber() != null)
@@ -407,10 +457,59 @@ public class PreDeliveryAccessoryService {
         request.setQcInspectionId(qc == null ? null : qc.getId());
         request.setQcStatus(qcStatus(qc));
         request.setQcInspectedAt(qc == null ? null : toOffsetDateTime(qc.getInspectedAt()));
+        if (pendingCancellation) {
+            applyPendingCancellationReconciliation(request);
+        }
         request.setUpdatedAt(now());
         updateSequenceIfChanged(request, before);
         requestRepository.saveAndFlush(request);
         return snapshot(request);
+    }
+
+    @Transactional
+    public WorkshopSummarySnapshot reconcileCancellation(UUID salesRequestId) {
+        PreDeliveryAccessoryRequest request = lockRequest(salesRequestId);
+        if (!"CANCELLATION_PENDING_WORKSHOP".equals(request.getCancelOutcome())) {
+            throw conflict("PRE_DELIVERY_ACCESSORY_NOT_PENDING_CANCELLATION",
+                    "Only requests in CANCELLATION_PENDING_WORKSHOP can be reconciled.");
+        }
+        WorkshopSummarySnapshot before = snapshot(request);
+        applyPendingCancellationReconciliation(request);
+        request.setUpdatedAt(now());
+        updateSequenceIfChanged(request, before);
+        requestRepository.saveAndFlush(request);
+        return snapshot(request);
+    }
+
+    private void applyPendingCancellationReconciliation(PreDeliveryAccessoryRequest request) {
+        if (isLocked(request)) {
+            request.setCancelOutcome("REJECTED_BY_WORKSHOP");
+            request.setCancelReason("Workshop execution is already completed or locked.");
+            return;
+        }
+        if (request.getJobCardId() == null) {
+            request.setCancelOutcome("CANCELLED");
+            request.setExecutionStatus("CANCELLED");
+            request.setCancelReason("Cancellation reconciled by Workshop.");
+            return;
+        }
+        UUID operationId = request.getCancelOperationId() != null
+                ? request.getCancelOperationId() : request.getSalesRequestId();
+        CancellationAttempt attempt = releasePartsForCancellation(
+                request, operationId, request.getCancelReason());
+        if ("CANCELLED".equals(attempt.outcome())) {
+            request.setCancelOutcome("CANCELLED");
+            request.setExecutionStatus("CANCELLED");
+            request.setCancelReason("Cancellation reconciled by Workshop.");
+        } else if ("REJECTED_BY_WORKSHOP".equals(attempt.outcome())) {
+            request.setCancelOutcome("REJECTED_BY_WORKSHOP");
+            request.setCancelReason(attempt.reason());
+        } else {
+            request.setCancelOutcome("CANCELLATION_PENDING_WORKSHOP");
+            if (attempt.reason() != null && !attempt.reason().isBlank()) {
+                request.setCancelReason(attempt.reason());
+            }
+        }
     }
 
     private WorkshopSummarySnapshot decide(
@@ -988,8 +1087,34 @@ public class PreDeliveryAccessoryService {
         return first + " " + second;
     }
 
+    private void requireSalesOwnerAccess(
+            PreDeliveryAccessoryRequest existing,
+            PreDeliveryAccessoryPutRequest payload,
+            UUID scopedOwnerSalesStaffId) {
+        if (existing != null) {
+            requireSalesOwnerAccess(existing, scopedOwnerSalesStaffId);
+        }
+        if (payload == null || !scopedOwnerSalesStaffId.equals(payload.ownerSalesStaffId())) {
+            throw forbidden("PRE_DELIVERY_ACCESSORY_FORBIDDEN",
+                    "CAR_SALES_STAFF may only access or submit pre-delivery accessory requests owned by themselves.");
+        }
+    }
+
+    private void requireSalesOwnerAccess(
+            PreDeliveryAccessoryRequest request,
+            UUID scopedOwnerSalesStaffId) {
+        if (request == null || !scopedOwnerSalesStaffId.equals(request.getOwnerSalesStaffId())) {
+            throw forbidden("PRE_DELIVERY_ACCESSORY_FORBIDDEN",
+                    "CAR_SALES_STAFF may only access or modify pre-delivery accessory requests owned by themselves.");
+        }
+    }
+
     private BusinessException badRequest(String code, String message) {
         return new BusinessException(HttpStatus.BAD_REQUEST, code, message);
+    }
+
+    private BusinessException forbidden(String code, String message) {
+        return new BusinessException(HttpStatus.FORBIDDEN, code, message);
     }
 
     private BusinessException conflict(String code, String message) {
