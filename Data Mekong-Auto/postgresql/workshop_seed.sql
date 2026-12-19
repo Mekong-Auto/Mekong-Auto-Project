@@ -199,7 +199,7 @@ VALUES
     ('11111111-1111-4111-8111-111111111106', 'Cố vấn dịch vụ demo', 'SERVICE_ADVISOR', '0900000001', 'service.advisor'),
     ('11111111-1111-4111-8111-111111111107', 'Quản đốc xưởng demo', 'FOREMAN_QC', '0900000002', 'foreman.qc'),
     ('11111111-1111-4111-8111-111111111108', 'Kỹ thuật viên A demo', 'TECHNICIAN', '0900000003', 'tech.staff01'),
-    ('11111111-1111-4111-8111-111111111112', 'Kỹ thuật viên B demo', 'TECHNICIAN', '0900000004', 'tech.staff02')
+    ('11111111-1111-4111-8111-111111111113', 'Kỹ thuật viên B demo', 'TECHNICIAN', '0900000004', 'tech.staff02')
 ON CONFLICT (personnel_id) DO UPDATE SET
     full_name = EXCLUDED.full_name,
     role_code = EXCLUDED.role_code,
@@ -216,7 +216,7 @@ FROM (VALUES
      '11111111-1111-4111-8111-111111111108'::uuid, 'Chẩn đoán hệ thống phanh', 0.80::numeric, 350000::numeric,
      'IN_PROGRESS', 'BAY-01', (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '2 hours', NULL::timestamp),
     ('a1000001-1000-4000-8000-000000000002'::uuid, '33333333-3333-3333-3333-333333333333'::uuid,
-     '11111111-1111-4111-8111-111111111112'::uuid, 'Kiểm tra má phanh trước', 0.60::numeric, 350000::numeric,
+     '11111111-1111-4111-8111-111111111113'::uuid, 'Kiểm tra má phanh trước', 0.60::numeric, 350000::numeric,
      'PENDING', 'BAY-02', NULL::timestamp, NULL::timestamp),
     ('a1000001-1000-4000-8000-000000000003'::uuid, '33333333-3333-3333-3333-333333333333'::uuid,
      '11111111-1111-4111-8111-111111111108'::uuid, 'Kiểm tra độ mòn đĩa phanh', 0.50::numeric, 350000::numeric,

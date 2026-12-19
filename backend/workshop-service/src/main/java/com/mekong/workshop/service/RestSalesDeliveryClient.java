@@ -30,12 +30,21 @@ public class RestSalesDeliveryClient implements SalesDeliveryClient {
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
+    private final String serviceToken;
 
     public RestSalesDeliveryClient(
             @Qualifier("workshopSalesRestClient") RestClient restClient,
             ObjectMapper objectMapper) {
+        this(restClient, objectMapper, null);
+    }
+
+    public RestSalesDeliveryClient(
+            @Qualifier("workshopSalesRestClient") RestClient restClient,
+            ObjectMapper objectMapper,
+            String serviceToken) {
         this.restClient = restClient;
         this.objectMapper = objectMapper;
+        this.serviceToken = normalizeServiceAuthorization(serviceToken);
     }
 
     @Override
@@ -161,13 +170,28 @@ public class RestSalesDeliveryClient implements SalesDeliveryClient {
 
     private void addAuthorization(RestClient.RequestHeadersSpec<?> request) {
         RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
-        if (!(attributes instanceof ServletRequestAttributes servletAttributes)) {
-            return;
+        if (attributes instanceof ServletRequestAttributes servletAttributes) {
+            String authorization = servletAttributes.getRequest().getHeader(HttpHeaders.AUTHORIZATION);
+            if (StringUtils.hasText(authorization)) {
+                request.header(HttpHeaders.AUTHORIZATION, authorization);
+                return;
+            }
         }
-        String authorization = servletAttributes.getRequest().getHeader(HttpHeaders.AUTHORIZATION);
-        if (StringUtils.hasText(authorization)) {
-            request.header(HttpHeaders.AUTHORIZATION, authorization);
+        if (StringUtils.hasText(serviceToken)) {
+            request.header(HttpHeaders.AUTHORIZATION, serviceToken);
         }
+    }
+
+    private String normalizeServiceAuthorization(String rawToken) {
+        if (!StringUtils.hasText(rawToken)) {
+            return null;
+        }
+        String trimmed = rawToken.trim();
+        if (trimmed.regionMatches(true, 0, "Bearer ", 0, 7)
+                || trimmed.regionMatches(true, 0, "Basic ", 0, 6)) {
+            return trimmed;
+        }
+        return "Bearer " + trimmed;
     }
 
     private BusinessException mapRemoteError(RestClientResponseException exception, boolean single) {

@@ -6,7 +6,7 @@ VALUES
      '0900000002', 'foreman.qc'),
     ('11111111-1111-4111-8111-111111111108', 'Kỹ thuật viên A demo', 'TECHNICIAN',
      '0900000003', 'tech.staff01'),
-    ('11111111-1111-4111-8111-111111111112', 'Kỹ thuật viên B demo', 'TECHNICIAN',
+    ('11111111-1111-4111-8111-111111111113', 'Kỹ thuật viên B demo', 'TECHNICIAN',
      '0900000004', 'tech.staff02')
 ON CONFLICT (personnel_id) DO UPDATE SET
     full_name = EXCLUDED.full_name,

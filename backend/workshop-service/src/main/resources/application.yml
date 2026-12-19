@@ -32,6 +32,9 @@ workshop:
     base-url: ${SALES_SERVICE_URL:http://localhost:8082}
     sync:
       enabled: ${WORKSHOP_SALES_SYNC_ENABLED:false}
+      scheduled-enabled: ${WORKSHOP_SALES_SYNC_SCHEDULED_ENABLED:false}
+      fixed-delay-ms: ${WORKSHOP_SALES_SYNC_FIXED_DELAY_MS:300000}
+      service-token: ${WORKSHOP_SALES_SYNC_SERVICE_TOKEN:}
       lookback-minutes: ${WORKSHOP_SALES_SYNC_LOOKBACK_MINUTES:60}
       page-size: ${WORKSHOP_SALES_SYNC_PAGE_SIZE:50}
       default-brand: ${WORKSHOP_SALES_SYNC_DEFAULT_BRAND:Toyota}
