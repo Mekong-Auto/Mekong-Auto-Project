@@ -1,8 +1,8 @@
 # Mekong Auto 3S — Mobile Design System (`DESIGN.md`)
 
 > Single source of truth for the **Mekong Auto 3S Staff Mobile App** (Expo / React Native).
-> Token implementation: [`src/theme/tokens.ts`](./src/theme/tokens.ts).
-> Palette locked to **Showroom Luxury (60–22–12–6)**: **Mẫu 1 Mekong Peacock `#005F69`** (`csstools.io`, `186°`) + **Xanh Ngọc Sương `"N"` `#77B2BD`** (`189°`) + **Bản A Trắng Sứ Tinh Khiết** + **Phối 1 Điểm nhấn Đồng Ấm / Xanh Thông / Đỏ Gạch** · **0% AI blue / 0% navy**.
+> Token implementation: [`src/theme/tokens.ts`](./src/theme/tokens.ts) & [`src/theme/RoleThemeContext.tsx`](./src/theme/RoleThemeContext.tsx).
+> Multi-role palette (**Ý tưởng 1 · Đồng Thau & Lam Thép**): **Cố vấn dịch vụ — Ngọc Bích (`#005F69`)** · **Kỹ thuật viên — Hổ Phách Đồng Thau (`#8E661A`)** · **Tư vấn bán hàng — Xanh Lam Thép (`#2E5090`)** · **WCAG AA/AAA verified** · **0% AI neon/generic SaaS blue**.
 
 ---
 
@@ -17,7 +17,17 @@
 
 ---
 
-## 2. Color Palette & Semantic Roles (Cách 1 — Tinh tế · 60 / 22 / 12 / 6)
+## 2. Per-Role Identity Palettes & Semantic Roles
+
+Each staff role adopts a dedicated daylight porcelain backdrop and primary accent synced 1:1 across the Login header crossfade (`src/app/index.tsx`), role dashboard (`RoleThemeProvider`), floating Liquid Glass dock, and global `LuxuryModal` (`useActiveRoleTheme`):
+
+| Role | Theme Name | Primary CTA (`AA/AAA` vs white) | Deep Ink (on soft surface) | Mid Rim / Refraction |
+| :--- | :--- | :--- | :--- | :--- |
+| **Cố vấn dịch vụ (`SERVICE_ADVISOR`)** | Ngọc Bích (Peacock Jade) | `#005F69` (`7.39:1 AAA`) | `#00474F` | `#77B2BD` |
+| **Kỹ thuật viên (`TECHNICIAN`)** | Hổ Phách Đồng Thau (Warm Amber-Bronze) | `#8E661A` (`5.17:1 AA`) | `#6B4B0F` (`7.96:1 AAA`) | `#D4A955` |
+| **Tư vấn bán hàng (`CAR_SALES_STAFF`)** | Xanh Lam Thép (Steel Sapphire) | `#2E5090` (`7.88:1 AAA`) | `#2D487B` (`9.03:1 AAA`) | `#6B8FCC` |
+
+### Shared Base & Semantic Tokens (Cố vấn mặc định)
 
 | Role | Token | Hex / Value | Usage |
 | :--- | :--- | :--- | :--- |
@@ -35,7 +45,7 @@
 | **Antique Brass Counterpoint** | `COLORS.accent` / `accentSoft` / `accentBorder` | `#9C6B3B` / `#F8F2EA` / `#DEC8B0` | Selected Lead highlight card, Recall carousel & modal switcher, Warm Lead tags |
 | **Pine Emerald (Completion/Live)** | `COLORS.success` / `successStrong` / `successSoft` | `#157A5E` / `#11644D` / `#EAF9F4` | *Hoàn thành hạng mục* button, *Workshop* live status pill, available stock |
 | **Terracotta (Hot / Urgent)** | `COLORS.error` / `errorSoft` / `errorBg` | `#C4513A` / `#FDF0ED` / `#F0C5BC` | *Lead nóng*, critical recalls, destructive actions, validation errors |
-| **Matte Charcoal (Auth & Plates)** | `COLORS.charcoal` / `AUTOMOTIVE.authBackground` | `#1C2022` / `#141416` | Reserved exclusively for Welcome/Login CTAs (`Bắt đầu`, `Đăng nhập`) and Vietnamese License Plate badges (`51A-TEST01`) |
+| **Matte Charcoal (Plates)** | `COLORS.charcoal` | `#1C2022` | Vietnamese License Plate badges (`51A-TEST01`); Welcome/Login uses Peacock Silk gradient when unselected and crossfades to each selected role's light porcelain backdrop |
 
 ---
 
@@ -66,7 +76,8 @@
 - **Light Crystal Floating Dock (`FloatingDock` + `AnimatedDockTabs`):** Native iOS 26 `GlassContainer` + `GlassView` (and multi-layer optical crystal glass on Android/Web), `#77B2BD` rim refraction, `1.08×` draggable magnifying droplet, and Peacock `#005F69` active icon/label morphing.
 - **Porcelain Liquid Glass Segmented Control (`SlidingSegmentControl`):** Recessed `#E6F0F2` track + White Crystal Liquid Glass draggable bubble (`colorScheme="light"` on iOS 26) with `#77B2BD` border/glint and Peacock `#005F69` active text.
 - **Soft Tinted Active Chips & Sea-Glass Secondary Actions:** Selected options (`10k km`, `1/2`, `Cản trước`, filter pills) and secondary actions (`Chụp ảnh`, `Quét`) use `#EDF6F8` fill + `1.25–1.5px` `#77B2BD` border + `#00474F` ink (`6.74:1 AA+`), never using white text directly over `#77B2BD`.
-- **Peacock → Sea-Glass Telemetry Gradients:** Fuel gauge bar (Advisor) and live labor progress bar (Technician) transition smoothly from `#005F69 → #77B2BD`.
+- **Role-Synced Global Modals (`LuxuryModal.tsx`):** Reads active dashboard palette via `useActiveRoleTheme()` so alerts, confirmations, and receipts match Jade / Amber-Bronze / Steel Sapphire; switches automatically to a 2-over-1 button hierarchy when 3 actions are shown so labels never cramp into 3 lines.
+- **Peacock → Sea-Glass Telemetry Gradients:** Fuel gauge bar (Advisor) and live labor progress bar (Technician) transition smoothly using each role's `primary → accent` gradient.
 
 ---
 

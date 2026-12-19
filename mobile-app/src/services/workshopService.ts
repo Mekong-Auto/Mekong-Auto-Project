@@ -22,6 +22,8 @@ export type TechnicianJobTask = JobTask & {
   mileage_at_intake?: number;
   fuel_level?: string;
   job_card_status?: string;
+  vehicle_model?: string;
+  customer_name?: string;
 };
 
 /**
@@ -341,5 +343,43 @@ export const workshopService = {
       bay_number: res.data.bayNumber ?? res.data.bay_number,
       technician_id: res.data.technicianId ?? res.data.technician_id,
     };
+  },
+
+  async getWarrantyPolicy(vin: string, demo = USE_MOCK_API) {
+    if (!demo) return null;
+    const found = MOCK_VEHICLES[vin.trim().toUpperCase()];
+    const mileage = found?.current_mileage ?? 18500;
+    const kmLimit = 100000;
+    const kmRemaining = Math.max(0, kmLimit - mileage);
+    return {
+      eligible: kmRemaining > 0,
+      endDate: '2029-12-31',
+      kmLimit,
+      currentMileage: mileage,
+      kmRemaining,
+      reason: kmRemaining > 0
+        ? 'Xe còn trong thời hạn bảo hành 3 năm / 100.000 km chính hãng.'
+        : 'Xe đã vượt giới hạn km bảo hành tiêu chuẩn.',
+    };
+  },
+
+  async getVehicleServiceHistory(vin: string, demo = USE_MOCK_API) {
+    if (!demo) return [];
+    const upper = vin.trim().toUpperCase();
+    const found = MOCK_VEHICLES[upper];
+    if (!found) return [];
+    return [
+      {
+        jobCardId: `demo-hist-${upper.slice(-4)}`,
+        jobCardNumber: `JC-HIST-${upper.slice(-4)}`,
+        status: 'COMPLETED',
+        completedAt: '2026-10-15T09:30:00+07:00',
+        totalAmount: 1850000,
+        services: ['Bảo dưỡng định kỳ 10.000 km', 'Thay dầu động cơ & lọc dầu'],
+        intakeOdometer: Math.max(5000, found.current_mileage - 5000),
+        serviceType: 'PERIODIC_MAINTENANCE',
+        dealerName: 'Mekong Auto 3S',
+      },
+    ];
   },
 };

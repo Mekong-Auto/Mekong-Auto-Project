@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import type { WorkshopVehicleDraft } from '../services/workshopIntakeService';
 import { COLORS, FONTS, RADIUS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { MotionPressable } from './MotionPrimitives';
+import { WorkshopCustomerPicker } from './WorkshopCustomerPicker';
 
 const emptyFields = {
   customerId: '',
@@ -13,7 +15,6 @@ const emptyFields = {
 };
 
 const fields = [
-  { key: 'customerId', label: 'UUID khách hàng', hint: 'Mã UUID từ hồ sơ khách hàng', max: 36 },
   { key: 'licensePlate', label: 'Biển số', hint: 'Ví dụ 51A-12345', max: 16 },
   { key: 'brand', label: 'Hãng xe', hint: 'Ví dụ Toyota', max: 32 },
   { key: 'model', label: 'Mẫu xe', hint: 'Ví dụ Corolla Cross', max: 64 },
@@ -37,6 +38,10 @@ export function WorkshopVehicleForm({
   onCancel: () => void;
 }) {
   const [values, setValues] = useState(emptyFields);
+  const [selectedCustomerMeta, setSelectedCustomerMeta] = useState<{
+    fullName?: string | null;
+    phone?: string | null;
+  }>({});
   const [error, setError] = useState('');
 
   async function handleCreate() {
@@ -56,14 +61,25 @@ export function WorkshopVehicleForm({
   return (
     <View style={styles.card}>
       <Text style={TYPOGRAPHY.h2} accessibilityRole="header">Tạo hồ sơ xe mới</Text>
-      <Text style={styles.description}>Workshop chưa có hồ sơ cho VIN {vin}. Điền thông tin xe và mã của chủ xe để tiếp tục tiếp nhận.</Text>
+      <Text style={styles.description}>Workshop chưa có hồ sơ cho VIN {vin}. Chọn chủ xe và điền thông tin phương tiện để tiếp tục tiếp nhận.</Text>
+      <WorkshopCustomerPicker
+        customerId={values.customerId}
+        customerName={selectedCustomerMeta.fullName}
+        customerPhone={selectedCustomerMeta.phone}
+        disabled={busy}
+        onChangeCustomer={({ customerId, fullName, phone }) => {
+          setValues((current) => ({ ...current, customerId }));
+          setSelectedCustomerMeta({ fullName, phone });
+          setError('');
+        }}
+      />
       {fields.map((field) => (
         <View key={field.key} style={styles.field}>
           <Text style={styles.label}>{field.label}</Text>
           <TextInput
             style={styles.input}
             accessibilityLabel={field.label}
-            autoCapitalize={field.key === 'customerId' ? 'none' : field.key === 'licensePlate' ? 'characters' : 'words'}
+            autoCapitalize={field.key === 'licensePlate' ? 'characters' : 'words'}
             autoCorrect={false}
             keyboardType={'numeric' in field ? 'number-pad' : 'default'}
             maxLength={field.max}
@@ -83,8 +99,10 @@ export function WorkshopVehicleForm({
         <TouchableOpacity style={styles.cancel} onPress={onCancel} disabled={busy} accessibilityRole="button">
           <Text style={styles.cancelLabel}>Hủy</Text>
         </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.submit}
+        <MotionPressable
+          haptic="medium"
+          style={{ flex: 1 }}
+          contentStyle={styles.submit}
           onPress={() => void handleCreate()}
           disabled={busy}
           accessibilityRole="button"
@@ -92,7 +110,7 @@ export function WorkshopVehicleForm({
           accessibilityState={{ busy, disabled: busy }}
         >
           {busy ? <ActivityIndicator color={COLORS.white} /> : <Text style={styles.submitLabel}>Lưu hồ sơ xe</Text>}
-        </TouchableOpacity>
+        </MotionPressable>
       </View>
     </View>
   );

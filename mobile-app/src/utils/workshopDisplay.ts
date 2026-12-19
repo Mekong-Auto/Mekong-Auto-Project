@@ -2,12 +2,15 @@ import type { WorkshopJobTask } from '../services/workshopIntakeService';
 import type { JobCardStatus, JobTaskApprovalStatus, JobTaskStatus, RecallRemedyType } from '../types/database';
 
 const cardStatusLabels: Record<JobCardStatus, string> = {
+  DRAFT: 'Bản nháp',
   INTAKE: 'Đã tiếp nhận',
+  INSPECTING: 'Đang kiểm tra',
   QUOTED: 'Đã báo giá',
   CUSTOMER_APPROVED: 'Khách đã duyệt',
   IN_PROGRESS: 'Đang thực hiện',
   QC_PENDING: 'Chờ kiểm tra chất lượng',
   QC_PASSED: 'Đã đạt kiểm tra chất lượng',
+  INSPECTION_COMPLETED: 'Hoàn tất kiểm tra',
   PAYMENT_PENDING: 'Chờ thanh toán',
   COMPLETED: 'Đã hoàn thành',
   CLOSED: 'Đã đóng phiếu',
@@ -38,6 +41,30 @@ const receptionStatusLabels: Record<string, string> = {
   CHECKING: 'Đang kiểm tra',
   RECEIVED: 'Đã nhận bàn giao',
   CANCELLED: 'Đã hủy tiếp nhận',
+};
+
+const receptionItemTypeLabels: Record<string, string> = {
+  DIAGNOSTIC: 'Kiểm tra / Chẩn đoán',
+  MAINTENANCE: 'Bảo dưỡng định kỳ',
+  REPAIR: 'Sửa chữa chung',
+  RECALL: 'Triệu hồi hãng',
+  ACCESSORY: 'Lắp đặt phụ kiện',
+  INSPECTION: 'Gói kiểm tra kỹ thuật',
+  BODY_PAINT: 'Đồng sơn',
+};
+
+const serviceTypeLabels: Record<string, string> = {
+  PERIODIC_MAINTENANCE: 'Bảo dưỡng định kỳ',
+  MAINTENANCE: 'Bảo dưỡng định kỳ',
+  GENERAL_REPAIR: 'Sửa chữa chung',
+  REPAIR: 'Sửa chữa chung',
+  BODY_PAINT: 'Đồng sơn',
+  RECALL_SERVICE: 'Triệu hồi hãng',
+  RECALL: 'Triệu hồi hãng',
+  WARRANTY_CLAIM: 'Bảo hành chính hãng',
+  WARRANTY: 'Bảo hành chính hãng',
+  INSPECTION_PACKAGE: 'Gói kiểm tra kỹ thuật',
+  INSPECTION: 'Gói kiểm tra kỹ thuật',
 };
 
 const taskApprovalLabels: Record<JobTaskApprovalStatus, string> = {
@@ -72,6 +99,18 @@ export function receptionStatusLabel(status: string) {
   return Object.hasOwn(receptionStatusLabels, status) ? receptionStatusLabels[status] : status;
 }
 
+export function receptionItemTypeLabel(itemType?: string | null) {
+  if (!itemType) return '';
+  const key = itemType.trim().toUpperCase();
+  return Object.hasOwn(receptionItemTypeLabels, key) ? receptionItemTypeLabels[key] : itemType;
+}
+
+export function serviceTypeLabel(serviceType?: string | null) {
+  if (!serviceType) return '';
+  const key = serviceType.trim().toUpperCase();
+  return Object.hasOwn(serviceTypeLabels, key) ? serviceTypeLabels[key] : serviceType;
+}
+
 export function taskApprovalLabel(status?: string | null) {
   if (!status) return '';
   return Object.hasOwn(taskApprovalLabels, status) ? taskApprovalLabels[status as JobTaskApprovalStatus] : status;
@@ -84,6 +123,19 @@ export function recallRemedyLabel(remedyType?: string | null) {
     : remedyType;
 }
 
+function formatDurationMinutes(totalMinutes: number): string {
+  const mins = Math.max(1, Math.round(totalMinutes));
+  if (mins < 60) return `${mins} phút`;
+  if (mins < 1440) {
+    const hours = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return remMins > 0 ? `${hours} giờ ${remMins} phút` : `${hours} giờ`;
+  }
+  const days = Math.floor(mins / 1440);
+  const remHours = Math.floor((mins % 1440) / 60);
+  return remHours > 0 ? `${days} ngày ${remHours} giờ` : `${days} ngày`;
+}
+
 export function punctualityLabel(
   punctualityStatus?: string | null,
   earlyMinutes?: number | null,
@@ -93,12 +145,12 @@ export function punctualityLabel(
   if (punctualityStatus === 'ON_TIME') return 'Đúng giờ';
   if (punctualityStatus === 'EARLY') {
     return typeof earlyMinutes === 'number' && earlyMinutes > 0
-      ? `Đến sớm ${earlyMinutes} phút`
+      ? `Đến sớm ${formatDurationMinutes(earlyMinutes)}`
       : 'Đến sớm';
   }
   if (punctualityStatus === 'LATE') {
     return typeof lateMinutes === 'number' && lateMinutes > 0
-      ? `Đến trễ ${lateMinutes} phút`
+      ? `Đến trễ ${formatDurationMinutes(lateMinutes)}`
       : 'Đến trễ';
   }
   return punctualityStatus;
@@ -108,6 +160,7 @@ export function getTechnicianTaskBlockReason(task: {
   status: JobTaskStatus;
   approval_status?: JobTaskApprovalStatus;
   job_card_status?: string;
+  bay_id?: number | null;
 }): string | null {
   if (task.status === 'CANCELLED') {
     return 'Hạng mục đã bị hủy, không thể thao tác.';
@@ -124,6 +177,9 @@ export function getTechnicianTaskBlockReason(task: {
   if (task.approval_status === 'REJECTED') {
     return 'Khách hàng đã từ chối hạng mục này, không thể thực hiện.';
   }
+  if (task.status !== 'FINISHED' && task.bay_id === null) {
+    return 'Hạng mục chưa được Quản đốc gán khoang xưởng, chưa thể bắt đầu hoặc hoàn thành.';
+  }
   return null;
 }
 
@@ -135,6 +191,7 @@ export const FUEL_LEVELS = [
 ];
 
 export function fuelLabel(value?: string) {
+  if (value === 'EMPTY') return 'Hết xăng';
   return FUEL_LEVELS.find((level) => level.value === value)?.label ?? value ?? '—';
 }
 

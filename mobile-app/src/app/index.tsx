@@ -1,5 +1,5 @@
 // src/app/index.tsx
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   AccessibilityInfo,
   Keyboard,
@@ -24,8 +24,13 @@ import {
 } from 'expo-glass-effect';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
+  Extrapolation,
+  FadeIn,
+  FadeOut,
+  interpolate,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -35,8 +40,19 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { Defs, Ellipse, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
-import { AUTOMOTIVE, COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SHADOWS } from '../theme/tokens';
+import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { scheduleOnRN } from 'react-native-worklets';
+import {
+  AUTOMOTIVE,
+  COLORS,
+  FONTS,
+  HIT_SLOP,
+  MOTION,
+  RADIUS,
+  ROLE_THEMES,
+  SHADOWS,
+  type RoleThemePalette,
+} from '../theme/tokens';
 import { BrandIntro } from '../components/BrandIntro';
 import { MotionPressable } from '../components/MotionPrimitives';
 import { useLuxuryModal } from '../components/LuxuryModal';
@@ -45,7 +61,7 @@ import { USE_WORKSHOP_TECH_API, workshopTechnicianService } from '../services/wo
 import { identitySession, USE_IDENTITY_WORKSHOP, USE_MOCK_API, type MobileStaffRole } from '../services/axiosClient';
 import { hapticError, hapticSelection, hapticSuccess } from '../utils/haptics';
 
-const WELCOME_SCENIC_PHOTO = require('../../assets/images/brand/welcome-scenic-road.jpg');
+const WELCOME_SHOWROOM_PHOTO = require('../../assets/images/brand/welcome-showroom-toyota.jpg');
 const EMBLEM_DARK = require('../../assets/images/brand/emblem-dark.webp');
 const EMBLEM_LIGHT = require('../../assets/images/brand/emblem-light.webp');
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
@@ -174,6 +190,7 @@ function LiquidGlassRoleTray({
 }) {
   const selectedIndex = staffRoles.findIndex((item) => item.role === selectedRole);
   const hasSelection = selectedIndex >= 0;
+  const activeTheme = selectedRole ? ROLE_THEMES[selectedRole] : undefined;
   const prevIndexRef = useRef(selectedIndex);
 
   const lensY = useSharedValue(hasSelection ? selectedIndex * ROLE_STEP : 0);
@@ -302,8 +319,11 @@ function LiquidGlassRoleTray({
               isInteractive
               colorScheme="light"
               glassEffectStyle={{ style: 'regular', animate: !reducedMotion, animationDuration: 0.24 }}
-              tintColor="rgba(255, 255, 255, 0.38)"
-              style={styles.roleLensNativeGlass}
+              tintColor={activeTheme ? activeTheme.soft : 'rgba(255, 255, 255, 0.38)'}
+              style={[
+                styles.roleLensNativeGlass,
+                activeTheme && { borderColor: activeTheme.border },
+              ]}
             />
           </Animated.View>
         )
@@ -315,7 +335,15 @@ function LiquidGlassRoleTray({
           <View
             style={[
               styles.roleLensOpticalBody,
+              activeTheme && !reduceTransparency && {
+                borderColor: activeTheme.border,
+                backgroundColor: activeTheme.soft,
+              },
               reduceTransparency && styles.roleLensSolidFallback,
+              reduceTransparency && activeTheme && {
+                borderColor: activeTheme.primary,
+                backgroundColor: activeTheme.soft,
+              },
             ]}
           >
             {!reduceTransparency && (
@@ -365,6 +393,7 @@ function LiquidGlassRoleTray({
       {/* Interactive role rows layered cleanly above the sliding glass lens */}
       {staffRoles.map((item) => {
         const isSelected = selectedRole === item.role;
+        const itemTheme = isSelected ? ROLE_THEMES[item.role] : undefined;
         return (
           <Pressable
             key={item.role}
@@ -382,30 +411,51 @@ function LiquidGlassRoleTray({
               pressed && !isSelected && styles.roleTrayRowPressed,
             ]}
           >
-            <View style={[styles.roleIconWrap, isSelected && styles.roleIconWrapGlass]}>
+            <View
+              style={[
+                styles.roleIconWrap,
+                isSelected && styles.roleIconWrapGlass,
+                itemTheme && {
+                  backgroundColor: itemTheme.soft,
+                  borderColor: itemTheme.border,
+                },
+              ]}
+            >
               <Ionicons
                 name={item.icon}
                 size={18}
-                color={isSelected ? COLORS.peacockDark : COLORS.muted}
+                color={itemTheme ? itemTheme.primaryDark : COLORS.muted}
                 accessible={false}
               />
             </View>
             <Text
-              style={[styles.roleRowLabel, isSelected && styles.roleRowLabelGlass]}
+              style={[
+                styles.roleRowLabel,
+                isSelected && styles.roleRowLabelGlass,
+                itemTheme && { color: itemTheme.primaryDark },
+              ]}
               maxFontSizeMultiplier={1.2}
               numberOfLines={1}
             >
               {item.fullLabel}
             </Text>
             {isSelected ? (
-              <View style={styles.roleCheckActiveBadge}>
+              <View
+                style={[
+                  styles.roleCheckActiveBadge,
+                  itemTheme && {
+                    backgroundColor: itemTheme.primary,
+                    boxShadow: `0 2px 6px ${itemTheme.dividerAlpha}`,
+                  },
+                ]}
+              >
                 <Ionicons name="checkmark" size={14} color={COLORS.white} accessible={false} />
               </View>
             ) : (
               <Ionicons
                 name="chevron-forward"
                 size={16}
-                color={COLORS.seaGlassDeep}
+                color="#8CA1A5"
                 accessible={false}
               />
             )}
@@ -424,9 +474,11 @@ function LiquidGlassRoleTray({
 function AuraLoginBrandReveal({
   reducedMotion,
   compact,
+  theme,
 }: {
   reducedMotion: boolean;
   compact: boolean;
+  theme?: RoleThemePalette;
 }) {
   const targetWordWidth = compact ? 160 : 184;
   const targetWordGap = compact ? 10 : 11;
@@ -485,7 +537,7 @@ function AuraLoginBrandReveal({
     <View style={styles.auraBrandRow} accessible accessibilityLabel="Mekong Auto 3S">
       <Animated.View style={emblemStyle}>
         <Image
-          source={EMBLEM_DARK}
+          source={theme ? EMBLEM_LIGHT : EMBLEM_DARK}
           style={[styles.auraEmblemImg, compact && styles.auraEmblemImgCompact]}
           contentFit="contain"
           accessible={false}
@@ -500,14 +552,22 @@ function AuraLoginBrandReveal({
           ]}
         >
           <Text
-            style={[styles.auraWordWhite, compact && styles.auraWordCompact]}
+            style={[
+              styles.auraWordWhite,
+              compact && styles.auraWordCompact,
+              theme && { color: theme.ink },
+            ]}
             numberOfLines={1}
             maxFontSizeMultiplier={1.15}
           >
             Mekong
           </Text>
           <Text
-            style={[styles.auraWordSeaGlass, compact && styles.auraWordCompact]}
+            style={[
+              styles.auraWordSeaGlass,
+              compact && styles.auraWordCompact,
+              theme && { color: theme.primary },
+            ]}
             numberOfLines={1}
             maxFontSizeMultiplier={1.15}
           >
@@ -520,21 +580,308 @@ function AuraLoginBrandReveal({
 }
 
 /**
- * Full-bleed real wide-angle vertical scenic photograph (Unsplash — Gidon Wessner, Sony A7 III):
- * - Native 2:3 vertical framing keeps the Peacock car & sweeping S-curve road at wide natural scale.
- * - Gentle 14s UI-thread road drift (disabled when Reduce Motion is active) + progressive bottom scrim
- *   leaving the misty cloud sky crisp and bright at the top.
+ * Sleek side-profile sport coupe icon facing right (matches slide-to-start affordance).
  */
-function WelcomeScenicBackdrop({ reducedMotion }: { reducedMotion: boolean }) {
+function SportCarSideIcon({ size = 25, color = '#FFFFFF' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M2.2 10.6 L4.9 11.4"
+        stroke={color}
+        strokeWidth={1.9}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M4.9 16.5 L3.2 16.5 C2.5 16.5 2.1 16.0 2.2 15.2 L2.6 13.0 C2.8 12.1 3.6 11.6 4.9 11.4 C6.9 9.0 9.1 8.2 11.9 8.2 C14.3 8.2 15.8 9.2 17.2 11.1 C19.2 11.4 21.1 12.1 21.6 13.6 L21.8 15.2 C21.9 16.0 21.4 16.5 20.6 16.5 L19.1 16.5"
+        stroke={color}
+        strokeWidth={1.9}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M9.3 16.5 L14.7 16.5"
+        stroke={color}
+        strokeWidth={1.9}
+        strokeLinecap="round"
+      />
+      <Circle cx={7.1} cy={16.5} r={2.2} stroke={color} strokeWidth={1.85} />
+      <Circle cx={16.9} cy={16.5} r={2.2} stroke={color} strokeWidth={1.85} />
+    </Svg>
+  );
+}
+
+/**
+ * Single staggered vector chevron (`›`) pulsing smoothly left-to-right along the slide track.
+ */
+function AnimatedSlideChevron({
+  index,
+  reducedMotion,
+}: {
+  index: 0 | 1 | 2;
+  reducedMotion: boolean;
+}) {
+  const staticOpacity = index === 0 ? 0.34 : index === 1 ? 0.6 : 0.9;
+  const pulse = useSharedValue(staticOpacity);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      pulse.set(staticOpacity);
+      return;
+    }
+    pulse.set(0.22);
+    pulse.set(
+      withDelay(
+        index * 170,
+        withRepeat(
+          withSequence(
+            withTiming(0.95, { duration: 420, easing: Easing.out(Easing.quad) }),
+            withTiming(0.22, { duration: 540, easing: Easing.inOut(Easing.quad) }),
+            withDelay(360, withTiming(0.22, { duration: 0 })),
+          ),
+          -1,
+          false,
+        ),
+      ),
+    );
+  }, [index, pulse, reducedMotion, staticOpacity]);
+
+  const chevronStyle = useAnimatedStyle(() => ({
+    opacity: pulse.get(),
+  }));
+
+  return (
+    <Animated.View style={chevronStyle}>
+      <Svg width={9} height={14} viewBox="0 0 10 14" fill="none">
+        <Path
+          d="M2.2 2.2 L7.4 7 L2.2 11.8"
+          stroke="#DDFBF8"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </Svg>
+    </Animated.View>
+  );
+}
+
+const SLIDE_TRACK_PAD = 5;
+const SLIDE_KNOB_SIZE = 50;
+
+/**
+ * Tactile 120fps Liquid Glass "Trượt để bắt đầu" pill:
+ * - Single luminous Ngọc Bích Pha Lê circular car knob on the left (zero second circle on the right)
+ * - Three staggered shimmering vector chevrons (`›››`) guiding the swipe direction
+ * - Supports real finger drag (distance or flick velocity) plus accessible tap-to-glide fallback
+ */
+function WelcomeSlideToStart({
+  useNativeGlass,
+  reduceTransparency,
+  reducedMotion,
+  onComplete,
+}: {
+  useNativeGlass: boolean;
+  reduceTransparency: boolean;
+  reducedMotion: boolean;
+  onComplete: () => void;
+}) {
+  const [trackWidth, setTrackWidth] = useState(0);
+  const maxSlideX = Math.max(0, trackWidth - SLIDE_TRACK_PAD * 2 - SLIDE_KNOB_SIZE);
+
+  const slideX = useSharedValue(0);
+  const knobScale = useSharedValue(1);
+  const crossedDetent = useSharedValue(0);
+  const isCommitted = useSharedValue(0);
+
+  const fireSelectionTick = useCallback(() => {
+    hapticSelection();
+  }, []);
+
+  const handleComplete = useCallback(() => {
+    hapticSuccess();
+    onComplete();
+  }, [onComplete]);
+
+  const gesture = useMemo(() => {
+    const pan = Gesture.Pan()
+      .activeOffsetX([-4, 4])
+      .onBegin(() => {
+        'worklet';
+        if (isCommitted.get() === 1) return;
+        knobScale.set(withSpring(0.95, { duration: 180, dampingRatio: 0.85 }));
+        scheduleOnRN(fireSelectionTick);
+      })
+      .onUpdate((e) => {
+        'worklet';
+        if (isCommitted.get() === 1 || maxSlideX <= 0) return;
+        const nextX = Math.min(Math.max(e.translationX, 0), maxSlideX);
+        slideX.set(nextX);
+        knobScale.set(1.03);
+        if (nextX >= maxSlideX * 0.7 && crossedDetent.get() === 0) {
+          crossedDetent.set(1);
+          scheduleOnRN(fireSelectionTick);
+        } else if (nextX < maxSlideX * 0.62 && crossedDetent.get() === 1) {
+          crossedDetent.set(0);
+        }
+      })
+      .onEnd((e) => {
+        'worklet';
+        if (isCommitted.get() === 1 || maxSlideX <= 0) return;
+        const shouldUnlock =
+          slideX.get() >= maxSlideX * 0.7 || (e.velocityX > 480 && slideX.get() > maxSlideX * 0.22);
+        if (shouldUnlock) {
+          isCommitted.set(1);
+          knobScale.set(withSpring(1, { duration: 200, dampingRatio: 0.88 }));
+          slideX.set(
+            withTiming(maxSlideX, { duration: 130, easing: EASE_OUT }, (finished) => {
+              'worklet';
+              if (finished) scheduleOnRN(handleComplete);
+            }),
+          );
+        } else {
+          crossedDetent.set(0);
+          knobScale.set(withSpring(1, { duration: 240, dampingRatio: 0.85 }));
+          slideX.set(withSpring(0, { duration: 360, dampingRatio: 0.82, velocity: e.velocityX }));
+        }
+      })
+      .onFinalize(() => {
+        'worklet';
+        if (isCommitted.get() === 1) return;
+        crossedDetent.set(0);
+        knobScale.set(withSpring(1, { duration: 220, dampingRatio: 0.85 }));
+        slideX.set(withSpring(0, { duration: 340, dampingRatio: 0.84 }));
+      });
+
+    const tap = Gesture.Tap()
+      .maxDistance(10)
+      .onEnd(() => {
+        'worklet';
+        if (isCommitted.get() === 1) return;
+        isCommitted.set(1);
+        scheduleOnRN(fireSelectionTick);
+        if (reducedMotion || maxSlideX <= 0) {
+          scheduleOnRN(handleComplete);
+          return;
+        }
+        slideX.set(
+          withTiming(maxSlideX, { duration: 220, easing: EASE_OUT }, (finished) => {
+            'worklet';
+            if (finished) scheduleOnRN(handleComplete);
+          }),
+        );
+      });
+
+    return Gesture.Race(pan, tap);
+  }, [
+    crossedDetent,
+    fireSelectionTick,
+    handleComplete,
+    isCommitted,
+    knobScale,
+    maxSlideX,
+    reducedMotion,
+    slideX,
+  ]);
+
+  const knobStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: slideX.get() }, { scale: knobScale.get() }],
+  }));
+
+  const trailStyle = useAnimatedStyle(() => {
+    const x = slideX.get();
+    const opacity =
+      maxSlideX > 0
+        ? interpolate(x, [0, 12, maxSlideX], [0, 0.72, 1], Extrapolation.CLAMP)
+        : 0;
+    return {
+      width: SLIDE_KNOB_SIZE + x,
+      opacity,
+    };
+  }, [maxSlideX, slideX]);
+
+  const hintFadeStyle = useAnimatedStyle(() => {
+    if (maxSlideX <= 0) return { opacity: 1 };
+    const opacity = interpolate(slideX.get(), [0, maxSlideX * 0.52], [1, 0], Extrapolation.CLAMP);
+    return { opacity };
+  }, [maxSlideX, slideX]);
+
+  return (
+    <GestureDetector gesture={gesture}>
+      <View
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel="Trượt để bắt đầu đăng nhập nhân viên Mekong Auto 3S"
+        accessibilityHint="Vuốt núm xe sang phải hoặc chạm để tiếp tục"
+        onLayout={(e) => setTrackWidth(Math.round(e.nativeEvent.layout.width))}
+        style={[
+          styles.slideTrack,
+          !useNativeGlass && styles.slideTrackOptical,
+          reduceTransparency && styles.slideTrackSolid,
+        ]}
+      >
+        {useNativeGlass && (
+          <GlassView
+            pointerEvents="none"
+            isInteractive
+            colorScheme="light"
+            glassEffectStyle="clear"
+            tintColor="rgba(5, 58, 65, 0.24)"
+            style={styles.slideTrackGlass}
+          />
+        )}
+
+        {/* Luminous jade wake trail expanding softly behind the sliding car knob */}
+        <Animated.View pointerEvents="none" style={[styles.slideWakeTrail, trailStyle]} />
+
+        {/* Centered prompt label (fades cleanly as the car slides across) */}
+        <Animated.View pointerEvents="none" style={[styles.slideLabelWrap, hintFadeStyle]}>
+          <Text style={styles.slidePromptText} maxFontSizeMultiplier={1.2} numberOfLines={1}>
+            Trượt để bắt đầu
+          </Text>
+        </Animated.View>
+
+        {/* Three staggered shimmering chevrons on the right (no competing circle) */}
+        <Animated.View pointerEvents="none" style={[styles.slideChevronRow, hintFadeStyle]}>
+          <AnimatedSlideChevron index={0} reducedMotion={reducedMotion} />
+          <AnimatedSlideChevron index={1} reducedMotion={reducedMotion} />
+          <AnimatedSlideChevron index={2} reducedMotion={reducedMotion} />
+        </Animated.View>
+
+        {/* Single glowing Ngọc Bích Pha Lê car knob on the left */}
+        <Animated.View pointerEvents="none" style={[styles.slideKnob, knobStyle]}>
+          <View style={styles.slideKnobFill}>
+            <Svg width="100%" height="100%" viewBox="0 0 50 50" style={StyleSheet.absoluteFill}>
+              <Defs>
+                <LinearGradient id="welcomeKnobGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <Stop offset="0%" stopColor="#5BE0D7" />
+                  <Stop offset="52%" stopColor="#008E89" />
+                  <Stop offset="100%" stopColor="#005F69" />
+                </LinearGradient>
+              </Defs>
+              <Rect x="0" y="0" width="50" height="50" rx="25" fill="url(#welcomeKnobGrad)" />
+            </Svg>
+            <SportCarSideIcon size={25} color="#FFFFFF" />
+          </View>
+        </Animated.View>
+      </View>
+    </GestureDetector>
+  );
+}
+
+/**
+ * Mẫu 1 — Showroom Toyota Ngọc Bích Welcome Backdrop:
+ * - Real high-res Toyota Land Cruiser displayed in a bright architectural glass showroom (1600x2133).
+ * - Top Ngọc Bích Sương Mai veil (#E8F8F6 -> transparent) matching the in-app dashboard canvas,
+ *   bottom Deep Peacock veil (#053A41) bridging smoothly into Login Peacock Silk — 0% black background.
+ */
+function WelcomeShowroomBackdrop({ reducedMotion }: { reducedMotion: boolean }) {
   const stageOpacity = useSharedValue(reducedMotion ? 1 : 0);
   const driftScale = useSharedValue(1);
-  const driftY = useSharedValue(0);
 
   useEffect(() => {
     if (reducedMotion) {
       stageOpacity.set(1);
       driftScale.set(1);
-      driftY.set(0);
       return;
     }
     stageOpacity.set(0);
@@ -542,53 +889,46 @@ function WelcomeScenicBackdrop({ reducedMotion }: { reducedMotion: boolean }) {
     driftScale.set(
       withRepeat(
         withSequence(
-          withTiming(1.045, { duration: 7000, easing: Easing.inOut(Easing.sin) }),
-          withTiming(1, { duration: 7000, easing: Easing.inOut(Easing.sin) }),
+          withTiming(1.035, { duration: 7500, easing: Easing.inOut(Easing.sin) }),
+          withTiming(1, { duration: 7500, easing: Easing.inOut(Easing.sin) }),
         ),
         -1,
         false,
       ),
     );
-    driftY.set(
-      withRepeat(
-        withSequence(
-          withTiming(-5, { duration: 7000, easing: Easing.inOut(Easing.sin) }),
-          withTiming(0, { duration: 7000, easing: Easing.inOut(Easing.sin) }),
-        ),
-        -1,
-        false,
-      ),
-    );
-  }, [driftScale, driftY, reducedMotion, stageOpacity]);
+  }, [driftScale, reducedMotion, stageOpacity]);
 
   const photoMotionStyle = useAnimatedStyle(() => ({
     opacity: stageOpacity.get(),
-    transform: [{ scale: driftScale.get() }, { translateY: driftY.get() }],
+    transform: [{ scale: driftScale.get() }],
   }));
 
   return (
     <View style={styles.scenicBackdropWrap} pointerEvents="none">
       <Animated.View style={[styles.scenicPhotoLayer, photoMotionStyle]}>
         <Image
-          source={WELCOME_SCENIC_PHOTO}
+          source={WELCOME_SHOWROOM_PHOTO}
           style={styles.scenicHeroImg}
           contentFit="cover"
-          contentPosition="center"
+          contentPosition={{ left: '42%', top: '58%' }}
           priority="high"
           accessible={false}
         />
       </Animated.View>
-      {/* Subtle bottom mineral veil grounding the Liquid Glass CTA without darkening the road */}
+      {/* Synchronized two-zone Ngọc Bích Sương Mai (top) + Ngọc Bích Đậm (bottom) veil — 0% black */}
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="none">
           <Defs>
-            <LinearGradient id="scenicBottomScrim" x1="0%" y1="0%" x2="0%" y2="100%">
-              <Stop offset="0%" stopColor="#06181D" stopOpacity="0" />
-              <Stop offset="55%" stopColor="#06181D" stopOpacity="0.22" />
-              <Stop offset="100%" stopColor="#06181D" stopOpacity="0.52" />
+            <LinearGradient id="welcomeShowroomVeil" x1="0%" y1="0%" x2="0%" y2="100%">
+              <Stop offset="0%" stopColor="#E8F8F6" stopOpacity="0.97" />
+              <Stop offset="20%" stopColor="#F1FBFA" stopOpacity="0.88" />
+              <Stop offset="37%" stopColor="#F1FBFA" stopOpacity="0.16" />
+              <Stop offset="62%" stopColor="#053A41" stopOpacity="0.03" />
+              <Stop offset="83%" stopColor="#053A41" stopOpacity="0.72" />
+              <Stop offset="100%" stopColor="#05343C" stopOpacity="0.92" />
             </LinearGradient>
           </Defs>
-          <Rect x="0" y="610" width="390" height="234" fill="url(#scenicBottomScrim)" />
+          <Rect x="0" y="0" width="390" height="844" fill="url(#welcomeShowroomVeil)" />
         </Svg>
       </View>
     </View>
@@ -700,7 +1040,6 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
   // UI-thread Reanimated values for Welcome CTA entrance, rising Login sheet & error shake
   const welcomeCtaY = useSharedValue(reducedMotion ? 0 : 20);
   const welcomeCtaOp = useSharedValue(reducedMotion ? 1 : 0);
-  const arrowNudge = useSharedValue(0);
 
   const sheetY = useSharedValue(reducedMotion ? 0 : 28);
   const sheetOpacity = useSharedValue(reducedMotion ? 1 : 0);
@@ -731,7 +1070,6 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
     if (reducedMotion) {
       welcomeCtaY.set(0);
       welcomeCtaOp.set(1);
-      arrowNudge.set(0);
       return;
     }
     welcomeCtaY.set(20);
@@ -739,27 +1077,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
 
     welcomeCtaOp.set(withDelay(90, withTiming(1, { duration: 420, easing: EASE_OUT })));
     welcomeCtaY.set(withDelay(90, withTiming(0, { duration: 480, easing: EASE_OUT })));
-    arrowNudge.set(
-      withDelay(
-        650,
-        withRepeat(
-          withSequence(
-            withTiming(4, { duration: 750, easing: Easing.inOut(Easing.sin) }),
-            withTiming(0, { duration: 750, easing: Easing.inOut(Easing.sin) }),
-          ),
-          -1,
-          false,
-        ),
-      ),
-    );
-  }, [
-    arrowNudge,
-    introVisible,
-    reducedMotion,
-    step,
-    welcomeCtaOp,
-    welcomeCtaY,
-  ]);
+  }, [introVisible, reducedMotion, step, welcomeCtaOp, welcomeCtaY]);
 
   useEffect(() => {
     if (step !== 'login') return;
@@ -793,10 +1111,6 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
   const welcomeCtaStyle = useAnimatedStyle(() => ({
     opacity: welcomeCtaOp.get(),
     transform: [{ translateY: welcomeCtaY.get() }],
-  }));
-
-  const arrowNudgeStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: arrowNudge.get() }],
   }));
 
   const sheetAnimatedStyle = useAnimatedStyle(() => ({
@@ -917,44 +1231,51 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
       <View style={styles.container}>
         <StatusBar barStyle="dark-content" />
 
-        {/* Full-bleed real wide-angle vertical scenic road backdrop (Sony A7 III, zero AI) */}
-        <WelcomeScenicBackdrop reducedMotion={reducedMotion} />
+        {/* Mẫu 1: Real high-res Toyota Showroom backdrop synced with Ngọc Bích palette */}
+        <WelcomeShowroomBackdrop reducedMotion={reducedMotion} />
 
         <View style={styles.welcomeFrame}>
           <SafeAreaView style={styles.fill}>
             <View style={styles.welcomeContent}>
-              {/* Single bottom-anchored iOS 26 Liquid Glass CTA over open wide-angle photography */}
-              <Animated.View style={welcomeCtaStyle}>
-                <MotionPressable
-                  haptic="medium"
-                  contentStyle={[
-                    styles.welcomeGlassCta,
-                    !useWelcomeNativeGlass && styles.welcomeGlassCtaOptical,
-                    reduceTransparency && styles.welcomeGlassCtaSolid,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Mekong Auto — Bắt đầu đăng nhập nhân viên"
-                  onPress={() => setStep('login')}
-                >
-                  {useWelcomeNativeGlass && (
-                    <GlassView
-                      pointerEvents="none"
-                      isInteractive
-                      colorScheme="light"
-                      glassEffectStyle="regular"
-                      tintColor="rgba(255, 255, 255, 0.72)"
-                      style={styles.welcomeCtaGlassBg}
+              {/* Top editorial brand bar + concise Showroom 3S headline */}
+              <View>
+                <View style={styles.welcomeTopBar}>
+                  <View style={styles.welcomeBrandRow}>
+                    <Image
+                      source={EMBLEM_LIGHT}
+                      style={styles.welcomeBrandEmblem}
+                      contentFit="contain"
+                      accessible={false}
                     />
-                  )}
-                  <Text style={styles.getStartedText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                    Bắt đầu
-                  </Text>
-                  <View style={styles.welcomeCtaArrowBadge}>
-                    <Animated.View style={arrowNudgeStyle}>
-                      <Ionicons name="arrow-forward" size={18} color={COLORS.white} accessible={false} />
-                    </Animated.View>
+                    <Text style={styles.welcomeBrandWord} maxFontSizeMultiplier={1.15}>
+                      Mekong<Text style={styles.welcomeBrandAccent}>Auto</Text>
+                    </Text>
                   </View>
-                </MotionPressable>
+                  <Text style={styles.welcomeInternalTag} maxFontSizeMultiplier={1.15}>
+                    Nội bộ
+                  </Text>
+                </View>
+
+                <View style={styles.welcomeHeadlineBlock}>
+                  <Text
+                    accessibilityRole="header"
+                    style={[styles.welcomeHeadline, compact && styles.welcomeHeadlineCompact]}
+                    maxFontSizeMultiplier={MOTION.maxFontScale}
+                  >
+                    Vận hành chuẩn{'\n'}
+                    <Text style={styles.welcomeHeadlineAccent}>Showroom 3S</Text>
+                  </Text>
+                </View>
+              </View>
+
+              {/* Single Liquid Glass "Trượt để bắt đầu" interactive slider (no watermark, no duplicate line) */}
+              <Animated.View style={welcomeCtaStyle}>
+                <WelcomeSlideToStart
+                  useNativeGlass={useWelcomeNativeGlass}
+                  reduceTransparency={reduceTransparency}
+                  reducedMotion={reducedMotion}
+                  onComplete={() => setStep('login')}
+                />
               </Animated.View>
             </View>
           </SafeAreaView>
@@ -963,11 +1284,18 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
     );
   }
 
+  const activeLoginTheme = loginRole ? ROLE_THEMES[loginRole.role] : undefined;
+
   return (
     <View style={styles.loginContainer}>
-      <StatusBar barStyle={authOverlayPhase ? 'dark-content' : 'light-content'} />
-      <View style={styles.loginTopMeshWrap}>
-        {/* Bản 1 — Peacock Silk: Deep Peacock #062227 -> Login CTA #005F69 -> Sea-Glass mist */}
+      <StatusBar barStyle={authOverlayPhase || activeLoginTheme ? 'dark-content' : 'light-content'} />
+      <View
+        style={[
+          styles.loginTopMeshWrap,
+          activeLoginTheme && { backgroundColor: activeLoginTheme.bgMid },
+        ]}
+      >
+        {/* Default Peacock Silk backdrop ("màu tổng" khi chưa chọn vai trò) */}
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
           <Svg width="100%" height="100%" viewBox="0 0 400 280" preserveAspectRatio="none">
             <Defs>
@@ -992,6 +1320,39 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
           </Svg>
         </View>
 
+        {/* Crossfading role backdrop synced 1:1 with inside dashboard AutomotiveBackdrop */}
+        {activeLoginTheme && (
+          <Animated.View
+            key={activeLoginTheme.key}
+            entering={reducedMotion ? undefined : FadeIn.duration(260)}
+            exiting={reducedMotion ? undefined : FadeOut.duration(180)}
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          >
+            <Svg width="100%" height="100%" viewBox="0 0 400 280" preserveAspectRatio="none">
+              <Defs>
+                <LinearGradient id={`loginRoleBase-${activeLoginTheme.key}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                  <Stop offset="0%" stopColor={activeLoginTheme.bgTop} />
+                  <Stop offset="52%" stopColor={activeLoginTheme.bgMid} />
+                  <Stop offset="100%" stopColor={activeLoginTheme.bgBottom} />
+                </LinearGradient>
+                <RadialGradient id={`loginRoleOrbR-${activeLoginTheme.key}`} cx="88%" cy="88%" rx="62%" ry="68%">
+                  <Stop offset="0%" stopColor={activeLoginTheme.glowTop} stopOpacity="0.58" />
+                  <Stop offset="55%" stopColor={activeLoginTheme.glowMid} stopOpacity="0.24" />
+                  <Stop offset="100%" stopColor={activeLoginTheme.bgBottom} stopOpacity="0" />
+                </RadialGradient>
+                <RadialGradient id={`loginRoleOrbL-${activeLoginTheme.key}`} cx="12%" cy="18%" rx="54%" ry="56%">
+                  <Stop offset="0%" stopColor={activeLoginTheme.glowBot} stopOpacity="0.48" />
+                  <Stop offset="100%" stopColor={activeLoginTheme.bgTop} stopOpacity="0" />
+                </RadialGradient>
+              </Defs>
+              <Rect x="0" y="0" width="400" height="280" fill={`url(#loginRoleBase-${activeLoginTheme.key})`} />
+              <Rect x="0" y="0" width="400" height="280" fill={`url(#loginRoleOrbR-${activeLoginTheme.key})`} />
+              <Rect x="0" y="0" width="400" height="280" fill={`url(#loginRoleOrbL-${activeLoginTheme.key})`} />
+            </Svg>
+          </Animated.View>
+        )}
+
         <SafeAreaView
           edges={['top', 'left', 'right']}
           style={[
@@ -1006,14 +1367,26 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
               accessibilityRole="button"
               accessibilityLabel="Quay lại màn chào"
               hitSlop={HIT_SLOP}
-              style={({ pressed }) => [styles.backCircleBtn, pressed && { opacity: 0.7 }]}
+              style={({ pressed }) => [
+                styles.backCircleBtn,
+                activeLoginTheme && {
+                  backgroundColor: 'rgba(255, 255, 255, 0.72)',
+                  borderColor: activeLoginTheme.border,
+                },
+                pressed && { opacity: 0.7 },
+              ]}
               onPress={() => {
                 Keyboard.dismiss();
                 hapticSelection();
                 setStep('welcome');
               }}
             >
-              <Ionicons name="arrow-back" size={20} color={COLORS.white} accessible={false} />
+              <Ionicons
+                name="arrow-back"
+                size={20}
+                color={activeLoginTheme ? activeLoginTheme.ink : COLORS.white}
+                accessible={false}
+              />
             </Pressable>
             <View style={styles.loginHeaderSpacer} />
           </View>
@@ -1025,7 +1398,11 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                 : { marginTop: Math.max(18, Math.round(height * 0.025)) },
             ]}
           >
-            <AuraLoginBrandReveal reducedMotion={reducedMotion} compact={compact} />
+            <AuraLoginBrandReveal
+              reducedMotion={reducedMotion}
+              compact={compact}
+              theme={activeLoginTheme}
+            />
           </View>
         </SafeAreaView>
       </View>
@@ -1034,7 +1411,13 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
         style={styles.fill}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Animated.View style={[styles.loginSheet, sheetAnimatedStyle]}>
+        <Animated.View
+          style={[
+            styles.loginSheet,
+            activeLoginTheme && { borderTopWidth: 1, borderTopColor: activeLoginTheme.border },
+            sheetAnimatedStyle,
+          ]}
+        >
           <ScrollView
             contentContainerStyle={[
               styles.loginSheetScroll,
@@ -1058,7 +1441,10 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
               <View
                 style={[
                   styles.inputShell,
-                  focusedField === 'username' && styles.inputShellFocused,
+                  focusedField === 'username' && [
+                    styles.inputShellFocused,
+                    activeLoginTheme && { borderColor: activeLoginTheme.primary },
+                  ],
                   Boolean(fieldErrors.username) && styles.inputShellError,
                 ]}
               >
@@ -1070,7 +1456,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                     fieldErrors.username
                       ? COLORS.error
                       : focusedField === 'username'
-                      ? COLORS.peacock
+                      ? (activeLoginTheme?.primary ?? COLORS.peacock)
                       : COLORS.muted
                   }
                 />
@@ -1100,7 +1486,10 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
               <View
                 style={[
                   styles.inputShell,
-                  focusedField === 'password' && styles.inputShellFocused,
+                  focusedField === 'password' && [
+                    styles.inputShellFocused,
+                    activeLoginTheme && { borderColor: activeLoginTheme.primary },
+                  ],
                   Boolean(fieldErrors.password) && styles.inputShellError,
                 ]}
               >
@@ -1112,7 +1501,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                     fieldErrors.password
                       ? COLORS.error
                       : focusedField === 'password'
-                      ? COLORS.peacock
+                      ? (activeLoginTheme?.primary ?? COLORS.peacock)
                       : COLORS.muted
                   }
                 />
@@ -1121,6 +1510,9 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                   accessibilityLabel="Mật khẩu"
                   autoComplete="password"
                   placeholder="Mật khẩu"
+                  autoCorrect={false}
+                  autoCapitalize="none"
+                  spellCheck={false}
                   secureTextEntry={!showPassword}
                   onFocus={() => setFocusedField('password')}
                   onBlur={() => setFocusedField(null)}
@@ -1167,13 +1559,19 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                     })
                   }
                 >
-                  <Text style={styles.forgotText}>Quên mật khẩu?</Text>
+                  <Text style={[styles.forgotText, activeLoginTheme && { color: activeLoginTheme.primary }]}>Quên mật khẩu?</Text>
                 </TouchableOpacity>
               </View>
 
               <MotionPressable
                 haptic="medium"
-                contentStyle={styles.signInPillBtn}
+                contentStyle={[
+                  styles.signInPillBtn,
+                  loginRole && {
+                    backgroundColor: ROLE_THEMES[loginRole.role].primary,
+                    boxShadow: `0 10px 22px ${ROLE_THEMES[loginRole.role].dividerAlpha}, 0 2px 6px rgba(11, 42, 47, 0.10)`,
+                  },
+                ]}
                 disabled={signingIn}
                 accessibilityRole="button"
                 accessibilityLabel={signingIn ? 'Đang xác thực' : 'Đăng nhập'}
@@ -1189,7 +1587,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
 
             <View style={styles.dividerRow}>
               <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>hoặc chọn nhanh vai trò</Text>
+              <Text style={styles.dividerText}>Chọn vai trò đăng nhập</Text>
               <View style={styles.dividerLine} />
             </View>
 
@@ -1222,7 +1620,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                   })
                 }
               >
-                <Text style={styles.signUpLink}>Liên hệ Quản trị</Text>
+                <Text style={[styles.signUpLink, activeLoginTheme && { color: activeLoginTheme.primary }]}>Liên hệ Quản trị</Text>
               </TouchableOpacity>
             </View>
           </ScrollView>
@@ -1250,12 +1648,59 @@ const styles = StyleSheet.create({
   welcomeContent: {
     flex: 1,
     paddingHorizontal: 22,
-    paddingBottom: 20,
-    justifyContent: 'flex-end',
+    paddingTop: 12,
+    paddingBottom: 22,
+    justifyContent: 'space-between',
+  },
+  welcomeTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  welcomeBrandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  welcomeBrandEmblem: {
+    width: 30,
+    height: 21,
+  },
+  welcomeBrandWord: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 16,
+    letterSpacing: -0.4,
+    color: COLORS.ink,
+  },
+  welcomeBrandAccent: {
+    color: '#007B77',
+  },
+  welcomeInternalTag: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    letterSpacing: 0.3,
+    color: 'rgba(11, 42, 47, 0.46)',
+  },
+  welcomeHeadlineBlock: {
+    marginTop: 22,
+  },
+  welcomeHeadline: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 33,
+    lineHeight: 38,
+    letterSpacing: -1.0,
+    color: COLORS.ink,
+  },
+  welcomeHeadlineCompact: {
+    fontSize: 28,
+    lineHeight: 33,
+  },
+  welcomeHeadlineAccent: {
+    color: '#006B70',
   },
   scenicBackdropWrap: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: '#0B171A',
+    backgroundColor: '#E8F8F6',
     overflow: 'hidden',
   },
   scenicPhotoLayer: {
@@ -1277,49 +1722,73 @@ const styles = StyleSheet.create({
   btnGlossOnLight: {
     backgroundColor: 'rgba(0, 95, 105, 0.10)',
   },
-  welcomeGlassCta: {
+  slideTrack: {
     position: 'relative',
-    minHeight: 58,
-    borderRadius: 18,
+    height: 60,
+    borderRadius: 30,
     borderCurve: 'continuous',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingLeft: 22,
-    paddingRight: 10,
-    boxShadow: '0 14px 30px rgba(6, 24, 29, 0.30), 0 2px 6px rgba(6, 24, 29, 0.14)',
-  },
-  welcomeGlassCtaOptical: {
-    backgroundColor: 'rgba(255, 255, 255, 0.84)',
+    padding: SLIDE_TRACK_PAD,
+    justifyContent: 'center',
+    overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.94)',
+    borderColor: 'rgba(255, 255, 255, 0.36)',
+    boxShadow: '0 14px 30px rgba(4, 34, 40, 0.34), inset 0 1px 1px rgba(255, 255, 255, 0.48)',
   },
-  welcomeGlassCtaSolid: {
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.line,
+  slideTrackOptical: {
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
   },
-  welcomeCtaGlassBg: {
+  slideTrackSolid: {
+    backgroundColor: COLORS.peacockDark,
+    borderColor: 'rgba(255, 255, 255, 0.52)',
+  },
+  slideTrackGlass: {
     ...StyleSheet.absoluteFill,
-    borderRadius: 18,
+    borderRadius: 30,
     borderCurve: 'continuous',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.78)',
   },
-  getStartedText: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 16,
-    color: '#062126',
-    letterSpacing: -0.2,
+  slideWakeTrail: {
+    position: 'absolute',
+    left: SLIDE_TRACK_PAD,
+    top: SLIDE_TRACK_PAD,
+    height: SLIDE_KNOB_SIZE,
+    borderRadius: SLIDE_KNOB_SIZE / 2,
+    backgroundColor: 'rgba(72, 201, 192, 0.28)',
   },
-  welcomeCtaArrowBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: COLORS.peacock,
+  slideLabelWrap: {
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
-    boxShadow: '0 4px 10px rgba(0, 95, 105, 0.28)',
+    paddingLeft: 58,
+    paddingRight: 48,
+  },
+  slidePromptText: {
+    fontFamily: FONTS.bold,
+    fontSize: 14.5,
+    letterSpacing: -0.1,
+    color: '#F2FDFC',
+  },
+  slideChevronRow: {
+    position: 'absolute',
+    right: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 1,
+  },
+  slideKnob: {
+    width: SLIDE_KNOB_SIZE,
+    height: SLIDE_KNOB_SIZE,
+    borderRadius: SLIDE_KNOB_SIZE / 2,
+    boxShadow: '0 6px 18px rgba(72, 201, 192, 0.46), 0 2px 6px rgba(4, 34, 40, 0.28)',
+  },
+  slideKnobFill: {
+    width: '100%',
+    height: '100%',
+    borderRadius: SLIDE_KNOB_SIZE / 2,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(204, 249, 244, 0.60)',
   },
 
   // --- Bản 1 — Peacock Silk Login Header (Deep Peacock #062227 -> #005F69 -> Sea-Glass mist) ---
@@ -1595,7 +2064,7 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   roleTrayRowPressed: {
-    backgroundColor: 'rgba(0, 95, 105, 0.04)',
+    backgroundColor: 'rgba(28, 32, 34, 0.04)',
   },
   roleGlassSheen: {
     position: 'absolute',
@@ -1608,7 +2077,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: 'rgba(0, 95, 105, 0.07)',
+    backgroundColor: 'rgba(82, 108, 112, 0.08)',
     alignItems: 'center',
     justifyContent: 'center',
   },

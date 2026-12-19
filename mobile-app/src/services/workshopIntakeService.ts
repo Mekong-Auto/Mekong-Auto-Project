@@ -40,6 +40,8 @@ export type IntakeRecall = Pick<
 type VehicleResponse = {
   vin: string;
   customerId?: string;
+  customerName?: string | null;
+  customerPhone?: string | null;
   licensePlate: string;
   brand: string;
   model: string;
@@ -71,11 +73,13 @@ const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
   JOB_CARD_QUOTATION_LOCKED: 'Phiếu đang chờ khách hàng duyệt báo giá, tạm khóa chỉnh sửa hạng mục.',
   JOB_CARD_INVALID_STATE: 'Trạng thái phiếu sửa chữa hiện tại không cho phép thao tác này.',
   JOB_TASK_INVALID_STATE: 'Trạng thái hạng mục công việc không cho phép chuyển sang trạng thái yêu cầu.',
+  JOB_TASK_ASSIGNMENT_REQUIRED: 'Cần phân công đủ kỹ thuật viên và khoang xưởng trước khi thực hiện hạng mục.',
   JOB_TASK_APPROVAL_REQUIRED: 'Hạng mục phát sinh cần khách hàng phê duyệt trước khi thực hiện.',
   JOB_TASK_APPROVAL_REJECTED: 'Hạng mục này đã bị khách hàng từ chối, không thể thực hiện.',
-  RECEPTION_NOT_RECEIVED: 'Chỉ có thể tạo Lệnh sửa chữa từ phiếu tiếp nhận đã chốt bàn giao (RECEIVED).',
+  TECHNICIAN_BUSY: 'Kỹ thuật viên đang được điều phối cho xe khác.',
+  RECEPTION_NOT_RECEIVED: 'Chỉ có thể tạo Lệnh sửa chữa từ phiếu tiếp nhận đã chốt bàn giao.',
   RECEPTION_NOT_FOUND: 'Không tìm thấy phiếu tiếp nhận trong Workshop.',
-  RECEPTION_INVALID_STATE: 'Chỉ phiếu tiếp nhận đang ở trạng thái Đang kiểm tra (CHECKING) mới được chốt bàn giao.',
+  RECEPTION_INVALID_STATE: 'Chỉ phiếu tiếp nhận đang ở trạng thái Đang kiểm tra mới được chốt bàn giao.',
   RECEPTION_NOT_WAITING: 'Phiếu tiếp nhận không ở trạng thái Đang chờ khoang.',
   RECEPTION_NOT_CHECKING: 'Chỉ phiếu đang kiểm tra mới có thể đưa về trạng thái chờ khoang.',
   RECEPTION_NOT_OPEN: 'Chỉ phiếu tiếp nhận đang mở mới có thể hủy.',
@@ -93,8 +97,18 @@ const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
   INVALID_FUEL_LEVEL: 'Mức nhiên liệu không hợp lệ.',
   TECHNICIAN_NOTES_ONLY: 'Kỹ thuật viên chỉ được cập nhật ghi chú kết quả kiểm tra.',
   JOB_CARD_FORBIDDEN: 'Bạn không có quyền truy cập phiếu sửa chữa này.',
-  QUOTATION_INVALID_STATE: 'Chỉ báo giá ở trạng thái Bản nháp (DRAFT) mới được gửi cho khách hàng.',
+  QUOTATION_INVALID_STATE: 'Chỉ báo giá ở trạng thái Bản nháp mới được gửi cho khách hàng.',
+  QUOTATION_NOT_APPROVED: 'Phiếu sửa chữa cần có báo giá được khách hàng phê duyệt trước khi bắt đầu thi công.',
   INSPECTION_RESULTS_REQUIRED: 'Cần hoàn tất kết quả kiểm tra trước khi gửi báo giá cho khách hàng.',
+  ITEM_DESCRIPTION_REQUIRED: 'Cần mô tả hạng mục yêu cầu trước khi lập phiếu tiếp nhận.',
+  PRELIMINARY_DIAGNOSIS_REQUIRED: 'Cần ghi chẩn đoán sơ bộ trước khi chốt và lập Lệnh sửa chữa.',
+  INVALID_SERVICE_TYPE: 'Loại dịch vụ Workshop không hợp lệ.',
+  JOB_CARD_NOT_FOUND: 'Không tìm thấy Lệnh sửa chữa trong Workshop.',
+};
+
+const WORKSHOP_SERVER_DETAIL_FALLBACKS: Record<string, string> = {
+  INVALID_RECEPTION_ODOMETER: 'Số km (ODO) tiếp nhận không được nhỏ hơn số km hiện tại của xe hoặc mốc lịch hẹn.',
+  JOB_CARD_ODOMETER_INVALID: 'Số km (ODO) trên Lệnh sửa chữa không được nhỏ hơn số km hiện tại của xe hoặc mốc lịch hẹn.',
 };
 
 type RecallResponse = {
@@ -147,6 +161,11 @@ export type WorkshopJobTask = {
   status: JobTaskStatus;
   startedAt?: string | null;
   finishedAt?: string | null;
+  vehicleModel?: string | null;
+  licensePlate?: string | null;
+  vin?: string | null;
+  jobCardNumber?: string | null;
+  customerName?: string | null;
 };
 
 const taskStatuses: readonly JobTaskStatus[] = [
@@ -180,6 +199,7 @@ export type WorkshopServiceQuotation = {
   totalLaborCost: number;
   totalPartsCost: number;
   totalInspectionFee?: number;
+  taxRate?: number;
   taxAmount: number;
   grandTotal: number;
   createdAt?: string | null;
@@ -189,6 +209,35 @@ export type WorkshopServiceQuotation = {
   partsReservedAt?: string | null;
   rejectionReason?: string | null;
   parts: WorkshopQuotationPart[] | null;
+};
+
+export type WorkshopCustomerDirectoryItem = {
+  customerId: string;
+  fullName: string;
+  phone?: string | null;
+  email?: string | null;
+  hasPortalAccount?: boolean;
+};
+
+export type WorkshopWarrantyPolicy = {
+  eligible: boolean;
+  endDate?: string | null;
+  kmLimit?: number | null;
+  currentMileage?: number | null;
+  kmRemaining?: number | null;
+  reason?: string | null;
+};
+
+export type WorkshopVehicleServiceHistoryItem = {
+  jobCardId: string;
+  jobCardNumber: string;
+  status: string;
+  completedAt?: string | null;
+  totalAmount?: number | null;
+  services: string[];
+  intakeOdometer?: number | null;
+  serviceType?: string | null;
+  dealerName?: string | null;
 };
 
 type WorkshopQuotationResponse = Omit<WorkshopServiceQuotation, 'parts'> & { partsItems?: unknown };
@@ -226,6 +275,7 @@ function mapWorkshopQuotation(row: WorkshopQuotationResponse, jobCardId: string)
     id: row.id, jobCardId, status: row.status, quotationVersion: row.quotationVersion, current: row.current === true,
     totalLaborCost: row.totalLaborCost, totalPartsCost: row.totalPartsCost,
     totalInspectionFee: validCharge(row.totalInspectionFee) ? row.totalInspectionFee : 0,
+    ...(validCharge(row.taxRate) && row.taxRate <= 1 ? { taxRate: row.taxRate } : {}),
     taxAmount: row.taxAmount, grandTotal: row.grandTotal,
     createdAt: optionalText(row.createdAt), sentAt: optionalText(row.sentAt),
     customerApprovedAt: optionalText(row.customerApprovedAt), customerRejectedAt: optionalText(row.customerRejectedAt),
@@ -254,6 +304,7 @@ export type WorkshopIntakeAppointment = {
   appointmentCode?: string;
   appointmentDate: string;
   status: string;
+  mileageMilestone?: number | null;
   customerName?: string | null;
   customerPhone?: string | null;
   vehicleModel?: string | null;
@@ -284,6 +335,7 @@ export type WorkshopReceptionSummary = {
 export type WorkshopReceptionPhoto = {
   id: string;
   url: string;
+  photoUrl?: string;
   contentType?: string | null;
   createdAt?: string | null;
 };
@@ -318,6 +370,9 @@ export type WorkshopReceptionDetail = {
   additionalDamageNote?: string | null;
   customerAcknowledged?: boolean;
   receivedAt?: string | null;
+  preliminarySymptoms?: string | null;
+  preliminaryFindings?: string | null;
+  preliminaryChecks?: string[] | null;
   items?: WorkshopReceptionItem[] | null;
   photos?: WorkshopReceptionPhoto[] | null;
 };
@@ -414,6 +469,8 @@ export async function requestWithWorkshopAuth<T>(
     const serverMessage = typeof body?.message === 'string' && body.message.trim() ? body.message.trim() : undefined;
     const mappedMessage = code && Object.hasOwn(WORKSHOP_ERROR_MESSAGES, code)
       ? WORKSHOP_ERROR_MESSAGES[code]
+      : code && Object.hasOwn(WORKSHOP_SERVER_DETAIL_FALLBACKS, code)
+      ? (serverMessage ?? WORKSHOP_SERVER_DETAIL_FALLBACKS[code])
       : undefined;
     switch (status) {
       case 401:
@@ -454,6 +511,12 @@ function mapVehicle(vehicle: VehicleResponse, vin: string): CustomerVehicle {
     !Number.isInteger(vehicle.currentMileage)) {
     throw new Error('Workshop trả về hồ sơ VIN không hợp lệ.');
   }
+  const customerName = typeof vehicle.customerName === 'string' && vehicle.customerName.trim()
+    ? vehicle.customerName.trim()
+    : undefined;
+  const customerPhone = typeof vehicle.customerPhone === 'string' && vehicle.customerPhone.trim()
+    ? vehicle.customerPhone.trim()
+    : undefined;
   return {
     vin: vehicle.vin,
     license_plate: vehicle.licensePlate,
@@ -463,6 +526,8 @@ function mapVehicle(vehicle: VehicleResponse, vin: string): CustomerVehicle {
     current_mileage: vehicle.currentMileage,
     color: vehicle.color,
     ...(vehicle.customerId && { customer_id: vehicle.customerId }),
+    ...(customerName && { customer_name: customerName }),
+    ...(customerPhone && { customer_phone: customerPhone }),
   };
 }
 
@@ -587,15 +652,18 @@ function buildPhotoFormData(photo: IntakePhoto): FormData {
   return files;
 }
 
+function normalizeReceptionPhoto(photo: WorkshopReceptionPhoto): WorkshopReceptionPhoto {
+  const rawUrl = photo.photoUrl ?? photo.url ?? '';
+  const resolved = rawUrl ? (workshopPhotoUrls([rawUrl])[0] ?? rawUrl) : '';
+  return { ...photo, url: resolved };
+}
+
 function normalizeReceptionDetail(reception: WorkshopReceptionDetail): WorkshopReceptionDetail {
   if (!reception || typeof reception.id !== 'string' || !isWorkshopId(reception.id)) {
     throw new Error('Workshop không trả về phiếu tiếp nhận hợp lệ.');
   }
   const photos = Array.isArray(reception.photos)
-    ? reception.photos.map((photo) => ({
-      ...photo,
-      url: workshopPhotoUrls([photo.url])[0] ?? photo.url,
-    }))
+    ? reception.photos.map(normalizeReceptionPhoto)
     : reception.photos;
   return { ...reception, photos };
 }
@@ -791,7 +859,7 @@ export const workshopIntakeService = {
         ...(draft.model?.trim() ? { model: draft.model.trim() } : {}),
         ...(draft.productionYear ? { productionYear: draft.productionYear } : {}),
         ...(draft.currentMileage != null ? { currentMileage: draft.currentMileage } : {}),
-        items: [{ itemType: 'DIAGNOSTIC', name: itemName }],
+        items: [{ itemType: 'DIAGNOSTIC', name: itemName, description: itemName }],
         ...(draft.note?.trim() ? { note: draft.note.trim() } : {}),
       },
     }));
@@ -828,7 +896,29 @@ export const workshopIntakeService = {
       data: {
         itemType,
         name: cleanName,
-        ...(description?.trim() ? { description: description.trim() } : {}),
+        description: description?.trim() || cleanName,
+      },
+    }));
+  },
+
+  async updateReceptionPreliminaryDiagnosis(
+    receptionId: string,
+    payload: { symptoms?: string; findings?: string; checks?: string[] },
+  ): Promise<WorkshopReceptionDetail> {
+    if (!isWorkshopId(receptionId)) throw new Error('Mã phiếu tiếp nhận Workshop không hợp lệ.');
+    const symptoms = payload.symptoms?.trim();
+    const findings = payload.findings?.trim();
+    const checks = (payload.checks ?? []).map((item) => item.trim()).filter(Boolean).slice(0, 20);
+    if (!symptoms && !findings && checks.length === 0) {
+      throw new Error('Vui lòng nhập triệu chứng hoặc đánh giá chẩn đoán sơ bộ.');
+    }
+    return normalizeReceptionDetail(await request<WorkshopReceptionDetail>({
+      method: 'PATCH',
+      url: `/services/receptions/${receptionId}/preliminary-diagnosis`,
+      data: {
+        ...(symptoms ? { symptoms } : {}),
+        ...(findings ? { findings } : {}),
+        ...(checks.length ? { checks } : {}),
       },
     }));
   },
@@ -843,9 +933,7 @@ export const workshopIntakeService = {
       headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 45000,
     });
-    return Array.isArray(uploaded)
-      ? uploaded.map((item) => ({ ...item, url: workshopPhotoUrls([item.url])[0] ?? item.url }))
-      : [];
+    return Array.isArray(uploaded) ? uploaded.map(normalizeReceptionPhoto) : [];
   },
 
   async finalizeReception(receptionId: string, draft: FinalizeReceptionDraft): Promise<WorkshopReceptionDetail> {
@@ -889,6 +977,88 @@ export const workshopIntakeService = {
       url: `/services/receptions/${receptionId}/cancel`,
       data: { reason: cleanReason },
     }));
+  },
+
+  async searchCustomers(
+    query: string,
+    signal?: AbortSignal,
+  ): Promise<WorkshopCustomerDirectoryItem[]> {
+    const trimmed = query.trim();
+    if (!trimmed) return [];
+    const looksLikePhone = /^[\d+\s().-]{3,}$/.test(trimmed);
+    const params = looksLikePhone
+      ? { phone: trimmed.replace(/[\s().-]/g, ''), page: 1, size: 10 }
+      : { name: trimmed, page: 1, size: 10 };
+    const payload = await request<{ data?: WorkshopCustomerDirectoryItem[] }>({
+      url: '/services/customers',
+      params,
+      signal,
+    });
+    const rows = Array.isArray(payload?.data) ? payload.data : [];
+    return rows
+      .filter((item) => typeof item?.customerId === 'string' && isWorkshopId(item.customerId))
+      .map((item) => ({
+        customerId: item.customerId,
+        fullName: typeof item.fullName === 'string' && item.fullName.trim() ? item.fullName.trim() : 'Khách hàng',
+        phone: optionalText(item.phone) ?? null,
+        email: optionalText(item.email) ?? null,
+        hasPortalAccount: Boolean(item.hasPortalAccount),
+      }));
+  },
+
+  async getWarrantyPolicy(vin: string): Promise<WorkshopWarrantyPolicy | null> {
+    const cleanVin = vin.trim().toUpperCase();
+    if (!isWorkshopVin(cleanVin)) return null;
+    try {
+      const data = await request<WorkshopWarrantyPolicy>({
+        url: `/services/vehicles/${cleanVin}/warranty-policy`,
+      });
+      if (!data || typeof data.eligible !== 'boolean') return null;
+      return {
+        eligible: data.eligible,
+        endDate: optionalText(data.endDate) ?? null,
+        kmLimit: typeof data.kmLimit === 'number' && Number.isFinite(data.kmLimit) ? data.kmLimit : null,
+        currentMileage:
+          typeof data.currentMileage === 'number' && Number.isFinite(data.currentMileage) ? data.currentMileage : null,
+        kmRemaining:
+          typeof data.kmRemaining === 'number' && Number.isFinite(data.kmRemaining) ? data.kmRemaining : null,
+        reason: optionalText(data.reason) ?? null,
+      };
+    } catch (error) {
+      if (error instanceof WorkshopHttpError && (error.status === 404 || error.status === 400)) return null;
+      throw error;
+    }
+  },
+
+  async getVehicleServiceHistory(vin: string): Promise<WorkshopVehicleServiceHistoryItem[]> {
+    const cleanVin = vin.trim().toUpperCase();
+    if (!isWorkshopVin(cleanVin)) return [];
+    try {
+      const rows = await request<WorkshopVehicleServiceHistoryItem[]>({
+        url: `/services/vehicles/${cleanVin}/service-history`,
+      });
+      if (!Array.isArray(rows)) return [];
+      return rows
+        .filter((item) => typeof item?.jobCardId === 'string' && typeof item?.jobCardNumber === 'string')
+        .map((item) => ({
+          jobCardId: item.jobCardId,
+          jobCardNumber: item.jobCardNumber,
+          status: typeof item.status === 'string' ? item.status : 'COMPLETED',
+          completedAt: optionalText(item.completedAt) ?? null,
+          totalAmount:
+            typeof item.totalAmount === 'number' && Number.isFinite(item.totalAmount) ? item.totalAmount : null,
+          services: Array.isArray(item.services)
+            ? item.services.filter((s): s is string => typeof s === 'string' && Boolean(s.trim()))
+            : [],
+          intakeOdometer:
+            typeof item.intakeOdometer === 'number' && Number.isFinite(item.intakeOdometer) ? item.intakeOdometer : null,
+          serviceType: optionalText(item.serviceType) ?? null,
+          dealerName: optionalText(item.dealerName) ?? null,
+        }));
+    } catch (error) {
+      if (error instanceof WorkshopHttpError && (error.status === 404 || error.status === 400)) return [];
+      throw error;
+    }
   },
 
   async getAppointmentCustomerId(vin: string): Promise<string | undefined> {

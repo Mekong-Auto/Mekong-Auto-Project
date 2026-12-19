@@ -1,16 +1,18 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View,
+  Keyboard, Linking, Platform, Pressable, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import Animated, { type ScrollHandlerProcessed, type SharedValue } from 'react-native-reanimated';
 import { ApiRequestError, USE_MOCK_API } from '../services/axiosClient';
 import { salesService, type SalesCustomerSort } from '../services/salesService';
 import { AUTOMOTIVE, COLORS, RADIUS, SPACING, STAFF_CONTENT, TYPOGRAPHY } from '../theme/tokens';
-import { useDockBottomInset } from './AutomotiveSurface';
-import { SkeletonBox } from './MotionPrimitives';
+import { type DockScrollSlackBridge, useDockBottomInset } from './AutomotiveSurface';
+import { MotionPressable, SkeletonBox } from './MotionPrimitives';
 import { PaginationBar } from './PaginationBar';
 import { StaffOverview, useCanopyScrollSlack } from './StaffShell';
+import { useRoleTheme } from '../theme/RoleThemeContext';
+import { hapticSelection } from '../utils/haptics';
 
 type Query = { text: string; page: number; sort: SalesCustomerSort };
 type LoadState<T> =
@@ -55,9 +57,10 @@ function DirectoryStatus({
   state: Exclude<LoadState<unknown>, { status: 'ready' }>;
   onRetry: () => void;
 }) {
+  const theme = useRoleTheme();
   if (state.status === 'loading') {
     return (
-      <View style={styles.panel} accessibilityRole="progressbar" accessibilityLabel="Đang tải khách hàng">
+      <View style={[styles.panel, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]} accessibilityRole="progressbar" accessibilityLabel="Đang tải khách hàng">
         <SkeletonBox width="45%" height={20} radius={RADIUS.sm} />
         <SkeletonBox height={58} radius={RADIUS.md} style={{ marginTop: 8 }} />
         <SkeletonBox height={58} radius={RADIUS.md} style={{ marginTop: 6 }} />
@@ -66,11 +69,11 @@ function DirectoryStatus({
     );
   }
   return (
-    <View style={styles.panel} accessibilityLiveRegion="polite">
-      <Text style={styles.support}>{state.message}</Text>
+    <View style={[styles.panel, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]} accessibilityLiveRegion="polite">
+      <Text style={[styles.support, { color: theme.muted }]}>{state.message}</Text>
       {state.retryable && (
         <Pressable accessibilityRole="button" style={styles.textButton} onPress={onRetry}>
-          <Text style={styles.link}>Thử lại</Text>
+          <Text style={[styles.link, { color: theme.primary }]}>Thử lại</Text>
         </Pressable>
       )}
     </View>
@@ -85,6 +88,7 @@ function CustomerResults({
   onOpen: (id: string) => void;
   onClear: () => void;
 }) {
+  const theme = useRoleTheme();
   const { text, page, sort } = query;
   const load = useCallback((signal: AbortSignal) => salesService.listCustomers(text, page, sort, signal), [text, page, sort]);
   const { result, retry } = useCustomerRequest(load);
@@ -92,19 +96,19 @@ function CustomerResults({
 
   const { customers, total, totalPages } = result.data;
   return (
-    <View style={styles.panel}>
-      <Text style={styles.sectionTitle} accessibilityRole="header" accessibilityLiveRegion="polite">
+    <View style={[styles.panel, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
+      <Text style={[styles.sectionTitle, { color: theme.ink }]} accessibilityRole="header" accessibilityLiveRegion="polite">
         {total ? `${total.toLocaleString('vi-VN')} khách hàng` : 'Chưa tìm thấy khách hàng'}
       </Text>
       {customers.length === 0 && (
-        <Text style={styles.support}>{text
+        <Text style={[styles.support, { color: theme.muted }]}>{text
           ? 'Thử nhập một phần tên hoặc kiểm tra lại số điện thoại, email.'
           : total ? 'Trang này đã trống. Chọn trang trước để xem kết quả.'
           : 'Danh sách khách hàng đang trống.'}</Text>
       )}
       {customers.length === 0 && text !== '' && (
         <Pressable accessibilityRole="button" style={styles.textButton} onPress={onClear}>
-          <Text style={styles.link}>Xem tất cả khách hàng</Text>
+          <Text style={[styles.link, { color: theme.primary }]}>Xem tất cả khách hàng</Text>
         </Pressable>
       )}
       {customers.map((customer) => (
@@ -112,14 +116,14 @@ function CustomerResults({
           key={customer.id}
           accessibilityRole="button"
           accessibilityLabel={`Xem hồ sơ ${customer.fullName}`}
-          style={({ pressed }) => [styles.customerRow, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.customerRow, { borderTopColor: theme.line }, pressed && { backgroundColor: theme.soft }]}
           onPress={() => onOpen(customer.id)}
         >
           <View style={styles.rowCopy}>
-            <Text style={styles.customerName}>{customer.fullName}</Text>
-            <Text style={styles.support}>{customer.phone || customer.email || 'Chưa có liên hệ'}</Text>
+            <Text style={[styles.customerName, { color: theme.ink }]}>{customer.fullName}</Text>
+            <Text style={[styles.support, { color: theme.muted }]}>{customer.phone || customer.email || 'Chưa có liên hệ'}</Text>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={COLORS.muted} />
+          <Ionicons name="chevron-forward" size={18} color={theme.muted} />
         </Pressable>
       ))}
       {(totalPages > 1 || page > 1) && (
@@ -133,26 +137,88 @@ function CustomerResults({
   );
 }
 
-function CustomerDetail({ id, onBack }: { id: string; onBack: () => void }) {
+function CustomerDetail({
+  id,
+  onBack,
+  onCreateLeadForCustomer,
+}: {
+  id: string;
+  onBack: () => void;
+  onCreateLeadForCustomer?: (customer: { fullName: string; phone?: string; email?: string }) => void;
+}) {
+  const theme = useRoleTheme();
   const load = useCallback((signal: AbortSignal) => salesService.getCustomer(id, signal), [id]);
   const { result, retry } = useCustomerRequest(load);
   return (
     <>
       <Pressable accessibilityRole="button" accessibilityLabel="Về danh sách khách hàng" style={styles.textButton} onPress={onBack}>
-        <Ionicons name="chevron-back" size={18} color={COLORS.brand700} />
-        <Text style={styles.link}>Về danh sách</Text>
+        <Ionicons name="chevron-back" size={18} color={theme.primaryDark} />
+        <Text style={[styles.link, { color: theme.primary }]}>Về danh sách</Text>
       </Pressable>
       {result.status === 'ready' ? (
-        <View style={styles.panel}>
-          <Text style={styles.sectionTitle} accessibilityRole="header">{result.data.fullName}</Text>
-          <View style={styles.detailRow}>
-            <Text style={styles.support}>Điện thoại</Text>
-            <Text selectable style={styles.contactValue}>{result.data.phone || 'Chưa có'}</Text>
+        <View style={[styles.panel, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
+          <Text style={[styles.sectionTitle, { color: theme.ink }]} accessibilityRole="header">{result.data.fullName}</Text>
+          <View style={[styles.detailRow, { borderTopColor: theme.line }]}>
+            <Text style={[styles.support, { color: theme.muted }]}>Điện thoại</Text>
+            <Text selectable style={[styles.contactValue, { color: theme.ink }]}>{result.data.phone || 'Chưa có'}</Text>
           </View>
-          <View style={styles.detailRow}>
-            <Text style={styles.support}>Email</Text>
-            <Text selectable style={styles.contactValue}>{result.data.email || 'Chưa có'}</Text>
+          <View style={[styles.detailRow, { borderTopColor: theme.line }]}>
+            <Text style={[styles.support, { color: theme.muted }]}>Email</Text>
+            <Text selectable style={[styles.contactValue, { color: theme.ink }]}>{result.data.email || 'Chưa có'}</Text>
           </View>
+
+          {(result.data.phone || result.data.email || onCreateLeadForCustomer) && (
+            <View style={[styles.quickActionsWrap, { borderTopColor: theme.line }]}>
+              <View style={styles.quickActionRow}>
+                {!!result.data.phone && (
+                  <TouchableOpacity
+                    style={[styles.quickActionBtn, { backgroundColor: theme.soft, borderColor: theme.accent }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Gọi điện cho ${result.data.fullName}`}
+                    onPress={() => {
+                      hapticSelection();
+                      void Linking.openURL(`tel:${result.data.phone}`).catch(() => {});
+                    }}
+                  >
+                    <Ionicons name="call-outline" size={16} color={theme.primaryDark} accessible={false} />
+                    <Text style={[styles.quickActionText, { color: theme.primaryDark }]}>Gọi điện</Text>
+                  </TouchableOpacity>
+                )}
+                {!!result.data.email && (
+                  <TouchableOpacity
+                    style={[styles.quickActionBtn, { backgroundColor: theme.mist, borderColor: theme.line }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Gửi email cho ${result.data.fullName}`}
+                    onPress={() => {
+                      hapticSelection();
+                      void Linking.openURL(`mailto:${result.data.email}`).catch(() => {});
+                    }}
+                  >
+                    <Ionicons name="mail-outline" size={16} color={theme.ink} accessible={false} />
+                    <Text style={[styles.quickActionText, { color: theme.ink }]}>Gửi email</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+              {onCreateLeadForCustomer && (
+                <MotionPressable
+                  haptic="medium"
+                  contentStyle={[styles.createLeadCta, { backgroundColor: theme.primary }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Tạo khách hàng tiềm năng cho ${result.data.fullName}`}
+                  onPress={() =>
+                    onCreateLeadForCustomer({
+                      fullName: result.data.fullName,
+                      phone: result.data.phone ?? undefined,
+                      email: result.data.email ?? undefined,
+                    })
+                  }
+                >
+                  <Ionicons name="person-add-outline" size={16} color={COLORS.white} accessible={false} />
+                  <Text style={styles.createLeadCtaText}>Tạo Lead cho khách này</Text>
+                </MotionPressable>
+              )}
+            </View>
+          )}
         </View>
       ) : <DirectoryStatus state={result} onRetry={retry} />}
     </>
@@ -162,12 +228,17 @@ function CustomerDetail({ id, onBack }: { id: string; onBack: () => void }) {
 export function SalesCustomerDirectory({
   scrollY,
   canopyHeight,
+  dockSlackBridge,
   onScroll,
+  onCreateLeadForCustomer,
 }: {
   scrollY?: SharedValue<number>;
   canopyHeight?: SharedValue<number>;
+  dockSlackBridge?: DockScrollSlackBridge;
   onScroll?: ScrollHandlerProcessed<Record<string, unknown>>;
+  onCreateLeadForCustomer?: (customer: { fullName: string; phone?: string; email?: string }) => void;
 } = {}) {
+  const theme = useRoleTheme();
   const [input, setInput] = useState('');
   const [query, setQuery] = useState<Query>({ text: '', page: 1, sort: 'createdAt,desc' });
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -178,7 +249,7 @@ export function SalesCustomerDirectory({
     onScrollViewLayout,
     onContentSizeChange,
     onCanopyHeightMeasured,
-  } = useCanopyScrollSlack(canopyHeight);
+  } = useCanopyScrollSlack(canopyHeight, dockSlackBridge);
 
   function search(text: string) {
     Keyboard.dismiss();
@@ -223,21 +294,26 @@ export function SalesCustomerDirectory({
         onHeightMeasured={onCanopyHeightMeasured}
       />
       {selectedId ? (
-        <CustomerDetail key={selectedId} id={selectedId} onBack={() => openCustomer(null)} />
+        <CustomerDetail
+          key={selectedId}
+          id={selectedId}
+          onBack={() => openCustomer(null)}
+          onCreateLeadForCustomer={onCreateLeadForCustomer}
+        />
       ) : (
         <>
-          <View style={styles.searchBar}>
-            <TextInput style={styles.input} accessibilityLabel="Tìm theo tên, số điện thoại hoặc email"
-              placeholder="Tên, điện thoại hoặc email" placeholderTextColor={COLORS.placeholder}
+          <View style={[styles.searchBar, { backgroundColor: theme.cardGlass, borderColor: theme.border }]}>
+            <TextInput style={[styles.input, { color: theme.ink }]} accessibilityLabel="Tìm theo tên, số điện thoại hoặc email"
+              placeholder="Tên, điện thoại hoặc email" placeholderTextColor={theme.muted}
               autoCapitalize="none" autoCorrect={false} autoComplete="off" maxLength={120}
               value={input} onChangeText={setInput} returnKeyType="search" onSubmitEditing={() => search(input)} />
             {input !== '' && (
               <Pressable accessibilityRole="button" accessibilityLabel="Xóa từ khóa" style={styles.iconButton} onPress={clear}>
-                <Ionicons name="close" size={18} color={COLORS.muted} />
+                <Ionicons name="close" size={18} color={theme.muted} />
               </Pressable>
             )}
             <Pressable accessibilityRole="button" accessibilityLabel="Tìm khách hàng"
-              style={[styles.iconButton, styles.submit]} onPress={() => search(input)}>
+              style={[styles.iconButton, styles.submit, { backgroundColor: theme.primary }]} onPress={() => search(input)}>
               <Ionicons name="search-outline" size={21} color={COLORS.white} />
             </Pressable>
           </View>
@@ -247,9 +323,14 @@ export function SalesCustomerDirectory({
               ['fullName,asc', 'Tên A–Z'],
             ] as const).map(([sort, label]) => (
               <Pressable key={sort} accessibilityRole="button" accessibilityState={{ selected: sort === query.sort }}
-                style={[styles.textButton, styles.sort, sort === query.sort && styles.selected]}
+                style={[
+                  styles.textButton,
+                  styles.sort,
+                  { borderColor: theme.border, backgroundColor: theme.cardGlass },
+                  sort === query.sort && [styles.selected, { borderColor: theme.accent, backgroundColor: theme.soft }],
+                ]}
                 onPress={() => setQuery((current) => ({ ...current, sort, page: 1 }))}>
-                <Text style={sort === query.sort ? styles.link : styles.support}>{label}</Text>
+                <Text style={sort === query.sort ? [styles.link, { color: theme.primaryDark }] : [styles.support, { color: theme.muted }]}>{label}</Text>
               </Pressable>
             ))}
           </View>
@@ -293,5 +374,29 @@ const styles = StyleSheet.create({
   },
   link: { ...TYPOGRAPHY.bodyBold, color: COLORS.peacock },
   detailRow: { borderTopColor: COLORS.line, borderTopWidth: 1, paddingVertical: SPACING.sm, gap: SPACING.xs },
-  contactValue: { ...TYPOGRAPHY.bodyBold, color: COLORS.text },
+  contactValue: { ...TYPOGRAPHY.bodyBold, color: COLORS.text, fontVariant: ['tabular-nums'] },
+  quickActionsWrap: { borderTopWidth: 1, paddingTop: SPACING.md, marginTop: SPACING.xs, gap: SPACING.sm },
+  quickActionRow: { flexDirection: 'row', gap: SPACING.sm },
+  quickActionBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: SPACING.md,
+  },
+  quickActionText: { ...TYPOGRAPHY.bodyBold, fontSize: 13.5 },
+  createLeadCta: {
+    minHeight: 48,
+    borderRadius: RADIUS.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: SPACING.lg,
+  },
+  createLeadCtaText: { ...TYPOGRAPHY.bodyBold, color: COLORS.white, fontSize: 14 },
 });
