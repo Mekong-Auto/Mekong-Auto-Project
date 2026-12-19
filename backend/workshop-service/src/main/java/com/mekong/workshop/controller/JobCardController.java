@@ -12,6 +12,7 @@ import com.mekong.workshop.dto.JobCardDispatchRequest;
 import com.mekong.workshop.dto.JobCardDispatchResponse;
 import com.mekong.workshop.dto.JobCardUpdateRequest;
 import com.mekong.workshop.dto.InspectionSelectionRequest;
+import com.mekong.workshop.dto.PolicyPartsRequest;
 import com.mekong.workshop.service.JobCardResponseMapper;
 import com.mekong.workshop.service.JobCardService;
 import com.mekong.workshop.service.JobTaskService;
@@ -198,6 +199,28 @@ public class JobCardController {
     public JobCardResponse handover(@PathVariable UUID id, Authentication authentication) {
         return jobCardResponseMapper.toResponse(
                 jobCardService.handover(id, authentication.getName()));
+    }
+
+    @PostMapping("/{id}/policy-parts/reserve")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAnyRole('SERVICE_ADVISOR','FOREMAN_QC','WARRANTY_SPECIALIST',"
+            + "'SERVICE_MANAGER','ADMIN','SYSTEM_ADMIN','GENERAL_MANAGER')")
+    public void reservePolicyParts(
+            @PathVariable("id") UUID id,
+            @RequestBody(required = false) PolicyPartsRequest request,
+            Authentication authentication) {
+        jobCardService.reservePolicyParts(id, request, authentication.getName());
+    }
+
+    @PostMapping("/{id}/policy-parts/issue")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAnyRole('SERVICE_ADVISOR','FOREMAN_QC','WARRANTY_SPECIALIST',"
+            + "'SERVICE_MANAGER','ADMIN','SYSTEM_ADMIN','GENERAL_MANAGER')")
+    public void issuePolicyParts(
+            @PathVariable("id") UUID id,
+            @RequestBody(required = false) PolicyPartsRequest request,
+            Authentication authentication) {
+        jobCardService.issuePolicyParts(id, request, authentication.getName());
     }
 
     @PatchMapping("/{id}/assignment")

@@ -3,6 +3,7 @@ package com.mekong.workshop.controller;
 import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import com.mekong.workshop.entity.WarrantyClaim;
 import com.mekong.workshop.dto.WarrantyClaimResponseDTO;
+import com.mekong.workshop.dto.WarrantyClaimFromJobCardRequest;
 import com.mekong.workshop.dto.WarrantyClaimOemSubmissionRequest;
 import com.mekong.workshop.service.WarrantyClaimService;
 import org.springframework.http.HttpStatus;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/services/warranty-claims")
@@ -34,6 +36,17 @@ public class WarrantyClaimController {
     @ResponseStatus(HttpStatus.CREATED)
     public WarrantyClaim create(@RequestBody WarrantyClaim claim, Authentication authentication) {
         return warrantyClaimService.create(claim, WorkshopCustomerIdentity.customerId(authentication));
+    }
+
+    @PostMapping("/from-job-card/{jobCardId}")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('SERVICE_ADVISOR','WARRANTY_SPECIALIST','SERVICE_MANAGER','ADMIN',"
+            + "'SYSTEM_ADMIN','GENERAL_MANAGER','MANAGER','GM')")
+    public WarrantyClaim createFromJobCard(
+            @PathVariable("jobCardId") UUID jobCardId,
+            @RequestBody(required = false) WarrantyClaimFromJobCardRequest request,
+            Authentication authentication) {
+        return warrantyClaimService.createFromJobCard(jobCardId, request, authentication);
     }
 
     @GetMapping

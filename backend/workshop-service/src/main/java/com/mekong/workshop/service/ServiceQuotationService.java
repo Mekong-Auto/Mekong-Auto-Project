@@ -278,7 +278,7 @@ public class ServiceQuotationService {
             }
         }
         recalculateQuotationTotals(quotation, tasks);
-        List<QuotationPart> reservableParts = QuotationLineEligibility.eligibleParts(quotationParts, tasks);
+        List<QuotationPart> reservableParts = QuotationLineEligibility.reservableParts(quotationParts, tasks);
         boolean reserved = false;
         if (!reservableParts.isEmpty()) {
             List<PartsReservationItemDTO> items = reservableParts.stream()

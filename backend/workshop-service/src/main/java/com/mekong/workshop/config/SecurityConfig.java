@@ -290,6 +290,11 @@ public class SecurityConfig {
                                         "GENERAL_MANAGER", "SERVICE_MANAGER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/backorders")
                                 .hasRole("SERVICE_ADVISOR")
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/services/job-cards/*/policy-parts/reserve",
+                                "/api/v1/services/job-cards/*/policy-parts/issue")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST",
+                                        "SERVICE_MANAGER", "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/inspection-reports")
                                 .hasAnyRole("TECHNICIAN", "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN",
                                         "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM")
@@ -315,6 +320,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/warranty-claims")
                                 .hasAnyRole("ADMIN", "SYSTEM_ADMIN", "CUSTOMER", "SERVICE_ADVISOR",
                                         "WARRANTY_SPECIALIST")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/services/warranty-claims/from-job-card/*")
+                                .hasAnyRole("SERVICE_ADVISOR", "WARRANTY_SPECIALIST", "SERVICE_MANAGER",
+                                        "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/warranty-claims/*/status")
                                 .hasAnyRole("SERVICE_ADVISOR", "WARRANTY_SPECIALIST",
                                         "MANAGER", "GM", "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER",
