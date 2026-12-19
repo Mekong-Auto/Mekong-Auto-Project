@@ -160,13 +160,16 @@ public class PreDeliveryAccessoryService {
             }
         }
 
-        if (created || payload.requestVersion() > request.getRequestVersion()) {
+        boolean shouldPersistItems = created || payload.requestVersion() > request.getRequestVersion();
+        if (shouldPersistItems) {
             applyPayload(request, payload, fullPayloadHash);
-            persistItems(salesRequestId, payload);
         }
         request.setUpdatedAt(now());
         updateSequenceIfChanged(request, before);
         requestRepository.saveAndFlush(request);
+        if (shouldPersistItems) {
+            persistItems(salesRequestId, payload);
+        }
 
         WorkshopSummarySnapshot response = snapshot(request);
         saveOperation(operationId, salesRequestId, payload.requestVersion(), "SUBMIT",

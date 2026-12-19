@@ -477,6 +477,20 @@ class PreDeliveryAccessoryServiceTest {
         verify(partsClient, never()).reserveParts(any(), any());
     }
 
+    @Test
+    void putFlushesParentRequestBeforePersistingChildItems() {
+        PreDeliveryAccessoryPutRequest request = payload(1, "HD-ORDER-001");
+
+        PreDeliveryAccessoryService.PutResult result = service.put(
+                REQUEST_ID, uuid(77).toString(), request);
+
+        assertFalse(result.replayed());
+        org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(requestRepository, itemRepository);
+        inOrder.verify(requestRepository).saveAndFlush(any(PreDeliveryAccessoryRequest.class));
+        inOrder.verify(itemRepository).deleteBySalesRequestIdAndRequestVersion(REQUEST_ID, 1);
+        inOrder.verify(itemRepository).saveAll(any());
+    }
+
     private PreDeliveryAccessoryPutRequest payload(int version, String agreementReference) {
         List<PreDeliveryWorkItemsHasher.WorkItemHashInput> hashItems = List.of(
                 new PreDeliveryWorkItemsHasher.WorkItemHashInput(SALES_ITEM_ID, "PT-1", 2, true));
