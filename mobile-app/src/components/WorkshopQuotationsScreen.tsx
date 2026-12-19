@@ -160,7 +160,14 @@ function QuotationDetail({
         {(quote.totalInspectionFee ?? 0) > 0 && (
           <DetailRow label="Phí kiểm tra" value={money.format(quote.totalInspectionFee ?? 0)} />
         )}
-        <DetailRow label="Thuế" value={money.format(quote.taxAmount)} />
+        <DetailRow
+          label={
+            typeof quote.taxRate === 'number'
+              ? `Thuế (${Math.round(quote.taxRate * 100)}%)`
+              : 'Thuế'
+          }
+          value={money.format(quote.taxAmount)}
+        />
         <DetailRow label="Tổng tiền" value={money.format(quote.grandTotal)} />
         {sendError && (
           <Text accessibilityLiveRegion="polite" style={styles.sendErrorText}>

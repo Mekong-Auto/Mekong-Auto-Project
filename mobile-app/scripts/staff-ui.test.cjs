@@ -114,6 +114,10 @@ test('Workshop display helpers describe new statuses, punctuality, recall remedi
   assert.equal(display.appointmentStatusLabel('PENDING_CONFIRMATION'), 'Chờ xác nhận');
   assert.equal(display.appointmentStatusLabel('ARRIVED'), 'Đã đến xưởng');
   assert.equal(display.receptionStatusLabel('RECEIVED'), 'Đã nhận bàn giao');
+  assert.equal(display.serviceTypeLabel('PERIODIC_MAINTENANCE'), 'Bảo dưỡng định kỳ');
+  assert.equal(display.serviceTypeLabel('INSPECTION_PACKAGE'), 'Gói kiểm tra kỹ thuật');
+  assert.equal(display.serviceTypeLabel('WARRANTY_CLAIM'), 'Bảo hành chính hãng');
+  assert.equal(display.serviceTypeLabel('RECALL_SERVICE'), 'Triệu hồi hãng');
   assert.equal(display.punctualityLabel('EARLY', 25, 0), 'Đến sớm 25 phút');
   assert.equal(display.punctualityLabel('LATE', 0, 18), 'Đến trễ 18 phút');
   assert.equal(display.punctualityLabel('ON_TIME', 0, 0), 'Đúng giờ');

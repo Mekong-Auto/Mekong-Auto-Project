@@ -1146,3 +1146,130 @@ test('Workshop surfaces Vietnamese message for PR #200 JOB_TASK_ASSIGNMENT_REQUI
     /phân công đủ kỹ thuật viên và khoang xưởng/i,
   );
 });
+
+test('Workshop maps PR #213 QUOTATION_NOT_APPROVED, preserves server minOdometer, parses taxRate, and reads warranty + service history', async () => {
+  const receptionId = '77777777-7777-4777-8777-777777777099';
+  const quoteId = '99999999-9999-4999-8999-999999999088';
+  const localTechId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const taskId = '22222222-2222-4222-8222-222222222219';
+
+  const { workshopTechnicianService: tech } = loadServiceModule('workshopTechnicianService', ({ method, url }) => {
+    if (url === '/services/job-cards/technician-tasks') {
+      return [{
+        id: taskId,
+        jobCardId: cardId,
+        technicianId: localTechId,
+        bayId: 4,
+        taskName: 'Thay má phanh trước',
+        standardLaborHours: 1.0,
+        hourlyRate: 350000,
+        status: 'DISPATCHED',
+      }];
+    }
+    if (method === 'PATCH' && url === `/services/job-cards/${cardId}/tasks/${taskId}/status`) {
+      const err = new Error('Conflict');
+      err.isAxiosError = true;
+      err.response = { status: 409, data: { code: 'QUOTATION_NOT_APPROVED' } };
+      throw err;
+    }
+    assert.fail(`Unexpected tech request ${method ?? 'GET'} ${url}`);
+  }, { technicianId: localTechId });
+
+  await tech.signIn('technician', 'tech-test-password');
+  const [task] = await tech.getTechnicianTasks();
+  await assert.rejects(
+    tech.updateTaskStatus(task, 'IN_PROGRESS'),
+    /báo giá được khách hàng phê duyệt/i,
+  );
+
+  let odoAttempt = 0;
+  const service = loadService(({ method, url }) => {
+    if (url === '/services/service-bays') return [];
+    if (method === 'POST' && url === `/services/receptions/${receptionId}/received`) {
+      odoAttempt += 1;
+      const err = new Error('Bad Request');
+      err.isAxiosError = true;
+      err.response = odoAttempt === 1
+        ? {
+            status: 400,
+            data: {
+              code: 'INVALID_RECEPTION_ODOMETER',
+              message: 'Số km tiếp nhận (10000 km) không được nhỏ hơn số km tối thiểu hợp lệ 15000 km.',
+            },
+          }
+        : { status: 400, data: { code: 'INVALID_RECEPTION_ODOMETER' } };
+      throw err;
+    }
+    if (url === `/services/job-cards/${cardId}/quotations`) {
+      return [{
+        id: quoteId,
+        jobCardId: cardId,
+        status: 'DRAFT',
+        quotationVersion: 1,
+        current: true,
+        totalLaborCost: 350000,
+        totalPartsCost: 0,
+        totalInspectionFee: 200000,
+        taxRate: 0.08,
+        taxAmount: 44000,
+        grandTotal: 594000,
+        partsItems: '[]',
+      }];
+    }
+    if (url === `/services/vehicles/${vin}/warranty-policy`) {
+      return {
+        eligible: true,
+        endDate: '2029-12-31',
+        kmLimit: 100000,
+        currentMileage: 15000,
+        kmRemaining: 85000,
+        reason: 'Còn bảo hành chính hãng 3 năm / 100.000 km.',
+      };
+    }
+    if (url === `/services/vehicles/${vin}/service-history`) {
+      return [{
+        jobCardId: cardId,
+        jobCardNumber: 'JC-HIST-001',
+        status: 'COMPLETED',
+        completedAt: '2026-11-20T10:00:00+07:00',
+        totalAmount: 1529000,
+        services: ['Bảo dưỡng định kỳ 10.000 km'],
+        intakeOdometer: 10200,
+        serviceType: 'PERIODIC_MAINTENANCE',
+        dealerName: 'Mekong Auto 3S',
+      }];
+    }
+    assert.fail(`Unexpected request ${method ?? 'GET'} ${url}`);
+  });
+
+  await service.signIn('advisor', 'dev-password');
+  await assert.rejects(
+    service.finalizeReception(receptionId, {
+      handedOverBy: 'Nguyễn Văn A', odometerAtReception: 10000, fuelLevel: 'HALF',
+      exteriorChecklist: ['Cản trước'], customerAcknowledged: true,
+    }),
+    /15000 km/,
+  );
+  await assert.rejects(
+    service.finalizeReception(receptionId, {
+      handedOverBy: 'Nguyễn Văn A', odometerAtReception: 10000, fuelLevel: 'HALF',
+      exteriorChecklist: ['Cản trước'], customerAcknowledged: true,
+    }),
+    /số km hiện tại của xe/i,
+  );
+
+  const [quote] = await service.getJobCardQuotations(cardId);
+  assert.equal(quote.taxRate, 0.08);
+  assert.equal(quote.totalInspectionFee, 200000);
+
+  const warranty = await service.getWarrantyPolicy(vin);
+  assert.equal(warranty?.eligible, true);
+  assert.equal(warranty?.kmRemaining, 85000);
+  assert.equal(warranty?.endDate, '2029-12-31');
+
+  const history = await service.getVehicleServiceHistory(vin);
+  assert.equal(history.length, 1);
+  assert.equal(history[0].jobCardNumber, 'JC-HIST-001');
+  assert.equal(history[0].serviceType, 'PERIODIC_MAINTENANCE');
+  assert.deepEqual(Array.from(history[0].services), ['Bảo dưỡng định kỳ 10.000 km']);
+});

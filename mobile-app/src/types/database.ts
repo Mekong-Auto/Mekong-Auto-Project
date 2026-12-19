@@ -231,8 +231,12 @@ export interface VinReservation {
   reservation_id: string;
   vin: string;
   lead_id: string;
+  quotation_id?: string;
   sales_staff_id: string;
   hold_type: 'PRE_ORDER_INCOMING' | 'STOCK_HOLD';
   status: 'PENDING_DEPOSIT' | 'LOCKED' | 'EXPIRED' | 'CANCELLED' | 'CONVERTED_CONTRACT';
   expires_at: string;
+  created_at?: string | null;
+  release_reason?: string | null;
+  note?: string | null;
 }

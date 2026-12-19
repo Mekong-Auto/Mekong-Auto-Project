@@ -35,6 +35,8 @@ import {
   type WorkshopJobCard,
   type WorkshopReceptionSummary,
   type WorkshopVehicleDraft,
+  type WorkshopVehicleServiceHistoryItem,
+  type WorkshopWarrantyPolicy,
   USE_WORKSHOP_APPOINTMENT_INTAKE,
   USE_WORKSHOP_INTAKE_API,
   WorkshopHttpError,
@@ -74,6 +76,7 @@ import {
   fuelLabel,
   punctualityLabel,
   receptionStatusLabel,
+  serviceTypeLabel,
   taskApprovalLabel,
   taskStatusLabel,
 } from '../../utils/workshopDisplay';
@@ -109,10 +112,17 @@ const savedCardDateFmt = new Intl.DateTimeFormat('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh',
 });
 
-function formatSavedCardTime(value?: string): string | null {
+function formatSavedCardTime(value?: string | null): string | null {
   if (!value) return null;
   const ts = Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : `${value}+07:00`);
   return Number.isFinite(ts) ? savedCardDateFmt.format(ts) : null;
+}
+
+function formatIsoDateVi(value?: string | null): string | null {
+  if (!value) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  if (match) return `${match[3]}/${match[2]}/${match[1]}`;
+  return value;
 }
 
 function savedCardBadgeStyle(status: string): { bg: string; text: string } {
@@ -177,6 +187,9 @@ export default function ServiceAdvisorIntakeScreen() {
   const [checkingInAppointmentId, setCheckingInAppointmentId] = useState<string | null>(null);
   const [savedCards, setSavedCards] = useState<WorkshopJobCard[]>([]);
   const [savedCardsError, setSavedCardsError] = useState(false);
+  const [warrantyPolicy, setWarrantyPolicy] = useState<WorkshopWarrantyPolicy | null>(null);
+  const [vehicleServiceHistory, setVehicleServiceHistory] = useState<WorkshopVehicleServiceHistoryItem[]>([]);
+  const [showAllServiceHistory, setShowAllServiceHistory] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<IntakeUploadProgress | null>(null);
   const [intakeComplete, setIntakeComplete] = useState(false);
   const [openingCardId, setOpeningCardId] = useState<string | null>(null);
@@ -288,16 +301,26 @@ export default function ServiceAdvisorIntakeScreen() {
           setAppointments([]);
           setReceptions([]);
           setSavedCards([]);
+          setWarrantyPolicy(null);
+          setVehicleServiceHistory([]);
+          setShowAllServiceHistory(false);
         }
 
-        const [recalls, history, appointment, scheduled, receptionRows] = await Promise.allSettled([
-          intakeApi.checkRecallByVin(targetVin, true),
-          USE_WORKSHOP_INTAKE_API ? workshopIntakeService.listJobCards(targetVin) : [],
-          USE_WORKSHOP_INTAKE_API && !USE_WORKSHOP_APPOINTMENT_INTAKE
-            ? workshopIntakeService.getAppointmentCustomerId(targetVin) : undefined,
-          USE_WORKSHOP_APPOINTMENT_INTAKE ? workshopIntakeService.listIntakeAppointments(targetVin) : [],
-          USE_WORKSHOP_INTAKE_API ? workshopIntakeService.listReceptionsByVin(targetVin) : [],
-        ]);
+        const [recalls, history, appointment, scheduled, receptionRows, warrantyRes, serviceHistoryRes] =
+          await Promise.allSettled([
+            intakeApi.checkRecallByVin(targetVin, true),
+            USE_WORKSHOP_INTAKE_API ? workshopIntakeService.listJobCards(targetVin) : [],
+            USE_WORKSHOP_INTAKE_API && !USE_WORKSHOP_APPOINTMENT_INTAKE
+              ? workshopIntakeService.getAppointmentCustomerId(targetVin) : undefined,
+            USE_WORKSHOP_APPOINTMENT_INTAKE ? workshopIntakeService.listIntakeAppointments(targetVin) : [],
+            USE_WORKSHOP_INTAKE_API ? workshopIntakeService.listReceptionsByVin(targetVin) : [],
+            USE_WORKSHOP_INTAKE_API
+              ? workshopIntakeService.getWarrantyPolicy(targetVin)
+              : workshopService.getWarrantyPolicy(targetVin, true),
+            USE_WORKSHOP_INTAKE_API
+              ? workshopIntakeService.getVehicleServiceHistory(targetVin)
+              : workshopService.getVehicleServiceHistory(targetVin, true),
+          ]);
         if (recalls.status === 'fulfilled') {
           const data = recalls.value;
           const alerts = Array.isArray(data) ? data : data ? [data] : [];
@@ -320,6 +343,8 @@ export default function ServiceAdvisorIntakeScreen() {
         setAppointments(eligibleAppointments);
         setAppointmentId((current) => eligibleAppointments.some((item) => item.id === current) ? current : undefined);
         setReceptions(receptionRows.status === 'fulfilled' ? receptionRows.value : []);
+        setWarrantyPolicy(warrantyRes.status === 'fulfilled' ? warrantyRes.value : null);
+        setVehicleServiceHistory(serviceHistoryRes.status === 'fulfilled' ? serviceHistoryRes.value : []);
         if (USE_WORKSHOP_INTAKE_API) {
           const candidates = new Set(cards.map((card) => card.customerId).filter(Boolean));
           if (appointment.status === 'fulfilled' && appointment.value) candidates.add(appointment.value);
@@ -333,6 +358,8 @@ export default function ServiceAdvisorIntakeScreen() {
         setVehicle(null);
         setRecallAlerts([]);
         setSavedCards([]);
+        setWarrantyPolicy(null);
+        setVehicleServiceHistory([]);
         if (USE_WORKSHOP_INTAKE_API && err instanceof WorkshopHttpError && err.status === 404) {
           setMissingVin(targetVin);
           return;
@@ -1181,6 +1208,47 @@ export default function ServiceAdvisorIntakeScreen() {
                   </View>
                 )}
 
+                {warrantyPolicy && (
+                  <View
+                    style={[
+                      styles.warrantyStrip,
+                      warrantyPolicy.eligible ? styles.warrantyStripOk : styles.warrantyStripMuted,
+                    ]}
+                  >
+                    <View style={styles.warrantyHeaderRow}>
+                      <Ionicons
+                        name={warrantyPolicy.eligible ? 'shield-checkmark-outline' : 'shield-outline'}
+                        size={16}
+                        color={warrantyPolicy.eligible ? COLORS.successStrong : COLORS.warning}
+                        accessible={false}
+                      />
+                      <Text
+                        style={[
+                          styles.warrantyTitle,
+                          { color: warrantyPolicy.eligible ? COLORS.successStrong : COLORS.warning },
+                        ]}
+                      >
+                        {warrantyPolicy.eligible ? 'Đủ điều kiện bảo hành hãng' : 'Không còn trong diện bảo hành'}
+                      </Text>
+                    </View>
+                    <Text style={styles.warrantyMeta}>
+                      {[
+                        warrantyPolicy.endDate ? `Hạn đến ${formatIsoDateVi(warrantyPolicy.endDate)}` : null,
+                        warrantyPolicy.kmRemaining != null
+                          ? `Còn ${warrantyPolicy.kmRemaining.toLocaleString('vi-VN')} km`
+                          : warrantyPolicy.kmLimit != null
+                          ? `Giới hạn ${warrantyPolicy.kmLimit.toLocaleString('vi-VN')} km`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || warrantyPolicy.reason || 'Đã tra cứu chính sách bảo hành từ Workshop.'}
+                    </Text>
+                    {!!warrantyPolicy.reason && (warrantyPolicy.endDate || warrantyPolicy.kmRemaining != null) && (
+                      <Text style={styles.warrantyReason}>{warrantyPolicy.reason}</Text>
+                    )}
+                  </View>
+                )}
+
                 {!intakeComplete && (
                   <MotionPressable
                     haptic="light"
@@ -1194,6 +1262,63 @@ export default function ServiceAdvisorIntakeScreen() {
                 )}
               </View>
             </View>
+
+            {vehicleServiceHistory.length > 0 && (
+              <View style={[styles.card, SHADOWS.card, { marginTop: SPACING.md }]}>
+                <View style={styles.historyHeaderRow}>
+                  <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>
+                    Lịch sử dịch vụ xe ({vehicleServiceHistory.length})
+                  </Text>
+                  {vehicleServiceHistory.length > 3 && (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      onPress={() => {
+                        hapticSelection();
+                        setShowAllServiceHistory((prev) => !prev);
+                      }}
+                    >
+                      <Text style={styles.historyToggleText}>
+                        {showAllServiceHistory ? 'Thu gọn' : 'Xem tất cả'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+                {(showAllServiceHistory ? vehicleServiceHistory : vehicleServiceHistory.slice(0, 3)).map((item) => {
+                  const completedText = formatSavedCardTime(item.completedAt);
+                  const typeText = serviceTypeLabel(item.serviceType);
+                  return (
+                    <View key={item.jobCardId} style={styles.historyItemRow}>
+                      <View style={styles.historyItemTop}>
+                        <Text selectable style={styles.historyCardNo} numberOfLines={1}>
+                          {item.jobCardNumber}
+                        </Text>
+                        {!!typeText && (
+                          <View style={styles.historyTypePill}>
+                            <Text style={styles.historyTypeText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                              {typeText}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={styles.historyMetaLine}>
+                        {[
+                          completedText,
+                          item.intakeOdometer != null ? `${item.intakeOdometer.toLocaleString('vi-VN')} km` : null,
+                          item.totalAmount != null ? `${item.totalAmount.toLocaleString('vi-VN')} đ` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || cardStatusLabel(item.status)}
+                      </Text>
+                      {item.services.length > 0 && (
+                        <Text style={styles.historyServicesText} numberOfLines={2}>
+                          {item.services.join(' · ')}
+                        </Text>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            )}
           </StaggeredEntrance>
         )}
 
@@ -1873,21 +1998,32 @@ export default function ServiceAdvisorIntakeScreen() {
           onStartIntake={() => switchAdvisorTab('INTAKE')}
         />
       )}
-      {openingReceptionId && (
-        <WorkshopReceptionModal
-          key={openingReceptionId}
-          receptionId={openingReceptionId}
-          defaultCustomerName={vehicle?.customer_name}
-          defaultOdometer={vehicle?.current_mileage}
-          onClose={() => setOpeningReceptionId(null)}
-          onUpdated={upsertReceptionSummary}
-          onJobCardCreated={(card, receptionCode) => {
-            setOpeningReceptionId(null);
-            setSavedCards((cards) => [card, ...cards.filter((item) => item.id !== card.id)]);
-            void openSavedCard(card.id, `Đã chuyển giao từ phiếu tiếp nhận ${receptionCode}.`);
-          }}
-        />
-      )}
+      {openingReceptionId && (() => {
+        const openedSummary = receptions.find((item) => item.id === openingReceptionId);
+        const linkedAppointment = openedSummary?.appointmentId
+          ? appointments.find((apt) => apt.id === openedSummary.appointmentId)
+          : undefined;
+        const modalMinOdometer =
+          vehicle?.current_mileage != null || linkedAppointment?.mileageMilestone != null
+            ? Math.max(vehicle?.current_mileage ?? 0, linkedAppointment?.mileageMilestone ?? 0)
+            : undefined;
+        return (
+          <WorkshopReceptionModal
+            key={openingReceptionId}
+            receptionId={openingReceptionId}
+            defaultCustomerName={vehicle?.customer_name}
+            defaultOdometer={vehicle?.current_mileage}
+            minOdometer={modalMinOdometer}
+            onClose={() => setOpeningReceptionId(null)}
+            onUpdated={upsertReceptionSummary}
+            onJobCardCreated={(card, receptionCode) => {
+              setOpeningReceptionId(null);
+              setSavedCards((cards) => [card, ...cards.filter((item) => item.id !== card.id)]);
+              void openSavedCard(card.id, `Đã chuyển giao từ phiếu tiếp nhận ${receptionCode}.`);
+            }}
+          />
+        );
+      })()}
     </SafeAreaView>
     </RoleThemeProvider>
   );
@@ -2797,5 +2933,96 @@ const styles = StyleSheet.create({
   advisorTabTextActive: {
     color: AUTOMOTIVE.midnight,
     fontFamily: FONTS.bold,
+  },
+  warrantyStrip: {
+    marginTop: SPACING.md,
+    padding: 12,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    gap: 4,
+  },
+  warrantyStripOk: {
+    backgroundColor: COLORS.successSoft,
+    borderColor: COLORS.successBg,
+  },
+  warrantyStripMuted: {
+    backgroundColor: COLORS.warningSoft,
+    borderColor: COLORS.warningBg,
+  },
+  warrantyHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  warrantyTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+  },
+  warrantyMeta: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12.5,
+    color: COLORS.ink,
+  },
+  warrantyReason: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.muted,
+  },
+  historyHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    marginBottom: SPACING.sm,
+  },
+  historyToggleText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12.5,
+    color: COLORS.peacock,
+  },
+  historyItemRow: {
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.line,
+    gap: 4,
+  },
+  historyItemTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  historyCardNo: {
+    flex: 1,
+    fontFamily: FONTS.extraBold,
+    fontSize: 13.5,
+    color: COLORS.ink,
+    fontVariant: ['tabular-nums'],
+  },
+  historyTypePill: {
+    backgroundColor: COLORS.seaGlassSoft,
+    borderColor: COLORS.seaGlassBorder,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: RADIUS.pill,
+  },
+  historyTypeText: {
+    fontFamily: FONTS.bold,
+    fontSize: 11.5,
+    color: COLORS.peacockDark,
+  },
+  historyMetaLine: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    color: COLORS.muted,
+    fontVariant: ['tabular-nums'],
+  },
+  historyServicesText: {
+    fontFamily: FONTS.regular,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: COLORS.ink3,
   },
 });

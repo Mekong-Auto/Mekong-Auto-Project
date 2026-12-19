@@ -1,6 +1,6 @@
 // src/components/SalesInventoryList.tsx
 import Ionicons from '@expo/vector-icons/Ionicons';
-import React, { useCallback, type ReactElement } from 'react';
+import React, { useCallback, useState, type ReactElement } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -24,7 +24,7 @@ import {
   STAFF_CONTENT,
   TYPOGRAPHY,
 } from '../theme/tokens';
-import type { Lead, VehicleInventoryItem, VehicleInventoryStatus } from '../types/database';
+import type { Lead, VehicleInventoryItem, VehicleInventoryStatus, VinReservation } from '../types/database';
 import type { SalesQuotationRecord } from '../services/salesService';
 import { type DockScrollSlackBridge, useDockBottomInset } from './AutomotiveSurface';
 import { EmptyStateCard } from './EmptyStateCard';
@@ -65,6 +65,25 @@ const formatPdiStatusVi = (status: VehicleInventoryItem['pdi_status']): { label:
   }
 };
 
+const formatReservationStatusVi = (
+  status: VinReservation['status'],
+): { label: string; tone: 'warning' | 'brand' | 'success' | 'muted' } => {
+  switch (status) {
+    case 'PENDING_DEPOSIT':
+      return { label: 'Chờ đặt cọc', tone: 'warning' };
+    case 'LOCKED':
+      return { label: 'Đã khóa cọc', tone: 'brand' };
+    case 'CONVERTED_CONTRACT':
+      return { label: 'Đã lên hợp đồng', tone: 'success' };
+    case 'EXPIRED':
+      return { label: 'Đã hết hạn', tone: 'muted' };
+    case 'CANCELLED':
+      return { label: 'Đã hủy', tone: 'muted' };
+    default:
+      return { label: status, tone: 'muted' };
+  }
+};
+
 const getColorSwatchHex = (colorName?: string): string => {
   const norm = (colorName ?? '')
     .normalize('NFD')
@@ -100,6 +119,11 @@ export interface SalesInventoryListProps {
   onConfirmVinHold: (selection: VinHoldSelection, quote: SalesQuotationRecord) => void;
   onCancelVinHold: () => void;
   onHoldVin: (car: VehicleInventoryItem, simulateConflict: boolean) => void;
+  reservations?: VinReservation[];
+  cancellingReservationId?: string | null;
+  leadNameById?: Record<string, string>;
+  formatExpiry?: (value: string) => string;
+  onCancelReservation?: (reservation: VinReservation) => void;
   useMockApi: boolean;
   refreshing: boolean;
   onRefresh: () => void;
@@ -124,6 +148,11 @@ export function SalesInventoryList({
   onConfirmVinHold,
   onCancelVinHold,
   onHoldVin,
+  reservations = [],
+  cancellingReservationId = null,
+  leadNameById = {},
+  formatExpiry,
+  onCancelReservation,
   useMockApi,
   refreshing,
   onRefresh,
@@ -133,7 +162,11 @@ export function SalesInventoryList({
   onScroll,
 }: SalesInventoryListProps) {
   const theme = useRoleTheme();
+  const [reservationsExpanded, setReservationsExpanded] = useState(true);
   const showDevConflictSimulator = Boolean(typeof __DEV__ !== 'undefined' && __DEV__ && useMockApi);
+  const activeReservationCount = reservations.filter(
+    (item) => item.status === 'PENDING_DEPOSIT' || item.status === 'LOCKED',
+  ).length;
   const dockBottomInset = useDockBottomInset();
   const { spacerHeight, onScrollViewLayout, onContentSizeChange } = useCanopyScrollSlack(
     canopyHeight,
@@ -333,6 +366,116 @@ export function SalesInventoryList({
             >
               <Text style={[styles.resetFilterBtnText, { color: theme.primaryDark }]}>Hủy chọn báo giá</Text>
             </MotionPressable>
+          </View>
+        )}
+
+        {reservations.length > 0 && (
+          <View style={[styles.reservationPanel, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ expanded: reservationsExpanded }}
+              style={styles.reservationHeaderBtn}
+              onPress={() => setReservationsExpanded((prev) => !prev)}
+            >
+              <View style={styles.reservationHeaderCopy}>
+                <Text style={[styles.reservationHeading, { color: theme.ink }]}>
+                  Phiếu giữ VIN của tôi ({reservations.length})
+                </Text>
+                <Text style={[styles.reservationSub, { color: theme.muted }]}>
+                  {activeReservationCount > 0
+                    ? `${activeReservationCount} phiếu đang hiệu lực`
+                    : 'Chưa có phiếu đang giữ hiệu lực'}
+                </Text>
+              </View>
+              <Ionicons
+                name={reservationsExpanded ? 'chevron-up' : 'chevron-down'}
+                size={18}
+                color={theme.muted}
+                accessible={false}
+              />
+            </TouchableOpacity>
+
+            {reservationsExpanded && (
+              <View style={styles.reservationList}>
+                {reservations.slice(0, 6).map((item) => {
+                  const badge = formatReservationStatusVi(item.status);
+                  const badgeBg =
+                    badge.tone === 'warning'
+                      ? COLORS.warningSoft
+                      : badge.tone === 'success'
+                      ? COLORS.successSoft
+                      : badge.tone === 'brand'
+                      ? theme.soft
+                      : theme.mist;
+                  const badgeColor =
+                    badge.tone === 'warning'
+                      ? COLORS.warning
+                      : badge.tone === 'success'
+                      ? COLORS.successStrong
+                      : badge.tone === 'brand'
+                      ? theme.primaryDark
+                      : theme.muted;
+                  const leadName = leadNameById[item.lead_id];
+                  const expiryText = formatExpiry ? formatExpiry(item.expires_at) : item.expires_at;
+                  const isCancelling = cancellingReservationId === item.reservation_id;
+                  const canCancel = item.status === 'PENDING_DEPOSIT' && Boolean(onCancelReservation);
+
+                  return (
+                    <View
+                      key={item.reservation_id}
+                      style={[styles.reservationRow, { borderTopColor: theme.line }]}
+                    >
+                      <View style={styles.reservationTopRow}>
+                        <Text selectable style={[styles.reservationVin, { color: theme.ink }]} numberOfLines={1}>
+                          {item.vin}
+                        </Text>
+                        <View style={[styles.reservationBadge, { backgroundColor: badgeBg }]}>
+                          <Text
+                            style={[styles.reservationBadgeText, { color: badgeColor }]}
+                            maxFontSizeMultiplier={MOTION.maxFontScale}
+                          >
+                            {badge.label}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={[styles.reservationMeta, { color: theme.muted }]}>
+                        {[
+                          leadName || null,
+                          item.hold_type === 'PRE_ORDER_INCOMING' ? 'Xe đang về' : 'Xe có sẵn',
+                          expiryText ? `Hạn: ${expiryText}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </Text>
+                      {item.status === 'LOCKED' && (
+                        <Text style={[styles.reservationLockedNote, { color: theme.muted }]}>
+                          Đã khóa cọc · Liên hệ Trưởng phòng nếu cần hủy
+                        </Text>
+                      )}
+                      {canCancel && (
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          accessibilityLabel={`Hủy phiếu giữ VIN ${item.vin}`}
+                          accessibilityState={{ busy: isCancelling, disabled: isCancelling || workingVin }}
+                          disabled={isCancelling || workingVin}
+                          style={[styles.cancelReservationBtn, (isCancelling || workingVin) && { opacity: 0.6 }]}
+                          onPress={() => onCancelReservation?.(item)}
+                        >
+                          {isCancelling ? (
+                            <ActivityIndicator size="small" color={COLORS.error} />
+                          ) : (
+                            <>
+                              <Ionicons name="close-circle-outline" size={15} color={COLORS.error} accessible={false} />
+                              <Text style={styles.cancelReservationText}>Hủy giữ VIN</Text>
+                            </>
+                          )}
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            )}
           </View>
         )}
 
@@ -748,5 +891,91 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     color: COLORS.peacockDark,
     fontSize: 12,
+  },
+  reservationPanel: {
+    borderRadius: AUTOMOTIVE.panelRadius,
+    borderWidth: 1,
+    padding: SPACING.md,
+    marginBottom: SPACING.md,
+    ...SHADOWS.card,
+  },
+  reservationHeaderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    minHeight: 40,
+  },
+  reservationHeaderCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  reservationHeading: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 14.5,
+  },
+  reservationSub: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+  },
+  reservationList: {
+    marginTop: SPACING.xs,
+  },
+  reservationRow: {
+    paddingTop: 10,
+    marginTop: 10,
+    borderTopWidth: 1,
+    gap: 5,
+  },
+  reservationTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  reservationVin: {
+    flex: 1,
+    fontFamily: FONTS.extraBold,
+    fontSize: 13,
+    fontVariant: ['tabular-nums'],
+  },
+  reservationBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
+  },
+  reservationBadgeText: {
+    fontFamily: FONTS.bold,
+    fontSize: 11.5,
+  },
+  reservationMeta: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  reservationLockedNote: {
+    fontFamily: FONTS.medium,
+    fontSize: 11.5,
+    fontStyle: 'italic',
+  },
+  cancelReservationBtn: {
+    marginTop: 4,
+    minHeight: 38,
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.errorSoft,
+    borderWidth: 1,
+    borderColor: COLORS.errorBg,
+  },
+  cancelReservationText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.error,
   },
 });

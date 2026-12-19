@@ -98,9 +98,17 @@ const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
   TECHNICIAN_NOTES_ONLY: 'Kỹ thuật viên chỉ được cập nhật ghi chú kết quả kiểm tra.',
   JOB_CARD_FORBIDDEN: 'Bạn không có quyền truy cập phiếu sửa chữa này.',
   QUOTATION_INVALID_STATE: 'Chỉ báo giá ở trạng thái Bản nháp (DRAFT) mới được gửi cho khách hàng.',
+  QUOTATION_NOT_APPROVED: 'Phiếu sửa chữa cần có báo giá được khách hàng phê duyệt trước khi bắt đầu thi công.',
   INSPECTION_RESULTS_REQUIRED: 'Cần hoàn tất kết quả kiểm tra trước khi gửi báo giá cho khách hàng.',
   ITEM_DESCRIPTION_REQUIRED: 'Cần mô tả hạng mục yêu cầu trước khi lập phiếu tiếp nhận.',
   PRELIMINARY_DIAGNOSIS_REQUIRED: 'Cần ghi chẩn đoán sơ bộ trước khi chốt và lập Lệnh sửa chữa.',
+  INVALID_SERVICE_TYPE: 'Loại dịch vụ Workshop không hợp lệ.',
+  JOB_CARD_NOT_FOUND: 'Không tìm thấy Lệnh sửa chữa trong Workshop.',
+};
+
+const WORKSHOP_SERVER_DETAIL_FALLBACKS: Record<string, string> = {
+  INVALID_RECEPTION_ODOMETER: 'Số km (ODO) tiếp nhận không được nhỏ hơn số km hiện tại của xe hoặc mốc lịch hẹn.',
+  JOB_CARD_ODOMETER_INVALID: 'Số km (ODO) trên Lệnh sửa chữa không được nhỏ hơn số km hiện tại của xe hoặc mốc lịch hẹn.',
 };
 
 type RecallResponse = {
@@ -191,6 +199,7 @@ export type WorkshopServiceQuotation = {
   totalLaborCost: number;
   totalPartsCost: number;
   totalInspectionFee?: number;
+  taxRate?: number;
   taxAmount: number;
   grandTotal: number;
   createdAt?: string | null;
@@ -200,6 +209,27 @@ export type WorkshopServiceQuotation = {
   partsReservedAt?: string | null;
   rejectionReason?: string | null;
   parts: WorkshopQuotationPart[] | null;
+};
+
+export type WorkshopWarrantyPolicy = {
+  eligible: boolean;
+  endDate?: string | null;
+  kmLimit?: number | null;
+  currentMileage?: number | null;
+  kmRemaining?: number | null;
+  reason?: string | null;
+};
+
+export type WorkshopVehicleServiceHistoryItem = {
+  jobCardId: string;
+  jobCardNumber: string;
+  status: string;
+  completedAt?: string | null;
+  totalAmount?: number | null;
+  services: string[];
+  intakeOdometer?: number | null;
+  serviceType?: string | null;
+  dealerName?: string | null;
 };
 
 type WorkshopQuotationResponse = Omit<WorkshopServiceQuotation, 'parts'> & { partsItems?: unknown };
@@ -237,6 +267,7 @@ function mapWorkshopQuotation(row: WorkshopQuotationResponse, jobCardId: string)
     id: row.id, jobCardId, status: row.status, quotationVersion: row.quotationVersion, current: row.current === true,
     totalLaborCost: row.totalLaborCost, totalPartsCost: row.totalPartsCost,
     totalInspectionFee: validCharge(row.totalInspectionFee) ? row.totalInspectionFee : 0,
+    ...(validCharge(row.taxRate) && row.taxRate <= 1 ? { taxRate: row.taxRate } : {}),
     taxAmount: row.taxAmount, grandTotal: row.grandTotal,
     createdAt: optionalText(row.createdAt), sentAt: optionalText(row.sentAt),
     customerApprovedAt: optionalText(row.customerApprovedAt), customerRejectedAt: optionalText(row.customerRejectedAt),
@@ -265,6 +296,7 @@ export type WorkshopIntakeAppointment = {
   appointmentCode?: string;
   appointmentDate: string;
   status: string;
+  mileageMilestone?: number | null;
   customerName?: string | null;
   customerPhone?: string | null;
   vehicleModel?: string | null;
@@ -429,6 +461,8 @@ export async function requestWithWorkshopAuth<T>(
     const serverMessage = typeof body?.message === 'string' && body.message.trim() ? body.message.trim() : undefined;
     const mappedMessage = code && Object.hasOwn(WORKSHOP_ERROR_MESSAGES, code)
       ? WORKSHOP_ERROR_MESSAGES[code]
+      : code && Object.hasOwn(WORKSHOP_SERVER_DETAIL_FALLBACKS, code)
+      ? (serverMessage ?? WORKSHOP_SERVER_DETAIL_FALLBACKS[code])
       : undefined;
     switch (status) {
       case 401:
@@ -935,6 +969,61 @@ export const workshopIntakeService = {
       url: `/services/receptions/${receptionId}/cancel`,
       data: { reason: cleanReason },
     }));
+  },
+
+  async getWarrantyPolicy(vin: string): Promise<WorkshopWarrantyPolicy | null> {
+    const cleanVin = vin.trim().toUpperCase();
+    if (!isWorkshopVin(cleanVin)) return null;
+    try {
+      const data = await request<WorkshopWarrantyPolicy>({
+        url: `/services/vehicles/${cleanVin}/warranty-policy`,
+      });
+      if (!data || typeof data.eligible !== 'boolean') return null;
+      return {
+        eligible: data.eligible,
+        endDate: optionalText(data.endDate) ?? null,
+        kmLimit: typeof data.kmLimit === 'number' && Number.isFinite(data.kmLimit) ? data.kmLimit : null,
+        currentMileage:
+          typeof data.currentMileage === 'number' && Number.isFinite(data.currentMileage) ? data.currentMileage : null,
+        kmRemaining:
+          typeof data.kmRemaining === 'number' && Number.isFinite(data.kmRemaining) ? data.kmRemaining : null,
+        reason: optionalText(data.reason) ?? null,
+      };
+    } catch (error) {
+      if (error instanceof WorkshopHttpError && (error.status === 404 || error.status === 400)) return null;
+      throw error;
+    }
+  },
+
+  async getVehicleServiceHistory(vin: string): Promise<WorkshopVehicleServiceHistoryItem[]> {
+    const cleanVin = vin.trim().toUpperCase();
+    if (!isWorkshopVin(cleanVin)) return [];
+    try {
+      const rows = await request<WorkshopVehicleServiceHistoryItem[]>({
+        url: `/services/vehicles/${cleanVin}/service-history`,
+      });
+      if (!Array.isArray(rows)) return [];
+      return rows
+        .filter((item) => typeof item?.jobCardId === 'string' && typeof item?.jobCardNumber === 'string')
+        .map((item) => ({
+          jobCardId: item.jobCardId,
+          jobCardNumber: item.jobCardNumber,
+          status: typeof item.status === 'string' ? item.status : 'COMPLETED',
+          completedAt: optionalText(item.completedAt) ?? null,
+          totalAmount:
+            typeof item.totalAmount === 'number' && Number.isFinite(item.totalAmount) ? item.totalAmount : null,
+          services: Array.isArray(item.services)
+            ? item.services.filter((s): s is string => typeof s === 'string' && Boolean(s.trim()))
+            : [],
+          intakeOdometer:
+            typeof item.intakeOdometer === 'number' && Number.isFinite(item.intakeOdometer) ? item.intakeOdometer : null,
+          serviceType: optionalText(item.serviceType) ?? null,
+          dealerName: optionalText(item.dealerName) ?? null,
+        }));
+    } catch (error) {
+      if (error instanceof WorkshopHttpError && (error.status === 404 || error.status === 400)) return [];
+      throw error;
+    }
   },
 
   async getAppointmentCustomerId(vin: string): Promise<string | undefined> {

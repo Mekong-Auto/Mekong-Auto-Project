@@ -32,6 +32,7 @@ export function WorkshopReceptionModal({
   receptionId,
   defaultCustomerName,
   defaultOdometer,
+  minOdometer,
   onClose,
   onUpdated,
   onJobCardCreated,
@@ -39,10 +40,15 @@ export function WorkshopReceptionModal({
   receptionId: string;
   defaultCustomerName?: string;
   defaultOdometer?: number;
+  minOdometer?: number;
   onClose: () => void;
   onUpdated: (detail: WorkshopReceptionDetail) => void;
   onJobCardCreated: (card: WorkshopJobCard, receptionCode: string) => void;
 }) {
+  const effectiveMinOdometer =
+    minOdometer != null || defaultOdometer != null
+      ? Math.max(minOdometer ?? 0, defaultOdometer ?? 0)
+      : undefined;
   const [detail, setDetail] = useState<WorkshopReceptionDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [reloadCount, setReloadCount] = useState(0);
@@ -52,7 +58,7 @@ export function WorkshopReceptionModal({
   const [newItemName, setNewItemName] = useState('');
   const [handedOverBy, setHandedOverBy] = useState(defaultCustomerName ?? '');
   const [odometerInput, setOdometerInput] = useState(
-    defaultOdometer != null ? String(defaultOdometer) : '',
+    effectiveMinOdometer != null ? String(effectiveMinOdometer) : '',
   );
   const [fuelValue, setFuelValue] = useState('HALF');
   const [checklist, setChecklist] = useState<string[]>(['Cản trước']);
@@ -174,6 +180,12 @@ export function WorkshopReceptionModal({
     const odometer = Number(odometerInput.trim());
     if (!/^\d+$/.test(odometerInput.trim()) || !Number.isSafeInteger(odometer)) {
       setError('Vui lòng nhập số ODO tiếp nhận là số nguyên không âm.');
+      return;
+    }
+    if (effectiveMinOdometer != null && odometer < effectiveMinOdometer) {
+      setError(
+        `Số km tiếp nhận (${odometer.toLocaleString('vi-VN')} km) không được nhỏ hơn số km tối thiểu hợp lệ ${effectiveMinOdometer.toLocaleString('vi-VN')} km.`,
+      );
       return;
     }
     await runAction('receive', async () => {
@@ -412,12 +424,17 @@ export function WorkshopReceptionModal({
                       style={styles.input}
                       accessibilityLabel="Số ODO tiếp nhận"
                       keyboardType="numeric"
-                      placeholder={defaultOdometer != null ? `VD: ${defaultOdometer}` : 'VD: 15000'}
+                      placeholder={effectiveMinOdometer != null ? `VD: ${effectiveMinOdometer}` : 'VD: 15000'}
                       placeholderTextColor={COLORS.placeholder}
                       value={odometerInput}
                       onChangeText={(text) => setOdometerInput(text.replace(/[^\d]/g, ''))}
                       editable={busyAction === null}
                     />
+                    {effectiveMinOdometer != null && (
+                      <Text style={styles.helper}>
+                        Tối thiểu {effectiveMinOdometer.toLocaleString('vi-VN')} km (theo lịch sử xe / mốc lịch hẹn).
+                      </Text>
+                    )}
 
                     <Text style={styles.label}>Mức nhiên liệu *</Text>
                     <View style={styles.chipWrap}>

@@ -278,13 +278,24 @@ function nonNegativeNumberOrUndefined(value: unknown): number | undefined {
   return undefined;
 }
 
-function isInventoryFallbackError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const status = 'status' in error && typeof error.status === 'number'
-    ? error.status
-    : 'response' in error && typeof (error as { response?: { status?: unknown } }).response?.status === 'number'
-      ? (error as { response: { status: number } }).response.status
+function readApiErrorInfo(error: unknown): { status: number; code?: string } {
+  if (!error || typeof error !== 'object') return { status: 0 };
+  const record = error as { status?: unknown; code?: unknown; response?: { status?: unknown; data?: { code?: unknown } } };
+  const status = typeof record.status === 'number'
+    ? record.status
+    : typeof record.response?.status === 'number'
+      ? record.response.status
       : 0;
+  const code = typeof record.code === 'string' && record.code.trim()
+    ? record.code.trim()
+    : typeof record.response?.data?.code === 'string' && record.response.data.code.trim()
+      ? record.response.data.code.trim()
+      : undefined;
+  return { status, code };
+}
+
+function isInventoryFallbackError(error: unknown): boolean {
+  const { status } = readApiErrorInfo(error);
   return status === 404 || status === 503;
 }
 
@@ -347,12 +358,52 @@ type VinReservationResponse = {
   id: string;
   vin: string;
   leadId: string;
-  quotationId: string;
+  quotationId?: string;
   salesStaffId: string;
   holdType: VinReservation['hold_type'];
   status: VinReservation['status'];
   expiresAt: string;
+  createdAt?: string | null;
+  releaseReason?: string | null;
+  note?: string | null;
 };
+
+const VALID_RESERVATION_STATUSES: readonly VinReservation['status'][] = [
+  'PENDING_DEPOSIT',
+  'LOCKED',
+  'EXPIRED',
+  'CANCELLED',
+  'CONVERTED_CONTRACT',
+];
+
+function mapVinReservation(raw: VinReservationResponse): VinReservation {
+  if (
+    !raw ||
+    typeof raw.id !== 'string' ||
+    !raw.id.trim() ||
+    typeof raw.vin !== 'string' ||
+    !raw.vin.trim() ||
+    typeof raw.leadId !== 'string' ||
+    !VALID_RESERVATION_STATUSES.includes(raw.status) ||
+    (raw.holdType !== 'STOCK_HOLD' && raw.holdType !== 'PRE_ORDER_INCOMING') ||
+    typeof raw.expiresAt !== 'string'
+  ) {
+    throw new Error('Sales trả về thông tin phiếu giữ VIN không hợp lệ.');
+  }
+  return {
+    reservation_id: raw.id,
+    vin: raw.vin,
+    lead_id: raw.leadId,
+    ...(typeof raw.quotationId === 'string' && raw.quotationId ? { quotation_id: raw.quotationId } : {}),
+    sales_staff_id: typeof raw.salesStaffId === 'string' ? raw.salesStaffId : '',
+    hold_type: raw.holdType,
+    status: raw.status,
+    expires_at: raw.expiresAt,
+    created_at: typeof raw.createdAt === 'string' ? raw.createdAt : null,
+    release_reason: typeof raw.releaseReason === 'string' ? raw.releaseReason : null,
+    note: typeof raw.note === 'string' ? raw.note : null,
+  };
+}
 
 export type SalesQuotationRecord = SalesQuotation & {
   quotation_id: string;
@@ -709,6 +760,8 @@ const demoCustomers = MOCK_LEADS.flatMap(({ customer_id, customer_name, customer
 
 const normalizeCustomerSearch = (value: string) =>
   value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+
+let MOCK_VIN_RESERVATIONS: VinReservation[] = [];
 
 export const salesService = {
   async listCustomers(
@@ -1228,16 +1281,20 @@ export const salesService = {
         v.vin === vin ? { ...v, status: 'HOLD' } : v
       );
 
+      const createdReservation: VinReservation = {
+        reservation_id: `res-${Date.now()}`,
+        vin,
+        lead_id: leadId,
+        sales_staff_id: 'sales-uuid-01',
+        hold_type: holdType,
+        status: 'PENDING_DEPOSIT',
+        expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        created_at: new Date().toISOString(),
+      };
+      MOCK_VIN_RESERVATIONS = [createdReservation, ...MOCK_VIN_RESERVATIONS];
+
       return {
-        reservation: {
-          reservation_id: `res-${Date.now()}`,
-          vin,
-          lead_id: leadId,
-          sales_staff_id: 'sales-uuid-01',
-          hold_type: holdType,
-          status: 'PENDING_DEPOSIT',
-          expires_at: '24 giờ (Chờ Kế toán xác nhận cọc)',
-        },
+        reservation: createdReservation,
       };
     }
 
@@ -1295,11 +1352,87 @@ export const salesService = {
       reservation_id: reservation.id,
       vin: reservation.vin,
       lead_id: reservation.leadId,
+      quotation_id: reservation.quotationId,
       sales_staff_id: reservation.salesStaffId,
       hold_type: reservation.holdType,
       status: reservation.status,
       expires_at: reservation.expiresAt,
+      created_at: typeof reservation.createdAt === 'string' ? reservation.createdAt : null,
     };
+  },
+
+  async listVinReservations(signal?: AbortSignal): Promise<VinReservation[]> {
+    if (USE_MOCK_API) {
+      return [...MOCK_VIN_RESERVATIONS];
+    }
+    const url = resolveServiceUrl('sales', '/sales/vin-reservations');
+    const { data } = await axiosClient.get<SalesResponse<VinReservationResponse[]>>(url, {
+      params: { page: 1, pageSize: 20, sort: 'createdAt,desc' },
+      signal,
+    });
+    if (!Array.isArray(data?.data)) {
+      throw new Error('Sales chưa trả về danh sách phiếu giữ VIN hợp lệ.');
+    }
+    return data.data.map(mapVinReservation);
+  },
+
+  async cancelVinReservation(reservationId: string, reason?: string): Promise<VinReservation> {
+    const cleanReason = reason?.trim();
+    if (cleanReason && cleanReason.length > 500) {
+      throw new Error('Lý do hủy phiếu giữ VIN tối đa 500 ký tự.');
+    }
+    if (USE_MOCK_API) {
+      await new Promise((r) => setTimeout(r, 320));
+      const existing = MOCK_VIN_RESERVATIONS.find((item) => item.reservation_id === reservationId);
+      if (!existing) throw new Error('Không tìm thấy phiếu giữ VIN để hủy.');
+      if (existing.status !== 'PENDING_DEPOSIT') {
+        throw new Error('Chỉ có thể hủy phiếu giữ VIN đang chờ xác nhận cọc.');
+      }
+      const cancelled: VinReservation = {
+        ...existing,
+        status: 'CANCELLED',
+        release_reason: cleanReason || 'Khách hàng thay đổi nhu cầu',
+      };
+      MOCK_VIN_RESERVATIONS = MOCK_VIN_RESERVATIONS.map((item) =>
+        item.reservation_id === reservationId ? cancelled : item,
+      );
+      MOCK_INVENTORY = MOCK_INVENTORY.map((car) =>
+        car.vin === existing.vin
+          ? { ...car, status: existing.hold_type === 'PRE_ORDER_INCOMING' ? 'INCOMING' : 'IN_WAREHOUSE' }
+          : car,
+      );
+      return cancelled;
+    }
+    if (!uuidPattern.test(reservationId)) {
+      throw new Error('Mã phiếu giữ VIN không hợp lệ.');
+    }
+    const url = resolveServiceUrl('sales', `/sales/vin-reservations/${encodeURIComponent(reservationId)}/cancel`);
+    try {
+      const { data } = await axiosClient.post<SalesResponse<VinReservationResponse>>(
+        url,
+        cleanReason ? { reason: cleanReason } : undefined,
+      );
+      const mapped = mapVinReservation(data?.data);
+      if (mapped.reservation_id !== reservationId || mapped.status !== 'CANCELLED') {
+        throw new Error('Sales chưa xác nhận trạng thái Đã hủy cho phiếu giữ VIN này.');
+      }
+      return mapped;
+    } catch (error) {
+      const { status, code } = readApiErrorInfo(error);
+      if (status === 403) {
+        throw new Error('Chỉ Trưởng phòng kinh doanh mới có quyền hủy phiếu giữ VIN đã khóa cọc.');
+      }
+      if (status === 404) {
+        throw new Error('Không tìm thấy phiếu giữ VIN thuộc quyền quản lý của bạn.');
+      }
+      if (status === 422 && code === 'RESERVATION_HAS_CONTRACT') {
+        throw new Error('Phiếu giữ VIN đã gắn hợp đồng mua bán, không thể hủy.');
+      }
+      if (status === 422 && code === 'RESERVATION_STATUS_TRANSITION_INVALID') {
+        throw new Error('Phiếu giữ VIN không còn ở trạng thái cho phép hủy.');
+      }
+      throw error;
+    }
   },
 
   // Tạo báo giá nhanh lăn bánh (Bảng sales_quotations - mekong_sales SV02)

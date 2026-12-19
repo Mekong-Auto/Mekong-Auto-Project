@@ -997,3 +997,97 @@ test('loads Sales vehicle catalog models and variants and deduplicates repeated 
   assert.equal(formatVehicleDisplayName(null, 'Chỉ phiên bản'), 'Chỉ phiên bản');
   assert.equal(formatVehicleDisplayName('', ''), '');
 });
+
+test('lists and cancels Sales VIN reservations with policy error handling and demo inventory release', async () => {
+  const resId = '88888888-8888-4888-8888-888888888801';
+  const lockedId = '88888888-8888-4888-8888-888888888802';
+  const contractedId = '88888888-8888-4888-8888-888888888803';
+  const calls = [];
+  const sales = loadSales({
+    get: async (url, config) => {
+      calls.push(['GET', url, config?.params]);
+      assert.equal(url, '/sales/vin-reservations');
+      return {
+        data: {
+          data: [
+            {
+              id: resId,
+              vin,
+              leadId,
+              quotationId: '44444444-4444-4444-8444-444444444444',
+              salesStaffId: staffId,
+              holdType: 'STOCK_HOLD',
+              status: 'PENDING_DEPOSIT',
+              expiresAt: '2026-12-20T18:00:00+07:00',
+              createdAt: '2026-12-19T18:00:00+07:00',
+            },
+            {
+              id: lockedId,
+              vin: 'MHFAB3CDX00000088',
+              leadId,
+              salesStaffId: staffId,
+              holdType: 'PRE_ORDER_INCOMING',
+              status: 'LOCKED',
+              expiresAt: '2026-12-22T18:00:00+07:00',
+            },
+          ],
+        },
+      };
+    },
+    post: async (url, body) => {
+      calls.push(['POST', url, body]);
+      if (url === `/sales/vin-reservations/${resId}/cancel`) {
+        assert.deepEqual({ ...body }, { reason: 'Khách đổi màu xe' });
+        return {
+          data: {
+            data: {
+              id: resId,
+              vin,
+              leadId,
+              salesStaffId: staffId,
+              holdType: 'STOCK_HOLD',
+              status: 'CANCELLED',
+              expiresAt: '2026-12-20T18:00:00+07:00',
+              releaseReason: 'Khách đổi màu xe',
+            },
+          },
+        };
+      }
+      if (url === `/sales/vin-reservations/${lockedId}/cancel`) {
+        throw Object.assign(new Error('Forbidden'), { status: 403 });
+      }
+      if (url === `/sales/vin-reservations/${contractedId}/cancel`) {
+        throw Object.assign(new Error('Unprocessable'), { status: 422, code: 'RESERVATION_HAS_CONTRACT' });
+      }
+      assert.fail(`Unexpected POST ${url}`);
+    },
+  });
+
+  const rows = await sales.listVinReservations();
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].reservation_id, resId);
+  assert.equal(rows[0].status, 'PENDING_DEPOSIT');
+  assert.equal(rows[1].status, 'LOCKED');
+
+  const cancelled = await sales.cancelVinReservation(resId, ' Khách đổi màu xe ');
+  assert.equal(cancelled.status, 'CANCELLED');
+  assert.equal(cancelled.release_reason, 'Khách đổi màu xe');
+
+  await assert.rejects(sales.cancelVinReservation(lockedId), /Trưởng phòng kinh doanh/i);
+  await assert.rejects(sales.cancelVinReservation(contractedId), /hợp đồng mua bán/i);
+  await assert.rejects(sales.cancelVinReservation('bad-id'), /không hợp lệ/i);
+
+  // Demo mode: hold -> list -> cancel -> VIN restored to available inventory
+  const demo = loadSales({ mock: true });
+  const initialInv = await demo.getVehicleInventory();
+  const readyCar = initialInv.find((c) => c.status === 'IN_WAREHOUSE');
+  assert.ok(readyCar);
+  const { reservation } = await demo.reserveDemoVin(readyCar.vin, leadId, false);
+  assert.ok(reservation);
+  const demoList = await demo.listVinReservations();
+  assert.ok(demoList.some((r) => r.reservation_id === reservation.reservation_id && r.status === 'PENDING_DEPOSIT'));
+  const demoCancelled = await demo.cancelVinReservation(reservation.reservation_id);
+  assert.equal(demoCancelled.status, 'CANCELLED');
+  const restoredInv = await demo.getVehicleInventory();
+  assert.equal(restoredInv.find((c) => c.vin === readyCar.vin)?.status, 'IN_WAREHOUSE');
+});

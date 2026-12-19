@@ -43,6 +43,20 @@ const receptionStatusLabels: Record<string, string> = {
   CANCELLED: 'Đã hủy tiếp nhận',
 };
 
+const serviceTypeLabels: Record<string, string> = {
+  PERIODIC_MAINTENANCE: 'Bảo dưỡng định kỳ',
+  MAINTENANCE: 'Bảo dưỡng định kỳ',
+  GENERAL_REPAIR: 'Sửa chữa chung',
+  REPAIR: 'Sửa chữa chung',
+  BODY_PAINT: 'Đồng sơn',
+  RECALL_SERVICE: 'Triệu hồi hãng',
+  RECALL: 'Triệu hồi hãng',
+  WARRANTY_CLAIM: 'Bảo hành chính hãng',
+  WARRANTY: 'Bảo hành chính hãng',
+  INSPECTION_PACKAGE: 'Gói kiểm tra kỹ thuật',
+  INSPECTION: 'Gói kiểm tra kỹ thuật',
+};
+
 const taskApprovalLabels: Record<JobTaskApprovalStatus, string> = {
   NOT_REQUIRED: 'Không cần duyệt riêng',
   PENDING_APPROVAL: 'Chờ khách duyệt',
@@ -73,6 +87,12 @@ export function appointmentStatusLabel(status: string) {
 
 export function receptionStatusLabel(status: string) {
   return Object.hasOwn(receptionStatusLabels, status) ? receptionStatusLabels[status] : status;
+}
+
+export function serviceTypeLabel(serviceType?: string | null) {
+  if (!serviceType) return '';
+  const key = serviceType.trim().toUpperCase();
+  return Object.hasOwn(serviceTypeLabels, key) ? serviceTypeLabels[key] : serviceType;
 }
 
 export function taskApprovalLabel(status?: string | null) {

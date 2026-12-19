@@ -27,6 +27,7 @@ import {
   AIClassification,
   SalesQuotation,
   TestDriveAppointment,
+  VinReservation,
 } from '../../types/database';
 import {
   formatVehicleDisplayName,
@@ -227,6 +228,8 @@ function SalesWorkScreen() {
   const [debouncedVinQuery, setDebouncedVinQuery] = useState('');
   const [vinHoldSelection, setVinHoldSelection] = useState<VinHoldSelection | null>(null);
   const [workingVin, setWorkingVin] = useState(false);
+  const [vinReservations, setVinReservations] = useState<VinReservation[]>([]);
+  const [cancellingReservationId, setCancellingReservationId] = useState<string | null>(null);
   const [heldUntil, setHeldUntil] = useState<Record<string, string>>({});
   const [unavailableVins, setUnavailableVins] = useState(() => new Set<string>());
   const vinRequestBusy = useRef(false);
@@ -382,8 +385,12 @@ function SalesWorkScreen() {
         USE_MOCK_API
           ? Promise.resolve<{ models: SalesCatalogModel[]; variants: SalesCatalogVariant[] }>({ models: [], variants: [] })
           : salesService.getVehicleCatalog(signal),
-      ]).then(([leadsData, invData, catalogData]) => {
+        salesService.listVinReservations(signal),
+      ]).then(([leadsData, invData, catalogData, reservationsData]) => {
         if (signal?.aborted) return;
+        if (reservationsData.status === 'fulfilled') {
+          setVinReservations(reservationsData.value);
+        }
         const catalogPriceByVariant = new Map<number, number>(
           catalogData.status === 'fulfilled'
             ? catalogData.value.variants.map((variant) => [variant.variant_id, variant.listed_price] as const)
@@ -832,6 +839,10 @@ function SalesWorkScreen() {
         car.vin, quote, car.status === 'INCOMING' ? 'PRE_ORDER_INCOMING' : 'STOCK_HOLD',
       );
       setHeldUntil((current) => ({ ...current, [reservation.vin]: reservation.expires_at }));
+      setVinReservations((current) => [
+        reservation,
+        ...current.filter((item) => item.reservation_id !== reservation.reservation_id),
+      ]);
       setInventory((current) => current.map((item) =>
         item.vin === reservation.vin
           ? { ...item, has_active_reservation: true, can_reserve_stock_hold: false, can_reserve_pre_order: false }
@@ -885,6 +896,60 @@ function SalesWorkScreen() {
       vinRequestBusy.current = false;
       setWorkingVin(false);
     }
+  };
+
+  const handleCancelReservation = (reservation: VinReservation) => {
+    if (cancellingReservationId || workingVin) return;
+    showModal({
+      type: 'confirm',
+      title: 'Hủy phiếu giữ VIN?',
+      message: `Xe ${reservation.vin} sẽ được mở khóa trở lại kho để nhân viên khác có thể giữ xe. Bạn chắc chắn muốn hủy phiếu giữ này?`,
+      actions: [
+        { label: 'Giữ lại', variant: 'secondary' },
+        {
+          label: 'Hủy giữ VIN',
+          variant: 'danger',
+          onPress: async () => {
+            setCancellingReservationId(reservation.reservation_id);
+            try {
+              const cancelled = await salesService.cancelVinReservation(
+                reservation.reservation_id,
+                'Khách hàng thay đổi nhu cầu',
+              );
+              setVinReservations((current) =>
+                current.map((item) => (item.reservation_id === cancelled.reservation_id ? cancelled : item)),
+              );
+              setHeldUntil((current) => {
+                const next = { ...current };
+                delete next[cancelled.vin];
+                return next;
+              });
+              setUnavailableVins((current) => {
+                if (!current.has(cancelled.vin)) return current;
+                const next = new Set(current);
+                next.delete(cancelled.vin);
+                return next;
+              });
+              await loadSalesData();
+              showModal({
+                type: 'success',
+                title: 'Đã hủy phiếu giữ VIN',
+                message: `Số khung ${cancelled.vin} đã được nhả lại vào kho xe.`,
+              });
+            } catch (error) {
+              if (error instanceof ApiRequestError && error.status === 401) return;
+              showModal({
+                type: 'error',
+                title: 'Chưa hủy được phiếu giữ VIN',
+                message: error instanceof Error ? error.message : 'Vui lòng thử lại sau.',
+              });
+            } finally {
+              setCancellingReservationId(null);
+            }
+          },
+        },
+      ],
+    });
   };
 
   const handleHoldVin = async (car: VehicleInventoryItem, simulateConflict = false) => {
@@ -1181,6 +1246,11 @@ function SalesWorkScreen() {
     { key: 'COLD', label: `Lạnh (${countCold})` },
   ];
 
+  const leadNameById = useMemo(
+    () => Object.fromEntries(leads.map((item) => [item.lead_id, item.customer_name])),
+    [leads],
+  );
+
   const availableVinCount = useMemo(
     () =>
       inventory.filter(
@@ -1305,6 +1375,11 @@ function SalesWorkScreen() {
           onConfirmVinHold={(selection, quote) => void confirmVinHold(selection, quote)}
           onCancelVinHold={() => setVinHoldSelection(null)}
           onHoldVin={(car, simulateConflict) => void handleHoldVin(car, simulateConflict)}
+          reservations={vinReservations}
+          cancellingReservationId={cancellingReservationId}
+          leadNameById={leadNameById}
+          formatExpiry={formatSalesAppointment}
+          onCancelReservation={handleCancelReservation}
           useMockApi={USE_MOCK_API}
           refreshing={refreshing}
           onRefresh={onRefresh}
