@@ -1,7 +1,7 @@
 # Workshop Reception — nghiệp vụ, API và kiểm thử
 
-> **Cập nhật:** 2026-12-14
-> **Phạm vi:** khách tại quầy, lịch hẹn, tiếp nhận xe, chẩn đoán sơ bộ, hạng mục yêu cầu và bàn giao sang Job Card.
+> **Cập nhật:** 2026-12-19
+> **Phạm vi:** khách tại quầy, lịch hẹn, tiếp nhận xe, chẩn đoán sơ bộ, hạng mục yêu cầu và bàn giao sang Job Card (đồng bộ tới migration `049`).
 
 Reception là hồ sơ tiếp nhận tại xưởng, tách biệt với Appointment và Job Card. Đặt lịch không tự tạo Reception; check-in chỉ tạo Reception, không tự tạo Job Card hoặc cho phép sửa chữa. Xem thêm tài liệu tổng thể tại [appointment-feature.md](./appointment-feature.md).
 
@@ -136,12 +136,14 @@ Khi bàn giao `GENERAL_REPAIR`, hệ thống tạo task `DIAGNOSIS` 0đ/`NOT_REQ
 - Quản lý warranty policy: `GET/POST/PUT/PATCH /admin/warranty-policies[/{code}[/active]]`.
 - Quản lý recall campaign và VIN ảnh hưởng: `/admin/recall-campaigns`, `/admin/recall-campaigns/{id}`, `/admin/recall-campaigns/{id}/vins[/{vinId}]`.
 - Các API quản lý chính sách/campaign/VIN nêu trên cho `ADMIN` và `WARRANTY_SPECIALIST`; quyền được chặn ở security config/controller.
-- Khi tạo Job Card Warranty, server kiểm lại hạn ngày/km; trường hợp không đủ điều kiện trả `422`. Override cần role quản lý và lý do được ghi audit. Task `WARRANTY` chỉ được phân công/thi công khi claim `APPROVED`.
-- Handover hóa đơn 0đ policy-only không cần xác nhận thu tiền. Với hóa đơn dương, verifier hiện fail-closed bằng `503 FINANCE_PAYMENT_VERIFICATION_UNAVAILABLE` cho tới khi Finance có API đối chiếu thanh toán. Recall VIN và claim duyệt được cập nhật hoàn tất cùng transaction handover.
+- Khi tạo Job Card Warranty, server kiểm lại hạn ngày/km (8/8 dòng xe đã seed trong `warranty_policies` ở migration `042`); trường hợp không đủ điều kiện trả `422`. Override cần role quản lý và lý do được ghi audit. Task `WARRANTY` chỉ được phân công/thi công khi claim ở `APPROVED` (hoặc đã hoàn tất/chi trả).
+- Handover hóa đơn 0đ policy-only không cần xác nhận thu tiền (kể cả khi có task `DIAGNOSIS` 0đ). Với hóa đơn dương (gồm cả `INSPECTION_ONLY` > 0đ với VAT `workshop.inspection.tax-rate`, mặc định `0.10`), hệ thống xác minh thanh toán qua `RestFinancePaymentVerifier` khi `WORKSHOP_FINANCE_ENABLED=true` (mặc định `false` dùng `UnavailableFinancePaymentVerifier` fail-closed `503`).
+- Sau khi sửa xong, nhân viên có thể lập Warranty hoặc Recall Claim trực tiếp từ Job Card (`POST /warranty-claims/from-job-card/{jobCardId}`, tự tổng hợp công + phụ tùng; `RECALL` miễn kiểm tra hạn bảo hành), gửi hãng (`submit-oem`), nhận chi trả (`payout-oem` hỗ trợ cả `APPROVED` và `COMPLETED`, mở trọn vòng đời `APPROVED -> COMPLETED -> PAID -> CLOSED`), và theo dõi phụ tùng thu hồi (`/warranty-claims/{claimId}/returned-parts`, `/returned-parts`). Recall VIN được cập nhật hoàn tất cùng transaction handover.
 
 ## 4. Hạng mục và quyền quyết định
 
-- Hạng mục có thể thuộc `MAINTENANCE_PACKAGE`, `OPERATION`, `REPAIR`, `DIAGNOSTIC`, `PARTS` hoặc loại được hỗ trợ khác. Giá/giờ công operation được lấy từ catalog server-side và lưu snapshot.
+- Hạng mục có thể thuộc `MAINTENANCE_PACKAGE`, `OPERATION`, `REPAIR`, `DIAGNOSTIC`, `PARTS` hoặc loại được hỗ trợ khác. Khi bàn giao sang Job Card, hệ thống tra catalog `service_operations` (ưu tiên đúng model xe, fallback `model IS NULL`) cho cả `REPAIR`/`DIAGNOSTIC`: nếu có `itemCode` thì tra trực tiếp theo mã; nếu `itemCode` rỗng thì chuẩn hóa `name_snapshot` (bỏ dấu tiếng Việt, gộp khoảng trắng, lowercase) và chỉ tự map khi khớp **chính xác duy nhất 1 dòng** trong catalog.
+- Chuẩn hóa 5 loại dịch vụ qua `WorkshopServiceTypes` (`PERIODIC_MAINTENANCE`, `GENERAL_REPAIR`, `INSPECTION_PACKAGE`, `WARRANTY_CLAIM`, `RECALL_SERVICE` / `RECALL`) khớp CHECK constraint migration `041`. Walk-in có `inspectionPackageCode` tự nhận `INSPECTION_PACKAGE`; có `MAINTENANCE_PACKAGE` tự nhận `PERIODIC_MAINTENANCE`.
 - Hạng mục trong gói bảo dưỡng có `approvalOrigin=IN_PACKAGE`, `approvalStatus=NOT_REQUIRED`; hạng mục phát sinh ngoài gói có nguồn `RECEPTION_ADDON` và cần khách duyệt.
 - Hạng mục khách duyệt tại Reception chỉ được chấp nhận/từ chối bởi Customer sở hữu xe. Từ chối cần reason; API đặt `repairAuthorized=true` đúng khi trạng thái là `ACCEPTED`.
 - Appointment `GENERAL_REPAIR` yêu cầu `requestMode=INSPECTION` hoặc `REPAIR_ON_REQUEST`. Nếu `INSPECTION`, operation `INSPECTION_FEE` được gắn vào lịch theo catalog; không nhận giá từ client.
@@ -164,7 +166,7 @@ API nhận tối đa 10 ảnh, mỗi ảnh tối đa 5 MiB; hỗ trợ JPEG, PNG
 
 ## 7. Bàn giao sang Job Card
 
-`POST /api/v1/services/job-cards/from-reception/{receptionId}` chỉ nhận Reception `RECEIVED`; việc check-in lịch hẹn hoặc tạo walk-in không tự gọi endpoint này. Job Card sao chép VIN/khách, odometer, mức nhiên liệu, ghi chú, loại dịch vụ và các request item còn hiệu lực. Nó ghi `handedOffAt`/`handedOffBy` để áp dụng quyền nhìn thấy Job Card theo vai trò.
+`POST /api/v1/services/job-cards/from-reception/{receptionId}` chỉ nhận Reception `RECEIVED`; việc check-in lịch hẹn hoặc tạo walk-in không tự gọi endpoint này. Job Card sao chép VIN/khách, odometer, mức nhiên liệu, ghi chú, loại dịch vụ (chuẩn hóa theo `WorkshopServiceTypes`), các request item còn hiệu lực và **toàn bộ ảnh tiếp nhận từ `reception_intake_photos` sang `job_card_intake_photos` + `job_cards.intake_images`** (BE-WS-07, cũng áp dụng khi tạo từ Appointment có Reception liên kết). Nó ghi `handedOffAt`/`handedOffBy` để áp dụng quyền nhìn thấy Job Card theo vai trò.
 
 Với request `GENERAL_REPAIR`, thiếu mọi dữ liệu chẩn đoán sơ bộ trả `422 PRELIMINARY_DIAGNOSIS_REQUIRED`. Dữ liệu liên kết claim bảo hành hoặc recall campaign VIN được kiểm tra ở phía server khi Job Card được tạo. Job Card mở trùng theo Reception/VIN trả conflict; không tạo bản sao.
 
@@ -182,26 +184,36 @@ Với request `GENERAL_REPAIR`, thiếu mọi dữ liệu chẩn đoán sơ bộ
 | `033_workshop_admin_master_data.sql` | Skill tags, nhóm hệ thống trong gói kiểm tra và warranty policy catalog |
 | `034_workshop_inspection_reports_typed_selection.sql` | Typed selection Appointment/Reception và inspection report/items |
 | `035_workshop_warranty_claim_status_audit.sql` | Người cập nhật, thời điểm và lý do đổi trạng thái Warranty Claim |
+| `036_workshop_pre_delivery_accessories.sql` | Phụ kiện trước bàn giao (Sales ↔ Workshop) |
+| `038_workshop_delivery_sync.sql` | Checkpoint và bản ghi đồng bộ xe đã bàn giao từ Sales |
+| `039_workshop_warranty_oem_settlement.sql` | Quyết toán OEM cho Warranty Claim (`oem_ref`, `approved_amount`, `paid_at`, `oem_submitted_at`) |
+| `040_workshop_catalog_repair_operations.sql` | Thao tác sửa chữa catalog (`CABIN_AIR_FILTER_REPLACEMENT`, `FRONT_BRAKE_PAD_REPLACEMENT`) |
+| `041_workshop_normalize_type_constraints.sql` | Chuẩn hóa CHECK constraint cho 5 loại dịch vụ |
+| `042_workshop_model_codes_and_warranty_policies.sql` | Chuẩn hóa `model_code` và seed đủ 8/8 dòng xe cho gói bảo dưỡng & `warranty_policies` |
+| `043_workshop_backfill_handoff_and_demo_dispatch.sql` | Backfill `handed_off_at`/`handed_off_by` và phiếu mẫu điều phối `JC-DEMO-DISPATCH-001` |
+| `044_workshop_quotation_tax_rate.sql` | Cột `tax_rate` tường minh trên `service_quotations` |
+| `045_workshop_vehicle_ownership_history.sql` | Lịch sử chuyển chủ xe (`vehicle_ownership_history`) |
+| `046_workshop_warranty_recall_claim_fields.sql` | `claim_type` (`WARRANTY`/`RECALL`), `claimed_amount`, `labor_amount`, `parts_amount` trên `warranty_claims` |
+| `047_workshop_warranty_returned_parts.sql` | Quản lý phụ tùng thu hồi (`warranty_returned_parts`) |
+| `048_workshop_dt16_seed_300_vins_and_recall.sql` | Seed 300 VIN phủ 8/8 dòng xe + chiến dịch triệu hồi 50 VIN `RC-2026-TAKATA-01` |
+| `049_workshop_p2_operations_and_tech_uuid.sql` | Thao tác đặc thù 4 dòng xe còn lại và tách UUID `tech.staff02` sang `11111111-1111-4111-8111-111111111113` |
 
-Migration 032 đã được áp dụng trong lượt kiểm chứng local/dev lịch sử; schema đọc ngày 2026-12-14 có 033–034 nhưng chưa có cột audit của 035. Cần áp dụng migration 035 trước khi chạy code mới. Không có xác nhận áp dụng production.
+Cần áp dụng đầy đủ migrations theo thứ tự đến `049` trước khi chạy bản build mới với Hibernate `ddl-auto: validate`.
 
 ## 9. Kiểm thử và tình trạng xác minh
 
 Lệnh kiểm thử module:
 
 ```powershell
-mvn -B -ntp -pl workshop-service -am test
+mvn -f backend/pom.xml -pl workshop-service -am test
 ```
 
-Kết quả Maven suite gần nhất (2026-12-14): **294/294**, 0 failure/error/skipped. Đây là unit/MockMvc với dependency giả lập; không phải full E2E qua database hoặc container.
-
-Lượt smoke lịch sử xác nhận container `mekong-workshop-service` healthy và Hibernate `ddl-auto: validate` với schema 032; Warranty-only/Recall-only 0đ hoàn tất, fixture được dọn. Lượt đó không bao phủ migrations 033–035. Chưa có bằng chứng hiện tại Hibernate validate trên PostgreSQL 17 với migration 035, hay full E2E xuyên suốt bốn service flows. Không coi smoke cũ là nghiệm thu Finance hoặc production.
+Kết quả Maven suite gần nhất (2026-12-19): **477 tests run, 0 failures, 0 errors, 3 skipped (`BUILD SUCCESS`)**. Đây là unit/MockMvc với dependency giả lập; kiểm thử tích hợp end-to-end với DB Docker và các service liên quan cần chạy riêng sau khi áp dụng migrations `036`–`049` và bật cấu hình môi trường tương ứng.
 
 ## 10. Các giới hạn cần theo dõi
 
-1. Hóa đơn hiện là DTO, chưa lưu bền vững. Hóa đơn dương bị chặn handover `503 FINANCE_PAYMENT_VERIFICATION_UNAVAILABLE` đến khi có Finance verifier; đường 0đ không cần collection.
-2. Walk-in/customer counter phụ thuộc Identity Service; cần bảo đảm Identity sẵn sàng và dữ liệu tài khoản nhân viên/role đúng ở môi trường tích hợp.
-3. Luồng Mobile/WebSocket authenticated chưa được xác minh end-to-end trên image mới nhất.
-4. Gửi SMS/Zalo/email nhắc lịch hoặc mời Recall chưa tích hợp nhà cung cấp; API hiện chỉ ghi nhận kết quả tác nghiệp.
-5. Các luồng appointment batch và tìm khách cần được kiểm tra lại với FE trên đúng phiên bản triển khai.
-6. Smoke tạo Job Card Recall có thể có task campaign song song với request item Reception; cần rà nghiệp vụ khi hai yêu cầu cùng mô tả một công việc để tránh task trùng ngoài ý muốn.
+1. Xác minh thanh toán Finance phụ thuộc cấu hình `WORKSHOP_FINANCE_ENABLED=true` và `FINANCE_SERVICE_URL`; đồng thời cần team Finance bổ sung cộng `totalInspectionFee` trong `WorkshopFinanceSourceReader` cho báo giá có phí kiểm tra > 0đ.
+2. Walk-in/customer counter phụ thuộc Identity Service; cần bảo đảm Identity sẵn sàng và dữ liệu tài khoản nhân viên/role đúng ở môi trường tích hợp (`tech.staff02` dùng UUID `...1113`, không trùng `...1112` của `warranty`).
+3. Luồng Mobile/WebSocket authenticated cần được smoke end-to-end trên image mới nhất.
+4. Gửi SMS/Zalo/email nhắc lịch hoặc mời Recall chưa tích hợp nhà cung cấp ngoài; API hiện ghi nhận kết quả tác nghiệp.
+5. Mã phụ tùng triệu hồi `AIRBAG-MODULE-01` (Mockoon OEM & migration `048`) cần được team Parts bổ sung vào danh mục `mekong_parts` để test trọn luồng reserve/backorder triệu hồi.
