@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from app.api.schemas import LeadScoreRequest, LeadScoreResponse
 from app.config import MODEL_PATH, MODEL_VERSION
+from app.parts_assistant.api.router import router as parts_assistant_router
 from app.services.lead_scoring_service import LeadScoringService
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -33,6 +34,8 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+app.include_router(parts_assistant_router)
 
 
 @app.middleware("http")
