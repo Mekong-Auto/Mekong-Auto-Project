@@ -1,29 +1,108 @@
 # AI Parts Assistant — Mekong Auto 3S
 
-## 1. Tổng quan
-**AI Parts Assistant** là module trợ lý tra cứu phụ tùng **chỉ đọc (read-only)** nằm cô lập trong `ai-service/app/parts_assistant/`. Module không ảnh hưởng tới Lead Scoring, không tự kết nối PostgreSQL, và không cài thêm thư viện ngoài `ai-service/requirements.txt` (sử dụng trực tiếp `httpx` có sẵn để gọi `parts-service` và OpenAI API).
+## 1. Tổng quan & Các thay đổi quan trọng
+
+**AI Parts Assistant** là trợ lý tra cứu phụ tùng **chỉ đọc (read-only)** gồm 2 phần cô lập, mặc định tắt (`PARTS_ASSISTANT_ENABLED=false`) để không ảnh hưởng Lead Scoring hay các luồng hiện có:
+
+1. **Backend AI (`ai-service/app/parts_assistant/`):**
+   - Tách độc lập hoàn toàn với Lead Scoring (`rf-clean-v2`), chỉ gắn 2 dòng `include_router` vào `ai-service/app/main.py`.
+   - Không kết nối trực tiếp PostgreSQL, không cài thêm thư viện ngoài `ai-service/requirements.txt` (dùng trực tiếp `httpx.AsyncClient` cho cả `parts-service` và LLM API chuẩn OpenAI Chat Completions).
+   - Cung cấp 7 tool `GET` chỉ đọc, bộ lọc `sanitizer` loại bỏ `unitCost` và `notes`, bộ nhớ hội thoại đa lượt có sliding TTL, rate limiter theo từng người dùng và audit log an toàn.
+   - Hỗ trợ cả **OpenAI** (tự bỏ `temperature` với model reasoning `o1`/`o3`/`o4`/`gpt-5`) lẫn provider tương thích OpenAI Chat Completions như **Groq** (`llama-3.3-70b-versatile`), tự xử lý `arguments` rỗng thành `{}` cho tool không có tham số bắt buộc và log `http_status` + `error_code` an toàn khi LLM trả lỗi.
+
+2. **Giao diện Staff Portal (`frontend/apps/staff-portal/`):**
+   - Thêm API client `parts-assistant-api.ts`, hook `use-parts-assistant.ts` và UI `PartsAssistantDrawer.tsx` + `PartsAssistantMessageList.tsx` (dùng lại `@mekong/ui` `Drawer`, đồng bộ theme Navy/Sáng của portal).
+   - Gắn gọn 2 dòng `<PartsAssistantDrawer />` vào `src/layouts/StaffLayout.tsx` (không sửa `parts-routes.tsx` hay 10 trang `pages/parts/*`) để giữ nguyên phiên hội thoại khi nhân viên chuyển trang.
+   - Chỉ hiển thị cho **4 role tác nghiệp**: `WAREHOUSE_STAFF`, `TECHNICIAN`, `SERVICE_ADVISOR`, `WARRANTY_SPECIALIST` (và tự ẩn nếu `PARTS_ASSISTANT_ENABLED=false` hoặc nhận `503`).
+   - Cập nhật `frontend/apps/staff-portal/vite.config.ts` (`createStaffProxy`): giữ nguyên toàn bộ proxy `/api/staff-workshop` (`attachBasicAuth`) của team Workshop và thêm key `/api/v1/ai` song song cho môi trường dev cục bộ, kèm test tích hợp trên Vite server thật (`frontend/apps/staff-portal/vite-proxy.test.ts`).
 
 ---
 
-## 2. Biến môi trường
+## 2. Luồng hoạt động tổng thể (End-to-End Flow)
+
+```mermaid
+sequenceDiagram
+    actor User as Nhân viên (4 role được phép)
+    participant UI as Staff Portal (PartsAssistantDrawer)
+    participant GW as API Gateway (:8080)
+    participant AI as ai-service (:8000)
+    participant LLM as OpenAI / Groq API
+    participant Parts as parts-service (:8085)
+
+    User->>UI: Đăng nhập & mở trang Staff Portal
+    UI->>UI: Kiểm tra role thuộc allowlist (4 role)
+    UI->>GW: GET /api/v1/ai/parts-assistant/health + Bearer JWT
+    GW->>AI: Xác thực RS256 JWT, xóa X-User-Id giả, gắn X-User-Id thật
+    AI-->>UI: 200 { status: "UP", enabled: true/false }
+    Note over UI: enabled=false hoặc lỗi → tự ẩn nút hoàn toàn
+
+    User->>UI: Gửi câu hỏi (tối đa 2000 ký tự)
+    UI->>GW: POST /api/v1/ai/parts-assistant/chat { message, conversation_id? }
+    GW->>AI: Forward Authorization + X-User-Id thật
+    AI->>AI: 1. require_enabled (503 nếu tắt)<br/>2. enforce_rate_limit (429 nếu >20 req/phút/user)<br/>3. Nạp lịch sử từ ConversationMemoryStore theo (owner_key, conversation_id)
+
+    loop Tối đa max_tool_iterations=5 vòng, tối đa 8 tool/lượt
+        AI->>LLM: POST /chat/completions (system prompt + lịch sử + 7 tool schema GET)
+        alt LLM yêu cầu gọi tool
+            LLM-->>AI: tool_calls (chỉ cho phép tên đã register & bind)
+            AI->>Parts: GET /api/v1/parts/... + Bearer JWT gốc của user (timeout 10s, không retry)
+            Parts-->>AI: ApiResponse / PageResponse hoặc 401/403/404/429/5xx
+            AI->>AI: Sanitizer lọc allowlist (bỏ unitCost, notes; cắt tối đa 20 mục)<br/>Lỗi → data=None + status chuẩn (không thành list rỗng)
+            AI->>AI: Ghi audit log parts_assistant_tool_call (chỉ metadata, không PII/token)
+        else LLM trả câu trả lời cuối
+            LLM-->>AI: answer tiếng Việt
+        end
+    end
+
+    AI->>AI: Chỉ lưu lượt user+assistant vào RAM khi status="ok"<br/>Ghi audit log parts_assistant_chat
+    AI-->>UI: 200 { conversation_id, answer, status }
+    UI-->>User: Hiển thị câu trả lời & giữ conversation_id cho lượt hỏi nối tiếp
+```
+
+### Chi tiết các chặng quan trọng trong luồng
+1. **Khởi tạo trên UI (`usePartsAssistant`):**
+   - Nếu user không thuộc 4 role được phép (`WAREHOUSE_STAFF`, `TECHNICIAN`, `SERVICE_ADVISOR`, `WARRANTY_SPECIALIST`), hook không gọi `/health` và component trả `null`.
+   - Nếu thuộc 4 role, UI gọi `GET /health` (`staleTime: 60s`, timeout `5s`, `retry: false`). Chỉ hiện nút nổi **Trợ lý phụ tùng** khi `enabled === true`.
+   - Nếu `user.id` đổi phiên, component unmount, hoặc người dùng bấm **Hội thoại mới**, hook lập tức `abort()` request đang chạy và xóa sạch `messages` + `conversationId`.
+2. **Bảo vệ đầu vào ở `ai-service` (`router.py` → `orchestrator.py`):**
+   - `require_enabled` → `enforce_rate_limit` chạy **trước** khi khởi tạo `PartsApiClient`/`OpenAIProvider` (không lãng phí socket/HTTP client khi tính năng tắt hoặc bị chặn `429`).
+   - `ChatRequest` đặt `extra="forbid"`, chặn `message` rỗng / > 2000 ký tự và `conversation_id` > 128 ký tự hoặc chứa ký tự điều khiển.
+3. **Vòng lặp Tool Calling có trần (`orchestrator.py`):**
+   - Chỉ xuất JSON schema cho các tool `GET` đã bind trong `ToolRegistry`.
+   - Mỗi lượt chat tối đa `max_tool_iterations` (mặc định `5`) vòng gọi LLM và tối đa `8` lần gọi tool. Ở vòng cuối cùng, nếu LLM vẫn yêu cầu gọi tool thì dừng ngay mà không thực thi thêm, trả `status="max_tool_calls_reached"`.
+   - Khi LLM gặp lỗi (`llm_timeout`, `llm_rate_limited`, `llm_unavailable`, `llm_error`), không lưu lượt lỗi vào `ConversationMemoryStore` để tránh hỏng ngữ cảnh lượt sau.
+4. **Đường đi tới `parts-service` (`parts_client.py` + `sanitizer.py`):**
+   - `access_token` là tham số keyword bắt buộc của từng method (không lưu trong singleton/client/memory).
+   - Từ chối path traversal (`.` / `..` / ký tự điều khiển) trên `part_number`, giới hạn `size <= 20`, không tự phân trang hay gọi dây chuyền nhiều API.
+   - `sanitizer.py` lọc theo allowlist trước khi gửi cho LLM: luôn loại `unitCost` (giá vốn) và `notes` (ghi chú nội bộ).
+
+---
+
+## 3. Biến môi trường & Hỗ trợ LLM Provider
+
 | Biến | Mặc định | Mô tả |
 | :--- | :--- | :--- |
-| `PARTS_ASSISTANT_ENABLED` | `false` | Bật/tắt chức năng. Khi `false`, `POST /chat` trả `503` và không mở client HTTP. |
-| `PARTS_SERVICE_URL` | `http://localhost:8085` | Origin HTTP/HTTPS của `parts-service`. |
+| `PARTS_ASSISTANT_ENABLED` | `false` | Bật/tắt chức năng. Khi `false`, `POST /chat` trả `503`, UI tự ẩn nút. |
+| `PARTS_SERVICE_URL` | `http://localhost:8085` | Origin HTTP/HTTPS của `parts-service` (Docker: `http://parts-service:8085`). |
 | `PARTS_API_TIMEOUT_SECONDS` | `10` | Timeout (giây) mỗi request tới `parts-service`. |
-| `OPENAI_API_KEY` | *(rỗng)* | API key OpenAI (để trống sẽ trả `status="placeholder"` an toàn). |
-| `OPENAI_MODEL` | *(rỗng)* | Tên model OpenAI (vd: `gpt-4o-mini`). |
-| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Origin API tương thích OpenAI Chat Completions. |
-| `OPENAI_TIMEOUT_SECONDS` | `30` | Timeout (giây) mỗi lượt gọi OpenAI. |
+| `OPENAI_BASE_URL` | `https://api.groq.com/openai/v1` | Endpoint chuẩn OpenAI Chat Completions (Groq: `https://api.groq.com/openai/v1`). |
+| `OPENAI_MODEL` | *(rỗng)* | Tên model (Groq free tier: `openai/gpt-oss-20b`). |
+| `OPENAI_API_KEY` | *(rỗng)* | API key LLM. Để trống (hoặc thiếu model) sẽ trả `status="placeholder"` an toàn. |
+| `OPENAI_TIMEOUT_SECONDS` | `30` | Timeout (giây) mỗi lượt gọi LLM. |
 | `PARTS_ASSISTANT_MAX_TOOL_ITERATIONS` | `5` | Số vòng gọi LLM tối đa mỗi lượt chat (`1..10`). |
-| `PARTS_ASSISTANT_RATE_LIMIT_PER_MINUTE` | `20` | Giới hạn số request/phút theo từng người dùng (`429` khi vượt). |
-| `CONVERSATION_TTL_SECONDS` | `1800` | Thời gian sống (sliding TTL) của phiên hội thoại trong RAM. |
+| `PARTS_ASSISTANT_RATE_LIMIT_PER_MINUTE` | `20` | Giới hạn số request/phút theo từng `owner_key` (`429` khi vượt). |
+| `CONVERSATION_TTL_SECONDS` | `1800` | Sliding TTL (giây) của phiên hội thoại trong RAM. |
 | `MAX_CONVERSATION_MESSAGES` | `20` | Số tin nhắn tối đa giữ lại cho mỗi phiên hội thoại. |
+
+Biến môi trường phía **Frontend Staff Portal** (tùy chọn):
+- `VITE_AI_API_URL`: mặc định bỏ trống → gọi qua API Gateway (`env.authApiUrl`, tức `http://localhost:8080`). Khi dev cục bộ không qua Gateway, đặt `VITE_AI_API_URL="/"` để đi qua Vite dev proxy `/api/v1/ai`.
+- `AI_PROXY_TARGET`: mặc định `http://127.0.0.1:8000` (chỉ dùng trong `vite dev` server proxy).
 
 ---
 
-## 3. Hợp đồng API (cho Frontend & API Gateway)
-Tất cả endpoint nằm dưới prefix `/api/v1/ai/parts-assistant` (đi qua route `/api/v1/ai/**` và `JwtAuthGatewayFilter` của `api-gateway`).
+## 4. Hợp đồng API (Frontend ↔ API Gateway ↔ AI Service)
+
+Prefix: `/api/v1/ai/parts-assistant` (đi qua route `/api/v1/ai/**` và `JwtAuthGatewayFilter` của `api-gateway`).
 
 ### `GET /api/v1/ai/parts-assistant/health`
 Response (`200 OK`):
@@ -36,72 +115,120 @@ Response (`200 OK`):
 
 ### `POST /api/v1/ai/parts-assistant/chat`
 Headers:
-- `Authorization: Bearer <jwt>` (chuyển tiếp per-request tới `parts-service`, không lưu trữ)
-- `X-User-Id: <uuid>` *(tự động gắn bởi API Gateway để cô lập bộ nhớ hội thoại ngay cả khi refresh JWT)*
+- `Authorization: Bearer <jwt>` (bắt buộc khi gọi qua Gateway và khi tool gọi `parts-service`; chỉ truyền per-request).
+- `X-User-Id: <uuid>` *(API Gateway tự strip header từ client và gắn lại từ JWT để cô lập bộ nhớ/rate limit ngay cả khi refresh token)*.
 
 Request body (`extra="forbid"`):
 ```json
 {
-  "message": "Kiểm tra tồn kho lọc gió ở kho A",
+  "message": "Tìm phụ tùng lọc gió và kiểm tra tồn kho, vị trí kho",
   "conversation_id": "optional-session-id-max-128-chars"
 }
 ```
-- `message`: bắt buộc, 1–2000 ký tự (strip rồi kiểm tra không rỗng).
-- `conversation_id`: tùy chọn, tối đa 128 ký tự in được; bỏ trống hệ thống tự sinh UUID.
 
 Response (`200 OK`):
 ```json
 {
   "conversation_id": "550e8400-e29b-41d4-a716-446655440000",
-  "answer": "Hiện kho A có 10 cái lọc gió điều hòa (PT-000001)...",
+  "answer": "Hiện kho có lọc gió động cơ (PT-AF-001)...",
   "status": "ok"
 }
 ```
-Các giá trị `status`:
-- `ok`: đã trả lời qua LLM + tool đọc.
-- `placeholder`: bật feature flag nhưng chưa cấu hình `OPENAI_API_KEY` / `OPENAI_MODEL`.
-- `llm_timeout` / `llm_rate_limited` / `llm_unavailable` / `llm_error`: lỗi tạm thời phía LLM (không lưu lượt lỗi vào bộ nhớ).
-- `max_tool_calls_reached`: vượt trần vòng lặp tool calling.
+Giá trị `status`: `ok`, `placeholder`, `llm_timeout`, `llm_rate_limited`, `llm_unavailable`, `llm_error`, `max_tool_calls_reached`.
 
 Mã lỗi HTTP:
-- `503`: `PARTS_ASSISTANT_ENABLED=false`
-- `429`: vượt `PARTS_ASSISTANT_RATE_LIMIT_PER_MINUTE`
-- `422`: payload sai định dạng / rỗng / chứa field thừa
+- `503`: `PARTS_ASSISTANT_ENABLED=false` (UI nhận `503` sẽ tự cập nhật cache health thành `enabled: false` và ẩn Drawer).
+- `429`: vượt `PARTS_ASSISTANT_RATE_LIMIT_PER_MINUTE`.
+- `422`: payload rỗng, quá 2000 ký tự, `conversation_id` không hợp lệ hoặc chứa field thừa.
 
 ---
 
-## 4. 7 Tool đọc được phép (Read-only `GET`)
-| Tool | Endpoint `parts-service` | Ghi chú |
+## 5. 7 Tool đọc & Ma trận phân quyền thực tế (RBAC)
+
+| Tool | Endpoint `parts-service` | Dữ liệu nhạy cảm bị lọc |
 | :--- | :--- | :--- |
-| `search_parts` | `GET /api/v1/parts` | Tìm danh mục theo từ khóa/trạng thái (`size <= 20`) |
-| `get_part_by_id` | `GET /api/v1/parts/{id}` | Chi tiết theo UUID (đã lọc bỏ `unitCost`) |
-| `get_part_by_code` | `GET /api/v1/parts/code/{partNumber}` | Chi tiết theo mã SKU (đã lọc bỏ `unitCost`) |
-| `check_inventory` | `GET /api/v1/parts/inventory` | Tra tồn kho theo trạng thái/vị trí/từ khóa |
-| `list_low_stock_parts` | `GET /api/v1/parts/inventory/low-stock` | Cảnh báo phụ tùng chạm mức tồn tối thiểu |
-| `list_substitutes_by_id` | `GET /api/v1/parts/{partId}/substitutes` | Mã thay thế theo UUID (đã lọc bỏ `notes`) |
-| `get_substitutes` | `GET /api/v1/parts/code/{partNumber}/substitutes` | Mã thay thế theo mã SKU (đã lọc bỏ `notes`) |
+| `search_parts` | `GET /api/v1/parts` | — (`size <= 20`) |
+| `get_part_by_id` | `GET /api/v1/parts/{id}` | Bỏ `unitCost` |
+| `get_part_by_code` | `GET /api/v1/parts/code/{partNumber}` | Bỏ `unitCost` |
+| `check_inventory` | `GET /api/v1/parts/inventory` | — (`size <= 20`) |
+| `list_low_stock_parts` | `GET /api/v1/parts/inventory/low-stock` | — (`size <= 20`) |
+| `list_substitutes_by_id` | `GET /api/v1/parts/{partId}/substitutes` | Bỏ `notes` |
+| `get_substitutes` | `GET /api/v1/parts/code/{partNumber}/substitutes` | Bỏ `notes` |
+
+### Đối chiếu phân quyền giữa Staff Portal UI và `backend/parts-service/SecurityConfig.java`
+
+| Role trên Staff Portal | Thấy nút UI? | Gợi ý nhanh hiển thị | Khi `parts.security.enabled=true` trên `parts-service` |
+| :--- | :---: | :--- | :--- |
+| `WAREHOUSE_STAFF` (Thủ kho phụ tùng) | Có | Đủ 3 gợi ý (gồm tồn thấp) | Dùng đủ **7/7 tool** |
+| `SERVICE_ADVISOR` (Cố vấn dịch vụ) | Có | Đủ 3 gợi ý (gồm tồn thấp) | Dùng đủ **7/7 tool** |
+| `TECHNICIAN` (Kỹ thuật viên) | Có | Nhóm danh mục, mã thay thế, bảo hành (không hiện gợi ý tồn thấp) | Dùng được **5/7 tool** (danh mục + mã thay thế); 2 tool `/inventory/**` trả `403 PERMISSION_DENIED` |
+| `WARRANTY_SPECIALIST` (Chuyên viên bảo hành) | Có | Nhóm danh mục, bảo hành & giá bán | Dùng được **3/7 tool** danh mục (`GET /api/v1/parts/**`, đã có `retailPrice`, `quantityAvailable`, `warehouseLocation`, `warrantyMonths`); `/inventory/**` và `/substitutes` trả `403` cho tới khi team Parts thêm `WARRANTY_SPECIALIST` vào `SecurityConfig.java` |
+| Các role khác (`CAR_SALES_STAFF`, `FINANCE_CASHIER`, `GENERAL_MANAGER`, `VEHICLE_WAREHOUSE`, ...) | Không | — | UI ẩn hoàn toàn và không gọi `/health` |
 
 ---
 
-## 5. Quyết định bảo mật & Kiểm thử
-- **Không lưu JWT:** `access_token` chỉ truyền per-request; khóa cô lập memory & rate limiter dùng SHA-256 của `X-User-Id` hoặc token.
-- **Giả định xác thực:** `api-gateway` và `parts-service` chịu trách nhiệm xác minh chữ ký JWT và RBAC; `ai-service` giữ nguyên lỗi `401`/`403`/`404`/`5xx`/timeout (`data=None`, không bao giờ biến thành danh sách rỗng).
-- **Lọc dữ liệu:** luôn bỏ `unitCost` và `notes` trước khi đưa cho LLM; audit log chỉ ghi `owner` (hash rút gọn), `conversation_id`, `tool`, `status`, `duration_ms` — không ghi JWT, API key, nội dung tin nhắn hay giá vốn.
+## 6. Những điều cần lưu ý quan trọng
 
-### Chạy kiểm thử trên Windows / VS Code
+1. **Bảo mật & Bí mật cấu hình:**
+   - **Tuyệt đối không** lưu `OPENAI_API_KEY` vào `.env.example`, code hay `docker-compose.yml`. Cục bộ đặt tại `ai-service/.env`, môi trường Docker đặt tại `devops/docker/.env` (cả hai đều đã có trong `.gitignore`).
+   - `ai-service` **không tự xác minh chữ ký JWT** (giả định kiến trúc đã chốt: `api-gateway` và `parts-service` chịu trách nhiệm xác thực JWT & RBAC; không được mở trực tiếp cổng `8000` ra internet công khai bỏ qua Gateway).
+   - Không bao giờ biến lỗi `401`/`403`/`404`/`429`/`5xx`/timeout thành danh sách rỗng (`data=None` luôn được giữ nguyên); không tiết lộ `unitCost` hay `notes` cho LLM; audit log chỉ lưu hash rút gọn `owner`, không ghi JWT/key/nội dung chat.
+2. **Giới hạn lưu trạng thái trong RAM (Single-worker):**
+   - `ConversationMemoryStore` (tối đa `1000` phiên, sliding TTL `1800s`) và `SlidingWindowRateLimiter` hiện lưu trong RAM của tiến trình `uvicorn`.
+   - Phù hợp khi chạy **1 worker / 1 replica**. Nếu sau này scale nhiều worker (`--workers > 1`) hoặc nhiều container replica, cần chuyển 2 thành phần này sang Redis.
+3. **Bẫy tiền lệ ở `ai-service/app/main.py`:**
+   - Global `@app.exception_handler(HTTPException)` chạy `str(exc.detail).replace("nan", "null").replace("inf", "null")`. Mọi `HTTPException(detail=...)` trong `parts_assistant/api/router.py` cần tránh chuỗi chứa `"nan"` hoặc `"inf"` và không dùng dict detail.
+4. **Cổng & CORS khi phát triển cục bộ:**
+   - `ai-service` không tự bật `CORSMiddleware` vì môi trường tích hợp đi qua `api-gateway:8080` (đã có CORS cho `localhost:5174` và route `/api/v1/ai/**`).
+   - Nếu chạy dev cục bộ thẳng tới `uvicorn` (hoặc khi cổng `8080`/`8000` đang bị Docker cũ chiếm), chạy `uvicorn` ở cổng tách biệt (ví dụ `8001`) rồi khởi động Staff Portal với `VITE_AI_API_URL="/"` và `AI_PROXY_TARGET="http://127.0.0.1:8001"` để dùng dev proxy `/api/v1/ai` trong `vite.config.ts`.
+   - `vite.config.ts` đang dùng chung `server.proxy` cho cả `/api/staff-workshop` (gắn Basic Auth + xóa `Origin`) và `/api/v1/ai` (không gắn Basic Auth, giữ nguyên `Bearer`). Luôn giữ và chạy `vite-proxy.test.ts` nếu sửa `vite.config.ts`.
+5. **Trạng thái nghiệm thu:**
+   - Đã kiểm chứng tự động (mock/fake HTTP + Vite server thật) và manual live với Groq (`openai/gpt-oss-20b`) + Staff Portal trình duyệt.
+   - Chưa chạy kiểm thử E2E live trực tiếp cùng cụm Docker thật `api-gateway` + `identity-service` + `parts-service` + PostgreSQL trên môi trường chung (cần chạy 1 lượt smoke E2E khi DevOps bật cờ trên môi trường dev/staging).
+
+---
+
+## 7. Kiểm thử & Chạy cục bộ (Windows PowerShell)
+
+### Chạy kiểm thử Backend (`ai-service`)
 ```powershell
 cd ai-service
 .\.venv312\Scripts\python.exe -m compileall -q app/parts_assistant tests
-.\.venv312\Scripts\python.exe -m pytest tests/ -v
-.\.venv312\Scripts\python.exe -m pip check
+.\.venv312\Scripts\pytest.exe tests/ -v
 ```
+*(Kết quả đã xác minh sau khi merge `origin/develop`: **207/207 passed** — gồm cả Lead Scoring v2 `rf-clean-v2` và toàn bộ AI Parts Assistant.)*
 
-### Chạy local
+### Chạy kiểm thử & build Frontend (`frontend`)
+```powershell
+cd frontend
+npm test
+npx eslint apps/staff-portal/vite.config.ts apps/staff-portal/vite-proxy.test.ts apps/staff-portal/src/layouts/StaffLayout.tsx apps/staff-portal/src/features/parts/index.ts apps/staff-portal/src/features/parts/services/parts-assistant-api.ts apps/staff-portal/src/features/parts/hooks/use-parts-assistant.ts apps/staff-portal/src/features/parts/components/PartsAssistantDrawer.tsx apps/staff-portal/src/features/parts/components/PartsAssistantMessageList.tsx apps/staff-portal/src/features/parts/__tests__/parts-assistant-api.test.ts apps/staff-portal/src/features/parts/__tests__/parts-assistant-drawer.test.tsx
+npm run build --workspace=apps/staff-portal
+```
+*(Kết quả đã xác minh: **51/51 file, 336/336 tests passed** gồm 5/5 `vite-proxy.test.ts` và 25/25 test AI Parts Assistant; ESLint 0 lỗi; `tsc --noEmit && vite build` xanh.)*
+
+### Chạy cục bộ với file `ai-service/.env` (đã gitignore)
+1. Tạo `ai-service/.env` (copy từ `ai-service/.env.example`, điền key OpenAI hoặc Groq).
+2. Khởi chạy `ai-service` (dùng `--env-file .env`, không lưu key trong lệnh hay Git):
 ```powershell
 cd ai-service
-$env:PARTS_ASSISTANT_ENABLED="true"
-$env:PARTS_SERVICE_URL="http://localhost:8085"
-$env:OPENAI_API_KEY="sk-..."
-$env:OPENAI_MODEL="gpt-4o-mini"
-.\.venv312\Scripts\uvicorn.exe app.main:app --reload --reload-dir app --host 0.0.0.0 --port 8000
+.\.venv312\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8000 --env-file .env
 ```
+3. Khởi chạy Staff Portal (nếu gọi qua dev proxy không qua Gateway):
+```powershell
+cd frontend
+$env:VITE_AI_API_URL="/"
+$env:AI_PROXY_TARGET="http://127.0.0.1:8000"
+npm run dev:staff
+```
+
+---
+
+## 8. Nhật ký thay đổi trên nhánh `feature/ai-parts-assistant`
+
+- **2026-12-20 (`fc89cdae`):** Bước 1–3 — Khởi tạo module `parts_assistant`, feature flag `PARTS_ASSISTANT_ENABLED=false`, `PartsApiClient`, `ToolRegistry` chỉ đọc và `sanitizer` loại `unitCost`/`notes`.
+- **2026-12-20 (`b4bab10b`):** Bước 4 — Xuất JSON schema tool cho LLM, thêm `ConversationMemoryStore` (sliding TTL, cô lập theo owner), `OpenAIProvider` qua `httpx` và vòng lặp Tool Calling có trần.
+- **2026-12-20 (`7c6082b7`):** Bước 5 — Bind đủ 7/7 tool đọc (thêm `list_low_stock_parts`, `list_substitutes_by_id`), thêm `SlidingWindowRateLimiter`, audit log có cấu trúc và tài liệu ban đầu.
+- **2026-12-20 (`7bf1f7be`):** Bước 6 — Vá tương thích LLM (tự bỏ `temperature` với model reasoning `o1`/`o3`/`o4`/`gpt-5`, coi `arguments_raw` rỗng là `{}`, trích `error_code` an toàn trên log `WARNING`), kiểm chứng smoke TCP + live Groq (`llama-3.3-70b-versatile`).
+- **2026-12-20 (`a7e38ef0`):** Bước 7 — Thêm UI `PartsAssistantDrawer` trên Staff Portal gắn qua `StaffLayout.tsx` cho 4 role (`WAREHOUSE_STAFF`, `TECHNICIAN`, `SERVICE_ADVISOR`, `WARRANTY_SPECIALIST`), dev proxy `/api/v1/ai` và 25 unit test FE.
+- **2026-12-20 (`f4abb711`):** Bước 8 — Đồng bộ `origin/develop` (`1b0e6a8a`, chứa Lead Scoring v2 `rf-clean-v2` và proxy Workshop), giữ nguyên `/api/staff-workshop` song song `/api/v1/ai` trong `createStaffProxy` và bổ sung 5 test TDD trên Vite dev server thật (`vite-proxy.test.ts`).
