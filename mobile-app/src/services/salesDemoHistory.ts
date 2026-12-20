@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import type { SalesQuotation, TestDriveAppointment } from '../types/database';
 
 export type SavedDemoTestDrive = Pick<TestDriveAppointment,
-  'appointment_id' | 'lead_id' | 'vehicle_inventory_id' | 'sales_staff_id' | 'appointment_date' | 'status'
+  'appointment_id' | 'lead_id' | 'vehicle_inventory_id' | 'sales_staff_id' | 'appointment_date' | 'status' | 'feedback_notes'
 > & {
   customer_name: string;
   vehicle_name: string;

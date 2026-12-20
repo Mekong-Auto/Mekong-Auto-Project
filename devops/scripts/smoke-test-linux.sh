@@ -3,8 +3,8 @@
 # MEKONG AUTO 3S - LINUX POST-DEPLOY SMOKE TEST (SV10 DEVOPS)
 # Supports two modes:
 #   1) --domain <base_domain> (Azure server mode): verifies Docker healthchecks
-#      for all 22 containers, live HTTPS/TLS endpoints & security headers, real
-#      JWT flow via Caddy, all 10 Prometheus jobs / 22 targets, Blackbox SLA,
+#      for all 24 containers, live HTTPS/TLS endpoints & security headers, real
+#      JWT flow via Caddy, all 10 Prometheus jobs / 24 targets, Blackbox SLA,
 #      TLS cert expiry, and nightly backup freshness.
 #   2) No --domain (local mode): verifies localhost 127.0.0.1 published ports.
 # =============================================================================
@@ -138,7 +138,7 @@ check_container_healthy() {
 }
 
 if [[ -n "$BASE_DOMAIN" ]]; then
-  echo "=== [1/5] Checking Docker container health (22 server containers) ==="
+  echo "=== [1/5] Checking Docker container health (24 server containers) ==="
   for c in \
     mekong-postgres-17 \
     mekong-redis \
@@ -147,8 +147,10 @@ if [[ -n "$BASE_DOMAIN" ]]; then
     mekong-ai-service \
     mekong-identity-service \
     mekong-sales-service \
+    mekong-vehicle-service \
     mekong-parts-service \
     mekong-workshop-service \
+    mekong-finance-service \
     mekong-api-gateway \
     mekong-customer-portal \
     mekong-staff-portal \
@@ -224,8 +226,26 @@ if [[ -n "$BASE_DOMAIN" ]]; then
     PASS=$((PASS + 1))
     check_status "HTTPS Staff Same-Origin Sales /leads with JWT" "https://staff.${BASE_DOMAIN}/api/v1/sales/leads" "200" "Authorization: Bearer $HTTPS_TOKEN"
     check_status "HTTPS Staff Same-Origin Parts /parts with JWT" "https://staff.${BASE_DOMAIN}/api/v1/parts?page=0&size=1" "200" "Authorization: Bearer $HTTPS_TOKEN"
+    check_status "HTTPS Staff Same-Origin Vehicle catalog via Gateway" "https://staff.${BASE_DOMAIN}/api/v1/vehicles/catalog/models" "200" "Authorization: Bearer $HTTPS_TOKEN"
+    check_status "HTTPS Staff Same-Origin Sales -> Vehicle HTTP catalog" "https://staff.${BASE_DOMAIN}/api/v1/sales/vehicle-catalog/models" "200" "Authorization: Bearer $HTTPS_TOKEN"
+    check_status "HTTPS Staff blocked on Sales Analytics (403)" "https://staff.${BASE_DOMAIN}/api/v1/sales/analytics/lead-classification?from=2026-12-01T00:00:00Z&to=2026-12-19T00:00:00Z" "403" "Authorization: Bearer $HTTPS_TOKEN"
   else
     echo "  [FAIL] HTTPS Same-Origin Staff JWT login sales.staff01 failed"
+    FAIL=$((FAIL + 1))
+  fi
+
+  GM_TOKEN=$(login_get_token \
+    "https://admin.${BASE_DOMAIN}/api/v1/auth/internal/login" \
+    '{"identifier":"gm.director","password":"MekongAuto@2026","rememberMe":false}' \
+    "Origin: https://admin.${BASE_DOMAIN}")
+  if [[ -n "$GM_TOKEN" ]]; then
+    echo "  [PASS] HTTPS Same-Origin GM JWT login gm.director -> token issued"
+    PASS=$((PASS + 1))
+    check_status "HTTPS GM Vehicle inventory summary" "https://admin.${BASE_DOMAIN}/api/v1/vehicles/inventory/summary" "200" "Authorization: Bearer $GM_TOKEN"
+    check_status "HTTPS GM Finance collections report" "https://admin.${BASE_DOMAIN}/api/v1/finance/reports/collections?from=2026-12-01T00:00:00Z&to=2026-12-19T00:00:00Z" "200" "Authorization: Bearer $GM_TOKEN"
+    check_status "HTTPS GM Sales Analytics lead classification" "https://admin.${BASE_DOMAIN}/api/v1/sales/analytics/lead-classification?from=2026-12-01T00:00:00Z&to=2026-12-19T00:00:00Z" "200" "Authorization: Bearer $GM_TOKEN"
+  else
+    echo "  [FAIL] HTTPS Same-Origin GM JWT login gm.director failed"
     FAIL=$((FAIL + 1))
   fi
 
@@ -254,7 +274,7 @@ if [[ -n "$BASE_DOMAIN" ]]; then
     FAIL=$((FAIL + 1))
   fi
 
-  echo "=== [4/5] Checking Prometheus active scrape targets (10 jobs / 22 targets) ==="
+  echo "=== [4/5] Checking Prometheus active scrape targets (10 jobs / 24 targets) ==="
   PROM_JOBS=(
     prometheus
     node-exporter
@@ -348,7 +368,7 @@ if [[ -n "$BASE_DOMAIN" ]]; then
   for _bb in $(seq 1 9); do
     PROBE_TOTAL=$(docker exec mekong-prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=count(probe_success%7Bjob%3D~%22blackbox-.*%22%7D)' 2>/dev/null | jq -r '.data.result[0].value[1] // "0"' 2>/dev/null || echo "0")
     DOWN_PROBES=$(docker exec mekong-prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=probe_success%7Bjob%3D~%22blackbox-.*%22%7D%20%3D%3D%200' 2>/dev/null | jq -r '[.data.result[]? | (.metric.service // .metric.instance)] | join(",")' 2>/dev/null || echo "query_error")
-    if [[ "$PROBE_TOTAL" =~ ^[0-9]+$ && "$PROBE_TOTAL" -ge 15 && -z "$DOWN_PROBES" ]]; then
+    if [[ "$PROBE_TOTAL" =~ ^[0-9]+$ && "$PROBE_TOTAL" -ge 17 && -z "$DOWN_PROBES" ]]; then
       break
     fi
     if [[ "$_bb" -lt 9 ]]; then
@@ -356,7 +376,7 @@ if [[ -n "$BASE_DOMAIN" ]]; then
       sleep 5
     fi
   done
-  if [[ "$PROBE_TOTAL" =~ ^[0-9]+$ && "$PROBE_TOTAL" -ge 15 && -z "$DOWN_PROBES" ]]; then
+  if [[ "$PROBE_TOTAL" =~ ^[0-9]+$ && "$PROBE_TOTAL" -ge 17 && -z "$DOWN_PROBES" ]]; then
     echo "  [PASS] Blackbox SLA probes all UP (${PROBE_TOTAL} endpoints)"
     PASS=$((PASS + 1))
   else
@@ -414,7 +434,9 @@ else
   check_status "Identity /api/v1/auth/health" "http://127.0.0.1:8081/api/v1/auth/health" "200"
   check_status "Identity JWKS" "http://127.0.0.1:8081/.well-known/jwks.json" "200"
   check_status "Sales /health" "http://127.0.0.1:8082/health" "200"
+  check_status "Vehicle /health" "http://127.0.0.1:8083/health" "200"
   check_status "Parts /api/v1/parts/health" "http://127.0.0.1:8085/api/v1/parts/health" "200"
+  check_status "Finance /health" "http://127.0.0.1:8086/health" "200"
   check_status "AI /" "http://127.0.0.1:8000/" "200"
   check_status "Workshop public recall" "http://127.0.0.1:8084/api/v1/services/public/recalls/check/RL4BZ3CDX00000001" "200"
   check_status "Customer Portal :5173" "http://127.0.0.1:5173/" "200"

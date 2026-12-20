@@ -40,13 +40,16 @@ public class VehicleClientConfig {
             config.setInitializationFailTimeout(-1);
             pool = new HikariDataSource(config);
             var adapter = new DevJdbcVehicleClient(pool);
-            boolean needsVin = features.testDrivesEnabled() || features.vinReservationsEnabled();
+            boolean needsVin = features.testDrivesEnabled()
+                    || features.vinReservationsEnabled()
+                    || features.vehicleHandoversEnabled();
             if (needsVin || features.quotationsEnabled()) {
                 adapter.probe(database, needsVin, features.quotationsEnabled());
             }
             return new VehicleConnection(pool, adapter);
         } catch (RuntimeException | SQLException failure) {
-            if (pool != null) pool.close();
+            if (pool != null)
+                pool.close();
             throw new IllegalStateException("Vehicle JDBC startup failed: check database, catalog and read-only mode");
         }
     }
@@ -75,6 +78,8 @@ public class VehicleClientConfig {
     // Keep the Vehicle pool out of Spring's DataSource candidates for Sales JPA.
     record VehicleConnection(HikariDataSource pool, DevJdbcVehicleClient adapter) implements AutoCloseable {
         @Override
-        public void close() { pool.close(); }
+        public void close() {
+            pool.close();
+        }
     }
 }

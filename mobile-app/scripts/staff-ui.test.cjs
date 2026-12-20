@@ -1,0 +1,148 @@
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { test } = require('node:test');
+const { runInNewContext } = require('node:vm');
+const ts = require('typescript');
+
+function load(path, resolve = () => ({}), globals = {}) {
+  const filename = join(__dirname, '../src', path);
+  const { outputText } = ts.transpileModule(readFileSync(filename, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+  });
+  const exports = {};
+  runInNewContext(outputText, { exports, require: resolve, ...globals }, { filename });
+  return exports;
+}
+
+function modalHarness(platform) {
+  const slots = [];
+  const timers = [];
+  const effects = [];
+  let slot = 0;
+  const hooks = {
+    createContext: () => ({ Provider: 'Provider' }),
+    useCallback: (callback) => callback,
+    useEffect: (effect) => effects.push(effect),
+    useRef: (current) => {
+      const index = slot++;
+      return slots[index] ?? (slots[index] = { current });
+    },
+    useState: (initial) => {
+      const index = slot++;
+      if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
+      return [slots[index], (value) => { slots[index] = value; }];
+    },
+  };
+  const jsx = (type, props) => ({ type, props });
+  const { LuxuryModalProvider } = load('components/LuxuryModal.tsx', (name) => {
+    if (name === 'react') return hooks;
+    if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx };
+    if (name === 'react-native') return {
+      Modal: 'Modal', TouchableOpacity: 'Button',
+      Platform: { OS: platform },
+      StyleSheet: { create: (styles) => styles, hairlineWidth: 1 },
+      useWindowDimensions: () => ({ width: 400, fontScale: 1 }),
+      Animated: {
+        Value: class { setValue() {} },
+        parallel: () => ({ start: (done) => done?.({ finished: true }) }),
+        spring: () => ({}), timing: () => ({}),
+      },
+    };
+    if (name === '../theme/tokens') return { COLORS: {}, FONTS: {}, RADIUS: {}, SHADOWS: {}, SPACING: {} };
+    return {};
+  }, { setTimeout: (callback) => timers.push(callback) });
+
+  function render() {
+    slot = 0;
+    const tree = LuxuryModalProvider({});
+    for (const effect of effects.splice(0)) effect();
+    return {
+      modal: tree.props.children[1],
+      show: tree.props.value.showModal,
+    };
+  }
+  function firstButton(node) {
+    if (node?.type === 'Button') return node;
+    const children = node?.props?.children;
+    if (children == null) return undefined;
+    return [children].flat().map(firstButton).find(Boolean);
+  }
+  return { render, firstButton, flushTimers: () => timers.splice(0).forEach((timer) => timer()) };
+}
+
+test('iOS waits for the native receipt modal to dismiss before opening its next modal', () => {
+  const { render, firstButton, flushTimers } = modalHarness('ios');
+  let opens = 0;
+  render().show({ type: 'success', title: 'Phiếu đã lưu', actions: [{ label: 'Xem ảnh', onPress: () => opens++ }] });
+  const action = firstButton(render().modal).props.onPress;
+  action();
+  action();
+  const closed = render().modal.props;
+  assert.equal(closed.visible, false);
+  flushTimers();
+  assert.equal(opens, 0);
+  closed.onDismiss();
+  closed.onDismiss();
+  assert.equal(opens, 1);
+});
+
+test('Android runs the receipt action after hiding the modal without an iOS event', () => {
+  const { render, firstButton } = modalHarness('android');
+  let opens = 0;
+  render().show({ type: 'success', title: 'Phiếu đã lưu', actions: [{ label: 'Xem báo giá', onPress: () => opens++ }] });
+  firstButton(render().modal).props.onPress();
+  assert.equal(opens, 0);
+  assert.equal(render().modal.props.visible, false);
+  assert.equal(opens, 1);
+});
+
+test('KTV can jump directly to any valid page and rejects invalid page numbers', () => {
+  const { parseWorkshopTaskPage } = load('utils/workshopDisplay.ts');
+  assert.equal(parseWorkshopTaskPage('1', 251), 0);
+  assert.equal(parseWorkshopTaskPage(' 120 ', 251), 119);
+  assert.equal(parseWorkshopTaskPage('251', 251), 250);
+  for (const input of ['', '0', '-1', '252', '1.5', '1e2', '9'.repeat(25)]) {
+    assert.equal(parseWorkshopTaskPage(input, 251), undefined);
+  }
+});
+
+test('Workshop display helpers describe new statuses, punctuality, recall remedies and KTV task lock rules', () => {
+  const display = load('utils/workshopDisplay.ts');
+  assert.equal(display.cardStatusLabel('CANCELLED'), 'Đã hủy phiếu');
+  assert.equal(display.taskStatusLabel('CANCELLED'), 'Đã hủy');
+  assert.equal(display.appointmentStatusLabel('PENDING_CONFIRMATION'), 'Chờ xác nhận');
+  assert.equal(display.appointmentStatusLabel('ARRIVED'), 'Đã đến xưởng');
+  assert.equal(display.receptionStatusLabel('RECEIVED'), 'Đã nhận bàn giao');
+  assert.equal(display.punctualityLabel('EARLY', 25, 0), 'Đến sớm 25 phút');
+  assert.equal(display.punctualityLabel('LATE', 0, 18), 'Đến trễ 18 phút');
+  assert.equal(display.punctualityLabel('ON_TIME', 0, 0), 'Đúng giờ');
+  assert.match(display.recallRemedyLabel('INSPECT_AND_REPLACE'), /checklist/i);
+  assert.match(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', job_card_status: 'QUOTED' }), /báo giá/i);
+  assert.match(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', approval_status: 'PENDING_APPROVAL' }), /phê duyệt/i);
+  assert.match(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', approval_status: 'REJECTED' }), /từ chối/i);
+  assert.match(display.getTechnicianTaskBlockReason({ status: 'CANCELLED' }), /hủy/i);
+  assert.equal(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', approval_status: 'APPROVED', job_card_status: 'IN_PROGRESS' }), null);
+});
+
+test('detectVehicleBodyType recognizes all 8 Toyota catalog body types including MPV and Altis', () => {
+  const images = load('utils/vehicleImage.ts', () => 1);
+  assert.equal(images.detectVehicleBodyType('Toyota Innova Cross 2.0 HEV'), 'MPV');
+  assert.equal(images.detectVehicleBodyType('Toyota Veloz Cross Top'), 'MPV');
+  assert.equal(images.detectVehicleBodyType('Toyota Corolla Altis 1.8V'), 'SEDAN');
+  assert.equal(images.getBodyTypeLabelVi('MPV'), 'MPV đa dụng');
+});
+
+test('PaginationBar builds compact numbered page tokens with ellipsis for large page counts', () => {
+  const { buildPaginationTokens } = load('components/PaginationBar.tsx', (name) => {
+    if (name === 'react-native') return { StyleSheet: { create: (styles) => styles } };
+    if (name === '../theme/tokens') return { AUTOMOTIVE: {}, COLORS: {}, FONTS: {}, MOTION: {}, RADIUS: {}, SHADOWS: {}, SPACING: {}, STAFF_CONTENT: {} };
+    return {};
+  });
+  assert.deepEqual([...buildPaginationTokens(1, 5)], [1, 2, 3, 4, 5]);
+  assert.deepEqual([...buildPaginationTokens(1, 11)], [1, 2, 3, 4, 'ellipsis-right', 11]);
+  assert.deepEqual([...buildPaginationTokens(4, 11)], [1, 2, 3, 4, 5, 'ellipsis-right', 11]);
+  assert.deepEqual([...buildPaginationTokens(5, 99)], [1, 'ellipsis-left', 4, 5, 6, 'ellipsis-right', 99]);
+  assert.deepEqual([...buildPaginationTokens(250, 251)], [1, 'ellipsis-left', 248, 249, 250, 251]);
+  assert.deepEqual([...buildPaginationTokens(120, 251, true)], [1, 'ellipsis-left', 120, 'ellipsis-right', 251]);
+});

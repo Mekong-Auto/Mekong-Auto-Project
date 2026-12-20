@@ -17,6 +17,8 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
 
   // Job card
   INTAKE: { label: 'Tiếp nhận', tone: 'neutral' },
+  /** Bước kiểm tra trước báo giá — FE suy ra từ hạng mục DIAGNOSIS; BE sẽ thêm trạng thái thật. */
+  INSPECTING: { label: 'Đang kiểm tra', tone: 'brand' },
   QUOTED: { label: 'Đã báo giá', tone: 'brand' },
   CUSTOMER_APPROVED: { label: 'Khách đã duyệt', tone: 'brand' },
   IN_PROGRESS: { label: 'Đang thi công', tone: 'warn' },
@@ -25,12 +27,18 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
   PAYMENT_PENDING: { label: 'Chờ thanh toán', tone: 'danger' },
   COMPLETED: { label: 'Hoàn tất', tone: 'success' },
   CLOSED: { label: 'Đã đóng', tone: 'neutral' },
+  /** Nhánh "chỉ kiểm tra": đóng phiếu bằng kết quả + phí kiểm tra, không qua báo giá/QC. */
+  INSPECTION_COMPLETED: { label: 'Hoàn tất kiểm tra', tone: 'success' },
 
   // Task
   PENDING: { label: 'Chờ điều phối', tone: 'neutral' },
   DISPATCHED: { label: 'Đã phân công', tone: 'brand' },
   PAUSED: { label: 'Tạm dừng', tone: 'warn' },
   FINISHED: { label: 'Hoàn thành', tone: 'success' },
+
+  // Task approval (job_tasks.approval_status)
+  NOT_REQUIRED: { label: 'Không cần duyệt', tone: 'neutral' },
+  PENDING_APPROVAL: { label: 'Chờ khách duyệt', tone: 'warn' },
 
   // VIN hold
   HOLD_PENDING_DEPOSIT: { label: 'Chờ cọc', tone: 'warn' },
@@ -65,6 +73,34 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
 
   // Payment
   CONFIRMED: { label: 'Đã xác nhận', tone: 'success' },
+
+  // Appointment (migration 021; CONFIRMED dùng chung nhãn với Payment)
+  PENDING_CONFIRMATION: { label: 'Chờ xác nhận', tone: 'warn' },
+  NO_SHOW: { label: 'Không đến', tone: 'danger' },
+  BOOKED: { label: 'Đã đặt', tone: 'brand' },
+  ARRIVED: { label: 'Đã đến', tone: 'success' },
+  RESCHEDULED: { label: 'Đã đổi lịch', tone: 'warn' },
+
+  // Service quotation
+  SENT_TO_CUSTOMER: { label: 'Chờ khách duyệt', tone: 'brand' },
+  REJECTED: { label: 'Bị từ chối', tone: 'danger' },
+
+  // Maintenance reminder
+  DUE_SOON: { label: 'Sắp đến hạn', tone: 'warn' },
+  OVERDUE: { label: 'Quá hạn', tone: 'danger' },
+  UPCOMING: { label: 'Sắp tới', tone: 'neutral' },
+
+  // Warranty claim
+  SUBMITTED: { label: 'Đã gửi hãng', tone: 'brand' },
+  UNDER_REVIEW: { label: 'Hãng đang duyệt', tone: 'warn' },
+  PAID: { label: 'Hãng đã chi trả', tone: 'success' },
+
+  // Recall
+  ACTIVE: { label: 'Đang hiệu lực', tone: 'success' },
+  NOT_STARTED: { label: 'Chưa xử lý', tone: 'neutral' },
+  CUSTOMER_DECLINED: { label: 'Khách từ chối', tone: 'danger' },
+  READY: { label: 'Đủ phụ tùng', tone: 'success' },
+  SHORT: { label: 'Thiếu phụ tùng', tone: 'danger' },
 };
 
 export function statusOf(value: string): { label: string; tone: Tone } {

@@ -34,7 +34,9 @@ jobs:
       - name: Scan Repository for Hardcoded Secrets (Gitleaks)
         run: |
           set -euo pipefail
-          LOG_OPTS="--all"
+          # Scan full commit history of the checked-out branch (HEAD), not --all,
+          # so unmerged feature branches cannot break develop/main pushes.
+          LOG_OPTS="HEAD"
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             LOG_OPTS="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
           fi

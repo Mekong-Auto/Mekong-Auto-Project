@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../shared/components/dropdown-select';
 import { useCallback, useDeferredValue, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useAuth } from '@mekong/auth';
 import { useSearchParams } from 'react-router-dom';
@@ -13,6 +14,7 @@ import {
   Search,
 } from 'lucide-react';
 import { Badge, Button, Card, PageHeader, SearchInput, StatCard } from '@mekong/ui';
+import { DatePicker } from '../../shared/components/date-picker';
 import {
   useLeadActivities,
   useCreateLeadActivity,
@@ -482,7 +484,7 @@ function LeadActivityPanel({
                 >
                   <label className="block text-[10.5px] font-bold text-ink">
                     Lý do không tiếp tục <span className="text-red-600">*</span>
-                    <select
+                    <DropdownSelect
                       required
                       value={lostReasonCode}
                       onChange={(event) => setLostReasonCode(event.target.value)}
@@ -494,7 +496,7 @@ function LeadActivityPanel({
                           {option.label}
                         </option>
                       ))}
-                    </select>
+                    </DropdownSelect>
                   </label>
                   {lostReasonCode === 'OTHER' ? (
                     <label className="block text-[10.5px] font-bold text-ink">
@@ -550,7 +552,7 @@ function LeadActivityPanel({
         <form onSubmit={handleSubmit} className="space-y-3 border-b border-line bg-brand-50/40 p-4">
           <label className="block text-[11px] font-bold text-ink">
             Loại hoạt động
-            <select
+            <DropdownSelect
               value={activityType}
               onChange={(event) => setActivityType(event.target.value as LeadActivityType)}
               className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2.5 text-[12px] font-medium outline-none focus:border-brand-500"
@@ -560,7 +562,7 @@ function LeadActivityPanel({
                   {option.label}
                 </option>
               ))}
-            </select>
+            </DropdownSelect>
           </label>
           <label className="block text-[11px] font-bold text-ink">
             Nội dung
@@ -589,15 +591,17 @@ function LeadActivityPanel({
             ) : (
               <span className="font-normal text-muted">(không bắt buộc)</span>
             )}
-            <input
-              type="datetime-local"
+            <DatePicker
+              mode="datetime"
               min={toLocalDateTimeInput(new Date())}
               value={nextActionAt}
-              onChange={(event) => {
-                setNextActionAt(event.target.value);
+              onChange={(value) => {
+                setNextActionAt(value);
                 setFormError(null);
               }}
-              className="mt-1 h-9 w-full rounded-lg border border-line bg-white px-2.5 text-[12px] font-medium outline-none focus:border-brand-500"
+              required={activityType === 'FOLLOW_UP'}
+              ariaLabel="Lịch chăm sóc tiếp theo"
+              className="mt-1"
             />
           </label>
           <label className="block text-[11px] font-bold text-ink">
@@ -1035,7 +1039,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
             <span className="text-[11px] font-semibold text-muted">{total} kết quả</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <DropdownSelect
               aria-label="Lọc theo nguồn"
               value={filters.source}
               onChange={(event) => updateFilter('source', event.target.value as LeadSource | '')}
@@ -1047,8 +1051,8 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
                   {SOURCE_LABELS[source]}
                 </option>
               ))}
-            </select>
-            <select
+            </DropdownSelect>
+            <DropdownSelect
               aria-label="Lọc trạng thái Lead"
               value={filters.status}
               onChange={(event) => updateFilter('status', event.target.value as LeadStatus | '')}
@@ -1060,8 +1064,8 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
                   {STATUS_LABELS[status]}
                 </option>
               ))}
-            </select>
-            <select
+            </DropdownSelect>
+            <DropdownSelect
               aria-label="Lọc theo mức ưu tiên"
               value={filters.priority}
               onChange={(event) =>
@@ -1075,8 +1079,8 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
                   {PRIORITY_LABELS[priority]}
                 </option>
               ))}
-            </select>
-            <select
+            </DropdownSelect>
+            <DropdownSelect
               aria-label="Sắp xếp danh sách"
               value={filters.sort}
               onChange={(event) => updateFilter('sort', event.target.value as LeadSort)}
@@ -1086,7 +1090,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
               <option value="createdAt,asc">Cũ nhất</option>
               <option value="nextFollowUpDate,asc">Lịch chăm sóc gần nhất</option>
               <option value="aiScore,desc">Điểm AI cao nhất</option>
-            </select>
+            </DropdownSelect>
             <label className="flex h-10 items-center gap-2 rounded-full border border-line bg-white px-3 text-[12px] font-semibold text-ink">
               <input
                 type="checkbox"
@@ -1337,7 +1341,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
               <label className="flex items-center gap-2 text-[11.5px] font-semibold text-muted">
                 Số khách mỗi trang
-                <select
+                <DropdownSelect
                   aria-label="Số khách mỗi trang"
                   value={filters.pageSize}
                   onChange={(event) => updateFilter('pageSize', Number(event.target.value))}
@@ -1348,7 +1352,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
                       {pageSize}
                     </option>
                   ))}
-                </select>
+                </DropdownSelect>
               </label>
               <div className="flex items-center gap-2">
                 <span className="text-[11.5px] text-muted">

@@ -1,5 +1,5 @@
 import { LeadAssignmentHistory } from './LeadAssignmentHistory';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { CalendarPlus, Car, FilePlus2, Phone, RefreshCw, Users } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { Link, useNavigate } from 'react-router-dom';
@@ -9,20 +9,11 @@ import {
   resolveLeadAiDisplay,
 } from '../../features/sales/lib/ai-scoring';
 import {
-  useCreateLeadQuotation,
   useLeadQuotations,
   useLeadTestDrives,
 } from '../../features/sales/hooks/use-lead-workflows';
-import type {
-  CreateQuotationRequest,
-  LeadActivityType,
-  LeadResponse,
-} from '../../features/sales/types';
+import type { LeadActivityType, LeadResponse } from '../../features/sales/types';
 import { LeadCustomerConversionDialog } from './LeadCustomerConversionDialog';
-
-function toLocalDateTimeInput(value: Date): string {
-  return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-}
 
 function formatDateTime(value: string): string {
   const date = new Date(value);
@@ -50,155 +41,6 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-function ModalFrame({
-  title,
-  children,
-  onClose,
-}: {
-  title: string;
-  children: ReactNode;
-  onClose: () => void;
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-[2px] sm:p-6">
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="lead-workflow-dialog-title"
-        className="max-h-[min(92vh,760px)] w-full max-w-xl overflow-y-auto rounded-2xl border border-line bg-white shadow-2xl"
-      >
-        <header className="border-b border-line px-5 py-4">
-          <h2 id="lead-workflow-dialog-title" className="text-[17px] font-extrabold text-ink">
-            {title}
-          </h2>
-        </header>
-        {children}
-        <div className="flex justify-end border-t border-line px-5 py-3">
-          <Button type="button" size="sm" variant="outline" onClick={onClose}>
-            Đóng
-          </Button>
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function QuotationDialog({ lead, onClose }: { lead: LeadResponse; onClose: () => void }) {
-  const mutation = useCreateLeadQuotation(lead.id);
-  const [variantId, setVariantId] = useState('');
-  const [basePrice, setBasePrice] = useState('');
-  const [discountAmount, setDiscountAmount] = useState('0');
-  const [accessoriesAmount, setAccessoriesAmount] = useState('0');
-  const [registrationFeeEstimated, setRegistrationFeeEstimated] = useState('0');
-  const [insuranceEstimated, setInsuranceEstimated] = useState('0');
-  const [validUntil, setValidUntil] = useState('');
-  const fieldClass =
-    'mt-1.5 h-10 w-full rounded-xl border border-line bg-white px-3 text-[13px] text-ink outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100';
-
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const amounts = [
-      Number(basePrice),
-      Number(discountAmount),
-      Number(accessoriesAmount),
-      Number(registrationFeeEstimated),
-      Number(insuranceEstimated),
-    ];
-    const id = Number(variantId);
-    if (
-      !Number.isInteger(id) ||
-      id < 1 ||
-      amounts.some((amount) => !Number.isFinite(amount) || amount < 0)
-    )
-      return;
-    if (amounts[0] <= 0) return;
-    const expiry = validUntil ? new Date(validUntil) : null;
-    if (expiry && (Number.isNaN(expiry.getTime()) || expiry <= new Date())) return;
-    const request: CreateQuotationRequest = {
-      leadId: lead.id,
-      variantId: id,
-      basePrice: amounts[0],
-      discountAmount: amounts[1],
-      accessoriesAmount: amounts[2],
-      registrationFeeEstimated: amounts[3],
-      insuranceEstimated: amounts[4],
-      ...(expiry ? { validUntil: expiry.toISOString() } : {}),
-    };
-    mutation.mutate(request, { onSuccess: onClose });
-  };
-
-  const amountField = (
-    label: string,
-    value: string,
-    onChange: (value: string) => void,
-    required = false,
-  ) => (
-    <label className="block text-[11px] font-bold text-ink">
-      {label}
-      <input
-        required={required}
-        type="number"
-        min={required ? '0.01' : '0'}
-        step="0.01"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className={fieldClass}
-      />
-    </label>
-  );
-
-  return (
-    <ModalFrame title="Tạo báo giá" onClose={onClose}>
-      <form onSubmit={submit} className="space-y-4 p-5">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block text-[11px] font-bold text-ink">
-            Mã phiên bản xe
-            <input
-              required
-              type="number"
-              min="1"
-              step="1"
-              value={variantId}
-              onChange={(event) => setVariantId(event.target.value)}
-              className={fieldClass}
-              placeholder="Nhập mã phiên bản"
-            />
-          </label>
-          {amountField('Giá niêm yết (₫)', basePrice, setBasePrice, true)}
-          {amountField('Chiết khấu (₫)', discountAmount, setDiscountAmount)}
-          {amountField('Phụ kiện (₫)', accessoriesAmount, setAccessoriesAmount)}
-          {amountField(
-            'Lệ phí đăng ký dự kiến (₫)',
-            registrationFeeEstimated,
-            setRegistrationFeeEstimated,
-          )}
-          {amountField('Bảo hiểm dự kiến (₫)', insuranceEstimated, setInsuranceEstimated)}
-        </div>
-        <label className="block text-[11px] font-bold text-ink">
-          Báo giá có hiệu lực đến <span className="font-normal text-muted">(không bắt buộc)</span>
-          <input
-            type="datetime-local"
-            min={toLocalDateTimeInput(new Date(Date.now() + 60_000))}
-            value={validUntil}
-            onChange={(event) => setValidUntil(event.target.value)}
-            className={fieldClass}
-          />
-        </label>
-        {mutation.isError ? (
-          <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-[11.5px] text-red-800">
-            {errorMessage(mutation.error, 'Không thể tạo báo giá.')}
-          </p>
-        ) : null}
-        <div className="flex justify-end">
-          <Button type="submit" disabled={mutation.isPending}>
-            {mutation.isPending ? 'Đang tạo…' : 'Lưu báo giá nháp'}
-          </Button>
-        </div>
-      </form>
-    </ModalFrame>
-  );
-}
-
 export function LeadWorkflowPanel({
   lead,
   demoMode,
@@ -216,10 +58,8 @@ export function LeadWorkflowPanel({
 }) {
   const { session, user } = useAuth();
   const navigate = useNavigate();
-  const [dialog, setDialog] = useState<'quotation' | null>(null);
   const [conversionDialogOpen, setConversionDialogOpen] = useState(false);
   useEffect(() => {
-    setDialog(null);
     setConversionDialogOpen(false);
   }, [lead?.id]);
   const apiReady = Boolean(
@@ -338,7 +178,9 @@ export function LeadWorkflowPanel({
             size="sm"
             className="h-12"
             disabled={!canUseActiveLeadActions}
-            onClick={() => setDialog('quotation')}
+            onClick={() =>
+              navigate(`/staff/sales/quotes/new?leadId=${encodeURIComponent(lead.id)}`)
+            }
           >
             <FilePlus2 size={14} /> Báo giá
           </Button>
@@ -496,9 +338,6 @@ export function LeadWorkflowPanel({
         </section>
       ) : null}
 
-      {dialog === 'quotation' ? (
-        <QuotationDialog key={lead.id} lead={lead} onClose={() => setDialog(null)} />
-      ) : null}
       <LeadCustomerConversionDialog
         key={lead.id}
         lead={lead}

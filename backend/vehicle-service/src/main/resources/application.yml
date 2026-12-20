@@ -1,0 +1,44 @@
+server:
+  port: ${VEHICLE_PORT:8083}
+
+spring:
+  application:
+    name: vehicle-service
+  jackson:
+    generator:
+      write-bigdecimal-as-plain: true
+    serialization:
+      write-dates-as-timestamps: false
+  mvc:
+    log-request-details: false
+  datasource:
+    url: ${VEHICLE_DB_URL:${SPRING_DATASOURCE_URL:}}
+    username: ${VEHICLE_DB_USERNAME:${SPRING_DATASOURCE_USERNAME:}}
+    password: ${VEHICLE_DB_PASSWORD:${SPRING_DATASOURCE_PASSWORD:}}
+    hikari:
+      connection-timeout: 5000
+  jpa:
+    show-sql: false
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+
+logging:
+  level:
+    org.springframework.web: "OFF"
+    org.springframework.jdbc.core: "OFF"
+    com.zaxxer.hikari.pool: "OFF"
+    org.postgresql: "OFF"
+    org.hibernate.SQL: "OFF"
+    org.hibernate.orm.jdbc: "OFF"
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
+
+vehicle:
+  cors:
+    allowed-origins: ${VEHICLE_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  security:
+    dev-auth-enabled: ${VEHICLE_SECURITY_DEV_AUTH_ENABLED:false}
+    issuer: ${VEHICLE_JWT_ISSUER:}
+    jwk-set-uri: ${VEHICLE_JWT_JWK_SET_URI:}
+    audience: ${VEHICLE_JWT_AUDIENCE:}
+    roles-claim: ${VEHICLE_JWT_ROLES_CLAIM:roles}

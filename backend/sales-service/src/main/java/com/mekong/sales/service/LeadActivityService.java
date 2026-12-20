@@ -23,10 +23,17 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 @EnableConfigurationProperties(LeadActivityProperties.class)
@@ -37,15 +44,32 @@ public class LeadActivityService {
     private final EntityManager entityManager;
     private final Clock clock;
     private final LeadActivityProperties properties;
+    private final TransactionTemplate writes;
+    private final ObjectProvider<LeadRescoringService> rescorer;
 
     public LeadActivityService(LeadRepository leads, LeadActivityRepository activities, CurrentActorProvider actors,
             EntityManager entityManager, Clock clock, LeadActivityProperties properties) {
+        this(leads, activities, actors, entityManager, clock, properties, null, null);
+    }
+
+    @Autowired
+    public LeadActivityService(LeadRepository leads, LeadActivityRepository activities, CurrentActorProvider actors,
+            EntityManager entityManager, Clock clock, LeadActivityProperties properties,
+            PlatformTransactionManager transactions, ObjectProvider<LeadRescoringService> rescorer) {
         this.leads = leads;
         this.activities = activities;
         this.actors = actors;
         this.entityManager = entityManager;
         this.clock = clock;
         this.properties = properties;
+        if (transactions != null) {
+            this.writes = new TransactionTemplate(transactions);
+            this.writes.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        } else {
+            this.writes = null;
+        }
+        this.rescorer = rescorer;
     }
 
     @Transactional(readOnly = true)
@@ -65,8 +89,24 @@ public class LeadActivityService {
                 new PaginationMeta(page.getNumber() + 1, page.getSize(), page.getTotalElements(), page.getTotalPages()));
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @Transactional(propagation = Propagation.NEVER)
     public LeadActivityResponse create(UUID leadId, CreateLeadActivityRequest request) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("Lead activity creation requires a non-transactional caller");
+        }
+        LeadActivityResponse created = writes != null
+                ? writes.execute(tx -> createInTransaction(leadId, request))
+                : createInTransaction(leadId, request);
+        if (rescorer != null) {
+            LeadRescoringService service = rescorer.getIfAvailable();
+            if (service != null) {
+                service.rescore(leadId);
+            }
+        }
+        return created;
+    }
+
+    private LeadActivityResponse createInTransaction(UUID leadId, CreateLeadActivityRequest request) {
         CurrentActor actor = actors.current();
         Lead lead = (staffOnly(actor) ? leads.lockByIdAndOwner(leadId, actor.userId()) : leads.lockById(leadId))
                 .orElseThrow(LeadNotFoundException::new);

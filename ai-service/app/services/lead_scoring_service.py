@@ -14,10 +14,15 @@ class LeadScoringService:
     SOURCE_ALIASES = {
         "WEBSITE": "WEBSITE",
         "WEB": "WEBSITE",
+        "WEB_PORTAL": "WEBSITE",
         "SHOWROOM": "SHOWROOM",
+        "SHOWROOM_DIRECT": "SHOWROOM",
         "DEALERSHIP": "SHOWROOM",
+        "FACEBOOK": "FACEBOOK",
+        "FB": "FACEBOOK",
         "EVENT": "EVENT",
         "PHONE": "PHONE",
+        "HOTLINE": "PHONE",
         "CALL": "PHONE",
         "REFERRAL": "REFERRAL",
         "REFERRED": "REFERRAL",
@@ -29,10 +34,12 @@ class LeadScoringService:
         "MODEL A": 1,
         "A": 1,
         "COROLLA-CROSS": 1,
+        "COROLLA CROSS": 1,
         "MODEL-B": 2,
         "MODEL B": 2,
         "B": 2,
         "COROLLA-ALTIS": 2,
+        "COROLLA ALTIS": 2,
         "MODEL-C": 3,
         "MODEL C": 3,
         "C": 3,
@@ -59,26 +66,6 @@ class LeadScoringService:
         "H": 8,
         "VELOZ-CROSS": 8,
         "VELOZ CROSS": 8,
-    }
-
-    LEAD_STATUS_ALIASES = {
-        "NEW": "NEW",
-        "QUALIFIED": "NEW",
-        "CONTACTED": "CONTACTED",
-        "NEGOTIATING": "NEGOTIATING",
-        "TEST_DRIVE": "TEST_DRIVEN",
-        "TEST_DRIVEN": "TEST_DRIVEN",
-        "WON": "WON",
-        "LOST": "LOST",
-    }
-
-    AI_CLASSIFICATION_ALIASES = {
-        "HIGH": "HOT",
-        "HOT": "HOT",
-        "MEDIUM": "WARM",
-        "WARM": "WARM",
-        "LOW": "COLD",
-        "COLD": "COLD",
     }
 
     SUPPORTED_MODEL_IDS = {1, 2, 3, 4, 5, 6, 7, 8}
@@ -136,77 +123,134 @@ class LeadScoringService:
                 return int(raw_value)
             except ValueError:
                 return raw_value
-        elif field_name == "lead_status":
-            canonical = self.LEAD_STATUS_ALIASES.get(normalized)
-            if canonical is not None:
-                return canonical
-            return normalized
-        elif field_name == "ai_classification":
-            canonical = self.AI_CLASSIFICATION_ALIASES.get(normalized)
-            if canonical is not None:
-                return canonical
-            return normalized
 
         return normalized
 
-    def _validate_payload(self, payload: LeadScoreRequest) -> None:
+    def _validate_payload(self, payload: LeadScoreRequest) -> tuple[str, int]:
         if not payload.lead_id or not payload.lead_id.strip():
             raise ValueError("lead_id is required")
 
-        for field_name in ["source", "interested_model_id", "lead_status", "ai_classification"]:
-            value = getattr(payload, field_name)
-            if value is None or str(value).strip() == "":
-                raise ValueError(f"{field_name} is required")
-            normalized = self._normalize_category(field_name, value)
-            if field_name == "interested_model_id":
-                try:
-                    numeric_model_id = int(normalized)
-                except (TypeError, ValueError):
-                    numeric_model_id = None
-                if numeric_model_id not in self.SUPPORTED_MODEL_IDS:
-                    raise ValueError(
-                        f"Unknown category '{value}' for interested_model_id. Allowed: 1, 2, 3, 4, 5, 6, 7, 8"
-                    )
-            allowed = self._allowed_categories().get(field_name)
-            if allowed is not None:
-                allowed_set = {str(item).upper() for item in allowed}
-                if field_name == "interested_model_id":
-                    if normalized not in {int(item) for item in allowed if str(item).strip() not in {"", "nan"}}:
-                        raise ValueError(f"Unknown category '{value}' for {field_name}. Allowed: {allowed}")
-                else:
-                    if str(normalized).upper() not in allowed_set:
-                        raise ValueError(f"Unknown category '{value}' for {field_name}. Allowed: {allowed}")
+        allowed_map = self._allowed_categories()
 
-        numeric_fields = [
+        source_raw = payload.source
+        if source_raw is None or str(source_raw).strip() == "":
+            raise ValueError("source is required")
+        normalized_source = str(self._normalize_category("source", source_raw))
+        allowed_sources = allowed_map.get("source")
+        if allowed_sources is not None:
+            if normalized_source.upper() not in {str(item).upper() for item in allowed_sources}:
+                raise ValueError(f"Unknown category '{source_raw}' for source. Allowed: {allowed_sources}")
+
+        model_raw = payload.interested_model_id
+        if model_raw is None or str(model_raw).strip() == "":
+            raise ValueError("interested_model_id is required")
+        normalized_model = self._normalize_category("interested_model_id", model_raw)
+        try:
+            numeric_model_id = int(normalized_model)
+        except (TypeError, ValueError):
+            numeric_model_id = None
+        if numeric_model_id not in self.SUPPORTED_MODEL_IDS:
+            raise ValueError(
+                f"Unknown category '{model_raw}' for interested_model_id. Allowed: 1, 2, 3, 4, 5, 6, 7, 8"
+            )
+        allowed_models = allowed_map.get("interested_model_id")
+        if allowed_models is not None:
+            allowed_model_ints = {int(item) for item in allowed_models if str(item).strip() not in {"", "nan"}}
+            if numeric_model_id not in allowed_model_ints:
+                raise ValueError(f"Unknown category '{model_raw}' for interested_model_id. Allowed: {allowed_models}")
+
+        optional_numeric_fields = (
             "budget_min",
             "budget_max",
             "budget_ratio",
-            "ai_score",
             "days_since_last_contact",
             "lead_age_days",
             "days_to_next_follow_up",
-        ]
-        for field_name in numeric_fields:
-            value = float(getattr(payload, field_name))
-            if not np.isfinite(value):
+            "test_drive_count",
+            "quotation_count",
+        )
+        for field_name in optional_numeric_fields:
+            raw = getattr(payload, field_name)
+            if raw is not None and not np.isfinite(float(raw)):
                 raise ValueError(f"{field_name} must be a finite number")
 
-        binary_fields = [
+        optional_binary_fields = (
             "has_test_drive",
             "has_quotation",
             "is_recent_contact",
             "is_follow_up_soon",
-        ]
-        for field_name in binary_fields:
-            value = int(getattr(payload, field_name))
-            if value not in {0, 1}:
+        )
+        for field_name in optional_binary_fields:
+            raw = getattr(payload, field_name)
+            if raw is not None and int(raw) not in {0, 1}:
                 raise ValueError(f"{field_name} must be 0 or 1")
 
+        return normalized_source, numeric_model_id
+
+    def _build_feature_row(self, payload: LeadScoreRequest, source: str, model_id: int) -> dict[str, Any]:
+        budget_min = float(payload.budget_min) if payload.budget_min is not None else np.nan
+        budget_max = float(payload.budget_max) if payload.budget_max is not None else np.nan
+        if payload.budget_min is not None and payload.budget_max is not None:
+            budget_ratio = 0.0 if budget_max == 0.0 else budget_min / budget_max
+        elif payload.budget_ratio is not None:
+            budget_ratio = float(payload.budget_ratio)
+        else:
+            budget_ratio = np.nan
+
+        days_since_last_contact = (
+            float(payload.days_since_last_contact) if payload.days_since_last_contact is not None else np.nan
+        )
+        lead_age_days = float(payload.lead_age_days) if payload.lead_age_days is not None else np.nan
+        days_to_next_follow_up = (
+            float(payload.days_to_next_follow_up) if payload.days_to_next_follow_up is not None else np.nan
+        )
+
+        if payload.has_test_drive is not None:
+            has_test_drive = int(payload.has_test_drive)
+        elif payload.test_drive_count is not None:
+            has_test_drive = int(payload.test_drive_count > 0)
+        else:
+            has_test_drive = 0
+
+        if payload.has_quotation is not None:
+            has_quotation = int(payload.has_quotation)
+        elif payload.quotation_count is not None:
+            has_quotation = int(payload.quotation_count > 0)
+        else:
+            has_quotation = 0
+
+        if payload.days_since_last_contact is not None:
+            is_recent_contact = int(payload.days_since_last_contact <= 14)
+        elif payload.is_recent_contact is not None:
+            is_recent_contact = int(payload.is_recent_contact)
+        else:
+            is_recent_contact = 0
+
+        if payload.days_to_next_follow_up is not None:
+            is_follow_up_soon = int(payload.days_to_next_follow_up <= 7)
+        elif payload.is_follow_up_soon is not None:
+            is_follow_up_soon = int(payload.is_follow_up_soon)
+        else:
+            is_follow_up_soon = 0
+
+        return {
+            "source": source,
+            "interested_model_id": model_id,
+            "budget_min": budget_min,
+            "budget_max": budget_max,
+            "budget_ratio": budget_ratio,
+            "days_since_last_contact": days_since_last_contact,
+            "lead_age_days": lead_age_days,
+            "days_to_next_follow_up": days_to_next_follow_up,
+            "has_test_drive": has_test_drive,
+            "has_quotation": has_quotation,
+            "is_recent_contact": is_recent_contact,
+            "is_follow_up_soon": is_follow_up_soon,
+        }
+
     def predict(self, payload: LeadScoreRequest) -> LeadScoreResponse:
-        self._validate_payload(payload)
-        row = payload.model_dump()
-        for field_name in ["source", "interested_model_id", "lead_status", "ai_classification"]:
-            row[field_name] = self._normalize_category(field_name, row[field_name])
+        source, model_id = self._validate_payload(payload)
+        row = self._build_feature_row(payload, source, model_id)
         df = pd.DataFrame([row])
         probability = float(self.model.predict_proba(df)[0, 1])
         level = level_from_probability(probability)

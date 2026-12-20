@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Keyboard, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { EmptyStateCard } from './EmptyStateCard';
 import type { LuxuryReceiptData } from './LuxuryModal';
+import { SkeletonBox } from './MotionPrimitives';
 
 type HistoryItem = {
   receipt: LuxuryReceiptData;
@@ -12,6 +14,8 @@ type HistoryItem = {
   openingLicense?: boolean;
   licenseNotice?: string;
   onSubmit?: () => void;
+  promotionActions?: ReactNode;
+  extraActions?: ReactNode;
 };
 
 type Props = {
@@ -47,13 +51,13 @@ export function SalesHistoryPanel({
     return (
       <View style={styles.panel}>
         <TouchableOpacity style={styles.inlineButton} onPress={() => selectRecord(null)} accessibilityRole="button">
-          <Ionicons name="chevron-back" size={18} color={COLORS.brand600} />
+          <Ionicons name="chevron-back" size={18} color={COLORS.peacock} />
           <Text style={styles.link}>Về danh sách</Text>
         </TouchableOpacity>
         <Text style={styles.title} accessibilityRole="header">{detailTitle}</Text>
         <View style={styles.recordHeader}>
           <Text selectable style={styles.code}>{detail.code}</Text>
-          {detail.badgeText && <Text style={styles.badge}>{detail.badgeText}</Text>}
+          {detail.badgeText && <Text style={styles.badge} maxFontSizeMultiplier={MOTION.maxFontScale}>{detail.badgeText}</Text>}
         </View>
         <View style={styles.detailRow}>
           <Text style={styles.detailLabel}>{detail.primaryLabel}</Text>
@@ -74,13 +78,15 @@ export function SalesHistoryPanel({
             accessibilityState={{ busy: openingLicense, disabled: openingLicense }}
           >
             {openingLicense
-              ? <ActivityIndicator size="small" color={COLORS.brand600} />
-              : <Ionicons name="image-outline" size={18} color={COLORS.brand600} />}
+              ? <ActivityIndicator size="small" color={COLORS.peacock} />
+              : <Ionicons name="image-outline" size={18} color={COLORS.peacock} />}
             <Text style={styles.link}>{openingLicense ? 'Đang mở ảnh…' : 'Xem ảnh bằng lái'}</Text>
           </TouchableOpacity>
         )}
         {licenseNotice && <Text style={styles.caption}>{licenseNotice}</Text>}
         {detail.timestamp && <Text style={styles.caption}>Tạo lúc {detail.timestamp}</Text>}
+        {item.promotionActions}
+        {item.extraActions}
         {item.onSubmit && (
           <TouchableOpacity
             style={styles.inlineButton}
@@ -89,7 +95,7 @@ export function SalesHistoryPanel({
             accessibilityRole="button"
             accessibilityState={{ disabled: loading || submitting || Boolean(error), busy: submitting }}
           >
-            {submitting && <ActivityIndicator size="small" color={COLORS.brand600} />}
+            {submitting && <ActivityIndicator size="small" color={COLORS.ink} />}
             <Text style={styles.link}>Gửi duyệt báo giá</Text>
           </TouchableOpacity>
         )}
@@ -105,7 +111,11 @@ export function SalesHistoryPanel({
     <View style={styles.panel}>
       <Text style={styles.title} accessibilityRole="header">{title}</Text>
       {loading ? (
-        <ActivityIndicator size="small" color={COLORS.brand600} accessibilityLabel="Đang tải lịch sử" />
+        <View style={{ gap: SPACING.sm }} accessibilityRole="progressbar" accessibilityLabel="Đang tải lịch sử">
+          <SkeletonBox height={52} radius={RADIUS.lg} />
+          <SkeletonBox height={76} radius={RADIUS.lg} />
+          <SkeletonBox height={76} radius={RADIUS.lg} />
+        </View>
       ) : error ? (
         <>
           <Text style={styles.caption} accessibilityLiveRegion="polite">{error}</Text>
@@ -114,7 +124,12 @@ export function SalesHistoryPanel({
           </TouchableOpacity>
         </>
       ) : items.length === 0 ? (
-        <Text style={styles.caption}>{emptyMessage}</Text>
+        <EmptyStateCard
+          compact
+          illustration="history"
+          title="Chưa có phiếu nào"
+          description={emptyMessage}
+        />
       ) : (
         <>
           <TextInput
@@ -138,7 +153,7 @@ export function SalesHistoryPanel({
               <View style={styles.itemContent}>
                 <View style={styles.recordHeader}>
                   <Text style={styles.customer}>{receipt.primaryValue}</Text>
-                  {receipt.badgeText && <Text style={styles.badge}>{receipt.badgeText}</Text>}
+                  {receipt.badgeText && <Text style={styles.badge} maxFontSizeMultiplier={MOTION.maxFontScale}>{receipt.badgeText}</Text>}
                 </View>
                 <Text style={styles.caption}>{summary}</Text>
                 <Text style={styles.listCode}>{receipt.code}</Text>
@@ -154,8 +169,8 @@ export function SalesHistoryPanel({
 
 const styles = StyleSheet.create({
   panel: {
-    backgroundColor: COLORS.white,
-    borderColor: AUTOMOTIVE.border,
+    backgroundColor: COLORS.surfaceGlass,
+    borderColor: COLORS.surfaceGlassBorder,
     borderWidth: 1,
     borderRadius: AUTOMOTIVE.panelRadius,
     padding: SPACING.lg,
@@ -164,7 +179,7 @@ const styles = StyleSheet.create({
   },
   title: { ...TYPOGRAPHY.h2, color: AUTOMOTIVE.midnight },
   inlineButton: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 44, gap: SPACING.xs },
-  link: { color: COLORS.brand600, fontFamily: FONTS.semibold, },
+  link: { color: COLORS.peacock, fontFamily: FONTS.bold },
   search: {
     backgroundColor: AUTOMOTIVE.canvas, color: COLORS.text, minHeight: 48,
     paddingHorizontal: SPACING.md, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: AUTOMOTIVE.border,
@@ -178,9 +193,9 @@ const styles = StyleSheet.create({
   code: { flexShrink: 1, color: COLORS.text, fontFamily: FONTS.bold, fontSize: 14 },
   listCode: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 12, lineHeight: 18 },
   badge: {
-    color: COLORS.brand700, backgroundColor: COLORS.brand50,
+    color: COLORS.peacockDark, backgroundColor: COLORS.seaGlassSoft,
     paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs, borderRadius: RADIUS.pill,
-    fontSize: 10, fontFamily: FONTS.bold,
+    fontSize: 12, fontFamily: FONTS.bold,
   },
   customer: { flexShrink: 1, color: COLORS.navy, fontFamily: FONTS.bold, fontSize: 16 },
   caption: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 13, lineHeight: 19 },

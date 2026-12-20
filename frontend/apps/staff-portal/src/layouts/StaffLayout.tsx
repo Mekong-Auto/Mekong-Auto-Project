@@ -23,7 +23,7 @@ export function StaffLayout() {
   return (
     <div className="min-h-screen bg-mist">
       <div className="lg:grid lg:grid-cols-[248px_1fr]">
-        <div className="sticky top-0 hidden h-screen lg:block">
+        <div data-staff-sidebar="true" className="sticky top-0 hidden h-screen lg:block">
           <StaffSidebar />
         </div>
 

@@ -1,0 +1,6 @@
+# Opt-in simulation profile. Provisional user assumptions, not verified tax law.
+finance:
+  temporary-tax:
+    enabled: true
+    policy-version: TEMP-VEHICLE-20261216
+    vehicle-vat-rate: 0.10

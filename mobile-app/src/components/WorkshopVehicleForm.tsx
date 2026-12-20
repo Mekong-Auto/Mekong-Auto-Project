@@ -68,7 +68,7 @@ export function WorkshopVehicleForm({
             keyboardType={'numeric' in field ? 'number-pad' : 'default'}
             maxLength={field.max}
             placeholder={field.hint}
-            placeholderTextColor={COLORS.muted}
+            placeholderTextColor={COLORS.placeholder}
             editable={!busy}
             value={values[field.key]}
             onChangeText={(value) => {
@@ -103,7 +103,7 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     marginBottom: SPACING.lg,
     borderWidth: 1,
-    borderColor: COLORS.brandBlueBorder,
+    borderColor: COLORS.line,
     borderRadius: RADIUS.card,
     backgroundColor: COLORS.white,
   },

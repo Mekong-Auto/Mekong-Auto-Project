@@ -33,7 +33,7 @@ export function VehicleThumbnail({
           onError={remote ? () => setFailedUrl(remote) : undefined}
         />
       ) : (
-        <Ionicons name="car-outline" color={COLORS.brand600} size={22} />
+        <Ionicons name="car-outline" color={COLORS.muted} size={22} />
       )}
     </View>
   );

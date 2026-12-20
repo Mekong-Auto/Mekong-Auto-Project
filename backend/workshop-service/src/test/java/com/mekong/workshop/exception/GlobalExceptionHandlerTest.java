@@ -5,6 +5,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpInputMessage;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authorization.AuthorizationDeniedException;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -82,5 +84,16 @@ class GlobalExceptionHandlerTest {
                 HttpStatus.CONFLICT, "OPEN_RECEPTION_EXISTS", "Xe đang có Reception.", details));
 
         assertEquals(details, response.getBody().details());
+    }
+
+    @Test
+    void accessDeniedExceptionsReturnForbiddenInsteadOfInternalServerError() {
+        var accessDenied = handler.handleAccessDenied(new AccessDeniedException("denied"));
+        var authorizationDenied = handler.handleAccessDenied(new AuthorizationDeniedException("denied"));
+
+        assertEquals(HttpStatus.FORBIDDEN, accessDenied.getStatusCode());
+        assertEquals("FORBIDDEN", accessDenied.getBody().code());
+        assertEquals(HttpStatus.FORBIDDEN, authorizationDenied.getStatusCode());
+        assertEquals("FORBIDDEN", authorizationDenied.getBody().code());
     }
 }

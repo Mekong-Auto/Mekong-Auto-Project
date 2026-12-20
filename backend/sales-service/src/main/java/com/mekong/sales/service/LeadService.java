@@ -47,12 +47,23 @@ public class LeadService {
     private final LeadCodeGenerator codes;
     private final CustomerService customerService;
     private final LeadScoringClient scoring;
+    private final org.springframework.beans.factory.ObjectProvider<LeadRescoringService> rescorer;
     private final TransactionTemplate createAttempt;
+    private final TransactionTemplate reads;
 
     public LeadService(LeadRepository leads, CustomerRepository customers, CurrentActorProvider actors, LeadMapper mapper,
             Clock clock, EntityManager entityManager, LeadAssignmentRepository assignments, LeadCodeGenerator codes,
             PlatformTransactionManager transactions, SalesStaffDirectory salesStaff, CustomerService customerService,
             LeadScoringClient scoring) {
+        this(leads, customers, actors, mapper, clock, entityManager, assignments, codes, transactions, salesStaff,
+                customerService, scoring, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public LeadService(LeadRepository leads, CustomerRepository customers, CurrentActorProvider actors, LeadMapper mapper,
+            Clock clock, EntityManager entityManager, LeadAssignmentRepository assignments, LeadCodeGenerator codes,
+            PlatformTransactionManager transactions, SalesStaffDirectory salesStaff, CustomerService customerService,
+            LeadScoringClient scoring, org.springframework.beans.factory.ObjectProvider<LeadRescoringService> rescorer) {
         this.leads = leads; this.customers = customers; this.actors = actors; this.mapper = mapper;
         this.clock = clock;
         this.entityManager = entityManager;
@@ -61,10 +72,15 @@ public class LeadService {
         this.codes = codes;
         this.customerService = customerService;
         this.scoring = scoring;
+        this.rescorer = rescorer;
         this.createAttempt = new TransactionTemplate(transactions);
         this.createAttempt.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.createAttempt.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.createAttempt.setReadOnly(false);
+        this.reads = new TransactionTemplate(transactions);
+        this.reads.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.reads.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        this.reads.setReadOnly(true);
     }
 
     @Transactional(propagation = Propagation.NEVER)
@@ -158,50 +174,72 @@ public class LeadService {
                 l.getCustomerId() == null ? null : summaries.get(l.getCustomerId()))).toList();
         return new ApiResponse<>(data, null, new PaginationMeta(page.getNumber() + 1, page.getSize(), page.getTotalElements(), page.getTotalPages()));
     }
-    @Transactional
+    @Transactional(propagation = Propagation.NEVER)
     public LeadResponse patch(UUID id, PatchLeadRequest request) {
-        Lead lead = find(id, true);
-        BigDecimal minimum = request.hasField("budgetMin") ? normalizeBudget(request.getBudgetMin()) : lead.getBudgetMin();
-        BigDecimal maximum = request.hasField("budgetMax") ? normalizeBudget(request.getBudgetMax()) : lead.getBudgetMax();
-        boolean changed = false;
-        if (request.hasField("budgetMin") || request.hasField("budgetMax")) validateBudgetRange(minimum, maximum);
-        if (!sameAmount(lead.getBudgetMin(), minimum)) {
-            lead.setBudgetMin(minimum);
-            changed = true;
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("Lead patch requires a non-transactional caller");
         }
-        if (!sameAmount(lead.getBudgetMax(), maximum)) {
-            lead.setBudgetMax(maximum);
-            changed = true;
-        }
-        if (request.hasField("priority") && lead.getPriority() != request.getPriority()) {
-            lead.setPriority(request.getPriority());
-            changed = true;
-        }
-        if (request.hasField("interestedModelId") && !Objects.equals(lead.getInterestedModelId(), request.getInterestedModelId())) {
-            lead.setInterestedModelId(request.getInterestedModelId()); changed = true;
-        }
-        if (request.hasField("source") && lead.getSource() != request.getSource()) { lead.setSource(request.getSource()); changed = true; }
-        if (request.hasField("lastContactDate") && !sameInstant(lead.getLastContactDate(), request.getLastContactDate())) {
-            lead.setLastContactDate(request.getLastContactDate()); changed = true;
-        }
-        if (request.hasField("nextFollowUpDate") && !sameInstant(lead.getNextFollowUpDate(), request.getNextFollowUpDate())) {
-            lead.setNextFollowUpDate(request.getNextFollowUpDate()); changed = true;
-        }
-        if (request.hasField("contactFullName") || request.hasField("contactPhone") || request.hasField("contactEmail")) {
-            if (lead.getCustomerId() != null) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot patch contact fields on customer-linked lead");
+        record PatchResult(LeadResponse response, boolean rescoreNeeded) { }
+        PatchResult committed = createAttempt.execute(tx -> {
+            Lead lead = find(id, true);
+            BigDecimal minimum = request.hasField("budgetMin") ? normalizeBudget(request.getBudgetMin()) : lead.getBudgetMin();
+            BigDecimal maximum = request.hasField("budgetMax") ? normalizeBudget(request.getBudgetMax()) : lead.getBudgetMax();
+            boolean changed = false;
+            boolean rescoreNeeded = false;
+            if (request.hasField("budgetMin") || request.hasField("budgetMax")) validateBudgetRange(minimum, maximum);
+            if (!sameAmount(lead.getBudgetMin(), minimum)) {
+                lead.setBudgetMin(minimum);
+                changed = true;
+                rescoreNeeded = true;
             }
-            if (request.hasField("contactFullName") && !Objects.equals(lead.getContactFullName(), request.getContactFullName())) {
-                lead.setContactFullName(request.getContactFullName()); changed = true;
+            if (!sameAmount(lead.getBudgetMax(), maximum)) {
+                lead.setBudgetMax(maximum);
+                changed = true;
+                rescoreNeeded = true;
             }
-            if (request.hasField("contactPhone") && !Objects.equals(lead.getContactPhone(), request.getContactPhone())) {
-                lead.setContactPhone(request.getContactPhone()); changed = true;
+            if (request.hasField("priority") && lead.getPriority() != request.getPriority()) {
+                lead.setPriority(request.getPriority());
+                changed = true;
             }
-            if (request.hasField("contactEmail") && !Objects.equals(lead.getContactEmail(), request.getContactEmail())) {
-                lead.setContactEmail(request.getContactEmail()); changed = true;
+            if (request.hasField("interestedModelId") && !Objects.equals(lead.getInterestedModelId(), request.getInterestedModelId())) {
+                lead.setInterestedModelId(request.getInterestedModelId());
+                changed = true;
+                rescoreNeeded = true;
+            }
+            if (request.hasField("source") && lead.getSource() != request.getSource()) {
+                lead.setSource(request.getSource());
+                changed = true;
+                rescoreNeeded = true;
+            }
+            if (request.hasField("lastContactDate") && !sameInstant(lead.getLastContactDate(), request.getLastContactDate())) {
+                lead.setLastContactDate(request.getLastContactDate()); changed = true;
+            }
+            if (request.hasField("nextFollowUpDate") && !sameInstant(lead.getNextFollowUpDate(), request.getNextFollowUpDate())) {
+                lead.setNextFollowUpDate(request.getNextFollowUpDate()); changed = true;
+            }
+            if (request.hasField("contactFullName") || request.hasField("contactPhone") || request.hasField("contactEmail")) {
+                if (lead.getCustomerId() != null) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot patch contact fields on customer-linked lead");
+                }
+                if (request.hasField("contactFullName") && !Objects.equals(lead.getContactFullName(), request.getContactFullName())) {
+                    lead.setContactFullName(request.getContactFullName()); changed = true;
+                }
+                if (request.hasField("contactPhone") && !Objects.equals(lead.getContactPhone(), request.getContactPhone())) {
+                    lead.setContactPhone(request.getContactPhone()); changed = true;
+                }
+                if (request.hasField("contactEmail") && !Objects.equals(lead.getContactEmail(), request.getContactEmail())) {
+                    lead.setContactEmail(request.getContactEmail()); changed = true;
+                }
+            }
+            return new PatchResult(response(changed ? save(lead) : lead), rescoreNeeded);
+        });
+        if (committed.rescoreNeeded() && rescorer != null) {
+            LeadRescoringService service = rescorer.getIfAvailable();
+            if (service != null && service.rescore(id)) {
+                return reads.execute(tx -> response(find(id, false)));
             }
         }
-        return response(changed ? save(lead) : lead);
+        return committed.response();
     }
     @Transactional
     public LeadResponse status(UUID id, LeadStatusRequest request) {

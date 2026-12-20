@@ -1,6 +1,8 @@
 package com.mekong.workshop.service;
 
 import com.mekong.workshop.dto.RecallCheckResponse;
+import com.mekong.workshop.entity.RecallCampaignEntity;
+import com.mekong.workshop.entity.RecallCampaignVin;
 import com.mekong.workshop.repository.RecallCampaignRepository;
 import com.mekong.workshop.repository.RecallCampaignVinRepository;
 import org.junit.jupiter.api.AfterEach;
@@ -14,6 +16,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import java.util.List;
+import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -25,12 +30,14 @@ class RecallServiceTest {
 
     private MockRestServiceServer mockServer;
     private RecallService recallService;
+    private final RecallCampaignRepository campaigns = mock(RecallCampaignRepository.class);
+    private final RecallCampaignVinRepository campaignVins = mock(RecallCampaignVinRepository.class);
 
     @BeforeEach
     void setUp() {
         RestClient.Builder builder = RestClient.builder().baseUrl("http://oem.test");
         mockServer = MockRestServiceServer.bindTo(builder).build();
-        recallService = new RecallService(builder.build(), mock(RecallCampaignRepository.class), mock(RecallCampaignVinRepository.class));
+        recallService = new RecallService(builder.build(), campaigns, campaignVins);
     }
 
     @AfterEach
@@ -93,6 +100,34 @@ class RecallServiceTest {
                 ResponseStatusException.class, () -> recallService.checkByVin("RL4BZ3CDX00000001"));
 
         assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+    }
+
+    @Test
+    void internalCampaignReplacesDuplicateOemCampaignCaseInsensitively() {
+        UUID campaignId = UUID.randomUUID();
+        RecallCampaignEntity internal = new RecallCampaignEntity();
+        internal.setId(campaignId);
+        internal.setCampaignCode("rc-2026-takata-01");
+        internal.setTitle("Internal recall title");
+        internal.setRequiredPartCode("INTERNAL-PART");
+        internal.setLaborHours(new java.math.BigDecimal("2.00"));
+        internal.setStatus("ACTIVE");
+        RecallCampaignVin vin = new RecallCampaignVin();
+        vin.setCampaignId(campaignId);
+        vin.setVin("RL4BZ3CDX00000001");
+        vin.setCompletionStatus("IN_PROGRESS");
+        when(campaigns.findByStatus("ACTIVE")).thenReturn(List.of(internal));
+        when(campaignVins.findByVinAndResolvedFalseAndCampaignIdIn(
+                "RL4BZ3CDX00000001", List.of(campaignId))).thenReturn(List.of(vin));
+        mockServer.expect(requestTo("http://oem.test/api/v1/oem/recalls"))
+                .andRespond(withSuccess(campaignJson(), MediaType.APPLICATION_JSON));
+
+        RecallCheckResponse response = recallService.checkByVin("RL4BZ3CDX00000001");
+
+        assertEquals(1, response.campaigns().size());
+        assertEquals("Internal recall title", response.campaigns().get(0).campaignName());
+        assertEquals("INTERNAL-PART", response.campaigns().get(0).requiredPartCode());
+        assertEquals("IN_PROGRESS", response.campaigns().get(0).completionStatus());
     }
 
     private String campaignJson() {

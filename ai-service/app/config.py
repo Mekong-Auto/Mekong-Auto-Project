@@ -27,7 +27,7 @@ def _threshold(name: str, default: float) -> float:
 
 
 MODEL_PATH = _model_path()
-MODEL_VERSION = os.getenv("MODEL_VERSION", "rf-balanced-v1")
+MODEL_VERSION = os.getenv("MODEL_VERSION", "rf-clean-v2")
 HOT_THRESHOLD = _threshold("HOT_THRESHOLD", 0.70)
 WARM_THRESHOLD = _threshold("WARM_THRESHOLD", 0.40)
 

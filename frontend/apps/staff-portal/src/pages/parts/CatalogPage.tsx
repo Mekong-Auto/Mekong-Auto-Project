@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../shared/components/dropdown-select';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -414,7 +415,7 @@ export function CatalogPage() {
           }}
         />
 
-        <select
+        <DropdownSelect
           value={catalogStatus}
           onChange={(e) => {
             setCatalogStatus(e.target.value);
@@ -425,9 +426,9 @@ export function CatalogPage() {
           <option value="ALL">Tất cả kinh doanh</option>
           <option value="ACTIVE">Đang kinh doanh (ACTIVE)</option>
           <option value="DISCONTINUED">Ngừng kinh doanh (DISCONTINUED)</option>
-        </select>
+        </DropdownSelect>
 
-        <select
+        <DropdownSelect
           value={catalogSort}
           onChange={(e) => {
             setCatalogSort(e.target.value);
@@ -439,7 +440,7 @@ export function CatalogPage() {
           <option value="partName,asc">Tên phụ tùng (A - Z)</option>
           <option value="retailPrice,asc">Giá bán thấp đến cao</option>
           <option value="retailPrice,desc">Giá bán cao đến thấp</option>
-        </select>
+        </DropdownSelect>
 
         {catalogData && (
           <Badge tone="neutral" className="ml-auto px-3 py-1.5 text-[11px]">
@@ -635,7 +636,7 @@ export function CatalogPage() {
                     Đơn vị tính <span className="text-red-500">*</span>
                   </label>
                   <div className="mt-1 flex gap-2">
-                    <select
+                    <DropdownSelect
                       value={createForm.unit}
                       onChange={(e) => setCreateForm({ ...createForm, unit: e.target.value })}
                       className="h-10 flex-1 rounded-xl border border-line px-2.5 font-medium text-ink focus:border-ink focus:outline-none"
@@ -645,7 +646,7 @@ export function CatalogPage() {
                           {u}
                         </option>
                       ))}
-                    </select>
+                    </DropdownSelect>
                     <input
                       type="text"
                       placeholder="Khác..."
@@ -709,7 +710,7 @@ export function CatalogPage() {
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div>
                   <label className="block font-bold text-ink">Bảo hành (tháng)</label>
-                  <select
+                  <DropdownSelect
                     value={createForm.warrantyMonths}
                     onChange={(e) =>
                       setCreateForm({ ...createForm, warrantyMonths: parseInt(e.target.value, 10) || 0 })
@@ -721,7 +722,7 @@ export function CatalogPage() {
                     <option value={12}>12 tháng</option>
                     <option value={24}>24 tháng</option>
                     <option value={36}>36 tháng</option>
-                  </select>
+                  </DropdownSelect>
                 </div>
                 <div>
                   <label className="block font-bold text-ink">Định mức min</label>
@@ -810,7 +811,7 @@ export function CatalogPage() {
                 </div>
                 <div>
                   <label className="block font-bold text-ink">Trạng thái kinh doanh</label>
-                  <select
+                  <DropdownSelect
                     value={editForm.status}
                     onChange={(e) =>
                       setEditForm({ ...editForm, status: e.target.value as PartCommercialStatus })
@@ -819,7 +820,7 @@ export function CatalogPage() {
                   >
                     <option value="ACTIVE">Đang kinh doanh (ACTIVE)</option>
                     <option value="DISCONTINUED">Ngừng kinh doanh (DISCONTINUED)</option>
-                  </select>
+                  </DropdownSelect>
                 </div>
               </div>
 
@@ -877,7 +878,7 @@ export function CatalogPage() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label className="block font-bold text-ink">Bảo hành (tháng)</label>
-                  <select
+                  <DropdownSelect
                     value={editForm.warrantyMonths}
                     onChange={(e) =>
                       setEditForm({ ...editForm, warrantyMonths: parseInt(e.target.value, 10) || 0 })
@@ -889,7 +890,7 @@ export function CatalogPage() {
                     <option value={12}>12 tháng</option>
                     <option value={24}>24 tháng</option>
                     <option value={36}>36 tháng</option>
-                  </select>
+                  </DropdownSelect>
                 </div>
                 <div>
                   <label className="block font-bold text-ink">Định mức an toàn</label>

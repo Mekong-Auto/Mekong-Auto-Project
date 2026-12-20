@@ -6,4 +6,6 @@ import java.util.*;
 
 public interface RecallCampaignRepository extends JpaRepository<RecallCampaignEntity, UUID> {
     List<RecallCampaignEntity> findByStatus(String status);
+
+    Optional<RecallCampaignEntity> findByCampaignCodeIgnoreCase(String campaignCode);
 }

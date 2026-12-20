@@ -34,14 +34,18 @@ class LeadSpecificationsTest {
     void forcedOwnerCannotBeOverriddenAndAllFiltersAreApplied() {
         Root<Lead> root = mock(Root.class); CriteriaQuery<?> query = mock(CriteriaQuery.class);
         CriteriaBuilder builder = mock(CriteriaBuilder.class); Path<Object> ownerPath = mock(Path.class);
+        Path<Object> scoringStatusPath = mock(Path.class);
         when(root.get("assignedSalesStaffId")).thenReturn(ownerPath);
+        when(root.get("aiScoringStatus")).thenReturn(scoringStatusPath);
         var request = new LeadListRequest(); UUID owner = UUID.randomUUID(), supplied = UUID.randomUUID();
         request.setAssignedSalesStaffId(supplied.toString()); request.setStatus(LeadStatus.NEW);
         request.setSource(LeadSource.FACEBOOK); request.setAiClassification(AiClassification.COLD);
         request.setCustomerId(UUID.randomUUID().toString());
         LeadSpecifications.filter(request, owner, java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC)).toPredicate(root, query, builder);
         verify(builder).equal(ownerPath, owner); verify(builder, never()).equal(ownerPath, supplied);
-        verify(root).get("status"); verify(root).get("source"); verify(root).get("aiClassification"); verify(root).get("customerId");
+        verify(root).get("status"); verify(root).get("source"); verify(root).get("aiClassification");
+        verify(builder).equal(scoringStatusPath, "SCORED");
+        verify(root).get("customerId");
     }
     @Test @SuppressWarnings("unchecked")
     void searchUsesCustomerSubqueryAndEscapesWildcards() {
@@ -74,6 +78,15 @@ class LeadSpecificationsTest {
         reqFalse.setUnassignedOnly("false");
         LeadSpecifications.filter(reqFalse, null, java.time.OffsetDateTime.now()).toPredicate(root, null, builder);
         verify(builder).isNotNull(ownerPath);
+    }
+
+    @Test @SuppressWarnings("unchecked")
+    void normalListingWithoutAiClassificationDoesNotFilterOutUnscoredLeads() {
+        Root<Lead> root = mock(Root.class); CriteriaBuilder builder = mock(CriteriaBuilder.class);
+        var request = new LeadListRequest();
+        LeadSpecifications.filter(request, null, java.time.OffsetDateTime.now()).toPredicate(root, null, builder);
+        verify(root, never()).get("aiClassification");
+        verify(root, never()).get("aiScoringStatus");
     }
     @Test void lockedStaffQueryIncludesOwner() throws Exception {
         var method = LeadRepository.class.getMethod("lockByIdAndOwner", UUID.class, UUID.class);

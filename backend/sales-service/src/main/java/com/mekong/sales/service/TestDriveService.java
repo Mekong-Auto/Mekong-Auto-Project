@@ -1,7 +1,9 @@
 package com.mekong.sales.service;
 
 import com.mekong.sales.config.TestDriveProperties;
+import com.mekong.sales.client.SalesStaffDirectory;
 import com.mekong.sales.client.VehicleClient;
+import com.mekong.sales.client.VehicleDisplayInfo;
 import jakarta.persistence.EntityManager;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -21,10 +23,12 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 @EnableConfigurationProperties(TestDriveProperties.class)
@@ -39,23 +43,44 @@ public class TestDriveService {
     private final TestDriveProperties properties;
     private final ObjectProvider<VehicleClient> vehicleClient;
     private final ObjectProvider<TestDriveLicenseImageService> licenseImages;
+    private final ObjectProvider<SalesStaffDirectory> salesStaff;
+    private final ObjectProvider<LeadRescoringService> rescorer;
     private final EntityManager entityManager;
     private final TransactionTemplate writes;
     public TestDriveService(TestDriveRepository appointments, TestDriveLockRepository locks, LeadRepository leads,
             CustomerRepository customers, CurrentActorProvider actors, TestDriveMapper mapper, Clock clock, TestDriveProperties properties,
             ObjectProvider<VehicleClient> vehicleClient, EntityManager entityManager, PlatformTransactionManager transactions) {
-        this(appointments, locks, leads, customers, actors, mapper, clock, properties, vehicleClient, null, entityManager, transactions);
+        this(appointments, locks, leads, customers, actors, mapper, clock, properties, vehicleClient, null, null, entityManager, transactions);
+    }
+
+    public TestDriveService(TestDriveRepository appointments, TestDriveLockRepository locks, LeadRepository leads,
+            CustomerRepository customers, CurrentActorProvider actors, TestDriveMapper mapper, Clock clock, TestDriveProperties properties,
+            ObjectProvider<VehicleClient> vehicleClient, ObjectProvider<TestDriveLicenseImageService> licenseImages,
+            EntityManager entityManager, PlatformTransactionManager transactions) {
+        this(appointments, locks, leads, customers, actors, mapper, clock, properties, vehicleClient, licenseImages, null, entityManager, transactions);
+    }
+
+    public TestDriveService(TestDriveRepository appointments, TestDriveLockRepository locks, LeadRepository leads,
+            CustomerRepository customers, CurrentActorProvider actors, TestDriveMapper mapper, Clock clock, TestDriveProperties properties,
+            ObjectProvider<VehicleClient> vehicleClient, ObjectProvider<TestDriveLicenseImageService> licenseImages,
+            ObjectProvider<SalesStaffDirectory> salesStaff,
+            EntityManager entityManager, PlatformTransactionManager transactions) {
+        this(appointments, locks, leads, customers, actors, mapper, clock, properties, vehicleClient, licenseImages,
+                salesStaff, null, entityManager, transactions);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
     public TestDriveService(TestDriveRepository appointments, TestDriveLockRepository locks, LeadRepository leads,
             CustomerRepository customers, CurrentActorProvider actors, TestDriveMapper mapper, Clock clock, TestDriveProperties properties,
             ObjectProvider<VehicleClient> vehicleClient, ObjectProvider<TestDriveLicenseImageService> licenseImages,
+            ObjectProvider<SalesStaffDirectory> salesStaff, ObjectProvider<LeadRescoringService> rescorer,
             EntityManager entityManager, PlatformTransactionManager transactions) {
         this.appointments = appointments; this.locks = locks; this.leads = leads; this.customers = customers;
         this.actors = actors; this.mapper = mapper; this.clock = clock; this.properties = properties;
         this.vehicleClient = vehicleClient;
         this.licenseImages = licenseImages;
+        this.salesStaff = salesStaff;
+        this.rescorer = rescorer;
         this.entityManager = entityManager;
         writes = new TransactionTemplate(transactions);
         writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -66,7 +91,7 @@ public class TestDriveService {
         TestDrivePolicy.future(request.getAppointmentDate(), now());
         verifyManagedLicenseImage(initialLead.getLeadId(), request.getLicenseImageUrl());
         checkVehicle(request.getVin());
-        return writes.execute(transaction -> {
+        return enrichVehicle(writes.execute(transaction -> {
             locks.configureTimeout();
             var result = restricted(actor) ? leads.lockByIdAndOwner(request.getLeadId(), actor.userId())
                     : leads.lockById(request.getLeadId());
@@ -86,8 +111,8 @@ public class TestDriveService {
             appointment.setEndAt(end);
             appointment.setLicenseImageUrl(request.getLicenseImageUrl());
             appointment.setStatus(TestDriveStatus.SCHEDULED);
-            return response(save(appointment));
-        });
+            return responseWithoutVehicle(save(appointment));
+        }));
     }
 
     private static Lead eligibleLead(Optional<Lead> result, CurrentActor actor) {
@@ -101,7 +126,7 @@ public class TestDriveService {
     }
 
     @Transactional(readOnly = true)
-    public TestDriveResponse get(UUID id) { return response(find(id, false)); }
+    public TestDriveResponse get(UUID id) { return enrichVehicle(responseWithoutVehicle(find(id, false))); }
     @Transactional(readOnly = true)
     public ApiResponse<List<TestDriveResponse>> list(TestDriveListRequest request) {
         CurrentActor actor = actors.current();
@@ -112,8 +137,12 @@ public class TestDriveService {
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         Map<UUID, Customer> summaries = ids.isEmpty() ? Map.of() : customers.findAllById(ids).stream()
                 .collect(Collectors.toMap(Customer::getCustomerId, Function.identity()));
+        var vins = page.getContent().stream().map(TestDriveAppointment::getVin)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<String, VehicleDisplayInfo> vehicles = vehicleDisplays(vins);
         return new ApiResponse<>(page.getContent().stream().map(a -> mapper.response(a,
-                a.getCustomerId() == null ? null : summaries.get(a.getCustomerId()), properties.slotMinutes())).toList(), null,
+                a.getCustomerId() == null ? null : summaries.get(a.getCustomerId()), properties.slotMinutes(),
+                vehicles.get(a.getVin()))).toList(), null,
                 new PaginationMeta(page.getNumber() + 1, page.getSize(), page.getTotalElements(), page.getTotalPages()));
     }
     public TestDriveResponse patch(UUID id, PatchTestDriveRequest request) {
@@ -132,7 +161,7 @@ public class TestDriveService {
             }
             String validatedVin = checkedVin;
             TestDriveResponse response = writes.execute(transaction -> patchLocked(id, request, validatedVin));
-            if (response != null) return response;
+            if (response != null) return enrichVehicle(response);
         }
         throw new TestDriveException(409, "TEST_DRIVE_CONCURRENT_CHANGE");
     }
@@ -156,7 +185,7 @@ public class TestDriveService {
         }
         boolean urlChanged = request.hasField("licenseImageUrl") && !request.getLicenseImageUrl().equals(appointment.getLicenseImageUrl());
         if (urlChanged) appointment.setLicenseImageUrl(request.getLicenseImageUrl());
-        return response(scheduleChanged || urlChanged ? save(appointment) : appointment);
+        return responseWithoutVehicle(scheduleChanged || urlChanged ? save(appointment) : appointment);
     }
 
     private record Schedule(String vin, OffsetDateTime start) {
@@ -184,25 +213,36 @@ public class TestDriveService {
                 .orElseThrow(() -> new TestDriveException(404, "VEHICLE_NOT_FOUND")));
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     public TestDriveResponse status(UUID id, TestDriveStatusRequest request) {
-        locks.configureTimeout();
-        TestDriveAppointment appointment = find(id, true);
-        TestDrivePolicy.transition(appointment.getStatus(), request.getStatus());
-        locks.acquire("vin:" + appointment.getVin(), "staff:" + appointment.getSalesStaffId());
-        appointment.setStatus(request.getStatus());
-        return response(save(appointment));
-    }
-    @Transactional(isolation = Isolation.READ_COMMITTED)
-    public TestDriveResponse feedback(UUID id, TestDriveFeedbackRequest request) {
-        locks.configureTimeout();
-        TestDriveAppointment appointment = find(id, true);
-        TestDrivePolicy.feedback(appointment.getStatus());
-        if (!Objects.equals(appointment.getFeedbackNotes(), request.getFeedbackNotes())) {
-            appointment.setFeedbackNotes(request.getFeedbackNotes());
-            return response(save(appointment));
+        TestDriveResponse updated = writes.execute(transaction -> {
+            locks.configureTimeout();
+            TestDriveAppointment appointment = find(id, true);
+            TestDrivePolicy.transition(appointment.getStatus(), request.getStatus());
+            locks.acquire("vin:" + appointment.getVin(), "staff:" + appointment.getSalesStaffId());
+            appointment.setStatus(request.getStatus());
+            return responseWithoutVehicle(save(appointment));
+        });
+        if (request.getStatus() == TestDriveStatus.COMPLETED && rescorer != null) {
+            LeadRescoringService service = rescorer.getIfAvailable();
+            if (service != null) {
+                service.rescore(updated.leadId());
+            }
         }
-        return response(appointment);
+        return enrichVehicle(updated);
+    }
+
+    public TestDriveResponse feedback(UUID id, TestDriveFeedbackRequest request) {
+        TestDriveResponse updated = writes.execute(transaction -> {
+            locks.configureTimeout();
+            TestDriveAppointment appointment = find(id, true);
+            TestDrivePolicy.feedback(appointment.getStatus());
+            if (!Objects.equals(appointment.getFeedbackNotes(), request.getFeedbackNotes())) {
+                appointment.setFeedbackNotes(request.getFeedbackNotes());
+                return responseWithoutVehicle(save(appointment));
+            }
+            return responseWithoutVehicle(appointment);
+        });
+        return enrichVehicle(updated);
     }
     private TestDriveAppointment save(TestDriveAppointment appointment) {
         var saved = appointments.saveAndFlush(appointment);
@@ -224,10 +264,80 @@ public class TestDriveService {
                 : (lock ? appointments.lockById(id) : appointments.findById(id)))
                 .orElseThrow(() -> new TestDriveException(404, "TEST_DRIVE_NOT_FOUND"));
     }
+    public TestDriveResponse assignment(UUID id, TestDriveAssignmentRequest request) {
+        CurrentActor actor = actors.current();
+        if (!actor.roles().contains("SALES_MANAGER")) {
+            throw new AccessDeniedException("Only SALES_MANAGER can reassign test drive appointments");
+        }
+        UUID next = request.getSalesStaffId();
+        validateSalesStaff(next);
+        TestDriveResponse updated = writes.execute(transaction -> {
+            locks.configureTimeout();
+            TestDriveAppointment appointment = find(id, true);
+            TestDrivePolicy.editable(appointment.getStatus());
+            if (!appointment.getAppointmentDate().isAfter(now())) {
+                throw new TestDriveException(422, "TEST_DRIVE_ALREADY_STARTED");
+            }
+            UUID previous = appointment.getSalesStaffId();
+            if (Objects.equals(previous, next)) {
+                return responseWithoutVehicle(appointment);
+            }
+            locks.acquire("vin:" + appointment.getVin(), "staff:" + previous, "staff:" + next);
+            OffsetDateTime effectiveEnd = appointment.getEndAt() == null
+                    ? appointment.getAppointmentDate().plusMinutes(properties.slotMinutes())
+                    : appointment.getEndAt();
+            if (appointments.conflictsStaff(next, appointment.getAppointmentDate(), effectiveEnd, properties.slotMinutes(), id)) {
+                throw new TestDriveException(409, "TEST_DRIVE_CONFLICT", Map.of("type", "salesStaff"));
+            }
+            appointment.setSalesStaffId(next);
+            return responseWithoutVehicle(save(appointment));
+        });
+        return enrichVehicle(updated);
+    }
+
+    private void validateSalesStaff(UUID userId) {
+        SalesStaffDirectory directory = salesStaff == null ? null : salesStaff.getIfAvailable();
+        if (directory == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Identity service unavailable");
+        }
+        if (!directory.isActiveSalesStaff(userId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Assignee must be an active user with the CAR_SALES_STAFF role");
+        }
+    }
+
     private TestDriveResponse response(TestDriveAppointment appointment) {
+        return responseWithoutVehicle(appointment);
+    }
+
+    private TestDriveResponse responseWithoutVehicle(TestDriveAppointment appointment) {
         Customer customer = appointment.getCustomerId() == null
                 ? null : customers.findById(appointment.getCustomerId()).orElse(null);
-        return mapper.response(appointment, customer, properties.slotMinutes());
+        return mapper.response(appointment, customer, properties.slotMinutes(), null);
+    }
+
+    private TestDriveResponse enrichVehicle(TestDriveResponse response) {
+        if (response == null || response.vin() == null) return response;
+        VehicleDisplayInfo info = vehicleDisplays(List.of(response.vin())).get(response.vin());
+        if (info == null) return response;
+        return new TestDriveResponse(response.id(), response.leadId(), response.customerId(), response.customer(),
+                response.salesStaffId(), response.vin(), response.appointmentDate(), response.licenseImageUrl(),
+                response.status(), response.feedbackNotes(), response.endAt(), response.createdAt(),
+                info.modelId(), info.modelName(), info.variantId(), info.variantName());
+    }
+
+    private Map<String, VehicleDisplayInfo> vehicleDisplays(Collection<String> vins) {
+        if (vins == null || vins.isEmpty()) return Map.of();
+        VehicleClient client = vehicleClient.getIfAvailable();
+        if (client == null) return Map.of();
+        try {
+            return client.findVehicleDisplayByVins(vins);
+        } catch (TestDriveException unavailable) {
+            if ("VEHICLE_SERVICE_UNAVAILABLE".equals(unavailable.getCode())) {
+                return Map.of();
+            }
+            throw unavailable;
+        }
     }
     private static boolean restricted(CurrentActor actor) {
         return !actor.roles().contains("SALES_MANAGER") && !actor.roles().contains("GENERAL_MANAGER");

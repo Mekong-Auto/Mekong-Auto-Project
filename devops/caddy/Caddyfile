@@ -111,7 +111,7 @@ staff.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 	import security_headers
 
 	@foreign_origin_staff {
-		path /api/v1/*
+		path /api/v1/* /api/staff-workshop/*
 		header Origin *
 		not header Origin https://staff.{$BASE_DOMAIN:mekongauto3s.id.vn}
 	}
@@ -128,6 +128,20 @@ staff.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 		}
 		reverse_proxy api-gateway:8080 {
 			flush_interval -1
+			header_up -Origin
+		}
+	}
+
+	# Staff Portal Nginx sub-proxy (/api/staff-workshop/* -> workshop-service:8084):
+	# strip verified same-origin Origin header so workshop-service's localhost CORS list does not return 403.
+	@staff_nginx_api {
+		path /api/staff-workshop/*
+	}
+	handle @staff_nginx_api {
+		request_body {
+			max_size 25MB
+		}
+		reverse_proxy staff-portal:8080 {
 			header_up -Origin
 		}
 	}
@@ -169,11 +183,36 @@ admin.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 	}
 }
 
-# Mobile Web App (iOS Safari / PWA Add-to-Home-Screen)
+# Mobile Web App (iOS Safari / PWA Add-to-Home-Screen — same-origin API proxy avoids CORS)
 app.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 	encode zstd gzip
 	import security_headers
-	reverse_proxy mobile-web:8080
+
+	@foreign_origin_app {
+		path /api/v1/*
+		header Origin *
+		not header Origin https://app.{$BASE_DOMAIN:mekongauto3s.id.vn}
+	}
+	handle @foreign_origin_app {
+		respond "Forbidden origin" 403
+	}
+
+	@app_api {
+		path /api/v1/* /.well-known/jwks.json /ws-workshop* /ws/service-progress*
+	}
+	handle @app_api {
+		request_body {
+			max_size 25MB
+		}
+		reverse_proxy api-gateway:8080 {
+			flush_interval -1
+			header_up -Origin
+		}
+	}
+
+	handle {
+		reverse_proxy mobile-web:8080
+	}
 }
 
 # API Gateway (REST API + WebSocket WSS /ws/service-progress & /ws-workshop)

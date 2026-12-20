@@ -48,4 +48,7 @@ public class QcInspection {
 
     @Column(name = "inspected_at", nullable = false)
     private LocalDateTime inspectedAt;
+
+    @jakarta.persistence.Transient
+    private String jobCardStatus;
 }

@@ -170,8 +170,134 @@ export interface Activity {
 
 export interface StaffMember {
   id: string;
+  /** UUID tương ứng bên DB xưởng (seed demo) — dùng cho service_advisor_id/foreman_id khi chưa có JWT. */
+  backendId?: string;
   name: string;
   role: string;
   roleLabel: string;
   branch: string;
+}
+
+/* ------------------------------------------------------- dịch vụ: lịch hẹn */
+
+export type AppointmentStatus = 'BOOKED' | 'ARRIVED' | 'RESCHEDULED' | 'CANCELLED';
+
+export interface Appointment {
+  id: string;
+  customer: string;
+  phone: string;
+  vin: string;
+  plate: string;
+  model: string;
+  serviceType: string;
+  scheduledAt: string;
+  status: AppointmentStatus;
+  advisor: string;
+  bay?: number;
+  note?: string;
+}
+
+/* ----------------------------------------------------- dịch vụ: báo giá */
+
+export type ServiceQuoteStatus = 'DRAFT' | 'SENT_TO_CUSTOMER' | 'APPROVED' | 'REJECTED';
+
+export interface ServiceQuotation {
+  id: string;
+  jobId: string;
+  customer: string;
+  plate: string;
+  model: string;
+  version: number;
+  labor: number;
+  parts: number;
+  taxRate: number;
+  total: number;
+  status: ServiceQuoteStatus;
+  current: boolean;
+  sentAt?: string;
+  decidedAt?: string;
+}
+
+/* --------------------------------------------------- dịch vụ: bảo dưỡng km */
+
+export interface MaintenancePackage {
+  model: string;
+  intervalKm: number;
+  months: number;
+  laborHours: number;
+  price: number;
+  items: string[];
+}
+
+export type ReminderStatus = 'DUE_SOON' | 'OVERDUE' | 'BOOKED';
+
+export interface MaintenanceReminder {
+  id: string;
+  vin: string;
+  plate: string;
+  model: string;
+  customer: string;
+  phone: string;
+  currentKm: number;
+  dueKm: number;
+  dueAt: string;
+  status: ReminderStatus;
+  remindedAt?: string;
+}
+
+/* ------------------------------------------------------- bảo hành & triệu hồi */
+
+export type WarrantyStatus = 'SUBMITTED' | 'UNDER_REVIEW' | 'APPROVED' | 'REJECTED' | 'PAID' | 'CLOSED';
+
+export interface WarrantyClaim {
+  id: string;
+  vin: string;
+  plate: string;
+  model: string;
+  customer: string;
+  phone: string;
+  issue: string;
+  claimDate: string;
+  status: WarrantyStatus;
+  coverage: string;
+  requestedAmount: number;
+  approvedAmount?: number;
+  evidenceCount: number;
+  oemRef?: string;
+  jobId?: string;
+  partCode?: string;
+}
+
+export type RecallRemedy = 'REPLACE_ALL' | 'INSPECT_AND_REPLACE' | 'SOFTWARE_UPDATE' | 'INSPECT_ONLY';
+
+export type RecallPartStatus = 'READY' | 'ORDERED' | 'SHORT';
+
+export interface RecallCampaign {
+  id: string;
+  code: string;
+  title: string;
+  description: string;
+  status: 'ACTIVE' | 'DRAFT' | 'CLOSED';
+  remedy: RecallRemedy;
+  taskName: string;
+  requiredPartCode?: string;
+  partStatus: RecallPartStatus;
+  laborHours: number;
+  issuedAt: string;
+  source: 'Hãng' | 'Nội bộ';
+}
+
+export type RecallVinStatus = 'NOT_STARTED' | 'COMPLETED' | 'CUSTOMER_DECLINED';
+
+export interface RecallVin {
+  campaignId: string;
+  vin: string;
+  plate: string;
+  model: string;
+  customer: string;
+  phone: string;
+  soldAt: string;
+  invited: boolean;
+  invitedAt?: string;
+  completionStatus: RecallVinStatus;
 }

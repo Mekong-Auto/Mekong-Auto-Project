@@ -1,18 +1,32 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { LogIn, Menu, Phone, UserRound, X } from 'lucide-react';
+import { ChevronDown, LogIn, Menu, Phone, UserRound, X } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { cn } from '../../lib/cn';
 import { dealer } from '../../data/content';
 import { buttonStyles } from '../ui/Button';
 import { Logo } from './Logo';
 
-const links = [
+type NavItem = {
+  to: string;
+  label: string;
+  end?: boolean;
+  children?: { to: string; label: string }[];
+};
+
+const links: NavItem[] = [
   { to: '/customer', label: 'Trang chủ', end: true },
   { to: '/customer/vehicles', label: 'Dòng xe' },
   { to: '/customer/parts', label: 'Phụ tùng' },
   { to: '/customer/test-drives', label: 'Lái thử' },
-  { to: '/customer/service-bookings', label: 'Đặt lịch dịch vụ' },
+  {
+    to: '/customer/service-bookings',
+    label: 'Dịch vụ',
+    children: [
+      { to: '/customer/service-bookings', label: 'Đặt lịch dịch vụ' },
+      { to: '/customer/service-prices', label: 'Bảng giá dịch vụ' },
+    ],
+  },
   { to: '/customer/vin-lookup', label: 'Tra cứu VIN' },
 ];
 
@@ -21,8 +35,13 @@ export function Navbar() {
   const { isAuthenticated, user } = useAuth();
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
+  const [servicesOpen, setServicesOpen] = useState(false);
+  const [mobileServicesOpen, setMobileServicesOpen] = useState(false);
+  const servicesRef = useRef<HTMLDivElement>(null);
 
   const overHero = pathname === '/customer' || pathname === '/';
+  const servicesActive =
+    pathname.startsWith('/customer/service-bookings') || pathname.startsWith('/customer/service-prices');
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 16);
@@ -33,7 +52,27 @@ export function Navbar() {
 
   useEffect(() => {
     setOpen(false);
+    setServicesOpen(false);
+    setMobileServicesOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!servicesOpen) return;
+    const onClick = (event: MouseEvent) => {
+      if (servicesRef.current && !servicesRef.current.contains(event.target as Node)) {
+        setServicesOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setServicesOpen(false);
+    };
+    document.addEventListener('mousedown', onClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [servicesOpen]);
 
   useEffect(() => {
     document.body.style.overflow = open ? 'hidden' : '';
@@ -63,32 +102,79 @@ export function Navbar() {
           </Link>
 
           <nav className="hidden items-center gap-1 lg:flex" aria-label="Điều hướng chính">
-            {links.map((link) => (
-              <NavLink
-                key={link.to}
-                to={link.to}
-                end={link.end}
-                className={({ isActive }) =>
-                  cn(
-                    'relative rounded-full px-4 py-2 text-[13px] font-semibold transition-colors duration-200',
-                    solid ? 'text-ink-2 hover:text-brand-600' : 'text-white/85 hover:text-white',
-                    isActive && (solid ? 'text-brand-600' : 'text-white'),
-                  )
-                }
-              >
-                {({ isActive }) => (
-                  <>
+            {links.map((link) =>
+              link.children ? (
+                <div key={link.to} ref={servicesRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setServicesOpen((value) => !value)}
+                    aria-expanded={servicesOpen}
+                    aria-haspopup="true"
+                    className={cn(
+                      'relative flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-semibold transition-colors duration-200',
+                      solid ? 'text-ink-2 hover:text-brand-600' : 'text-white/85 hover:text-white',
+                      servicesActive && (solid ? 'text-brand-600' : 'text-white'),
+                    )}
+                  >
                     {link.label}
+                    <ChevronDown
+                      size={13}
+                      className={cn('transition-transform duration-200', servicesOpen && 'rotate-180')}
+                    />
                     <span
                       className={cn(
                         'absolute inset-x-4 -bottom-0.5 h-px origin-left scale-x-0 bg-current transition-transform duration-300',
-                        isActive && 'scale-x-100',
+                        servicesActive && 'scale-x-100',
                       )}
                     />
-                  </>
-                )}
-              </NavLink>
-            ))}
+                  </button>
+
+                  {servicesOpen ? (
+                    <div className="absolute top-full left-0 mt-2 w-60 rounded-2xl border border-line bg-white p-1.5 shadow-2xl shadow-ink/10">
+                      {link.children.map((child) => (
+                        <NavLink
+                          key={child.to}
+                          to={child.to}
+                          className={({ isActive }) =>
+                            cn(
+                              'block rounded-xl px-3.5 py-2.5 text-[13px] font-semibold transition-colors',
+                              isActive ? 'bg-mist text-brand-600' : 'text-ink-2 hover:bg-mist hover:text-ink',
+                            )
+                          }
+                        >
+                          {child.label}
+                        </NavLink>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <NavLink
+                  key={link.to}
+                  to={link.to}
+                  end={link.end}
+                  className={({ isActive }) =>
+                    cn(
+                      'relative rounded-full px-4 py-2 text-[13px] font-semibold transition-colors duration-200',
+                      solid ? 'text-ink-2 hover:text-brand-600' : 'text-white/85 hover:text-white',
+                      isActive && (solid ? 'text-brand-600' : 'text-white'),
+                    )
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      {link.label}
+                      <span
+                        className={cn(
+                          'absolute inset-x-4 -bottom-0.5 h-px origin-left scale-x-0 bg-current transition-transform duration-300',
+                          isActive && 'scale-x-100',
+                        )}
+                      />
+                    </>
+                  )}
+                </NavLink>
+              ),
+            )}
           </nav>
 
           <div className="flex items-center gap-2">
@@ -141,22 +227,60 @@ export function Navbar() {
       >
         <div className="flex h-full flex-col justify-between px-6 pt-24 pb-10">
           <nav className="flex flex-col gap-1" aria-label="Điều hướng di động">
-            {links.map((link, index) => (
-              <NavLink
-                key={link.to}
-                to={link.to}
-                end={link.end}
-                className={({ isActive }) =>
-                  cn(
-                    'border-b border-white/10 py-4 text-2xl font-bold tracking-tight transition-colors',
-                    isActive ? 'text-brand-300' : 'text-white',
-                  )
-                }
-                style={{ transitionDelay: `${index * 40}ms` }}
-              >
-                {link.label}
-              </NavLink>
-            ))}
+            {links.map((link, index) =>
+              link.children ? (
+                <div key={link.to} className="border-b border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setMobileServicesOpen((value) => !value)}
+                    aria-expanded={mobileServicesOpen}
+                    className="flex w-full items-center justify-between py-4 text-2xl font-bold tracking-tight text-white"
+                  >
+                    {link.label}
+                    <ChevronDown
+                      size={20}
+                      className={cn(
+                        'text-white/60 transition-transform duration-200',
+                        mobileServicesOpen && 'rotate-180',
+                      )}
+                    />
+                  </button>
+                  {mobileServicesOpen ? (
+                    <div className="pb-3">
+                      {link.children.map((child) => (
+                        <NavLink
+                          key={child.to}
+                          to={child.to}
+                          className={({ isActive }) =>
+                            cn(
+                              'block rounded-xl px-3 py-2.5 text-base font-semibold transition-colors',
+                              isActive ? 'bg-white/10 text-brand-300' : 'text-white/70 hover:text-white',
+                            )
+                          }
+                        >
+                          {child.label}
+                        </NavLink>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <NavLink
+                  key={link.to}
+                  to={link.to}
+                  end={link.end}
+                  className={({ isActive }) =>
+                    cn(
+                      'border-b border-white/10 py-4 text-2xl font-bold tracking-tight transition-colors',
+                      isActive ? 'text-brand-300' : 'text-white',
+                    )
+                  }
+                  style={{ transitionDelay: `${index * 40}ms` }}
+                >
+                  {link.label}
+                </NavLink>
+              ),
+            )}
           </nav>
 
           <div className="space-y-3">

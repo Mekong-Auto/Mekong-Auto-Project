@@ -16,6 +16,8 @@ import java.util.UUID;
 public interface CustomerVehicleRepository extends JpaRepository<CustomerVehicle, String> {
     List<CustomerVehicle> findByCustomerId(UUID customerId);
 
+    List<CustomerVehicle> findByCustomerIdIn(List<UUID> customerIds);
+
     boolean existsByCustomerId(UUID customerId);
 
     List<CustomerVehicle> findByVinIn(List<String> vins);

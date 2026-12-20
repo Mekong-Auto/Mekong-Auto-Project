@@ -27,7 +27,8 @@ function loadWorkshopModule(name, globals) {
 function loadServiceModule(moduleName, respond, {
   formData = FormData, host = 'localhost', baseURL = `http://${host}:8084/api/v1`,
   technicianId = 'dddddddd-dddd-dddd-dddd-dddddddddddd',
-  platform = 'android', iosBaseURL, dev = true,
+  platform = 'android', iosBaseURL, dev = true, identity = {},
+  configuredAdvisorId = advisorId, appointmentIntake = false,
 } = {}) {
   const globals = {
     URL,
@@ -37,15 +38,17 @@ function loadServiceModule(moduleName, respond, {
     __DEV__: dev,
     process: { env: {
       EXPO_PUBLIC_USE_WORKSHOP_INTAKE_API: 'true',
+      EXPO_PUBLIC_USE_WORKSHOP_APPOINTMENT_INTAKE: String(appointmentIntake),
       EXPO_PUBLIC_WORKSHOP_SERVICE_URL: baseURL,
       EXPO_PUBLIC_WORKSHOP_IOS_SERVICE_URL: iosBaseURL,
-      EXPO_PUBLIC_WORKSHOP_ADVISOR_ID: advisorId,
+      EXPO_PUBLIC_WORKSHOP_ADVISOR_ID: configuredAdvisorId,
       EXPO_PUBLIC_WORKSHOP_FOREMAN_ID: foremanId,
       EXPO_PUBLIC_USE_WORKSHOP_TECH_API: 'true',
       EXPO_PUBLIC_WORKSHOP_TECHNICIAN_ID: technicianId,
     } },
     require: (name) => {
       if (name === 'react-native') return { Platform: { OS: platform } };
+      if (name === './axiosClient') return identity;
       if (name === './workshopIntakeService') return loadWorkshopModule('workshopIntakeService', globals);
       assert.equal(name, 'axios');
       if (!respond) return axios;
@@ -102,6 +105,41 @@ test('reads the saved Job Card tasks with their assignment and checks the card b
   assert.equal((await service.getJobCardTasks(cardId)).length, 0);
 });
 
+test('reads Workshop quotations for one card and preserves server-priced parts and reservation timestamps', async () => {
+  const quoteId = '55555555-5555-5555-5555-555555555555';
+  const base = {
+    id: quoteId, jobCardId: cardId, status: 'APPROVED', quotationVersion: 2, current: true,
+    totalLaborCost: 350000, totalPartsCost: 480000, taxAmount: 83000, grandTotal: 913000,
+    createdAt: '2026-12-03T08:00:00+07:00', sentAt: '2026-12-03T08:10:00+07:00',
+    customerApprovedAt: '2026-12-03T08:15:00+07:00', partsReservedAt: '2026-12-03T08:15:00+07:00',
+    partsItems: JSON.stringify([{ partNumber: 'PT-000001', partName: 'Má phanh mẫu', quantity: 2, unitPrice: 240000 }]),
+  };
+  const old = { ...base, id: customerId, current: false, quotationVersion: 1,
+    createdAt: '2026-12-02T08:00:00+07:00', partsItems: '[]' };
+  let response = [old, base];
+  const signal = new AbortController().signal;
+  const service = loadService(({ url, auth, signal: requestSignal }) => {
+    assert.equal(auth.username, 'service.advisor');
+    if (url === '/services/service-bays') return [];
+    assert.equal(url, `/services/job-cards/${cardId}/quotations`);
+    assert.equal(requestSignal, signal);
+    return response;
+  });
+
+  await service.signIn('service.advisor', 'fixture');
+  const [latest, previous] = await service.getJobCardQuotations(cardId, signal);
+  assert.equal(latest.quotationVersion, 2);
+  assert.equal(latest.parts[0].unitPrice, 240000);
+  assert.equal(latest.partsReservedAt, base.partsReservedAt);
+  assert.equal(latest.grandTotal, 913000);
+  assert.equal(previous.parts, null);
+
+  response = [{ ...base, jobCardId: advisorId }];
+  await assert.rejects(service.getJobCardQuotations(cardId, signal), /không hợp lệ/i);
+  response = [{ ...base, partsItems: '{' }];
+  assert.equal((await service.getJobCardQuotations(cardId, signal))[0].parts, null);
+});
+
 test('uses the iPhone Workshop URL and rewrites dev photo hosts without changing the Android URL', async () => {
   const settings = {
     baseURL: 'http://10.0.2.2:8084/api/v1',
@@ -132,7 +170,8 @@ test('loads only the configured Workshop technician tasks and updates the real t
   const taskId = '99999999-9999-9999-9999-999999999999';
   const task = {
     id: taskId, jobCardId: cardId, technicianId: techId, bayId: 2, bayNumber: 'BAY-02',
-    taskName: 'Kiểm tra phanh', standardLaborHours: 1.5, hourlyRate: 350000, status: 'DISPATCHED',
+    taskName: 'Kiểm tra phanh', operationCode: 'BRAKE-INSPECT',
+    standardLaborHours: 1.5, hourlyRate: 350000, status: 'DISPATCHED',
   };
   const photo = 'http://localhost:9000/workshop/front.png';
   let statusUpdated = false;
@@ -141,6 +180,8 @@ test('loads only the configured Workshop technician tasks and updates the real t
     assert.equal(config.auth.password, 'tech-test-password');
     if (config.url === '/services/job-cards/technician-tasks') {
       assert.equal(config.params.technicianId, techId);
+      assert.equal(config.params.includeFinished, true);
+      assert.equal(config.params.size, 200);
       return [task, { ...task, id: cardId, technicianId: advisorId }];
     }
     if (config.url === `/services/job-cards/${cardId}`) {
@@ -160,11 +201,13 @@ test('loads only the configured Workshop technician tasks and updates the real t
   await service.signIn('technician', 'tech-test-password');
   assert.equal(service.socketConnection().url, 'ws://10.0.2.2:8084/ws/service-progress');
   assert.equal(service.socketConnection().authorization, `Basic ${btoa('technician:tech-test-password')}`);
-  const tasks = await service.getTechnicianTasks();
+  const summaries = await service.getTechnicianTasks();
+  const tasks = await service.getTaskDetails(summaries);
   assert.equal(tasks.length, 1);
   const [assigned] = tasks;
   assert.equal(assigned.task_id, taskId);
   assert.equal(assigned.job_card_id, cardId);
+  assert.equal(assigned.operation_code, 'BRAKE-INSPECT');
   assert.equal(assigned.license_plate, '51A-TEST01');
   assert.equal(assigned.intake_images[0], 'http://10.0.2.2:9000/workshop/front.png');
   await assert.rejects(service.updateTaskStatus({ ...assigned, technician_id: advisorId }, 'IN_PROGRESS'), /phân công/i);
@@ -175,6 +218,34 @@ test('loads only the configured Workshop technician tasks and updates the real t
   assert.equal(updated.license_plate, '51A-TEST01');
   service.signOut();
   await assert.rejects(service.getTechnicianTasks(), /đăng nhập/i);
+});
+
+test('Workshop technician loads history summaries and only looks up the requested cards', async () => {
+  const technicianId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+  const records = Array.from({ length: 2500 }, (_, index) => ({
+    id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+    jobCardId: `10000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+    technicianId,
+    taskName: 'Kiểm tra phanh',
+    standardLaborHours: 1,
+    hourlyRate: 350000,
+    status: index === 2499 ? 'DISPATCHED' : 'FINISHED',
+  }));
+  const loadedCardIds = [];
+  const { workshopTechnicianService: service } = loadServiceModule('workshopTechnicianService', (config) => {
+    if (config.url.endsWith('/technician-tasks')) return records;
+    const id = config.url.split('/').at(-1);
+    loadedCardIds.push(id);
+    return { id, jobCardNumber: 'JC-TEST' };
+  }, { technicianId });
+
+  await service.signIn('technician', 'tech-test-password');
+  const summaries = await service.getTechnicianTasks();
+  assert.equal(summaries.length, 2500);
+  assert.equal(loadedCardIds.length, 0);
+  const [newAssignment] = await service.getTaskDetails([summaries.at(-1)]);
+  assert.equal(newAssignment.job_card_number, 'JC-TEST');
+  assert.deepEqual(loadedCardIds, [records.at(-1).jobCardId]);
 });
 
 test('Workshop technician sign-in validates UUID and requires a working task endpoint', async () => {
@@ -190,6 +261,94 @@ test('Workshop technician sign-in validates UUID and requires a working task end
   });
   await assert.rejects(unavailable.signIn('technician', 'wrong'), /mật khẩu/i);
   assert.equal(unavailable.hasSession(), false);
+});
+
+test('uses Identity ownership for Workshop tasks and gets the latest Bearer token on each socket connection', async () => {
+  const technician = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
+  let token = 'jwt-one';
+  let signedIn = true;
+  const identity = {
+    USE_IDENTITY_WORKSHOP: true,
+    API_BASE_URL: 'https://gateway.test/api/v1',
+    requireSecureStaffUrl: (url) => url,
+    identitySession: {
+      userId: (role) => role === 'TECHNICIAN' && signedIn ? technician : undefined,
+      accessToken: async (role) => { assert.equal(role, 'TECHNICIAN'); return token; },
+      signOut: async () => { signedIn = false; },
+    },
+  };
+  const { workshopTechnicianService: service, USE_WORKSHOP_TECH_API } = loadServiceModule('workshopTechnicianService', (config) => {
+    assert.equal(config.baseURL, identity.API_BASE_URL);
+    assert.equal(config.auth, undefined);
+    assert.equal(config.headers.Authorization, 'Bearer jwt-one');
+    assert.equal(config.url, '/services/job-cards/technician-tasks');
+    assert.deepEqual({ ...config.params }, { includeFinished: true, size: 200 });
+    return [];
+  }, { dev: false, baseURL: '', technicianId: '', identity });
+  assert.equal(USE_WORKSHOP_TECH_API, true);
+  assert.equal(service.hasSession(), true);
+  await service.verifyIdentityAccess();
+  const connection = service.socketConnection();
+  assert.equal(connection.url, 'wss://gateway.test/ws/service-progress');
+  assert.equal(await connection.authorization(), 'Bearer jwt-one');
+  token = 'jwt-two';
+  assert.equal(await connection.authorization(), 'Bearer jwt-two');
+  await service.signOut();
+  assert.equal(service.hasSession(), false);
+  await assert.rejects(service.getTechnicianTasks(), /đăng nhập/i);
+});
+
+test('opens intake from a selected Workshop appointment with Basic Auth and never appends photos to another intake', async () => {
+  const appointment = { id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', vin, customerId,
+    appointmentDate: '2026-12-04T08:00:00+07:00', status: 'BOOKED' };
+  let uploads = 0;
+  let saved = false;
+  const baseURL = 'http://10.0.2.2:8884/api/v1';
+  const { workshopIntakeService: service, USE_WORKSHOP_APPOINTMENT_INTAKE } = loadServiceModule('workshopIntakeService', ({
+    url, data, auth, baseURL: requestBaseUrl,
+  }) => {
+    assert.equal(auth.username, 'service.advisor');
+    assert.equal(auth.password, 'fixture');
+    assert.equal(requestBaseUrl, baseURL);
+    if (url === '/services/service-bays') return [];
+    if (url === '/services/appointments') return [appointment, { ...appointment, status: 'CANCELLED' }];
+    if (url === `/services/job-cards/from-appointment/${appointment.id}`) {
+      assert.equal(data.foremanId, foremanId);
+      assert.equal(data.intakeOdometer, 10000);
+      assert.equal(data.customerId, undefined);
+      assert.equal(data.serviceAdvisorId, undefined);
+      const existing = saved;
+      saved = true;
+      return { ...card, customerId, jobCardNumber: existing ? 'JC-NEW' : data.jobCardNumber };
+    }
+    assert.equal(url, `/services/job-cards/${cardId}/intake-photos`);
+    uploads++;
+    return { ...card, customerId, jobCardNumber: 'JC-NEW' };
+  }, { platform: 'web', baseURL, configuredAdvisorId: '', appointmentIntake: true });
+  assert.equal(USE_WORKSHOP_APPOINTMENT_INTAKE, true);
+  await service.signIn('service.advisor', 'fixture');
+  assert.equal((await service.listIntakeAppointments(vin)).length, 1);
+  const draft = { jobCardNumber: 'JC-NEW', appointmentId: appointment.id, vin, customerId,
+    odometer: 10000, fuelLevel: 'HALF', milestone: 10000, zones: [], symptoms: 'Kiểm tra xe' };
+  const file = new File(['photo'], 'intake.jpg', { type: 'image/jpeg' });
+  const attachments = [{ uri: 'file:///intake.jpg', mimeType: 'image/jpeg', fileName: 'intake.jpg', file }];
+  await service.saveReception(draft, attachments, null, () => {});
+  await assert.rejects(service.saveReception({ ...draft, jobCardNumber: 'JC-OTHER' }, attachments, null, () => {}),
+    (error) => error.card?.jobCardNumber === 'JC-NEW');
+  assert.equal(uploads, 1);
+});
+
+test('enables appointment intake for Identity and only for opted-in Basic dev builds', () => {
+  const cases = [
+    [{ dev: true }, false],
+    [{ dev: true, appointmentIntake: true }, true],
+    [{ dev: false, appointmentIntake: true }, false],
+    [{ dev: false, identity: { USE_IDENTITY_WORKSHOP: true } }, true],
+  ];
+  for (const [config, enabled] of cases) {
+    const { USE_WORKSHOP_APPOINTMENT_INTAKE } = loadServiceModule('workshopIntakeService', null, config);
+    assert.equal(USE_WORKSHOP_APPOINTMENT_INTAKE, enabled);
+  }
 });
 
 test('Workshop realtime authenticates the handshake and refreshes only on the subscribed topic', async () => {
@@ -520,4 +679,345 @@ test('saves, retries and reopens a Workshop intake through HTTP and multipart', 
   const response = await fetch(reopened.intakePhotos[0]);
   assert.ok(response.ok);
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), photoBytes);
+});
+
+test('supports new Workshop appointment statuses, transitions to ARRIVED, receptions handoff, CANCELLED tasks and ApiError codes', async () => {
+  const pendingAppt = {
+    id: '11111111-1111-4111-8111-111111111001', vin, customerId,
+    appointmentCode: 'APT-001', appointmentDate: '2026-12-09T09:00:00', status: 'PENDING_CONFIRMATION',
+  };
+  const confirmedAppt = {
+    id: '11111111-1111-4111-8111-111111111002', vin, customerId,
+    appointmentCode: 'APT-002', appointmentDate: '2026-12-09T10:00:00', status: 'CONFIRMED',
+  };
+  const arrivedAppt = {
+    id: '11111111-1111-4111-8111-111111111003', vin, customerId,
+    appointmentCode: 'APT-003', appointmentDate: '2026-12-09T11:00:00', status: 'ARRIVED',
+    punctualityStatus: 'LATE', lateMinutes: 20,
+  };
+  const receptionId = '22222222-2222-4222-8222-222222222001';
+  const steps = [];
+  const service = loadService(({ method, url, data }) => {
+    steps.push(`${method ?? 'GET'} ${url}`);
+    if (url === '/services/service-bays') return [];
+    if (url === '/services/appointments') {
+      return [
+        pendingAppt,
+        confirmedAppt,
+        arrivedAppt,
+        { ...confirmedAppt, id: '11111111-1111-4111-8111-111111111004', status: 'NO_SHOW' },
+        { ...confirmedAppt, id: '11111111-1111-4111-8111-111111111005', status: 'CANCELLED' },
+      ];
+    }
+    if (url === `/services/appointments/${pendingAppt.id}/confirm`) return { ...pendingAppt, status: 'CONFIRMED' };
+    if (url === `/services/appointments/${pendingAppt.id}/arrived`) return { ...pendingAppt, status: 'ARRIVED' };
+    if (url === `/services/job-cards/from-appointment/${pendingAppt.id}`) {
+      return { ...card, customerId, jobCardNumber: data.jobCardNumber };
+    }
+    if (url === `/services/job-cards/${cardId}/intake-photos`) {
+      return { ...card, customerId, jobCardNumber: 'JC-NEW-WORKFLOW' };
+    }
+    if (url === '/services/receptions') {
+      return {
+        data: [{
+          id: receptionId, receptionNumber: 'REC-2026-001', type: 'APPOINTMENT', status: 'RECEIVED',
+          vin, itemCount: 2,
+        }],
+        totalElements: 1,
+      };
+    }
+    if (url === `/services/job-cards/from-reception/${receptionId}`) {
+      assert.equal(data.foremanId, foremanId);
+      return { ...card, customerId, jobCardNumber: 'JC-FROM-REC' };
+    }
+    if (url === `/services/job-cards/${cardId}/tasks`) {
+      return [{
+        id: '99999999-9999-9999-9999-999999999999', jobCardId: cardId,
+        taskName: 'Thay má phanh phát sinh', taskType: 'REPAIR', approvalStatus: 'PENDING_APPROVAL',
+        status: 'CANCELLED', technicianId: null, bayId: null, standardLaborHours: 1, hourlyRate: 350000,
+      }];
+    }
+    if (url === `/services/recalls/check/${vin}`) {
+      return {
+        recallFound: true,
+        campaigns: [
+          { campaignId: 'RC-ACTIVE', campaignName: 'Túi khí', remedyType: 'INSPECT_AND_REPLACE', laborHours: 1.5, completionStatus: 'NOT_STARTED' },
+          { campaignId: 'RC-DONE', campaignName: 'Đã xử lý', remedyType: 'REPLACE_ALL', completionStatus: 'COMPLETED' },
+        ],
+      };
+    }
+    if (url === `/services/job-cards/${customerId}/tasks`) {
+      throw { isAxiosError: true, response: { status: 409, data: { code: 'JOB_CARD_QUOTATION_LOCKED', message: 'Locked' } } };
+    }
+    assert.fail(`Unexpected request ${method ?? 'GET'} ${url}`);
+  });
+
+  await service.signIn('advisor', 'dev-password');
+  const appointments = await service.listIntakeAppointments(vin);
+  assert.deepEqual(appointments.map((item) => item.status), ['PENDING_CONFIRMATION', 'CONFIRMED', 'ARRIVED']);
+  assert.equal(appointments[2].punctualityStatus, 'LATE');
+
+  const file = new File(['photo'], 'intake.webp', { type: 'image/webp' });
+  await service.saveReception({
+    jobCardNumber: 'JC-NEW-WORKFLOW', appointmentId: pendingAppt.id, appointmentStatus: 'PENDING_CONFIRMATION',
+    vin, customerId, odometer: 15000, fuelLevel: 'HALF', milestone: 10000, zones: [], symptoms: 'Bảo dưỡng',
+  }, [{ uri: 'blob:intake.webp', fileName: 'intake.webp', mimeType: 'image/webp', file }], null, () => {});
+  assert.ok(steps.includes(`PATCH /services/appointments/${pendingAppt.id}/confirm`));
+  assert.ok(steps.includes(`PATCH /services/appointments/${pendingAppt.id}/arrived`));
+  assert.ok(steps.includes(`POST /services/job-cards/from-appointment/${pendingAppt.id}`));
+
+  const receptions = await service.listReceptionsByVin(vin);
+  assert.equal(receptions.length, 1);
+  assert.equal(receptions[0].receptionNumber, 'REC-2026-001');
+  const fromRec = await service.createJobCardFromReception(receptionId);
+  assert.equal(fromRec.jobCardNumber, 'JC-FROM-REC');
+
+  const [cancelledTask] = await service.getJobCardTasks(cardId);
+  assert.equal(cancelledTask.status, 'CANCELLED');
+  assert.equal(cancelledTask.approvalStatus, 'PENDING_APPROVAL');
+
+  const recalls = await service.checkRecallByVin(vin);
+  assert.equal(recalls[0].remedy_type, 'INSPECT_AND_REPLACE');
+  assert.equal(recalls[0].labor_hours, 1.5);
+  assert.equal(recalls[0].is_serviced, false);
+  assert.equal(recalls[1].is_serviced, true);
+
+  await assert.rejects(service.getJobCardTasks(customerId), {
+    status: 409,
+    code: 'JOB_CARD_QUOTATION_LOCKED',
+    message: /báo giá/i,
+  });
+});
+
+test('live release APK env uses Identity Bearer JWT instead of Basic Auth for Workshop Intake and Technician (ENV-MOB-01)', async () => {
+  const gatewayUrl = 'https://api.mekongauto3s.id.vn/api/v1';
+  const liveEnv = {
+    EXPO_PUBLIC_USE_MOCK_API: 'false',
+    EXPO_PUBLIC_USE_MOCK_SOCKET: 'false',
+    EXPO_PUBLIC_USE_WORKSHOP_INTAKE_API: 'true',
+    EXPO_PUBLIC_USE_WORKSHOP_TECH_API: 'true',
+    EXPO_PUBLIC_API_BASE_URL: gatewayUrl,
+    EXPO_PUBLIC_WORKSHOP_SERVICE_URL: gatewayUrl,
+    EXPO_PUBLIC_WORKSHOP_FOREMAN_ID: foremanId,
+  };
+  const seenAuth = [];
+  const adapter = async (config) => {
+    if (config.url.endsWith('/auth/internal/login')) {
+      return {
+        config, status: 200,
+        data: { data: {
+          accessToken: 'live-jwt-token', refreshToken: 'live-refresh', expiresIn: 3600, tokenType: 'Bearer',
+          user: { id: advisorId, roles: ['SERVICE_ADVISOR'] },
+        } },
+      };
+    }
+    seenAuth.push({ url: `${config.baseURL ?? ''}${config.url}`, auth: config.auth, header: config.headers?.Authorization });
+    return { config, status: 200, data: [] };
+  };
+  const axiosModule = loadWorkshopModule('axiosClient', {
+    URL,
+    __DEV__: false,
+    process: { env: liveEnv },
+    setTimeout: (callback) => callback(),
+    require: (name) => {
+      if (name === 'react-native') return { Platform: { OS: 'android' } };
+      if (name === 'expo-secure-store') return {};
+      assert.equal(name, 'axios');
+      return { create: (cfg) => axios.create({ ...cfg, adapter }), isAxiosError: axios.isAxiosError };
+    },
+  });
+  assert.equal(axiosModule.USE_IDENTITY_WORKSHOP, true);
+  await axiosModule.identitySession.signIn('service.advisor', 'MekongAuto@2026', ['SERVICE_ADVISOR']);
+
+  const globals = {
+    URL, btoa, Blob, FormData, __DEV__: false, process: { env: liveEnv },
+    require: (name) => {
+      if (name === 'react-native') return { Platform: { OS: 'android' } };
+      if (name === './axiosClient') return axiosModule;
+      assert.equal(name, 'axios');
+      return { create: (cfg) => axios.create({ ...cfg, adapter }), isAxiosError: axios.isAxiosError };
+    },
+  };
+  const intake = loadWorkshopModule('workshopIntakeService', globals);
+  const tech = loadWorkshopModule('workshopTechnicianService', {
+    ...globals,
+    require: (name) => name === './workshopIntakeService' ? intake : globals.require(name),
+  });
+  assert.equal(intake.USE_WORKSHOP_INTAKE_API, true);
+  assert.equal(intake.USE_WORKSHOP_APPOINTMENT_INTAKE, true);
+  assert.equal(tech.USE_WORKSHOP_TECH_API, true);
+
+  await intake.workshopIntakeService.verifyIdentityAccess();
+  assert.equal(seenAuth.length, 1);
+  assert.equal(seenAuth[0].url, `${gatewayUrl}/services/service-bays`);
+  assert.equal(seenAuth[0].auth, undefined);
+  assert.equal(seenAuth[0].header, 'Bearer live-jwt-token');
+});
+
+test('runs full Workshop Reception lifecycle: check-in, walk-in, checking/waiting, item, photo upload, finalize RECEIVED and cancel', async () => {
+  const receptionId = '77777777-7777-4777-8777-777777777001';
+  const apptId = '77777777-7777-4777-8777-777777777002';
+  const baseReception = {
+    id: receptionId, receptionCode: 'REC-2026-100', receptionType: 'APPOINTMENT',
+    appointmentId: apptId, vin, customerId, status: 'WAITING', items: [], photos: [],
+  };
+  const calls = [];
+  const service = loadService(({ method, url, data }) => {
+    calls.push(`${method ?? 'GET'} ${url}`);
+    if (url === '/services/service-bays') return [];
+    if (url === '/services/receptions/check-in') {
+      assert.equal(data.appointmentId, apptId);
+      assert.equal(data.note, 'Khách đã tới quầy');
+      return baseReception;
+    }
+    if (url === '/services/receptions/walk-ins') {
+      assert.equal(data.vin, vin);
+      assert.equal(data.items[0].itemType, 'DIAGNOSTIC');
+      return { ...baseReception, receptionType: 'WALK_IN', status: 'CHECKING' };
+    }
+    if (url === `/services/receptions/${receptionId}/start-checking`) return { ...baseReception, status: 'CHECKING' };
+    if (url === `/services/receptions/${receptionId}/waiting`) return { ...baseReception, status: 'WAITING' };
+    if (url === `/services/receptions/${receptionId}/items`) {
+      assert.equal(data.itemType, 'DIAGNOSTIC');
+      assert.equal(data.name, 'Kiểm tra gầm');
+      return { ...baseReception, status: 'CHECKING', items: [{ id: cardId, itemType: 'DIAGNOSTIC', name: data.name }] };
+    }
+    if (url === `/services/receptions/${receptionId}/intake-images`) {
+      assert.equal(data.get('files').type, 'image/webp');
+      return [{ id: cardId, url: 'http://localhost:9000/workshop/rec.webp', contentType: 'image/webp' }];
+    }
+    if (url === `/services/receptions/${receptionId}/received`) {
+      assert.equal(data.handedOverBy, 'Nguyễn Văn An');
+      assert.equal(data.odometerAtReception, 15200);
+      assert.equal(data.customerAcknowledged, true);
+      assert.deepEqual(Array.from(data.exteriorChecklist), ['Cản trước', 'Mâm & Lốp']);
+      return { ...baseReception, status: 'RECEIVED', handedOverBy: data.handedOverBy };
+    }
+    if (url === `/services/receptions/${receptionId}/cancel`) {
+      assert.equal(data.reason, 'Khách đổi lịch');
+      return { ...baseReception, status: 'CANCELLED' };
+    }
+    assert.fail(`Unexpected request ${method ?? 'GET'} ${url}`);
+  }, { host: '10.0.2.2' });
+
+  await service.signIn('advisor', 'dev-password');
+  const checkedIn = await service.checkInAppointmentToReception(apptId, 'Khách đã tới quầy');
+  assert.equal(checkedIn.status, 'WAITING');
+
+  const walkIn = await service.createWalkInReception({
+    customerId, vin, licensePlate: '51A-TEST01', initialItemName: 'Kiểm tra phanh',
+  });
+  assert.equal(walkIn.receptionType, 'WALK_IN');
+
+  assert.equal((await service.startReceptionChecking(receptionId)).status, 'CHECKING');
+  assert.equal((await service.returnReceptionToWaiting(receptionId)).status, 'WAITING');
+  assert.equal((await service.addReceptionItem(receptionId, 'Kiểm tra gầm')).items.length, 1);
+
+  const webp = new File(['img'], 'rec.webp', { type: 'image/webp' });
+  const photos = await service.uploadReceptionPhoto(receptionId, { uri: 'blob:rec.webp', fileName: 'rec.webp', mimeType: 'image/webp', file: webp });
+  assert.equal(photos[0].url, 'http://10.0.2.2:9000/workshop/rec.webp');
+
+  await assert.rejects(service.finalizeReception(receptionId, {
+    handedOverBy: 'Nguyễn Văn An', odometerAtReception: 15200, fuelLevel: 'HALF',
+    exteriorChecklist: ['Cản trước'], customerAcknowledged: false,
+  }), /ký\/đồng ý/);
+
+  const finalized = await service.finalizeReception(receptionId, {
+    handedOverBy: 'Nguyễn Văn An', odometerAtReception: 15200, fuelLevel: 'HALF',
+    exteriorChecklist: ['Cản trước', 'Mâm & Lốp'], customerAcknowledged: true,
+  });
+  assert.equal(finalized.status, 'RECEIVED');
+
+  assert.equal((await service.cancelReception(receptionId, 'Khách đổi lịch')).status, 'CANCELLED');
+  assert.equal(calls.length, 9);
+});
+
+test('KTV updates technician notes with notes-only payload and Advisor sends DRAFT Workshop quotation with inspection fee', async () => {
+  const localTechId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const localTaskId = '88888888-8888-4888-8888-888888888888';
+  const quoteId = '99999999-9999-4999-8999-999999999999';
+  let patchedNotesPayload = null;
+  let sentQuotationUrl = null;
+
+  const { workshopTechnicianService: tech } = loadServiceModule('workshopTechnicianService', (config) => {
+    if (config.url === '/services/job-cards/technician-tasks') {
+      assert.equal(config.params.includeFinished, true);
+      return [{
+        id: localTaskId,
+        jobCardId: cardId,
+        technicianId: localTechId,
+        taskName: 'Kiểm tra hệ thống phanh',
+        standardLaborHours: 1.5,
+        hourlyRate: 350000,
+        status: 'IN_PROGRESS',
+      }];
+    }
+    if (config.method === 'PATCH' && config.url === `/services/job-cards/${cardId}/tasks/${localTaskId}`) {
+      patchedNotesPayload = { ...config.data };
+      return {
+        id: localTaskId,
+        jobCardId: cardId,
+        technicianId: localTechId,
+        taskName: 'Kiểm tra hệ thống phanh',
+        standardLaborHours: 1.5,
+        hourlyRate: 350000,
+        status: 'IN_PROGRESS',
+        notes: config.data.notes,
+      };
+    }
+    assert.fail(`Unexpected tech request ${config.method ?? 'GET'} ${config.url}`);
+  }, { technicianId: localTechId });
+
+  await tech.signIn('technician', 'tech-test-password');
+  const [assigned] = await tech.getTechnicianTasks();
+  await assert.rejects(tech.updateTaskNotes(assigned, 'a'.repeat(4001)), /4\.000/);
+  const noted = await tech.updateTaskNotes(assigned, '  Má phanh trước mòn 70%, đề nghị thay mới  ');
+  assert.deepEqual(patchedNotesPayload, { notes: 'Má phanh trước mòn 70%, đề nghị thay mới' });
+  assert.equal(noted.notes, 'Má phanh trước mòn 70%, đề nghị thay mới');
+
+  const { workshopIntakeService: intake } = loadServiceModule('workshopIntakeService', ({ method, url }) => {
+    if (url === '/services/service-bays') return [];
+    if (url === `/services/job-cards/${cardId}/quotations`) {
+      return [{
+        id: quoteId,
+        jobCardId: cardId,
+        status: 'DRAFT',
+        quotationVersion: 1,
+        current: true,
+        totalLaborCost: 500000,
+        totalPartsCost: 1200000,
+        totalInspectionFee: 250000,
+        taxAmount: 195000,
+        grandTotal: 2145000,
+        partsItems: [{ partNumber: 'BRK-01', partName: 'Má phanh trước', quantity: 1, unitPrice: 1200000 }],
+      }];
+    }
+    if (method === 'PATCH' && url === `/services/quotations/${quoteId}/send`) {
+      sentQuotationUrl = url;
+      return {
+        id: quoteId,
+        jobCardId: cardId,
+        status: 'SENT_TO_CUSTOMER',
+        quotationVersion: 1,
+        current: true,
+        totalLaborCost: 500000,
+        totalPartsCost: 1200000,
+        totalInspectionFee: 250000,
+        taxAmount: 195000,
+        grandTotal: 2145000,
+        sentAt: '2026-12-16T10:00:00+07:00',
+        partsItems: [{ partNumber: 'BRK-01', partName: 'Má phanh trước', quantity: 1, unitPrice: 1200000 }],
+      };
+    }
+    assert.fail(`Unexpected intake request ${method ?? 'GET'} ${url}`);
+  });
+
+  await intake.signIn('advisor', 'dev-password');
+  const [draftQuote] = await intake.getJobCardQuotations(cardId);
+  assert.equal(draftQuote.totalInspectionFee, 250000);
+  const sentQuote = await intake.sendJobCardQuotation(quoteId, cardId);
+  assert.equal(sentQuotationUrl, `/services/quotations/${quoteId}/send`);
+  assert.equal(sentQuote.status, 'SENT_TO_CUSTOMER');
+  assert.equal(sentQuote.sentAt, '2026-12-16T10:00:00+07:00');
+  assert.equal(sentQuote.totalInspectionFee, 250000);
 });

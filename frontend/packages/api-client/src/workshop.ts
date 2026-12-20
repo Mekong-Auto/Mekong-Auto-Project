@@ -28,6 +28,10 @@ export interface WorkshopJobTask {
   hourlyRate?: number;
   technicianId?: string;
   bayId?: number;
+  taskType?: string;
+  /** NOT_REQUIRED | PENDING_APPROVAL | APPROVED | REJECTED */
+  approvalStatus?: string | null;
+  notes?: string | null;
   startedAt?: string;
   finishedAt?: string;
 }
@@ -85,6 +89,22 @@ export async function getJobTasks(jobCardId: string): Promise<WorkshopJobTask[]>
   return data;
 }
 
+export type JobTaskApprovalDecision = 'APPROVED' | 'REJECTED';
+
+/** Chỉ chủ xe được duyệt/từ chối hạng mục đang PENDING_APPROVAL; từ chối bắt buộc lý do. */
+export async function decideJobTaskApproval(
+  jobCardId: string,
+  taskId: string,
+  status: JobTaskApprovalDecision,
+  reason?: string,
+): Promise<WorkshopJobTask> {
+  const { data } = await workshopHttp.patch<WorkshopJobTask>(
+    `/job-cards/${jobCardId}/tasks/${taskId}/approval`,
+    reason ? { status, reason } : { status },
+  );
+  return data;
+}
+
 export async function listQuotations(jobCardId: string): Promise<WorkshopQuotation[]> {
   const { data } = await workshopHttp.get<WorkshopQuotation[]>(`/job-cards/${jobCardId}/quotations`);
   return data;
@@ -121,18 +141,30 @@ export async function listWarrantyClaims(vin: string): Promise<WorkshopWarrantyC
   return data;
 }
 
-export interface CreateAppointmentPayload {
+export interface AppointmentAvailabilityPayload {
   vin: string;
-  customerId: string;
-  serviceAdvisorId?: string;
+  customerId?: string;
   appointmentDate: string;
-  mileageMilestone?: number;
-  serviceType: 'PERIODIC_MAINTENANCE' | 'RECALL' | 'GENERAL_REPAIR';
-  status?: string;
+  items?: { type: string; code: string }[];
 }
 
-/** BE hiện chưa cho CUSTOMER gọi API này (xem WORKSHOP_SERVICE_SPEC.md mục 4.1 và WORKSHOP_CUSTOMER_GAPS.md G2). */
-export async function createAppointment(payload: CreateAppointmentPayload): Promise<unknown> {
-  const { data } = await workshopHttp.post('/appointments', payload);
+/** `status`: AVAILABLE | FULL | UNAVAILABLE; `reason` là mã lý do BE (SLOT_FULL, WORKSHOP_NOT_READY…). */
+export interface AppointmentAvailability {
+  appointmentDate: string;
+  estimatedDurationMinutes: number;
+  capacity: number;
+  occupiedCapacity: number;
+  status: 'AVAILABLE' | 'FULL' | 'UNAVAILABLE';
+  reason?: string | null;
+}
+
+/** Kiểm tra khung giờ trước khi đặt lịch; không chặn cứng — BE vẫn kiểm lại khi tạo. */
+export async function checkAppointmentAvailability(
+  payload: AppointmentAvailabilityPayload,
+): Promise<AppointmentAvailability> {
+  const { data } = await workshopHttp.post<AppointmentAvailability>(
+    '/appointments/availability',
+    payload,
+  );
   return data;
 }

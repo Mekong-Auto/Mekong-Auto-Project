@@ -241,7 +241,8 @@ describe('FE-07 Phase 6: Reorder Suggestions & POS Idempotency Fixes', () => {
 
       const selects = screen.getAllByRole('combobox');
       const locationSelect = selects[0]; // first select is location
-      fireEvent.change(locationSelect, { target: { value: 'KHO-A' } });
+      fireEvent.click(locationSelect);
+      fireEvent.click(screen.getByRole('option', { name: 'Khu A (KHO-A)' }));
 
       await waitFor(() => {
         expect(fetchSpy).toHaveBeenCalledWith(

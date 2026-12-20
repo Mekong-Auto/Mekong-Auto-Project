@@ -24,5 +24,12 @@ public record WarrantyClaimResponseDTO(
         String customerPhone,
         String licensePlate,
         String vehicleModel,
-        LocalDate soldAt) {
+        LocalDate soldAt,
+        String statusUpdatedBy,
+        @JsonSerialize(using = VietnamLocalDateTimeSerializer.class) LocalDateTime statusUpdatedAt,
+        String statusReason,
+        String claimType,
+        BigDecimal laborAmount,
+        BigDecimal partsAmount,
+        BigDecimal claimedAmount) {
 }

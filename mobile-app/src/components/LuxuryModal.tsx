@@ -3,11 +3,14 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
+  useRef,
   useState,
 } from 'react';
 import {
   Animated,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,6 +21,7 @@ import {
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import * as haptics from '../utils/haptics';
 
 export type LuxuryModalType = 'success' | 'error' | 'confirm';
 
@@ -77,14 +81,22 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
   const [modalOptions, setModalOptions] = useState<ShowLuxuryModalOptions | null>(
     null
   );
+  const dismissal = useRef<{ action?: () => void; next?: ShowLuxuryModalOptions } | null>(null);
 
   const [fadeAnim] = useState(() => new Animated.Value(0));
   const [scaleAnim] = useState(() => new Animated.Value(0.92));
 
   const showModal = useCallback(
     (options: ShowLuxuryModalOptions) => {
+      if (dismissal.current) {
+        dismissal.current.next = options;
+        return;
+      }
       setModalOptions(options);
       setVisible(true);
+      if (options.type === 'success') haptics.hapticSuccess?.();
+      else if (options.type === 'error') haptics.hapticError?.();
+      else haptics.hapticWarning?.();
       fadeAnim.setValue(0);
       scaleAnim.setValue(0.92);
 
@@ -106,7 +118,21 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
     [fadeAnim, scaleAnim]
   );
 
-  const hideModal = useCallback(() => {
+  const finishDismissal = useCallback(() => {
+    const pending = dismissal.current;
+    if (!pending) return;
+    dismissal.current = null;
+    setModalOptions(null);
+    if (pending.next) {
+      showModal(pending.next);
+    } else {
+      pending.action?.();
+    }
+  }, [showModal]);
+
+  const dismiss = useCallback((action?: () => void) => {
+    if (!visible || dismissal.current) return;
+    dismissal.current = { action };
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 0,
@@ -118,20 +144,14 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
         duration: 150,
         useNativeDriver: true,
       }),
-    ]).start(() => {
-      setVisible(false);
-      setModalOptions(null);
-    });
-  }, [fadeAnim, scaleAnim]);
+    ]).start(() => setVisible(false));
+  }, [fadeAnim, scaleAnim, visible]);
 
-  const handleActionPress = (action?: LuxuryModalAction) => {
-    hideModal();
-    if (action?.onPress) {
-      setTimeout(() => {
-        action.onPress?.();
-      }, 160);
-    }
-  };
+  const hideModal = useCallback(() => dismiss(), [dismiss]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios' && !visible) finishDismissal();
+  }, [finishDismissal, visible]);
 
   const renderHeaderIcon = (type: LuxuryModalType) => {
     if (type === 'success') {
@@ -149,8 +169,8 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
       );
     }
     return (
-      <View style={[styles.iconCircle, { backgroundColor: COLORS.brandBlueSoft }]}>
-        <Ionicons name="help-outline" size={28} color={COLORS.blue} />
+      <View style={[styles.iconCircle, { backgroundColor: COLORS.seaGlassSoft }]}>
+        <Ionicons name="help-outline" size={24} color={COLORS.peacock} />
       </View>
     );
   };
@@ -174,6 +194,7 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
         transparent
         animationType="none"
         statusBarTranslucent
+        onDismiss={Platform.OS === 'ios' ? finishDismissal : undefined}
         onRequestClose={() => {
           if (modalOptions?.dismissable !== false) hideModal();
         }}
@@ -302,7 +323,7 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                           : styles.actionBtnPrimary,
                       ]}
                       accessibilityRole="button"
-                      onPress={() => handleActionPress(act)}
+                      onPress={() => dismiss(act.onPress)}
                     >
                       <Text
                         style={[
@@ -338,7 +359,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 446,
     maxHeight: '88%',
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderRadius: RADIUS.modal,
     paddingHorizontal: SPACING.xl,
     paddingTop: SPACING.xxl,
@@ -349,17 +370,25 @@ const styles = StyleSheet.create({
   modalBody: { flexGrow: 0, flexShrink: 1 },
   headerWrap: { gap: SPACING.sm },
   titleRow: { flexDirection: 'row', gap: SPACING.md, alignItems: 'center' },
-  iconCircle: { width: 38, height: 38, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
-  titleText: { flex: 1, fontFamily: FONTS.bold, fontSize: 21, lineHeight: 28, color: COLORS.navy },
+  iconCircle: { width: 42, height: 42, borderRadius: 13, justifyContent: 'center', alignItems: 'center' },
+  titleText: { flex: 1, fontFamily: FONTS.extraBold, fontSize: 19, lineHeight: 26, color: COLORS.ink },
   messageText: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 21, color: COLORS.muted },
   receiptCard: { marginTop: SPACING.lg, paddingHorizontal: SPACING.md, paddingVertical: SPACING.lg,
-    backgroundColor: COLORS.surfaceSubtle, borderWidth: 1, borderColor: COLORS.line, borderRadius: RADIUS.md },
+    backgroundColor: COLORS.surfaceSubtle, borderWidth: 1, borderColor: COLORS.line, borderRadius: RADIUS.lg },
   receiptHeader: { alignItems: 'flex-start', gap: SPACING.sm },
   receiptHeaderText: { alignSelf: 'stretch', gap: 3 },
   receiptCodeLabel: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
-  receiptCodeValue: { fontFamily: FONTS.bold, fontSize: 16, lineHeight: 22, color: COLORS.navy },
-  receiptBadge: { maxWidth: '100%', backgroundColor: COLORS.brand50, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
-  receiptBadgeText: { fontFamily: FONTS.bold, fontSize: 11, color: COLORS.brand700 },
+  receiptCodeValue: { fontFamily: FONTS.extraBold, fontSize: 16, lineHeight: 22, color: COLORS.ink },
+  receiptBadge: {
+    maxWidth: '100%',
+    backgroundColor: COLORS.seaGlassSoft,
+    borderWidth: 1,
+    borderColor: COLORS.seaGlassBorder,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+  },
+  receiptBadgeText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.peacockDark },
   divider: { height: 1, backgroundColor: COLORS.line, marginVertical: SPACING.md },
   primaryBox: { gap: 3 },
   primaryLabel: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
@@ -371,7 +400,7 @@ const styles = StyleSheet.create({
   labelColumn: { flex: 0.9 },
   rowValue: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20, color: COLORS.text },
   valueColumn: { flex: 1.4, textAlign: 'right' },
-  rowValueHighlight: { color: COLORS.brand700, fontFamily: FONTS.bold },
+  rowValueHighlight: { color: COLORS.peacockDark, fontFamily: FONTS.bold },
   receiptFooter: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: SPACING.md },
   timestampText: { flexShrink: 1, fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
   actionsStacked: { gap: SPACING.xs },
@@ -399,7 +428,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.error,
   },
   actionBtnSecondary: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.mist,
     borderColor: COLORS.line,
   },
   actionBtnText: {

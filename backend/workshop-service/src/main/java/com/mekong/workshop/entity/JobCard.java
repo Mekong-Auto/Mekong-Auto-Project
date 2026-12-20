@@ -9,7 +9,10 @@ import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
@@ -80,6 +83,59 @@ public class JobCard {
     @Column(name = "promised_at")
     @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
     private LocalDateTime promisedAt;
+
+    @Column(name = "primary_bay_id")
+    private Short primaryBayId;
+
+    @Column(name = "lead_technician_id")
+    private UUID leadTechnicianId;
+
+    @Column(name = "helper_technician_id")
+    private UUID helperTechnicianId;
+
+    @Column(name = "handed_off_at")
+    @JsonSerialize(using = VietnamLocalDateTimeSerializer.class)
+    private LocalDateTime handedOffAt;
+
+    @Column(name = "handed_off_by")
+    private UUID handedOffBy;
+
+    @Column(nullable = false, length = 24)
+    private String resolution = "PENDING";
+
+    @Column(name = "inspection_package_code", length = 32)
+    private String inspectionPackageCode;
+
+    @Column(name = "inspection_system_codes", nullable = false, columnDefinition = "jsonb")
+    @JdbcTypeCode(SqlTypes.JSON)
+    private String inspectionSystemCodes = "[]";
+
+    @Column(name = "inspection_fee_quoted", precision = 15, scale = 2)
+    private BigDecimal inspectionFeeQuoted;
+
+    @Column(name = "inspection_fee_payable", precision = 15, scale = 2)
+    private BigDecimal inspectionFeePayable;
+
+    @Column(name = "inspection_fee_collected_at")
+    private LocalDateTime inspectionFeeCollectedAt;
+
+    @Column(name = "billing_mode", nullable = false, length = 24)
+    private String billingMode = "CUSTOMER_PAY";
+
+    @Column(name = "recall_campaign_id")
+    private UUID recallCampaignId;
+
+    @Column(name = "recall_campaign_vin_id")
+    private UUID recallCampaignVinId;
+
+    @Column(name = "warranty_claim_id")
+    private Long warrantyClaimId;
+
+    @jakarta.persistence.Transient
+    private Boolean warrantyOverride;
+
+    @jakarta.persistence.Transient
+    private String warrantyOverrideReason;
 
     @Column(name = "cancelled_reason", length = 1000)
     private String cancelledReason;

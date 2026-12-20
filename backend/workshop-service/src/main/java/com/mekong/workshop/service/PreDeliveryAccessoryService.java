@@ -1,0 +1,1144 @@
+package com.mekong.workshop.service;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.mekong.workshop.dto.PartsBackorderCancelRequest;
+import com.mekong.workshop.dto.PartsBackorderCancelResponse;
+import com.mekong.workshop.dto.PartsBackorderResponse;
+import com.mekong.workshop.dto.PartsBackorderHoldReleaseRequest;
+import com.mekong.workshop.dto.PartsCatalogItemDTO;
+import com.mekong.workshop.dto.PartsJobCardItemResponse;
+import com.mekong.workshop.dto.PartsReleaseRequest;
+import com.mekong.workshop.dto.PartsReservationItemDTO;
+import com.mekong.workshop.dto.PartsReservationRequest;
+import com.mekong.workshop.dto.PreDeliveryAccessoryCancelRequest;
+import com.mekong.workshop.dto.PreDeliveryAccessoryConfirmRequest;
+import com.mekong.workshop.dto.PreDeliveryAccessoryDecisionRequest;
+import com.mekong.workshop.dto.PreDeliveryAccessoryPutRequest;
+import com.mekong.workshop.dto.PreDeliveryAccessorySyncRequest;
+import com.mekong.workshop.dto.WorkshopSummarySnapshot;
+import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.entity.JobTask;
+import com.mekong.workshop.entity.PreDeliveryAccessoryItem;
+import com.mekong.workshop.entity.PreDeliveryAccessoryOperation;
+import com.mekong.workshop.entity.PreDeliveryAccessoryRequest;
+import com.mekong.workshop.entity.PreDeliveryPartsLink;
+import com.mekong.workshop.entity.QcInspection;
+import com.mekong.workshop.exception.BusinessException;
+import com.mekong.workshop.repository.JobCardRepository;
+import com.mekong.workshop.repository.JobTaskRepository;
+import com.mekong.workshop.repository.PreDeliveryAccessoryItemRepository;
+import com.mekong.workshop.repository.PreDeliveryAccessoryOperationRepository;
+import com.mekong.workshop.repository.PreDeliveryAccessoryRequestRepository;
+import com.mekong.workshop.repository.PreDeliveryPartsLinkRepository;
+import com.mekong.workshop.repository.QcInspectionRepository;
+import com.mekong.workshop.util.PreDeliveryWorkItemsHasher;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+@Service
+public class PreDeliveryAccessoryService {
+    private static final ZoneId WORKSHOP_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final BigDecimal ZERO = new BigDecimal("0.00");
+    private static final Set<String> LOCKED_JOB_CARD_STATUSES =
+            Set.of("IN_PROGRESS", "WAITING_PARTS", "QC_PENDING", "QC_PASSED", "PAYMENT_PENDING",
+                    "COMPLETED", "CLOSED", "HANDED_OVER");
+
+    private final PreDeliveryAccessoryRequestRepository requestRepository;
+    private final PreDeliveryAccessoryItemRepository itemRepository;
+    private final PreDeliveryAccessoryOperationRepository operationRepository;
+    private final PreDeliveryPartsLinkRepository partsLinkRepository;
+    private final JobCardRepository jobCardRepository;
+    private final JobTaskRepository jobTaskRepository;
+    private final QcInspectionRepository qcInspectionRepository;
+    private final PartsClient partsClient;
+    private final ObjectMapper objectMapper;
+
+    public PreDeliveryAccessoryService(
+            PreDeliveryAccessoryRequestRepository requestRepository,
+            PreDeliveryAccessoryItemRepository itemRepository,
+            PreDeliveryAccessoryOperationRepository operationRepository,
+            PreDeliveryPartsLinkRepository partsLinkRepository,
+            JobCardRepository jobCardRepository,
+            JobTaskRepository jobTaskRepository,
+            QcInspectionRepository qcInspectionRepository,
+            PartsClient partsClient,
+            ObjectMapper objectMapper) {
+        this.requestRepository = requestRepository;
+        this.itemRepository = itemRepository;
+        this.operationRepository = operationRepository;
+        this.partsLinkRepository = partsLinkRepository;
+        this.jobCardRepository = jobCardRepository;
+        this.jobTaskRepository = jobTaskRepository;
+        this.qcInspectionRepository = qcInspectionRepository;
+        this.partsClient = partsClient;
+        this.objectMapper = objectMapper;
+    }
+
+    @Transactional
+    public PutResult put(UUID salesRequestId, String idempotencyKey, PreDeliveryAccessoryPutRequest payload) {
+        return put(salesRequestId, idempotencyKey, payload, null);
+    }
+
+    @Transactional
+    public PutResult put(
+            UUID salesRequestId,
+            String idempotencyKey,
+            PreDeliveryAccessoryPutRequest payload,
+            UUID scopedOwnerSalesStaffId) {
+        if (scopedOwnerSalesStaffId != null) {
+            PreDeliveryAccessoryRequest existingForAuth = requestRepository.findById(salesRequestId).orElse(null);
+            requireSalesOwnerAccess(existingForAuth, payload, scopedOwnerSalesStaffId);
+        }
+
+        UUID operationId = parseOperationId(idempotencyKey);
+        String fullPayloadHash = hashPayload(payload);
+        PreDeliveryAccessoryOperation replay = findReplay(
+                salesRequestId, "SUBMIT", idempotencyKey, operationId, fullPayloadHash);
+        if (replay != null) {
+            return new PutResult(readSnapshot(replay.getResponseSnapshot()), true);
+        }
+
+        String calculatedWorkItemsHash = calculateWorkItemsHash(salesRequestId, payload);
+        if (!calculatedWorkItemsHash.equals(payload.workItemsHash())) {
+            throw badRequest("WORK_ITEMS_HASH_MISMATCH",
+                    "workItemsHash does not match the canonical request items.");
+        }
+
+        PreDeliveryAccessoryRequest request = requestRepository.findByIdForUpdate(salesRequestId).orElse(null);
+        if (scopedOwnerSalesStaffId != null) {
+            requireSalesOwnerAccess(request, payload, scopedOwnerSalesStaffId);
+        }
+        boolean created = request == null;
+        WorkshopSummarySnapshot before = created ? null : snapshot(request);
+        if (created) {
+            if (payload.requestVersion() != 1) {
+                throw conflict("REQUEST_VERSION_CONFLICT", "A new request must start at requestVersion 1.");
+            }
+            request = new PreDeliveryAccessoryRequest();
+            request.setSalesRequestId(salesRequestId);
+            request.setEventSequence(1L);
+            request.setExecutionStatus("NOT_STARTED");
+            request.setQcStatus("PENDING");
+            request.setCurrency("VND");
+            request.setConfirmationStatus("PENDING_REVIEW");
+            request.setCreatedAt(now());
+        } else {
+            if (payload.requestVersion() < request.getRequestVersion()) {
+                throw conflict("REQUEST_VERSION_CONFLICT", "requestVersion cannot move backwards.");
+            }
+            if (payload.requestVersion() > request.getRequestVersion()) {
+                requireRevisionEligible(request);
+            } else if (!Objects.equals(request.getLastPayloadHash(), fullPayloadHash)) {
+                throw conflict("REQUEST_VERSION_CONFLICT",
+                        "A changed payload must use a higher requestVersion.");
+            }
+        }
+
+        boolean shouldPersistItems = created || payload.requestVersion() > request.getRequestVersion();
+        if (shouldPersistItems) {
+            applyPayload(request, payload, fullPayloadHash);
+        }
+        request.setUpdatedAt(now());
+        updateSequenceIfChanged(request, before);
+        requestRepository.saveAndFlush(request);
+        if (shouldPersistItems) {
+            persistItems(salesRequestId, payload);
+        }
+
+        WorkshopSummarySnapshot response = snapshot(request);
+        saveOperation(operationId, salesRequestId, payload.requestVersion(), "SUBMIT",
+                idempotencyKey, fullPayloadHash, HttpStatus.ACCEPTED.value(), response);
+        return new PutResult(response, false);
+    }
+
+    @Transactional(readOnly = true)
+    public WorkshopSummarySnapshot get(UUID salesRequestId) {
+        return get(salesRequestId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public WorkshopSummarySnapshot get(UUID salesRequestId, UUID scopedOwnerSalesStaffId) {
+        PreDeliveryAccessoryRequest request = requestRepository.findById(salesRequestId)
+                .orElseThrow(() -> notFound("PRE_DELIVERY_ACCESSORY_NOT_FOUND",
+                        "Pre-delivery accessory request was not found."));
+        if (scopedOwnerSalesStaffId != null) {
+            requireSalesOwnerAccess(request, scopedOwnerSalesStaffId);
+        }
+        return snapshot(request);
+    }
+
+    @Transactional
+    public WorkshopSummarySnapshot cancel(
+            UUID salesRequestId,
+            String idempotencyKey,
+            PreDeliveryAccessoryCancelRequest payload) {
+        return cancel(salesRequestId, idempotencyKey, payload, null);
+    }
+
+    @Transactional
+    public WorkshopSummarySnapshot cancel(
+            UUID salesRequestId,
+            String idempotencyKey,
+            PreDeliveryAccessoryCancelRequest payload,
+            UUID scopedOwnerSalesStaffId) {
+        if (scopedOwnerSalesStaffId != null) {
+            PreDeliveryAccessoryRequest existingForAuth = requestRepository.findById(salesRequestId).orElse(null);
+            if (existingForAuth != null) {
+                requireSalesOwnerAccess(existingForAuth, scopedOwnerSalesStaffId);
+            }
+        }
+
+        UUID operationId = parseOperationId(idempotencyKey);
+        String fullPayloadHash = hashPayload(payload);
+        PreDeliveryAccessoryOperation replay = findReplay(
+                salesRequestId, "CANCEL", idempotencyKey, operationId, fullPayloadHash);
+        if (replay != null) {
+            return readSnapshot(replay.getResponseSnapshot());
+        }
+
+        PreDeliveryAccessoryRequest request = requestRepository.findByIdForUpdate(salesRequestId)
+                .orElseThrow(() -> notFound("PRE_DELIVERY_ACCESSORY_NOT_FOUND",
+                        "Pre-delivery accessory request was not found."));
+        if (scopedOwnerSalesStaffId != null) {
+            requireSalesOwnerAccess(request, scopedOwnerSalesStaffId);
+        }
+        if (!Objects.equals(request.getRequestVersion(), payload.requestVersion())) {
+            throw conflict("REQUEST_VERSION_CONFLICT", "requestVersion does not match the current request.");
+        }
+
+        WorkshopSummarySnapshot before = snapshot(request);
+        String reason = normalizeReason(payload.reason());
+        String outcome;
+        String outcomeReason = reason;
+
+        if (isLocked(request)) {
+            outcome = "REJECTED_BY_WORKSHOP";
+            outcomeReason = appendReason(reason, "Workshop execution is already completed or locked.");
+        } else if ("CANCELLED".equals(request.getCancelOutcome())
+                || "REJECTED_BY_WORKSHOP".equals(request.getCancelOutcome())) {
+            outcome = request.getCancelOutcome();
+            outcomeReason = request.getCancelReason();
+        } else if (request.getJobCardId() == null) {
+            outcome = "CANCELLED";
+        } else {
+            CancellationAttempt attempt = releasePartsForCancellation(request, operationId, reason);
+            outcome = attempt.outcome();
+            if (!"CANCELLED".equals(attempt.outcome())) {
+                outcomeReason = appendReason(reason, attempt.reason());
+            }
+        }
+
+        request.setCancelOperationId(operationId);
+        request.setCancelOutcome(outcome);
+        request.setCancelReason(outcomeReason);
+        if ("CANCELLED".equals(outcome)) {
+            request.setExecutionStatus("CANCELLED");
+        }
+        request.setUpdatedAt(now());
+        updateSequenceIfChanged(request, before);
+        requestRepository.saveAndFlush(request);
+
+        WorkshopSummarySnapshot response = snapshot(request);
+        saveOperation(operationId, salesRequestId, payload.requestVersion(), "CANCEL",
+                idempotencyKey, fullPayloadHash, HttpStatus.OK.value(), response);
+        return response;
+    }
+
+    @Transactional
+    public WorkshopSummarySnapshot evaluatePricing(UUID salesRequestId) {
+        PreDeliveryAccessoryRequest request = lockRequest(salesRequestId);
+        if (Set.of("REJECTED", "REVISION_REQUIRED").contains(request.getConfirmationStatus())) {
+            throw conflict("PRE_DELIVERY_ACCESSORY_NOT_PRICEABLE",
+                    "A rejected or revision-required request cannot be priced before a new Sales version.");
+        }
+        WorkshopSummarySnapshot before = snapshot(request);
+        List<PreDeliveryAccessoryItem> items = currentItems(request);
+        BigDecimal partsTotal = ZERO;
+        boolean allFeasible = true;
+        for (PreDeliveryAccessoryItem item : items) {
+            try {
+                PartsCatalogItemDTO catalogItem = partsClient.getPartCatalogItem(item.getPartNumber().trim());
+                boolean feasible = catalogItem != null
+                        && catalogItem.retailPrice() != null
+                        && catalogItem.retailPrice().signum() >= 0
+                        && "ACTIVE".equalsIgnoreCase(catalogItem.status())
+                        && (catalogItem.partNumber() == null
+                                || catalogItem.partNumber().trim().equalsIgnoreCase(item.getPartNumber().trim()));
+                if (!feasible) {
+                    markInfeasible(item, "Part is not active or has no valid retail price.");
+                    allFeasible = false;
+                    continue;
+                }
+                item.setPartId(catalogItem.partId());
+                item.setUnitPrice(catalogItem.retailPrice().setScale(2, RoundingMode.HALF_UP));
+                item.setFeasibility("FEASIBLE");
+                item.setFeasibilityReason(null);
+                item.setStatus("PRICED");
+                partsTotal = partsTotal.add(item.getUnitPrice()
+                        .multiply(BigDecimal.valueOf(item.getQuantityRequested())));
+            } catch (ResponseStatusException exception) {
+                if (exception.getStatusCode().value() != HttpStatus.NOT_FOUND.value()) {
+                    throw exception;
+                }
+                markInfeasible(item, "Part number was not found in the active catalog.");
+                allFeasible = false;
+            }
+        }
+        itemRepository.saveAll(items);
+        request.setPricingSource("PARTS_CATALOG");
+        request.setPricingReference("parts-catalog:" + request.getSalesRequestId()
+                + ":" + request.getRequestVersion());
+        request.setCurrency("VND");
+        request.setPricingValidUntil(now().plusDays(7));
+        request.setPricingNote(allFeasible
+                ? "Retail prices sourced from Parts catalog."
+                : "One or more requested parts need Workshop review.");
+        if (allFeasible) {
+            request.setPartsTotalAmount(partsTotal.setScale(2, RoundingMode.HALF_UP));
+            request.setLaborTotalAmount(ZERO);
+            request.setEstimatedTotalAmount(partsTotal.setScale(2, RoundingMode.HALF_UP));
+        } else {
+            request.setPartsTotalAmount(null);
+            request.setLaborTotalAmount(null);
+            request.setEstimatedTotalAmount(null);
+        }
+        request.setUpdatedAt(now());
+        updateSequenceIfChanged(request, before);
+        requestRepository.saveAndFlush(request);
+        return snapshot(request);
+    }
+
+    @Transactional
+    public WorkshopSummarySnapshot confirm(
+            UUID salesRequestId,
+            PreDeliveryAccessoryConfirmRequest payload,
+            UUID actorId) {
+        PreDeliveryAccessoryRequest request = lockRequest(salesRequestId);
+        if (request.getJobCardId() != null && payload.jobCardId() != null
+                && !request.getJobCardId().equals(payload.jobCardId())) {
+            throw conflict("JOB_CARD_MISMATCH", "The request is already linked to a different Job Card.");
+        }
+        if ("CONFIRMED".equals(request.getConfirmationStatus())) {
+            return snapshot(request);
+        }
+        if (!"PENDING_REVIEW".equals(request.getConfirmationStatus())) {
+            throw conflict("PRE_DELIVERY_ACCESSORY_NOT_CONFIRMABLE",
+                    "Only a request pending Workshop review can be confirmed.");
+        }
+        requireCurrentPricing(request);
+        List<PreDeliveryAccessoryItem> items = currentItems(request);
+        if (items.isEmpty() || items.stream().anyMatch(item -> !"FEASIBLE".equals(item.getFeasibility()))) {
+            throw conflict("PRE_DELIVERY_ACCESSORY_NOT_FEASIBLE",
+                    "All requested parts must have an active sourced price before confirmation.");
+        }
+        WorkshopSummarySnapshot before = snapshot(request);
+        UUID jobCardId = payload.jobCardId();
+        if (jobCardId != null) {
+            JobCard jobCard = jobCardRepository.findByIdForUpdate(jobCardId)
+                    .orElseThrow(() -> notFound("JOB_CARD_NOT_FOUND", "Linked Job Card was not found."));
+            if (!request.getVin().equalsIgnoreCase(jobCard.getVin())) {
+                throw conflict("JOB_CARD_VIN_MISMATCH", "Job Card VIN does not match the Sales request.");
+            }
+            reserveAccessoryParts(request, jobCardId, items);
+            request.setJobCardId(jobCardId);
+        }
+        request.setConfirmationStatus("CONFIRMED");
+        request.setConfirmedBy(actorId);
+        request.setConfirmedAt(now());
+        request.setEstimatedStartAt(payload.estimatedStartAt());
+        request.setEstimatedCompletionAt(payload.estimatedCompletionAt());
+        request.setConfirmationReason(payload.reason());
+        request.setAdvisorNotes(payload.advisorNotes());
+        request.setVerifiedVersion(request.getRequestVersion());
+        request.setVerifiedWorkItemsHash(request.getWorkItemsHash());
+        request.setUpdatedAt(now());
+        updateSequenceIfChanged(request, before);
+        requestRepository.saveAndFlush(request);
+        return snapshot(request);
+    }
+
+    @Transactional
+    public WorkshopSummarySnapshot requestRevision(
+            UUID salesRequestId, PreDeliveryAccessoryDecisionRequest payload) {
+        return decide(salesRequestId, "REVISION_REQUIRED", payload);
+    }
+
+    @Transactional
+    public WorkshopSummarySnapshot reject(UUID salesRequestId, PreDeliveryAccessoryDecisionRequest payload) {
+        return decide(salesRequestId, "REJECTED", payload);
+    }
+
+    @Transactional
+    public WorkshopSummarySnapshot syncExecution(UUID salesRequestId, PreDeliveryAccessorySyncRequest payload) {
+        PreDeliveryAccessoryRequest request = lockRequest(salesRequestId);
+        if (!"CONFIRMED".equals(request.getConfirmationStatus())) {
+            throw conflict("PRE_DELIVERY_ACCESSORY_NOT_CONFIRMED",
+                    "Only a confirmed request can be synchronized to Workshop execution.");
+        }
+        JobCard jobCard = jobCardRepository.findByIdForUpdate(payload.jobCardId())
+                .orElseThrow(() -> notFound("JOB_CARD_NOT_FOUND", "Linked Job Card was not found."));
+        if (!request.getVin().equalsIgnoreCase(jobCard.getVin())) {
+            throw conflict("JOB_CARD_VIN_MISMATCH", "Job Card VIN does not match the Sales request.");
+        }
+        if (request.getJobCardId() != null && !request.getJobCardId().equals(jobCard.getId())) {
+            throw conflict("JOB_CARD_MISMATCH", "The request is already linked to a different Job Card.");
+        }
+
+        WorkshopSummarySnapshot before = snapshot(request);
+        request.setJobCardId(jobCard.getId());
+        List<PreDeliveryAccessoryItem> items = currentItems(request);
+        boolean pendingCancellation = "CANCELLATION_PENDING_WORKSHOP".equals(request.getCancelOutcome());
+        if (!pendingCancellation) {
+            reserveAccessoryParts(request, jobCard.getId(), items);
+        }
+        List<PartsJobCardItemResponse> parts = partsClient.getJobCardParts(jobCard.getId());
+        Map<String, Integer> issuedByPartNumber = parts.stream()
+                .filter(part -> part.partNumber() != null)
+                .collect(Collectors.toMap(
+                        part -> part.partNumber().trim().toUpperCase(Locale.ROOT),
+                        part -> part.quantityIssued() == null ? 0 : part.quantityIssued(),
+                        Integer::sum));
+        Map<UUID, JobTask> accessoryTasks = jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
+                .filter(task -> task.getSourceRequestItemId() != null)
+                .collect(Collectors.toMap(JobTask::getSourceRequestItemId, task -> task, (first, ignored) -> first));
+
+        boolean allMandatoryCompleted = true;
+        for (PreDeliveryAccessoryItem item : items) {
+            int issued = issuedByPartNumber.getOrDefault(
+                    item.getPartNumber().trim().toUpperCase(Locale.ROOT), 0);
+            item.setIssuedQuantity(issued);
+            JobTask task = accessoryTasks.get(item.getSalesItemId());
+            boolean completed = task != null && "FINISHED".equals(task.getStatus());
+            if (completed) {
+                item.setStatus("COMPLETED");
+            } else if (issued > 0) {
+                item.setStatus("ISSUED");
+            } else if (partsLinkRepository.existsBySalesRequestIdAndJobCardIdAndRequestVersionAndResourceTypeAndResourceStatus(
+                    salesRequestId, jobCard.getId(), request.getRequestVersion(), "RESERVATION", "ACTIVE")) {
+                item.setStatus("RESERVED");
+            }
+            if (Boolean.TRUE.equals(item.getMandatoryBeforeHandover()) && !completed) {
+                allMandatoryCompleted = false;
+            }
+        }
+        itemRepository.saveAll(items);
+        request.setExecutionStatus(executionStatus(jobCard.getStatus()));
+        request.setMandatoryItemsCompleted(allMandatoryCompleted);
+        request.setCompletedAt("COMPLETED".equals(request.getExecutionStatus())
+                ? toOffsetDateTime(jobCard.getEndTime()) : null);
+        QcInspection qc = qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(jobCard.getId())
+                .stream().findFirst().orElse(null);
+        request.setQcInspectionId(qc == null ? null : qc.getId());
+        request.setQcStatus(qcStatus(qc));
+        request.setQcInspectedAt(qc == null ? null : toOffsetDateTime(qc.getInspectedAt()));
+        if (pendingCancellation) {
+            applyPendingCancellationReconciliation(request);
+        }
+        request.setUpdatedAt(now());
+        updateSequenceIfChanged(request, before);
+        requestRepository.saveAndFlush(request);
+        return snapshot(request);
+    }
+
+    @Transactional
+    public WorkshopSummarySnapshot reconcileCancellation(UUID salesRequestId) {
+        PreDeliveryAccessoryRequest request = lockRequest(salesRequestId);
+        if (!"CANCELLATION_PENDING_WORKSHOP".equals(request.getCancelOutcome())) {
+            throw conflict("PRE_DELIVERY_ACCESSORY_NOT_PENDING_CANCELLATION",
+                    "Only requests in CANCELLATION_PENDING_WORKSHOP can be reconciled.");
+        }
+        WorkshopSummarySnapshot before = snapshot(request);
+        applyPendingCancellationReconciliation(request);
+        request.setUpdatedAt(now());
+        updateSequenceIfChanged(request, before);
+        requestRepository.saveAndFlush(request);
+        return snapshot(request);
+    }
+
+    private void applyPendingCancellationReconciliation(PreDeliveryAccessoryRequest request) {
+        if (isLocked(request)) {
+            request.setCancelOutcome("REJECTED_BY_WORKSHOP");
+            request.setCancelReason("Workshop execution is already completed or locked.");
+            return;
+        }
+        if (request.getJobCardId() == null) {
+            request.setCancelOutcome("CANCELLED");
+            request.setExecutionStatus("CANCELLED");
+            request.setCancelReason("Cancellation reconciled by Workshop.");
+            return;
+        }
+        UUID operationId = request.getCancelOperationId() != null
+                ? request.getCancelOperationId() : request.getSalesRequestId();
+        CancellationAttempt attempt = releasePartsForCancellation(
+                request, operationId, request.getCancelReason());
+        if ("CANCELLED".equals(attempt.outcome())) {
+            request.setCancelOutcome("CANCELLED");
+            request.setExecutionStatus("CANCELLED");
+            request.setCancelReason("Cancellation reconciled by Workshop.");
+        } else if ("REJECTED_BY_WORKSHOP".equals(attempt.outcome())) {
+            request.setCancelOutcome("REJECTED_BY_WORKSHOP");
+            request.setCancelReason(attempt.reason());
+        } else {
+            request.setCancelOutcome("CANCELLATION_PENDING_WORKSHOP");
+            if (attempt.reason() != null && !attempt.reason().isBlank()) {
+                request.setCancelReason(attempt.reason());
+            }
+        }
+    }
+
+    private WorkshopSummarySnapshot decide(
+            UUID salesRequestId, String status, PreDeliveryAccessoryDecisionRequest payload) {
+        PreDeliveryAccessoryRequest request = lockRequest(salesRequestId);
+        requireNoExecutionStarted(request);
+        WorkshopSummarySnapshot before = snapshot(request);
+        request.setConfirmationStatus(status);
+        request.setConfirmationReason(payload.reason());
+        request.setAdvisorNotes(payload.advisorNotes());
+        request.setVerifiedVersion(null);
+        request.setVerifiedWorkItemsHash(null);
+        request.setUpdatedAt(now());
+        updateSequenceIfChanged(request, before);
+        requestRepository.saveAndFlush(request);
+        return snapshot(request);
+    }
+
+    private CancellationAttempt releasePartsForCancellation(
+            PreDeliveryAccessoryRequest request, UUID operationId, String reason) {
+        UUID jobCardId = request.getJobCardId();
+        JobCard jobCard = jobCardRepository.findById(jobCardId).orElse(null);
+        if (jobCard == null) {
+            return CancellationAttempt.pending("Linked Job Card could not be verified.");
+        }
+        if (jobCard.getStatus() != null && LOCKED_JOB_CARD_STATUSES.contains(jobCard.getStatus())) {
+            return CancellationAttempt.rejected("Workshop execution is already locked.");
+        }
+
+        List<PreDeliveryAccessoryItem> requestedItems = currentItems(request);
+        Set<String> requestedPartNumbers = requestedItems.stream()
+                .map(item -> item.getPartNumber().trim().toUpperCase(Locale.ROOT))
+                .collect(Collectors.toSet());
+        List<PartsJobCardItemResponse> jobCardParts;
+        try {
+            jobCardParts = partsClient.getJobCardParts(jobCardId);
+        } catch (RuntimeException exception) {
+            return CancellationAttempt.pending("Parts issue status could not be verified.");
+        }
+        boolean issued = jobCardParts.stream()
+                .filter(part -> part.partNumber() != null
+                        && requestedPartNumbers.contains(part.partNumber().trim().toUpperCase(Locale.ROOT)))
+                .anyMatch(part -> part.quantityIssued() != null && part.quantityIssued() > 0);
+        if (issued) {
+            return CancellationAttempt.pending("One or more requested accessory parts have already been issued.");
+        }
+
+        boolean clean = true;
+        List<String> failures = new ArrayList<>();
+        List<PreDeliveryPartsLink> activeLinks =
+                partsLinkRepository.findBySalesRequestIdAndJobCardIdAndResourceStatus(
+                        request.getSalesRequestId(), jobCardId, "ACTIVE");
+        List<PreDeliveryPartsLink> reservations = activeLinks.stream()
+                .filter(link -> "RESERVATION".equals(link.getResourceType()))
+                .toList();
+        if (!reservations.isEmpty()) {
+            try {
+                int version = reservations.get(0).getQuotationVersion() == null
+                        ? request.getRequestVersion() : reservations.get(0).getQuotationVersion();
+                partsClient.releaseParts(jobCardId, new PartsReleaseRequest(
+                        request.getSalesRequestId(), version, reason, "Pre-delivery accessory cancellation"));
+                reservations.forEach(link -> link.setResourceStatus("RELEASED"));
+            } catch (RuntimeException exception) {
+                clean = false;
+                failures.add("Parts reservation release did not complete.");
+            }
+        }
+
+        Map<UUID, PreDeliveryPartsLink> holdsByPart = new LinkedHashMap<>();
+        activeLinks.stream()
+                .filter(link -> "BACKORDER_HOLD".equals(link.getResourceType()))
+                .filter(link -> requestedPartNumbers.contains(
+                        link.getPartNumber() == null ? "" : link.getPartNumber().trim().toUpperCase(Locale.ROOT)))
+                .filter(link -> link.getPartId() != null)
+                .forEach(link -> holdsByPart.putIfAbsent(link.getPartId(), link));
+        for (PreDeliveryAccessoryItem item : requestedItems) {
+            if (item.getPartId() == null || holdsByPart.containsKey(item.getPartId())) {
+                continue;
+            }
+            holdsByPart.put(item.getPartId(), null);
+        }
+        for (Map.Entry<UUID, PreDeliveryPartsLink> entry : holdsByPart.entrySet()) {
+            UUID requestId = UUID.nameUUIDFromBytes((operationId + ":hold:" + entry.getKey())
+                    .getBytes(StandardCharsets.UTF_8));
+            UUID holdId = entry.getValue() == null ? null : entry.getValue().getResourceId();
+            try {
+                var response = partsClient.releaseBackorderHolds(jobCardId,
+                        new PartsBackorderHoldReleaseRequest(requestId, holdId, entry.getKey(), null,
+                                "PRE_DELIVERY_ACCESSORY_CANCELLED", "Sales request " + request.getSalesRequestId()));
+                if (entry.getValue() != null) {
+                    entry.getValue().setResourceStatus("RELEASED");
+                }
+                if (response != null && response.items() != null) {
+                    response.items().forEach(item -> persistReleasedHold(request, jobCardId, item.holdId(),
+                            entry.getKey(), item.quantityReleased(), requestId));
+                }
+            } catch (RuntimeException exception) {
+                clean = false;
+                failures.add("Backorder hold release did not complete.");
+            }
+        }
+
+        List<PartsBackorderResponse> backorders;
+        try {
+            backorders = partsClient.getBackorders(jobCardId);
+        } catch (RuntimeException exception) {
+            return CancellationAttempt.pending(appendReason(
+                    String.join(" ", failures), "Backorder status could not be verified."));
+        }
+        for (PartsBackorderResponse backorder : backorders) {
+            boolean belongsToRequest = backorder.items() != null && backorder.items().stream()
+                    .anyMatch(item -> item.partNumber() != null
+                            && requestedPartNumbers.contains(item.partNumber().trim().toUpperCase(Locale.ROOT)));
+            if (!belongsToRequest) {
+                continue;
+            }
+            upsertBackorderLink(request, jobCardId, backorder);
+            String status = backorder.orderStatus();
+            if ("CANCELLED".equals(status)) {
+                markBackorderLink(request.getSalesRequestId(), backorder.poId(), "RELEASED");
+            } else if ("IN_TRANSIT".equals(status) || "RECEIVED".equals(status)) {
+                clean = false;
+                failures.add("A related backorder PO is already " + status + ".");
+            } else if ("DRAFT".equals(status) || "ORDERED_FACTORY".equals(status)) {
+                try {
+                    PartsBackorderCancelResponse cancelled = partsClient.cancelBackorder(backorder.poId(),
+                            new PartsBackorderCancelRequest(reason, null));
+                    if (!"CANCELLED".equals(cancelled.orderStatus())) {
+                        clean = false;
+                        failures.add("A related backorder PO was not cancelled.");
+                    } else {
+                        markBackorderLink(request.getSalesRequestId(), backorder.poId(), "RELEASED");
+                    }
+                } catch (RuntimeException exception) {
+                    clean = false;
+                    failures.add("A related backorder PO could not be cancelled.");
+                }
+            } else {
+                clean = false;
+                failures.add("A related backorder PO has an unsupported status.");
+            }
+        }
+
+        partsLinkRepository.saveAll(activeLinks);
+        return clean
+                ? CancellationAttempt.cancelled()
+                : CancellationAttempt.pending(String.join(" ", failures));
+    }
+
+    private void reserveAccessoryParts(
+            PreDeliveryAccessoryRequest request, UUID jobCardId, List<PreDeliveryAccessoryItem> items) {
+        if (partsLinkRepository.existsBySalesRequestIdAndJobCardIdAndRequestVersionAndResourceTypeAndResourceStatus(
+                request.getSalesRequestId(), jobCardId, request.getRequestVersion(), "RESERVATION", "ACTIVE")) {
+            return;
+        }
+        List<PartsReservationItemDTO> reservationItems = items.stream()
+                .map(item -> new PartsReservationItemDTO(item.getPartNumber(), item.getQuantityRequested()))
+                .toList();
+        partsClient.reserveParts(jobCardId, new PartsReservationRequest(
+                request.getSalesRequestId(), request.getRequestVersion(), reservationItems,
+                "Pre-delivery accessories, Sales request " + request.getSalesRequestId()));
+        OffsetDateTime timestamp = now();
+        List<PreDeliveryPartsLink> links = items.stream().map(item -> {
+            PreDeliveryPartsLink link = new PreDeliveryPartsLink();
+            link.setSalesRequestId(request.getSalesRequestId());
+            link.setRequestVersion(request.getRequestVersion());
+            link.setJobCardId(jobCardId);
+            link.setResourceType("RESERVATION");
+            link.setResourceId(request.getSalesRequestId());
+            link.setPartId(item.getPartId());
+            link.setPartNumber(item.getPartNumber());
+            link.setQuantity(item.getQuantityRequested());
+            link.setQuotationVersion(request.getRequestVersion());
+            link.setIdempotencyKey(UUID.nameUUIDFromBytes((request.getSalesRequestId() + ":reserve:"
+                    + request.getRequestVersion()).getBytes(StandardCharsets.UTF_8)));
+            link.setResourceStatus("ACTIVE");
+            link.setCreatedAt(timestamp);
+            link.setUpdatedAt(timestamp);
+            return link;
+        }).toList();
+        partsLinkRepository.saveAll(links);
+        items.forEach(item -> item.setStatus("RESERVED"));
+        itemRepository.saveAll(items);
+    }
+
+    private void persistReleasedHold(
+            PreDeliveryAccessoryRequest request, UUID jobCardId, UUID holdId, UUID partId,
+            Integer quantity, UUID operationId) {
+        if (holdId == null) {
+            return;
+        }
+        PreDeliveryPartsLink link = new PreDeliveryPartsLink();
+        link.setSalesRequestId(request.getSalesRequestId());
+        link.setRequestVersion(request.getRequestVersion());
+        link.setJobCardId(jobCardId);
+        link.setResourceType("BACKORDER_HOLD");
+        link.setResourceId(holdId);
+        link.setPartId(partId);
+        link.setQuantity(quantity);
+        link.setResourceStatus("RELEASED");
+        link.setIdempotencyKey(operationId);
+        link.setCreatedAt(now());
+        link.setUpdatedAt(now());
+        partsLinkRepository.save(link);
+    }
+
+    private void upsertBackorderLink(
+            PreDeliveryAccessoryRequest request, UUID jobCardId, PartsBackorderResponse backorder) {
+        if (partsLinkRepository.existsBySalesRequestIdAndJobCardIdAndRequestVersionAndResourceTypeAndResourceStatus(
+                request.getSalesRequestId(), jobCardId, request.getRequestVersion(), "BACKORDER_PO", "ACTIVE")) {
+            List<PreDeliveryPartsLink> links =
+                    partsLinkRepository.findBySalesRequestIdAndJobCardIdAndResourceStatus(
+                            request.getSalesRequestId(), jobCardId, "ACTIVE");
+            if (links.stream().anyMatch(link -> "BACKORDER_PO".equals(link.getResourceType())
+                    && backorder.poId().equals(link.getResourceId()))) {
+                return;
+            }
+        }
+        PreDeliveryPartsLink link = new PreDeliveryPartsLink();
+        link.setSalesRequestId(request.getSalesRequestId());
+        link.setRequestVersion(request.getRequestVersion());
+        link.setJobCardId(jobCardId);
+        link.setResourceType("BACKORDER_PO");
+        link.setResourceId(backorder.poId());
+        link.setQuantity(backorder.totalQuantityOrdered());
+        link.setResourceStatus("ACTIVE");
+        link.setCreatedAt(now());
+        link.setUpdatedAt(now());
+        partsLinkRepository.save(link);
+    }
+
+    private void persistItems(UUID salesRequestId, PreDeliveryAccessoryPutRequest payload) {
+        itemRepository.deleteBySalesRequestIdAndRequestVersion(salesRequestId, payload.requestVersion());
+        OffsetDateTime timestamp = now();
+        List<PreDeliveryAccessoryItem> items = payload.items().stream().map(input -> {
+            PreDeliveryAccessoryItem item = new PreDeliveryAccessoryItem();
+            item.setSalesRequestId(salesRequestId);
+            item.setRequestVersion(payload.requestVersion());
+            item.setSalesItemId(input.salesItemId());
+            item.setPartNumber(input.partNumber().trim());
+            item.setItemName(input.itemName());
+            item.setQuantityRequested(input.quantityRequested());
+            item.setMandatoryBeforeHandover(input.mandatoryBeforeHandover());
+            item.setFeasibility("UNKNOWN");
+            item.setStatus("PENDING");
+            item.setIssuedQuantity(0);
+            item.setCreatedAt(timestamp);
+            return item;
+        }).toList();
+        itemRepository.saveAll(items);
+    }
+
+    private void applyPayload(
+            PreDeliveryAccessoryRequest request,
+            PreDeliveryAccessoryPutRequest payload,
+            String fullPayloadHash) {
+        request.setContractId(payload.contractId());
+        request.setSalesCustomerId(payload.salesCustomerId());
+        request.setOwnerSalesStaffId(payload.ownerSalesStaffId());
+        request.setVin(payload.vin().trim().toUpperCase(Locale.ROOT));
+        request.setVehicleModelId(payload.vehicleModelId());
+        request.setVehicleVariantId(payload.vehicleVariantId());
+        request.setRequestVersion(payload.requestVersion());
+        request.setWorkItemsHash(payload.workItemsHash());
+        request.setLastPayloadHash(fullPayloadHash);
+        request.setDesiredCompletionAt(payload.desiredCompletionAt());
+        request.setAgreementReference(payload.agreementReference().trim());
+        request.setAgreementMetadata(serialize(payload.agreementMetadata()));
+        request.setConfirmationStatus("PENDING_REVIEW");
+        request.setConfirmedBy(null);
+        request.setConfirmedAt(null);
+        request.setEstimatedStartAt(null);
+        request.setEstimatedCompletionAt(null);
+        request.setConfirmationReason(null);
+        request.setAdvisorNotes(null);
+        request.setExecutionStatus("NOT_STARTED");
+        request.setMandatoryItemsCompleted(null);
+        request.setQcStatus("PENDING");
+        request.setPartsTotalAmount(null);
+        request.setLaborTotalAmount(null);
+        request.setEstimatedTotalAmount(null);
+        request.setPricingSource(null);
+        request.setPricingReference(null);
+        request.setCurrency("VND");
+        request.setPricingValidUntil(null);
+        request.setPricingNote(null);
+        request.setJobCardId(null);
+        request.setQcInspectionId(null);
+        request.setCompletedAt(null);
+        request.setQcInspectedAt(null);
+        request.setVerifiedVersion(null);
+        request.setVerifiedWorkItemsHash(null);
+        request.setCancelOperationId(null);
+        request.setCancelOutcome(null);
+        request.setCancelReason(null);
+    }
+
+    private void requireRevisionEligible(PreDeliveryAccessoryRequest request) {
+        if (!Set.of("REVISION_REQUIRED", "REJECTED").contains(request.getConfirmationStatus())
+                || !isPreExecution(request)
+                || request.getJobCardId() != null) {
+            throw conflict("REQUEST_VERSION_CONFLICT",
+                    "A higher requestVersion is allowed only after revision or rejection before execution.");
+        }
+    }
+
+    private void requireNoExecutionStarted(PreDeliveryAccessoryRequest request) {
+        if (!isPreExecution(request) || request.getJobCardId() != null) {
+            throw conflict("PRE_DELIVERY_ACCESSORY_LOCKED",
+                    "Workshop decisions are not allowed after a Job Card is linked or execution starts.");
+        }
+    }
+
+    private boolean isPreExecution(PreDeliveryAccessoryRequest request) {
+        return "NOT_STARTED".equals(request.getExecutionStatus()) && request.getCompletedAt() == null;
+    }
+
+    private void requireCurrentPricing(PreDeliveryAccessoryRequest request) {
+        if (request.getPricingValidUntil() == null || request.getPricingValidUntil().isBefore(now())
+                || !"PARTS_CATALOG".equals(request.getPricingSource())
+                || request.getEstimatedTotalAmount() == null) {
+            throw conflict("PRE_DELIVERY_ACCESSORY_PRICING_REQUIRED",
+                    "Current Parts catalog pricing is required before confirmation.");
+        }
+    }
+
+    private void updateSequenceIfChanged(
+            PreDeliveryAccessoryRequest request, WorkshopSummarySnapshot before) {
+        if (before == null) {
+            request.setEventSequence(1L);
+            return;
+        }
+        WorkshopSummarySnapshot after = snapshot(request);
+        if (!sameSummaryContent(before, after)) {
+            request.setEventSequence(before.eventSequence() + 1);
+        }
+    }
+
+    private boolean sameSummaryContent(WorkshopSummarySnapshot left, WorkshopSummarySnapshot right) {
+        return Objects.equals(withSequence(left, 0), withSequence(right, 0));
+    }
+
+    private WorkshopSummarySnapshot withSequence(WorkshopSummarySnapshot snapshot, long sequence) {
+        return new WorkshopSummarySnapshot(snapshot.salesRequestId(), snapshot.requestVersion(),
+                snapshot.contractId(), snapshot.vin(), sequence, snapshot.workItemsHash(),
+                snapshot.confirmation(), snapshot.sourcedPricing(), snapshot.executionStatus(),
+                snapshot.mandatoryItemsCompleted(), snapshot.qcStatus(), snapshot.jobCardId(),
+                snapshot.qcInspectionId(), snapshot.verifiedVersion(), snapshot.verifiedWorkItemsHash(),
+                snapshot.completedAt(), snapshot.qcInspectedAt(), snapshot.cancellation());
+    }
+
+    private WorkshopSummarySnapshot snapshot(PreDeliveryAccessoryRequest request) {
+        WorkshopSummarySnapshot.ConfirmationSummary confirmation =
+                new WorkshopSummarySnapshot.ConfirmationSummary(
+                        request.getConfirmationStatus(), request.getConfirmedBy(), request.getConfirmedAt(),
+                        request.getEstimatedStartAt(), request.getEstimatedCompletionAt(),
+                        request.getConfirmationReason(), request.getAdvisorNotes());
+        WorkshopSummarySnapshot.SourcedPricingSummary pricing =
+                new WorkshopSummarySnapshot.SourcedPricingSummary(
+                        request.getPricingSource(), request.getPricingReference(), request.getCurrency(),
+                        request.getPartsTotalAmount(), request.getLaborTotalAmount(),
+                        request.getEstimatedTotalAmount(), request.getPricingValidUntil(),
+                        request.getPricingNote());
+        WorkshopSummarySnapshot.CancellationSummary cancellation =
+                request.getCancelOutcome() == null ? null
+                        : new WorkshopSummarySnapshot.CancellationSummary(
+                                request.getCancelOperationId(), request.getCancelOutcome(),
+                                request.getCancelReason());
+        return new WorkshopSummarySnapshot(
+                request.getSalesRequestId(), request.getRequestVersion(), request.getContractId(),
+                request.getVin(), request.getEventSequence(), request.getWorkItemsHash(), confirmation,
+                pricing, request.getExecutionStatus(), Boolean.TRUE.equals(request.getMandatoryItemsCompleted()),
+                request.getQcStatus(), request.getJobCardId(), request.getQcInspectionId(),
+                request.getVerifiedVersion(), request.getVerifiedWorkItemsHash(),
+                request.getCompletedAt(), request.getQcInspectedAt(), cancellation);
+    }
+
+    private void saveOperation(
+            UUID operationId, UUID salesRequestId, Integer requestVersion, String operationType,
+            String idempotencyKey, String fullPayloadHash, int httpStatus, WorkshopSummarySnapshot response) {
+        PreDeliveryAccessoryOperation operation = new PreDeliveryAccessoryOperation();
+        operation.setOperationId(operationId);
+        operation.setSalesRequestId(salesRequestId);
+        operation.setRequestVersion(requestVersion);
+        operation.setOperationType(operationType);
+        operation.setIdempotencyKey(idempotencyKey);
+        operation.setFullPayloadHash(fullPayloadHash);
+        operation.setHttpStatus(httpStatus);
+        operation.setResponseSnapshot(serialize(response));
+        operation.setCreatedAt(now());
+        operationRepository.save(operation);
+    }
+
+    private PreDeliveryAccessoryOperation findReplay(
+            UUID salesRequestId, String operationType, String idempotencyKey,
+            UUID operationId, String fullPayloadHash) {
+        PreDeliveryAccessoryOperation existing =
+                operationRepository.findBySalesRequestIdAndOperationTypeAndIdempotencyKey(
+                        salesRequestId, operationType, idempotencyKey).orElse(null);
+        if (existing != null) {
+            if (!existing.getFullPayloadHash().equals(fullPayloadHash)) {
+                throw conflict("IDEMPOTENCY_KEY_REUSED",
+                        "Idempotency-Key was already used with a different payload.");
+            }
+            return existing;
+        }
+        if (operationRepository.existsById(operationId)) {
+            throw conflict("IDEMPOTENCY_KEY_REUSED",
+                    "Idempotency-Key has already been used for a different operation.");
+        }
+        return null;
+    }
+
+    private WorkshopSummarySnapshot readSnapshot(String json) {
+        try {
+            return objectMapper.readValue(json, WorkshopSummarySnapshot.class);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Saved pre-delivery response snapshot is invalid.", exception);
+        }
+    }
+
+    private List<PreDeliveryAccessoryItem> currentItems(PreDeliveryAccessoryRequest request) {
+        return itemRepository.findBySalesRequestIdAndRequestVersionOrderBySalesItemId(
+                request.getSalesRequestId(), request.getRequestVersion());
+    }
+
+    private PreDeliveryAccessoryRequest lockRequest(UUID salesRequestId) {
+        return requestRepository.findByIdForUpdate(salesRequestId)
+                .orElseThrow(() -> notFound("PRE_DELIVERY_ACCESSORY_NOT_FOUND",
+                        "Pre-delivery accessory request was not found."));
+    }
+
+    private String calculateWorkItemsHash(UUID salesRequestId, PreDeliveryAccessoryPutRequest payload) {
+        try {
+            List<PreDeliveryWorkItemsHasher.WorkItemHashInput> items = payload.items().stream()
+                    .map(item -> new PreDeliveryWorkItemsHasher.WorkItemHashInput(
+                            item.salesItemId(), item.partNumber(), item.quantityRequested(),
+                            item.mandatoryBeforeHandover()))
+                    .toList();
+            return PreDeliveryWorkItemsHasher.hash(salesRequestId, payload.requestVersion(),
+                    payload.contractId(), payload.vin(), items);
+        } catch (IllegalArgumentException | NullPointerException exception) {
+            throw badRequest("WORK_ITEMS_HASH_INVALID", exception.getMessage());
+        }
+    }
+
+    private String hashPayload(Object payload) {
+        try {
+            JsonNode sortedPayload = sortJson(objectMapper.valueToTree(payload));
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(objectMapper.writeValueAsBytes(sortedPayload));
+            return "sha256:" + HexFormat.of().formatHex(digest);
+        } catch (JsonProcessingException | NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("Could not hash pre-delivery request payload.", exception);
+        }
+    }
+
+    private JsonNode sortJson(JsonNode node) {
+        if (node.isObject()) {
+            ObjectNode sorted = objectMapper.createObjectNode();
+            List<String> names = new ArrayList<>();
+            node.fieldNames().forEachRemaining(names::add);
+            names.sort(Comparator.naturalOrder());
+            for (String name : names) {
+                sorted.set(name, sortJson(node.get(name)));
+            }
+            return sorted;
+        }
+        if (node.isArray()) {
+            ArrayNode sorted = objectMapper.createArrayNode();
+            node.forEach(value -> sorted.add(sortJson(value)));
+            return sorted;
+        }
+        return node;
+    }
+
+    private String serialize(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not serialize pre-delivery data.", exception);
+        }
+    }
+
+    private UUID parseOperationId(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 128) {
+            throw badRequest("IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key must be non-blank and at most 128 characters.");
+        }
+        try {
+            return UUID.fromString(idempotencyKey);
+        } catch (IllegalArgumentException exception) {
+            throw badRequest("IDEMPOTENCY_KEY_INVALID", "Idempotency-Key must be a UUID operationId.");
+        }
+    }
+
+    private void markInfeasible(PreDeliveryAccessoryItem item, String reason) {
+        item.setFeasibility("INFEASIBLE");
+        item.setFeasibilityReason(reason);
+        item.setStatus("PENDING");
+        item.setUnitPrice(null);
+        item.setPartId(null);
+    }
+
+    private void markBackorderLink(UUID requestId, UUID poId, String status) {
+        PreDeliveryAccessoryRequest request = requestRepository.findById(requestId).orElse(null);
+        if (request == null || request.getJobCardId() == null) {
+            return;
+        }
+        partsLinkRepository.findBySalesRequestIdAndJobCardIdAndResourceStatus(
+                        requestId, request.getJobCardId(), "ACTIVE")
+                .stream()
+                .filter(link -> "BACKORDER_PO".equals(link.getResourceType())
+                        && poId.equals(link.getResourceId()))
+                .forEach(link -> {
+                    link.setResourceStatus(status);
+                    link.setUpdatedAt(now());
+                });
+    }
+
+    private String executionStatus(String jobCardStatus) {
+        if (jobCardStatus == null) {
+            return "NOT_STARTED";
+        }
+        if (Set.of("COMPLETED", "CLOSED", "HANDED_OVER", "QC_PASSED", "PAYMENT_PENDING")
+                .contains(jobCardStatus)) {
+            return "COMPLETED";
+        }
+        if (Set.of("INTAKE", "INSPECTING", "IN_PROGRESS", "WAITING_PARTS", "QC_PENDING",
+                "QUOTED", "CUSTOMER_APPROVED").contains(jobCardStatus)) {
+            return "IN_PROGRESS";
+        }
+        if ("CANCELLED".equals(jobCardStatus)) {
+            return "CANCELLED";
+        }
+        return "NOT_STARTED";
+    }
+
+    private String qcStatus(QcInspection qc) {
+        if (qc == null) {
+            return "PENDING";
+        }
+        if ("PASS".equalsIgnoreCase(qc.getResult()) || "PASSED".equalsIgnoreCase(qc.getResult())) {
+            return "PASSED";
+        }
+        if ("FAIL".equalsIgnoreCase(qc.getResult()) || "FAILED".equalsIgnoreCase(qc.getResult())) {
+            return "FAILED";
+        }
+        return "PENDING";
+    }
+
+    private OffsetDateTime toOffsetDateTime(LocalDateTime localDateTime) {
+        return localDateTime == null ? null : localDateTime.atZone(WORKSHOP_ZONE).toOffsetDateTime();
+    }
+
+    private OffsetDateTime now() {
+        return OffsetDateTime.now(WORKSHOP_ZONE);
+    }
+
+    private boolean isLocked(PreDeliveryAccessoryRequest request) {
+        return "COMPLETED".equals(request.getExecutionStatus())
+                || "PASSED".equals(request.getQcStatus());
+    }
+
+    private String normalizeReason(String reason) {
+        return reason == null || reason.isBlank() ? null : reason.trim();
+    }
+
+    private String appendReason(String first, String second) {
+        if (first == null || first.isBlank()) {
+            return second;
+        }
+        if (second == null || second.isBlank()) {
+            return first;
+        }
+        return first + " " + second;
+    }
+
+    private void requireSalesOwnerAccess(
+            PreDeliveryAccessoryRequest existing,
+            PreDeliveryAccessoryPutRequest payload,
+            UUID scopedOwnerSalesStaffId) {
+        if (existing != null) {
+            requireSalesOwnerAccess(existing, scopedOwnerSalesStaffId);
+        }
+        if (payload == null || !scopedOwnerSalesStaffId.equals(payload.ownerSalesStaffId())) {
+            throw forbidden("PRE_DELIVERY_ACCESSORY_FORBIDDEN",
+                    "CAR_SALES_STAFF may only access or submit pre-delivery accessory requests owned by themselves.");
+        }
+    }
+
+    private void requireSalesOwnerAccess(
+            PreDeliveryAccessoryRequest request,
+            UUID scopedOwnerSalesStaffId) {
+        if (request == null || !scopedOwnerSalesStaffId.equals(request.getOwnerSalesStaffId())) {
+            throw forbidden("PRE_DELIVERY_ACCESSORY_FORBIDDEN",
+                    "CAR_SALES_STAFF may only access or modify pre-delivery accessory requests owned by themselves.");
+        }
+    }
+
+    private BusinessException badRequest(String code, String message) {
+        return new BusinessException(HttpStatus.BAD_REQUEST, code, message);
+    }
+
+    private BusinessException forbidden(String code, String message) {
+        return new BusinessException(HttpStatus.FORBIDDEN, code, message);
+    }
+
+    private BusinessException conflict(String code, String message) {
+        return new BusinessException(HttpStatus.CONFLICT, code, message);
+    }
+
+    private BusinessException notFound(String code, String message) {
+        return new BusinessException(HttpStatus.NOT_FOUND, code, message);
+    }
+
+    public record PutResult(WorkshopSummarySnapshot snapshot, boolean replayed) {
+    }
+
+    private record CancellationAttempt(String outcome, String reason) {
+        private static CancellationAttempt cancelled() {
+            return new CancellationAttempt("CANCELLED", null);
+        }
+
+        private static CancellationAttempt pending(String reason) {
+            return new CancellationAttempt("CANCELLATION_PENDING_WORKSHOP", reason);
+        }
+
+        private static CancellationAttempt rejected(String reason) {
+            return new CancellationAttempt("REJECTED_BY_WORKSHOP", reason);
+        }
+    }
+}

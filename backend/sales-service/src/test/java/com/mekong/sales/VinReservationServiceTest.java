@@ -149,6 +149,25 @@ class VinReservationServiceTest {
         verifyNoInteractions(transactions, locks, expiry, reservations, em);
     }
 
+    @Test void rejectsVehicleWhenAdapterReturnsDifferentVinOrMissingClientBean() {
+        when(vehicle.findByVin(VIN)).thenReturn(Optional.of(
+                new VehicleInfo("MR2KUAAG4N0040999", "IN_WAREHOUSE", "PASSED", 10, 1)));
+        assertThatThrownBy(() -> service.create(request))
+                .isInstanceOfSatisfying(VinReservationException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(404);
+                    assertThat(e.getCode()).isEqualTo("VEHICLE_NOT_FOUND");
+                });
+        verifyNoInteractions(transactions, locks, expiry, reservations, em);
+
+        when(vehicleProvider.getIfAvailable()).thenReturn(null);
+        assertThatThrownBy(() -> service.create(request))
+                .isInstanceOfSatisfying(VinReservationException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(503);
+                    assertThat(e.getCode()).isEqualTo("VEHICLE_SERVICE_UNAVAILABLE");
+                });
+        verifyNoInteractions(transactions, locks, expiry, reservations, em);
+    }
+
     @Test void inventoryEligibilityReflectsActiveReservationsAndContracts() {
         String stockVin = "MR0BA8CD4N0024201";
         String incomingVin = "MR0BA8CD4N0024202";

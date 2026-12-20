@@ -1,51 +1,38 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { apiEndpoints } from '@mekong/api-client';
-import { useAuth } from '@mekong/auth';
-import { Badge, Button, Card, PageHeader, SearchInput } from '@mekong/ui';
+import { Link } from 'react-router-dom';
+import {
+  checkStaffRecallByVin,
+  describeWorkshopError,
+  getStaffVehicle,
+  inviteStaffRecallVins,
+  listStaffRecallCampaigns,
+  listStaffWarrantyClaims,
+  updateStaffWarrantyClaimStatus,
+  type StaffRecallCampaign,
+  type StaffVehicleProfile,
+  type StaffWarrantyClaim,
+} from '@mekong/api-client';
+import { Badge, Button, Card, PageHeader, SearchInput, buttonClass } from '@mekong/ui';
 import { AlertTriangle, CheckCircle2, Search, Send, ShieldCheck } from 'lucide-react';
+import { Can } from '../../app/guards';
+import { useAuth } from '@mekong/auth';
+import { warrantyStatusOf } from '../../shared/lib/warranty-status';
 
-interface WarrantyClaimItem {
-  id: number | string;
-  vin?: string;
-  claimCode?: string;
-  issueDescription?: string;
-  status?: string;
-  createdAt?: string;
-  claimDate?: string;
-}
-
-interface RecallCampaignItem {
-  id: string;
-  campaignCode?: string;
-  title?: string;
-  description?: string;
-  status?: string;
-}
-
-interface VehicleProfilePayload {
-  vin?: string;
-  brand?: string;
-  model?: string;
-  variant?: string;
-  currentMileage?: number;
-  warrantyEndDate?: string;
-  warrantyKmLimit?: number;
-}
-
-interface RecallCheckPayload {
-  vin?: string;
-  recallFound?: boolean;
-  campaigns?: Array<{ code?: string; title?: string; campaignCode?: string }>;
-}
+type VehicleProfilePayload = Pick<
+  StaffVehicleProfile,
+  'vin' | 'brand' | 'model' | 'variant' | 'currentMileage' | 'warrantyEndDate' | 'warrantyKmLimit'
+>;
 
 interface VinPolicyResult {
   vin?: string;
   eligible?: boolean;
-  expiryDate?: string;
-  kmLimit?: number;
+  expiryDate?: string | null;
+  kmLimit?: number | null;
   remainingKm?: number;
   policyName?: string;
 }
+
+const ACTIONABLE_STATUSES = new Set(['SUBMITTED', 'OPEN', 'PENDING_APPROVAL']);
 
 function buildWarrantySummary(vehicle: VehicleProfilePayload): VinPolicyResult {
   const modelLabel = [vehicle.brand, vehicle.model, vehicle.variant].filter(Boolean).join(' ').trim();
@@ -59,7 +46,9 @@ function buildWarrantySummary(vehicle: VehicleProfilePayload): VinPolicyResult {
       ? Math.max(0, (vehicle.warrantyKmLimit as number) - vehicle.currentMileage)
       : undefined;
   const withinKm =
-    !hasKmLimit || typeof vehicle.currentMileage !== 'number' || vehicle.currentMileage <= (vehicle.warrantyKmLimit as number);
+    !hasKmLimit ||
+    typeof vehicle.currentMileage !== 'number' ||
+    vehicle.currentMileage <= (vehicle.warrantyKmLimit as number);
 
   return {
     vin: vehicle.vin,
@@ -72,9 +61,13 @@ function buildWarrantySummary(vehicle: VehicleProfilePayload): VinPolicyResult {
 }
 
 export function WarrantyPage() {
-  const { session } = useAuth();
-  const [claims, setClaims] = useState<WarrantyClaimItem[]>([]);
-  const [campaigns, setCampaigns] = useState<RecallCampaignItem[]>([]);
+  const { user } = useAuth();
+  const canApproveClaim =
+    user?.roles.some((role) =>
+      ['WARRANTY_SPECIALIST', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'].includes(role.replace(/^ROLE_/i, '').toUpperCase()),
+    ) ?? false;
+  const [claims, setClaims] = useState<StaffWarrantyClaim[]>([]);
+  const [campaigns, setCampaigns] = useState<StaffRecallCampaign[]>([]);
   const [vinQuery, setVinQuery] = useState('');
   const [policy, setPolicy] = useState<VinPolicyResult | null>(null);
   const [recallNotice, setRecallNotice] = useState<string>('');
@@ -82,45 +75,32 @@ export function WarrantyPage() {
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
 
-  const headers = useCallback(
-    () => ({
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      ...(session?.accessToken ? { Authorization: `Bearer ${session.accessToken}` } : {}),
-    }),
-    [session?.accessToken],
-  );
-
   const loadInitial = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [claimsRes, campaignsRes] = await Promise.all([
-        fetch(`${apiEndpoints.workshop}/api/v1/services/warranty-claims`, { headers: headers() }),
-        fetch(`${apiEndpoints.workshop}/api/v1/services/recalls/campaigns`, { headers: headers() }),
+      const [claimsResult, campaignsResult] = await Promise.allSettled([
+        listStaffWarrantyClaims(),
+        listStaffRecallCampaigns(),
       ]);
       const errors: string[] = [];
-      if (claimsRes.ok) {
-        const claimsData = (await claimsRes.json()) as WarrantyClaimItem[] | { data?: WarrantyClaimItem[] };
-        setClaims(Array.isArray(claimsData) ? claimsData : (claimsData.data ?? []));
+      if (claimsResult.status === 'fulfilled') {
+        setClaims(claimsResult.value);
       } else {
-        errors.push(`Warranty Claims (HTTP ${claimsRes.status})`);
+        errors.push(describeWorkshopError(claimsResult.reason, 'Không tải được hồ sơ bảo hành.'));
       }
-      if (campaignsRes.ok) {
-        const campData = (await campaignsRes.json()) as RecallCampaignItem[] | { data?: RecallCampaignItem[] };
-        setCampaigns(Array.isArray(campData) ? campData : (campData.data ?? []));
+      if (campaignsResult.status === 'fulfilled') {
+        setCampaigns(campaignsResult.value);
       } else {
-        errors.push(`Recall Campaigns (HTTP ${campaignsRes.status})`);
+        errors.push(describeWorkshopError(campaignsResult.reason, 'Không tải được chiến dịch triệu hồi.'));
       }
       if (errors.length > 0) {
-        setError(`Không thể tải đầy đủ dữ liệu bảo hành/triệu hồi: ${errors.join(', ')}.`);
+        setError(errors.join(' '));
       }
-    } catch {
-      setError('Không thể tải dữ liệu bảo hành và chiến dịch triệu hồi từ máy chủ xưởng.');
     } finally {
       setLoading(false);
     }
-  }, [headers]);
+  }, []);
 
   useEffect(() => {
     void loadInitial();
@@ -136,54 +116,52 @@ export function WarrantyPage() {
     setRecallNotice('');
 
     try {
-      const [vehicleRes, recallRes] = await Promise.all([
-        fetch(`${apiEndpoints.workshop}/api/v1/services/vehicles/${encodeURIComponent(cleanVin)}`, {
-          headers: headers(),
-        }),
-        fetch(`${apiEndpoints.workshop}/api/v1/services/recalls/check/${encodeURIComponent(cleanVin)}`, {
-          headers: headers(),
-        }),
+      const [vehicleResult, recallResult] = await Promise.allSettled([
+        getStaffVehicle(cleanVin),
+        checkStaffRecallByVin(cleanVin),
       ]);
-      if (vehicleRes.ok) {
-        const vehicleData = (await vehicleRes.json()) as VehicleProfilePayload;
-        setPolicy(buildWarrantySummary(vehicleData));
+      if (vehicleResult.status === 'fulfilled') {
+        setPolicy(buildWarrantySummary(vehicleResult.value));
       }
-      if (recallRes.ok) {
-        const recallData = (await recallRes.json()) as RecallCheckPayload | unknown[];
-        const hasRecall = Array.isArray(recallData) ? recallData.length > 0 : Boolean(recallData?.recallFound);
-        const campCount = Array.isArray(recallData) ? recallData.length : (recallData?.campaigns?.length ?? 0);
+      if (recallResult.status === 'fulfilled') {
+        const recall = recallResult.value;
+        const campCount = recall.campaigns?.length ?? 0;
         setRecallNotice(
-          hasRecall
+          recall.recallFound
             ? `VIN ${cleanVin} thuộc diện chiến dịch triệu hồi đang hoạt động (${campCount} chiến dịch).`
             : `VIN ${cleanVin} hiện không có cảnh báo triệu hồi.`,
         );
       }
-      if (!vehicleRes.ok && !recallRes.ok) {
-        setError(`Không tìm thấy thông tin bảo hành/triệu hồi cho VIN ${cleanVin} (vui lòng nhập đủ 17 ký tự hợp lệ).`);
+      if (vehicleResult.status === 'rejected' && recallResult.status === 'rejected') {
+        setError(
+          `Không tìm thấy thông tin bảo hành/triệu hồi cho VIN ${cleanVin} (vui lòng nhập đủ 17 ký tự hợp lệ).`,
+        );
+      } else if (vehicleResult.status === 'rejected') {
+        setError(describeWorkshopError(vehicleResult.reason, 'Không tìm thấy thông tin xe theo số VIN.'));
       }
-    } catch {
-      setError('Không thể tra cứu thông tin bảo hành theo số VIN.');
+    } catch (err) {
+      setError(describeWorkshopError(err, 'Không thể tra cứu thông tin bảo hành theo số VIN.'));
     }
   };
 
-  const handleUpdateClaimStatus = async (claimId: number | string, nextStatus: string) => {
+  const handleUpdateClaimStatus = async (claim: StaffWarrantyClaim, nextStatus: string) => {
     setError('');
     setFeedback('');
-    try {
-      const res = await fetch(
-        `${apiEndpoints.workshop}/api/v1/services/warranty-claims/${encodeURIComponent(String(claimId))}/status?status=${encodeURIComponent(nextStatus)}`,
-        {
-          method: 'PATCH',
-          headers: headers(),
-        },
-      );
-      if (!res.ok) {
-        throw new Error(`Không thể cập nhật trạng thái claim bảo hành (HTTP ${res.status}).`);
+    let reason: string | undefined;
+    if (nextStatus === 'REJECTED') {
+      const rawReason = window.prompt('Nhập lý do từ chối hồ sơ bảo hành:');
+      if (!rawReason || !rawReason.trim()) {
+        setError('Cần nhập lý do khi từ chối hồ sơ bảo hành.');
+        return;
       }
-      setFeedback(`Đã cập nhật trạng thái claim sang ${nextStatus}.`);
+      reason = rawReason.trim();
+    }
+    try {
+      await updateStaffWarrantyClaimStatus(claim.id, nextStatus, reason);
+      setFeedback(`Đã cập nhật hồ sơ #${claim.id} sang ${warrantyStatusOf(nextStatus).label}.`);
       await loadInitial();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Lỗi cập nhật claim.');
+      setError(describeWorkshopError(err, 'Không thể cập nhật trạng thái hồ sơ bảo hành.'));
     }
   };
 
@@ -191,20 +169,10 @@ export function WarrantyPage() {
     setError('');
     setFeedback('');
     try {
-      const res = await fetch(
-        `${apiEndpoints.workshop}/api/v1/services/recalls/campaigns/${encodeURIComponent(campaignId)}/invite`,
-        {
-          method: 'POST',
-          headers: headers(),
-          body: JSON.stringify({}),
-        },
-      );
-      if (!res.ok) {
-        throw new Error(`Không thể gửi lời mời VIN cho chiến dịch triệu hồi (HTTP ${res.status}).`);
-      }
+      await inviteStaffRecallVins(campaignId);
       setFeedback('Đã gửi thông báo mời xử lý triệu hồi cho các VIN bị ảnh hưởng.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Lỗi gửi lời mời triệu hồi.');
+      setError(describeWorkshopError(err, 'Không thể gửi lời mời triệu hồi.'));
     }
   };
 
@@ -281,49 +249,69 @@ export function WarrantyPage() {
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card className="p-5">
-          <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-ink">
-            <CheckCircle2 size={16} /> Yêu cầu Bảo hành (Warranty Claims)
-          </h2>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-sm font-bold text-ink">
+              <CheckCircle2 size={16} /> Yêu cầu Bảo hành (Warranty Claims)
+            </h2>
+            <Can permission="WARRANTY_VIEW">
+              <Link to="/staff/service/warranty-claims" className={buttonClass('outline', 'sm')}>
+                Quản lý hồ sơ
+              </Link>
+            </Can>
+          </div>
           {claims.length === 0 ? (
             <p className="text-sm text-muted">Chưa có warranty claim nào trong hệ thống.</p>
           ) : (
             <div className="space-y-3">
-              {claims.map((claim) => (
-                <div key={String(claim.id)} className="rounded-xl border border-line p-3.5 text-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-ink">
-                      {claim.claimCode ?? `#${String(claim.id)}`}
-                    </span>
-                    <Badge tone="neutral">{claim.status ?? 'PENDING'}</Badge>
+              {claims.map((claim) => {
+                const claimStatus = warrantyStatusOf(claim.status);
+                return (
+                  <div key={String(claim.id)} className="rounded-xl border border-line p-3.5 text-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-ink">#{String(claim.id)}</span>
+                      <Badge tone={claimStatus.tone}>{claimStatus.label}</Badge>
+                    </div>
+                    {claim.vin && <p className="mt-1 font-mono text-xs text-muted">VIN: {claim.vin}</p>}
+                    {claim.issueDescription && <p className="mt-1 text-ink-2">{claim.issueDescription}</p>}
+                    {claim.statusReason && (
+                      <p className="mt-1 text-xs text-muted">Lý do: {claim.statusReason}</p>
+                    )}
+                    {canApproveClaim && ACTIONABLE_STATUSES.has(claim.status) && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void handleUpdateClaimStatus(claim, 'APPROVED')}
+                        >
+                          Duyệt claim
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void handleUpdateClaimStatus(claim, 'REJECTED')}
+                        >
+                          Từ chối
+                        </Button>
+                      </div>
+                    )}
                   </div>
-                  {claim.vin && <p className="mt-1 font-mono text-xs text-muted">VIN: {claim.vin}</p>}
-                  {claim.issueDescription && <p className="mt-1 text-ink-2">{claim.issueDescription}</p>}
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void handleUpdateClaimStatus(claim.id, 'APPROVED')}
-                    >
-                      Duyệt claim
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void handleUpdateClaimStatus(claim.id, 'REJECTED')}
-                    >
-                      Từ chối
-                    </Button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </Card>
 
         <Card className="p-5">
-          <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-ink">
-            <AlertTriangle size={16} /> Chiến dịch Triệu hồi (Recall Campaigns)
-          </h2>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-sm font-bold text-ink">
+              <AlertTriangle size={16} /> Chiến dịch Triệu hồi (Recall Campaigns)
+            </h2>
+            <Can permission="RECALL_VIEW">
+              <Link to="/staff/service/recalls" className={buttonClass('outline', 'sm')}>
+                Quản lý chiến dịch
+              </Link>
+            </Can>
+          </div>
           {campaigns.length === 0 ? (
             <p className="text-sm text-muted">Chưa có chiến dịch triệu hồi nào.</p>
           ) : (

@@ -1,0 +1,555 @@
+package com.mekong.workshop.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mekong.workshop.dto.PartsBackorderCancelResponse;
+import com.mekong.workshop.dto.PartsBackorderHoldReleaseResponse;
+import com.mekong.workshop.dto.PartsBackorderItemResponse;
+import com.mekong.workshop.dto.PartsBackorderResponse;
+import com.mekong.workshop.dto.PartsCatalogItemDTO;
+import com.mekong.workshop.dto.PartsJobCardItemResponse;
+import com.mekong.workshop.dto.PreDeliveryAccessoryCancelRequest;
+import com.mekong.workshop.dto.PreDeliveryAccessoryConfirmRequest;
+import com.mekong.workshop.dto.PreDeliveryAccessoryDecisionRequest;
+import com.mekong.workshop.dto.PreDeliveryAccessoryPutRequest;
+import com.mekong.workshop.dto.PreDeliveryAccessorySyncRequest;
+import com.mekong.workshop.dto.WorkshopSummarySnapshot;
+import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.entity.PreDeliveryAccessoryItem;
+import com.mekong.workshop.entity.PreDeliveryAccessoryOperation;
+import com.mekong.workshop.entity.PreDeliveryAccessoryRequest;
+import com.mekong.workshop.exception.BusinessException;
+import com.mekong.workshop.repository.JobCardRepository;
+import com.mekong.workshop.repository.JobTaskRepository;
+import com.mekong.workshop.repository.PreDeliveryAccessoryItemRepository;
+import com.mekong.workshop.repository.PreDeliveryAccessoryOperationRepository;
+import com.mekong.workshop.repository.PreDeliveryAccessoryRequestRepository;
+import com.mekong.workshop.repository.PreDeliveryPartsLinkRepository;
+import com.mekong.workshop.repository.QcInspectionRepository;
+import com.mekong.workshop.util.PreDeliveryWorkItemsHasher;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.eq;
+
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class PreDeliveryAccessoryServiceTest {
+    private static final UUID REQUEST_ID = uuid(1);
+    private static final UUID CONTRACT_ID = uuid(2);
+    private static final UUID SALES_ITEM_ID = uuid(3);
+    private static final UUID PART_ID = uuid(4);
+    private static final UUID JOB_CARD_ID = uuid(5);
+    private static final UUID ACTOR_ID = uuid(6);
+
+    @Mock
+    private PreDeliveryAccessoryRequestRepository requestRepository;
+    @Mock
+    private PreDeliveryAccessoryItemRepository itemRepository;
+    @Mock
+    private PreDeliveryAccessoryOperationRepository operationRepository;
+    @Mock
+    private PreDeliveryPartsLinkRepository partsLinkRepository;
+    @Mock
+    private JobCardRepository jobCardRepository;
+    @Mock
+    private JobTaskRepository jobTaskRepository;
+    @Mock
+    private QcInspectionRepository qcInspectionRepository;
+    @Mock
+    private PartsClient partsClient;
+
+    private final Map<UUID, PreDeliveryAccessoryRequest> requests = new HashMap<>();
+    private final Map<String, PreDeliveryAccessoryOperation> operations = new HashMap<>();
+    private final Map<String, List<PreDeliveryAccessoryItem>> items = new HashMap<>();
+    private PreDeliveryAccessoryService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new PreDeliveryAccessoryService(requestRepository, itemRepository, operationRepository,
+                partsLinkRepository, jobCardRepository, jobTaskRepository, qcInspectionRepository,
+                partsClient, new ObjectMapper().findAndRegisterModules());
+
+        when(requestRepository.findByIdForUpdate(any())).thenAnswer(invocation ->
+                Optional.ofNullable(requests.get(invocation.getArgument(0))));
+        when(requestRepository.findById(any())).thenAnswer(invocation ->
+                Optional.ofNullable(requests.get(invocation.getArgument(0))));
+        doAnswer(invocation -> {
+            PreDeliveryAccessoryRequest request = invocation.getArgument(0);
+            requests.put(request.getSalesRequestId(), request);
+            return request;
+        }).when(requestRepository).saveAndFlush(any());
+
+        when(operationRepository.findBySalesRequestIdAndOperationTypeAndIdempotencyKey(any(), any(), any()))
+                .thenAnswer(invocation -> Optional.ofNullable(operations.get(operationKey(
+                        invocation.getArgument(0), invocation.getArgument(1), invocation.getArgument(2)))));
+        when(operationRepository.existsById(any())).thenAnswer(invocation ->
+                operations.values().stream().anyMatch(operation ->
+                        operation.getOperationId().equals(invocation.getArgument(0))));
+        doAnswer(invocation -> {
+            PreDeliveryAccessoryOperation operation = invocation.getArgument(0);
+            operations.put(operationKey(operation.getSalesRequestId(), operation.getOperationType(),
+                    operation.getIdempotencyKey()), operation);
+            return operation;
+        }).when(operationRepository).save(any());
+
+        when(itemRepository.findBySalesRequestIdAndRequestVersionOrderBySalesItemId(any(), any()))
+                .thenAnswer(invocation -> new ArrayList<>(items.getOrDefault(
+                        itemKey(invocation.getArgument(0), invocation.getArgument(1)), List.of())));
+        doAnswer(invocation -> {
+            UUID requestId = invocation.getArgument(0);
+            Integer version = invocation.getArgument(1);
+            items.remove(itemKey(requestId, version));
+            return null;
+        }).when(itemRepository).deleteBySalesRequestIdAndRequestVersion(any(), any());
+        when(itemRepository.saveAll(any())).thenAnswer(invocation -> {
+            List<PreDeliveryAccessoryItem> saved = invocation.getArgument(0);
+            if (!saved.isEmpty()) {
+                items.put(itemKey(saved.get(0).getSalesRequestId(), saved.get(0).getRequestVersion()),
+                        new ArrayList<>(saved));
+            }
+            return saved;
+        });
+        when(partsLinkRepository.findBySalesRequestIdAndJobCardIdAndResourceStatus(any(), any(), any()))
+                .thenReturn(new ArrayList<>());
+        when(partsLinkRepository.existsBySalesRequestIdAndJobCardIdAndRequestVersionAndResourceTypeAndResourceStatus(
+                any(), any(), any(), any(), any())).thenReturn(false);
+    }
+
+    @Test
+    void putAcknowledgesOnlyAndReplaysSnapshotButRejectsChangedPayloadForSameKey() {
+        String key = uuid(20).toString();
+        PreDeliveryAccessoryPutRequest payload = payload(1, "AG-01");
+
+        PreDeliveryAccessoryService.PutResult accepted = service.put(REQUEST_ID, key, payload);
+        PreDeliveryAccessoryService.PutResult replay = service.put(REQUEST_ID, key, payload);
+
+        assertFalse(accepted.replayed());
+        assertTrue(replay.replayed());
+        assertEquals(1L, accepted.snapshot().eventSequence());
+        assertEquals(accepted.snapshot(), replay.snapshot());
+        assertEquals("PENDING_REVIEW", accepted.snapshot().confirmation().status());
+        verify(jobCardRepository, never()).save(any());
+
+        BusinessException conflict = assertThrows(BusinessException.class,
+                () -> service.put(REQUEST_ID, key, payload(1, "AG-CHANGED")));
+        assertEquals(HttpStatus.CONFLICT, conflict.getStatus());
+        assertEquals("IDEMPOTENCY_KEY_REUSED", conflict.getCode());
+    }
+
+    @Test
+    void snapshotMatchesSalesFieldShapeAndIncludesNulls() throws Exception {
+        service.put(REQUEST_ID, uuid(21).toString(), payload(1, "AG-01"));
+        JsonNode json = new ObjectMapper().findAndRegisterModules().valueToTree(service.get(REQUEST_ID));
+
+        assertEquals(SetBuilder.of("salesRequestId", "requestVersion", "contractId", "vin", "eventSequence",
+                "workItemsHash", "confirmation", "sourcedPricing", "executionStatus",
+                "mandatoryItemsCompleted", "qcStatus", "jobCardId", "qcInspectionId",
+                "verifiedVersion", "verifiedWorkItemsHash", "completedAt", "qcInspectedAt", "cancellation"),
+                SetBuilder.fieldNames(json));
+        assertFalse(json.has("handoverGateSatisfied"));
+        assertEquals(SetBuilder.of("status", "confirmedBy", "confirmedAt", "estimatedStartAt",
+                        "estimatedCompletionAt", "reason", "advisorNotes"),
+                SetBuilder.fieldNames(json.path("confirmation")));
+        assertEquals(SetBuilder.of("source", "pricingReference", "currency", "partsTotalAmount",
+                        "laborTotalAmount", "estimatedTotalAmount", "validUntil", "note"),
+                SetBuilder.fieldNames(json.path("sourcedPricing")));
+        assertTrue(json.get("cancellation").isNull());
+    }
+
+    @Test
+    void revisionAllowsHigherVersionAndJobCardBlocksIt() {
+        service.put(REQUEST_ID, uuid(22).toString(), payload(1, "AG-01"));
+        service.requestRevision(REQUEST_ID, new PreDeliveryAccessoryDecisionRequest("missing info", null));
+        WorkshopSummarySnapshot updated = service.put(REQUEST_ID, uuid(23).toString(), payload(2, "AG-02"))
+                .snapshot();
+        assertEquals(2, updated.requestVersion());
+        assertTrue(updated.eventSequence() > 1);
+
+        PreDeliveryAccessoryRequest request = requests.get(REQUEST_ID);
+        request.setConfirmationStatus("REJECTED");
+        request.setJobCardId(JOB_CARD_ID);
+        BusinessException conflict = assertThrows(BusinessException.class,
+                () -> service.put(REQUEST_ID, uuid(24).toString(), payload(3, "AG-03")));
+        assertEquals("REQUEST_VERSION_CONFLICT", conflict.getCode());
+    }
+
+    @Test
+    void cancelWithoutJobCardCompletesImmediatelyAndReplaysIdempotently() {
+        service.put(REQUEST_ID, uuid(25).toString(), payload(1, "AG-01"));
+        PreDeliveryAccessoryCancelRequest payload = new PreDeliveryAccessoryCancelRequest(1, "Sales cancelled");
+
+        WorkshopSummarySnapshot result = service.cancel(REQUEST_ID, uuid(26).toString(), payload);
+        WorkshopSummarySnapshot replay = service.cancel(REQUEST_ID, uuid(26).toString(), payload);
+
+        assertEquals("CANCELLED", result.cancellation().outcome());
+        assertEquals(result, replay);
+        assertEquals("CANCELLED", result.executionStatus());
+        verify(partsClient, never()).getJobCardParts(any());
+    }
+
+    @Test
+    void cancelReleasesReservationHoldsAndEligiblePurchaseOrders() {
+        service.put(REQUEST_ID, uuid(27).toString(), payload(1, "AG-01"));
+        PreDeliveryAccessoryRequest request = requests.get(REQUEST_ID);
+        request.setJobCardId(JOB_CARD_ID);
+        PreDeliveryAccessoryItem item = currentItem();
+        items.put(itemKey(REQUEST_ID, 1), new ArrayList<>(List.of(item)));
+        JobCard card = new JobCard();
+        card.setId(JOB_CARD_ID);
+        card.setVin("VIN123");
+        card.setStatus("INTAKE");
+        when(jobCardRepository.findById(JOB_CARD_ID)).thenReturn(Optional.of(card));
+        when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of());
+        org.mockito.Mockito.doReturn(new PartsBackorderHoldReleaseResponse(JOB_CARD_ID, "RELEASED", 0,
+                        java.time.LocalDateTime.now(), "ok", null, List.of()))
+                .when(partsClient).releaseBackorderHolds(any(), any());
+        PartsBackorderResponse po = backorder("ORDERED_FACTORY");
+        when(partsClient.getBackorders(JOB_CARD_ID)).thenReturn(List.of(po));
+        when(partsClient.cancelBackorder(any(), any())).thenReturn(cancelledBackorder());
+
+        WorkshopSummarySnapshot result = service.cancel(REQUEST_ID, uuid(28).toString(),
+                new PreDeliveryAccessoryCancelRequest(1, "cancel"));
+
+        assertEquals("CANCELLED", result.cancellation().outcome());
+        verify(partsClient).releaseBackorderHolds(any(), any());
+        verify(partsClient).cancelBackorder(eq(po.poId()), any());
+    }
+
+    @Test
+    void cancelStaysPendingWhenPartsWereIssuedOrPartsReleaseFailsOrPoIsInTransit() {
+        service.put(REQUEST_ID, uuid(29).toString(), payload(1, "AG-01"));
+        PreDeliveryAccessoryRequest request = requests.get(REQUEST_ID);
+        request.setJobCardId(JOB_CARD_ID);
+        JobCard card = new JobCard();
+        card.setId(JOB_CARD_ID);
+        card.setVin("VIN123");
+        card.setStatus("INTAKE");
+        when(jobCardRepository.findById(JOB_CARD_ID)).thenReturn(Optional.of(card));
+
+        when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of(
+                new PartsJobCardItemResponse(uuid(40), JOB_CARD_ID, PART_ID, "PT-1", "part", 1, 1, "ISSUED")));
+        WorkshopSummarySnapshot issued = service.cancel(REQUEST_ID, uuid(30).toString(),
+                new PreDeliveryAccessoryCancelRequest(1, "cancel"));
+        assertEquals("CANCELLATION_PENDING_WORKSHOP", issued.cancellation().outcome());
+
+        when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of());
+        PreDeliveryAccessoryItem item = currentItem();
+        items.put(itemKey(REQUEST_ID, 1), new ArrayList<>(List.of(item)));
+        when(partsClient.releaseBackorderHolds(any(), any()))
+                .thenThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY));
+        when(partsClient.getBackorders(JOB_CARD_ID)).thenReturn(List.of());
+        WorkshopSummarySnapshot releaseFailure = service.cancel(REQUEST_ID, uuid(31).toString(),
+                new PreDeliveryAccessoryCancelRequest(1, "cancel"));
+        assertEquals("CANCELLATION_PENDING_WORKSHOP", releaseFailure.cancellation().outcome());
+
+        org.mockito.Mockito.doReturn(new PartsBackorderHoldReleaseResponse(JOB_CARD_ID, "RELEASED", 0,
+                        java.time.LocalDateTime.now(), "ok", null, List.of()))
+                .when(partsClient).releaseBackorderHolds(any(), any());
+        when(partsClient.getBackorders(JOB_CARD_ID)).thenReturn(List.of(backorder("IN_TRANSIT")));
+        WorkshopSummarySnapshot inTransit = service.cancel(REQUEST_ID, uuid(32).toString(),
+                new PreDeliveryAccessoryCancelRequest(1, "cancel"));
+        assertEquals("CANCELLATION_PENDING_WORKSHOP", inTransit.cancellation().outcome());
+    }
+
+    @Test
+    void cancelRejectsCompletedQcPassedAndConflictingPayload() {
+        service.put(REQUEST_ID, uuid(33).toString(), payload(1, "AG-01"));
+        PreDeliveryAccessoryRequest request = requests.get(REQUEST_ID);
+        request.setQcStatus("PASSED");
+        String key = uuid(34).toString();
+
+        WorkshopSummarySnapshot rejected = service.cancel(REQUEST_ID, key,
+                new PreDeliveryAccessoryCancelRequest(1, "cancel"));
+        assertEquals("REJECTED_BY_WORKSHOP", rejected.cancellation().outcome());
+        BusinessException conflict = assertThrows(BusinessException.class,
+                () -> service.cancel(REQUEST_ID, key, new PreDeliveryAccessoryCancelRequest(1, "different")));
+        assertEquals("IDEMPOTENCY_KEY_REUSED", conflict.getCode());
+        verify(partsClient, never()).getJobCardParts(any());
+    }
+
+    @Test
+    void evaluatePricingSourcesRetailPriceAndIncrementsSequenceWhenSnapshotChanges() {
+        service.put(REQUEST_ID, uuid(35).toString(), payload(1, "AG-01"));
+        when(partsClient.getPartCatalogItem("PT-1"))
+                .thenReturn(new PartsCatalogItemDTO(PART_ID, "PT-1", "Accessory", new BigDecimal("125.50"), "ACTIVE"));
+
+        WorkshopSummarySnapshot priced = service.evaluatePricing(REQUEST_ID);
+
+        assertEquals("PARTS_CATALOG", priced.sourcedPricing().source());
+        assertEquals("VND", priced.sourcedPricing().currency());
+        assertEquals(new BigDecimal("251.00"), priced.sourcedPricing().partsTotalAmount());
+        assertTrue(priced.sourcedPricing().validUntil().isAfter(OffsetDateTime.now()));
+        assertNotEquals(1L, priced.eventSequence());
+    }
+
+    @Test
+    void carSalesStaffScopeAllowsMatchingOwnerAndForbidsOtherOwnerOnPutGetCancelAndReplay() {
+        UUID ownerStaffId = uuid(8);
+        UUID otherStaffId = uuid(99);
+        String putKey = uuid(60).toString();
+        PreDeliveryAccessoryPutRequest requestPayload = payload(1, "AG-OWNER");
+
+        BusinessException forbiddenCreate = assertThrows(BusinessException.class,
+                () -> service.put(REQUEST_ID, putKey, requestPayload, otherStaffId));
+        assertEquals(HttpStatus.FORBIDDEN, forbiddenCreate.getStatus());
+        assertEquals("PRE_DELIVERY_ACCESSORY_FORBIDDEN", forbiddenCreate.getCode());
+
+        PreDeliveryAccessoryService.PutResult created =
+                service.put(REQUEST_ID, putKey, requestPayload, ownerStaffId);
+        assertFalse(created.replayed());
+        assertEquals(REQUEST_ID, service.get(REQUEST_ID, ownerStaffId).salesRequestId());
+
+        BusinessException forbiddenReplayPut = assertThrows(BusinessException.class,
+                () -> service.put(REQUEST_ID, putKey, requestPayload, otherStaffId));
+        assertEquals(HttpStatus.FORBIDDEN, forbiddenReplayPut.getStatus());
+        assertEquals("PRE_DELIVERY_ACCESSORY_FORBIDDEN", forbiddenReplayPut.getCode());
+
+        BusinessException forbiddenGet = assertThrows(BusinessException.class,
+                () -> service.get(REQUEST_ID, otherStaffId));
+        assertEquals(HttpStatus.FORBIDDEN, forbiddenGet.getStatus());
+        assertEquals("PRE_DELIVERY_ACCESSORY_FORBIDDEN", forbiddenGet.getCode());
+
+        String cancelKey = uuid(61).toString();
+        BusinessException forbiddenCancel = assertThrows(BusinessException.class,
+                () -> service.cancel(REQUEST_ID, cancelKey,
+                        new PreDeliveryAccessoryCancelRequest(1, "cancel"), otherStaffId));
+        assertEquals(HttpStatus.FORBIDDEN, forbiddenCancel.getStatus());
+        assertEquals("PRE_DELIVERY_ACCESSORY_FORBIDDEN", forbiddenCancel.getCode());
+
+        WorkshopSummarySnapshot cancelled = service.cancel(
+                REQUEST_ID, cancelKey, new PreDeliveryAccessoryCancelRequest(1, "cancel"), ownerStaffId);
+        assertEquals("CANCELLED", cancelled.cancellation().outcome());
+
+        BusinessException forbiddenReplayCancel = assertThrows(BusinessException.class,
+                () -> service.cancel(REQUEST_ID, cancelKey,
+                        new PreDeliveryAccessoryCancelRequest(1, "cancel"), otherStaffId));
+        assertEquals(HttpStatus.FORBIDDEN, forbiddenReplayCancel.getStatus());
+        assertEquals("PRE_DELIVERY_ACCESSORY_FORBIDDEN", forbiddenReplayCancel.getCode());
+
+        // SALES_MANAGER / Workshop (unscoped) still bypasses owner restriction
+        assertEquals("CANCELLED", service.get(REQUEST_ID).cancellation().outcome());
+    }
+
+    @Test
+    void reconcileCancellationTransitionsPendingToCancelledKeepingCancelOperationIdAndIncrementingSequence() {
+        UUID ownerStaffId = uuid(8);
+        service.put(REQUEST_ID, uuid(62).toString(), payload(1, "AG-RECONCILE"), ownerStaffId);
+        PreDeliveryAccessoryRequest request = requests.get(REQUEST_ID);
+        request.setJobCardId(JOB_CARD_ID);
+        JobCard jobCard = new JobCard();
+        jobCard.setId(JOB_CARD_ID);
+        jobCard.setVin("VIN123");
+        jobCard.setStatus("OPEN");
+        when(jobCardRepository.findById(JOB_CARD_ID)).thenReturn(Optional.of(jobCard));
+
+        when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of(
+                new PartsJobCardItemResponse(uuid(70), JOB_CARD_ID, PART_ID, "PT-1", "Accessory", 2, 1, "ISSUED")));
+        UUID cancelOpId = uuid(63);
+        WorkshopSummarySnapshot pending = service.cancel(
+                REQUEST_ID, cancelOpId.toString(),
+                new PreDeliveryAccessoryCancelRequest(1, "Khách đổi ý"), ownerStaffId);
+        assertEquals("CANCELLATION_PENDING_WORKSHOP", pending.cancellation().outcome());
+        assertEquals(cancelOpId, pending.cancellation().cancelOperationId());
+        long sequenceBeforeReconcile = pending.eventSequence();
+
+        // Still pending when parts remain issued -> no sequence bump if unchanged
+        WorkshopSummarySnapshot stillPending = service.reconcileCancellation(REQUEST_ID);
+        assertEquals("CANCELLATION_PENDING_WORKSHOP", stillPending.cancellation().outcome());
+        assertEquals(cancelOpId, stillPending.cancellation().cancelOperationId());
+
+        // Workshop returns/releases issued parts -> reconcile transitions to CANCELLED
+        when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of(
+                new PartsJobCardItemResponse(uuid(70), JOB_CARD_ID, PART_ID, "PT-1", "Accessory", 2, 0, "RELEASED")));
+        when(partsClient.releaseBackorderHolds(any(), any()))
+                .thenReturn(new PartsBackorderHoldReleaseResponse(JOB_CARD_ID, "RELEASED", 0,
+                        java.time.LocalDateTime.now(), "ok", null, List.of()));
+        when(partsClient.getBackorders(JOB_CARD_ID)).thenReturn(List.of());
+
+        WorkshopSummarySnapshot reconciled = service.reconcileCancellation(REQUEST_ID);
+        assertEquals("CANCELLED", reconciled.cancellation().outcome());
+        assertEquals("CANCELLED", reconciled.executionStatus());
+        assertEquals(cancelOpId, reconciled.cancellation().cancelOperationId());
+        assertTrue(reconciled.eventSequence() > sequenceBeforeReconcile);
+
+        // Sales reads latest result via GET
+        WorkshopSummarySnapshot fromGet = service.get(REQUEST_ID, ownerStaffId);
+        assertEquals("CANCELLED", fromGet.cancellation().outcome());
+        assertEquals(cancelOpId, fromGet.cancellation().cancelOperationId());
+        assertEquals(reconciled.eventSequence(), fromGet.eventSequence());
+    }
+
+    @Test
+    void reconcileCancellationTransitionsPendingToRejectedWhenJobCardLockedKeepingCancelOperationId() {
+        service.put(REQUEST_ID, uuid(64).toString(), payload(1, "AG-LOCK"));
+        PreDeliveryAccessoryRequest request = requests.get(REQUEST_ID);
+        request.setJobCardId(JOB_CARD_ID);
+        JobCard jobCard = new JobCard();
+        jobCard.setId(JOB_CARD_ID);
+        jobCard.setVin("VIN123");
+        jobCard.setStatus("OPEN");
+        when(jobCardRepository.findById(JOB_CARD_ID)).thenReturn(Optional.of(jobCard));
+
+        when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of(
+                new PartsJobCardItemResponse(uuid(70), JOB_CARD_ID, PART_ID, "PT-1", "Accessory", 2, 1, "ISSUED")));
+        UUID cancelOpId = uuid(65);
+        WorkshopSummarySnapshot pending = service.cancel(
+                REQUEST_ID, cancelOpId.toString(), new PreDeliveryAccessoryCancelRequest(1, "cancel"));
+        assertEquals("CANCELLATION_PENDING_WORKSHOP", pending.cancellation().outcome());
+        long sequenceBefore = pending.eventSequence();
+
+        jobCard.setStatus("IN_PROGRESS");
+        WorkshopSummarySnapshot rejected = service.reconcileCancellation(REQUEST_ID);
+
+        assertEquals("REJECTED_BY_WORKSHOP", rejected.cancellation().outcome());
+        assertEquals(cancelOpId, rejected.cancellation().cancelOperationId());
+        assertEquals(sequenceBefore + 1, rejected.eventSequence());
+
+        BusinessException notPending = assertThrows(BusinessException.class,
+                () -> service.reconcileCancellation(REQUEST_ID));
+        assertEquals(HttpStatus.CONFLICT, notPending.getStatus());
+        assertEquals("PRE_DELIVERY_ACCESSORY_NOT_PENDING_CANCELLATION", notPending.getCode());
+    }
+
+    @Test
+    void syncExecutionReconcilesPendingCancellationWithoutReservingNewParts() {
+        service.put(REQUEST_ID, uuid(66).toString(), payload(1, "AG-SYNC"));
+        PreDeliveryAccessoryRequest request = requests.get(REQUEST_ID);
+        request.setConfirmationStatus("CONFIRMED");
+        request.setJobCardId(JOB_CARD_ID);
+        JobCard jobCard = new JobCard();
+        jobCard.setId(JOB_CARD_ID);
+        jobCard.setVin("VIN123");
+        jobCard.setStatus("OPEN");
+        when(jobCardRepository.findById(JOB_CARD_ID)).thenReturn(Optional.of(jobCard));
+        when(jobCardRepository.findByIdForUpdate(JOB_CARD_ID)).thenReturn(Optional.of(jobCard));
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID)).thenReturn(List.of());
+        when(qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(JOB_CARD_ID))
+                .thenReturn(List.of());
+
+        when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of(
+                new PartsJobCardItemResponse(uuid(70), JOB_CARD_ID, PART_ID, "PT-1", "Accessory", 2, 1, "ISSUED")));
+        UUID cancelOpId = uuid(67);
+        WorkshopSummarySnapshot pending = service.cancel(
+                REQUEST_ID, cancelOpId.toString(), new PreDeliveryAccessoryCancelRequest(1, "cancel"));
+        assertEquals("CANCELLATION_PENDING_WORKSHOP", pending.cancellation().outcome());
+        long sequenceBefore = pending.eventSequence();
+
+        when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of());
+        when(partsClient.releaseBackorderHolds(any(), any()))
+                .thenReturn(new PartsBackorderHoldReleaseResponse(JOB_CARD_ID, "RELEASED", 0,
+                        java.time.LocalDateTime.now(), "ok", null, List.of()));
+        when(partsClient.getBackorders(JOB_CARD_ID)).thenReturn(List.of());
+
+        WorkshopSummarySnapshot synced = service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+
+        assertEquals("CANCELLED", synced.cancellation().outcome());
+        assertEquals("CANCELLED", synced.executionStatus());
+        assertEquals(cancelOpId, synced.cancellation().cancelOperationId());
+        assertEquals(sequenceBefore + 1, synced.eventSequence());
+        verify(partsClient, never()).reserveParts(any(), any());
+    }
+
+    @Test
+    void putFlushesParentRequestBeforePersistingChildItems() {
+        PreDeliveryAccessoryPutRequest request = payload(1, "HD-ORDER-001");
+
+        PreDeliveryAccessoryService.PutResult result = service.put(
+                REQUEST_ID, uuid(77).toString(), request);
+
+        assertFalse(result.replayed());
+        org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(requestRepository, itemRepository);
+        inOrder.verify(requestRepository).saveAndFlush(any(PreDeliveryAccessoryRequest.class));
+        inOrder.verify(itemRepository).deleteBySalesRequestIdAndRequestVersion(REQUEST_ID, 1);
+        inOrder.verify(itemRepository).saveAll(any());
+    }
+
+    private PreDeliveryAccessoryPutRequest payload(int version, String agreementReference) {
+        List<PreDeliveryWorkItemsHasher.WorkItemHashInput> hashItems = List.of(
+                new PreDeliveryWorkItemsHasher.WorkItemHashInput(SALES_ITEM_ID, "PT-1", 2, true));
+        String hash = PreDeliveryWorkItemsHasher.hash(REQUEST_ID, version, CONTRACT_ID, " vin123 ", hashItems);
+        return new PreDeliveryAccessoryPutRequest(version, CONTRACT_ID, uuid(7), uuid(8), " vin123 ",
+                11, 12, null, agreementReference, Map.of("signed", true), hash,
+                List.of(new PreDeliveryAccessoryPutRequest.Item(SALES_ITEM_ID, " PT-1 ", "Accessory",
+                        2, true)));
+    }
+
+    private PreDeliveryAccessoryItem currentItem() {
+        PreDeliveryAccessoryItem item = new PreDeliveryAccessoryItem();
+        item.setSalesRequestId(REQUEST_ID);
+        item.setRequestVersion(1);
+        item.setSalesItemId(SALES_ITEM_ID);
+        item.setPartNumber("PT-1");
+        item.setQuantityRequested(2);
+        item.setMandatoryBeforeHandover(true);
+        item.setPartId(PART_ID);
+        item.setFeasibility("FEASIBLE");
+        item.setStatus("PRICED");
+        item.setIssuedQuantity(0);
+        return item;
+    }
+
+    private PartsBackorderResponse backorder(String status) {
+        return new PartsBackorderResponse(uuid(50), "PO-01", status, null, null, null, JOB_CARD_ID, 1, 2, 0,
+                List.of(new PartsBackorderItemResponse(1, PART_ID, "PT-1", "Accessory", 2, 0, 2,
+                        JOB_CARD_ID, null)));
+    }
+
+    private PartsBackorderCancelResponse cancelledBackorder() {
+        return new PartsBackorderCancelResponse(uuid(50), "PO-01", "CANCELLED", null, null, null,
+                java.time.LocalDateTime.now(), "cancel", JOB_CARD_ID, 1, 2, 0,
+                List.of(new PartsBackorderItemResponse(1, PART_ID, "PT-1", "Accessory", 2, 0, 2,
+                        JOB_CARD_ID, null)));
+    }
+
+    private String itemKey(UUID requestId, Integer version) {
+        return requestId + ":" + version;
+    }
+
+    private String operationKey(UUID requestId, String type, String key) {
+        return requestId + ":" + type + ":" + key;
+    }
+
+    private static UUID uuid(long suffix) {
+        return UUID.fromString(String.format("00000000-0000-0000-0000-%012d", suffix));
+    }
+
+    private static final class SetBuilder {
+        private static java.util.Set<String> of(String... values) {
+            return java.util.Set.of(values);
+        }
+
+        private static java.util.Set<String> fieldNames(JsonNode node) {
+            java.util.Set<String> names = new java.util.HashSet<>();
+            node.fieldNames().forEachRemaining(names::add);
+            return names;
+        }
+    }
+}

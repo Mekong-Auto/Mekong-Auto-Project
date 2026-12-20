@@ -19,20 +19,25 @@ from sklearn.model_selection import GridSearchCV, StratifiedKFold, cross_val_pre
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-from src.features.build_features import build_training_frame, get_model_feature_columns
+from src.features.build_features import (
+    CATEGORICAL_FEATURES,
+    SUPPORTED_MODEL_IDS,
+    SUPPORTED_SOURCES,
+    build_training_frame,
+    get_model_feature_columns,
+)
 
 DATA_DIR = PROJECT_ROOT / "data" / "processed"
 
+CATEGORY_MAP = {
+    "source": list(SUPPORTED_SOURCES),
+    "interested_model_id": list(SUPPORTED_MODEL_IDS),
+}
+
 
 def build_preprocessor(feature_columns: list[str]) -> ColumnTransformer:
-    numeric_cols = [
-        col for col in feature_columns
-        if col not in {"source", "interested_model_id", "lead_status", "ai_classification"}
-    ]
-    categorical_cols = [
-        col for col in feature_columns
-        if col in {"source", "interested_model_id", "lead_status", "ai_classification"}
-    ]
+    numeric_cols = [col for col in feature_columns if col not in CATEGORICAL_FEATURES]
+    categorical_cols = [col for col in feature_columns if col in CATEGORICAL_FEATURES]
 
     transformers = []
     if numeric_cols:
@@ -49,13 +54,14 @@ def build_preprocessor(feature_columns: list[str]) -> ColumnTransformer:
             )
         )
     if categorical_cols:
+        explicit_categories = [CATEGORY_MAP[col] for col in categorical_cols]
         transformers.append(
             (
                 "cat",
                 Pipeline(
                     steps=[
                         ("imputer", SimpleImputer(strategy="most_frequent")),
-                        ("onehot", OneHotEncoder(handle_unknown="ignore")),
+                        ("onehot", OneHotEncoder(categories=explicit_categories, handle_unknown="ignore")),
                     ]
                 ),
                 categorical_cols,

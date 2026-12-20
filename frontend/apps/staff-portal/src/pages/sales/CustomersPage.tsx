@@ -1,3 +1,4 @@
+import { DropdownSelect } from '../../shared/components/dropdown-select';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
@@ -559,7 +560,7 @@ export function CustomersPage({
               placeholder="Tìm tên, số điện thoại hoặc email…"
               className="w-full sm:w-80"
             />
-            <select
+            <DropdownSelect
               aria-label="Sắp xếp khách hàng"
               value={filters.sort}
               onChange={(event) => updateFilter('sort', event.target.value as CustomerSort)}
@@ -569,7 +570,7 @@ export function CustomersPage({
               <option value="createdAt,asc">Cũ nhất</option>
               <option value="fullName,asc">Tên A–Z</option>
               <option value="fullName,desc">Tên Z–A</option>
-            </select>
+            </DropdownSelect>
           </div>
         </div>
 
@@ -624,7 +625,7 @@ export function CustomersPage({
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
               <label className="flex items-center gap-2 text-[11.5px] font-semibold text-muted">
                 Số dòng
-                <select
+                <DropdownSelect
                   aria-label="Số dòng mỗi trang"
                   value={filters.pageSize}
                   onChange={(event) => updateFilter('pageSize', Number(event.target.value))}
@@ -635,7 +636,7 @@ export function CustomersPage({
                       {pageSize}
                     </option>
                   ))}
-                </select>
+                </DropdownSelect>
               </label>
               <div className="flex items-center gap-2">
                 <span className="text-[11.5px] text-muted">
