@@ -161,14 +161,11 @@ class LeadRescoringServiceTest {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             LeadScoringInput input = inv.getArgument(0);
             assertThat(input.leadId()).isEqualTo(LEAD_ID);
-            assertThat(input.status()).isEqualTo(LeadStatus.CONTACTED);
             assertThat(input.daysSinceLastContact()).isEqualTo(2L);
             assertThat(input.leadAgeDays()).isEqualTo(10L);
             assertThat(input.daysToNextFollowUp()).isEqualTo(3L);
             assertThat(input.hasTestDrive()).isTrue();
             assertThat(input.hasQuotation()).isTrue();
-            assertThat(input.isRecentContact()).isTrue();
-            assertThat(input.isFollowUpSoon()).isTrue();
             return new LeadScoringResult(LeadScoringResult.Status.SCORED, new BigDecimal("88.50"), AiClassification.HOT, "v2");
         });
 
@@ -500,7 +497,45 @@ class LeadRescoringServiceTest {
     }
 
     @Test
-    void leadScoringClientScoreLeadSendsSavedLeadUuidAndRealSnapshot() {
+    void rescoreSendsNullForMissingContactAndMissingOrPastFollowUpDates() {
+        LeadRepository leads = mock(LeadRepository.class);
+        TestDriveRepository testDrives = mock(TestDriveRepository.class);
+        QuotationRepository quotations = mock(QuotationRepository.class);
+        LeadScoringClient scoring = mock(LeadScoringClient.class);
+        OffsetDateTime t0 = OffsetDateTime.parse("2026-12-20T04:00:00Z");
+        Clock clock = Clock.fixed(t0.toInstant(), ZoneOffset.UTC);
+
+        Lead noDates = baseLead(t0);
+        noDates.setLastContactDate(null);
+        noDates.setNextFollowUpDate(null);
+
+        Lead pastFollowUp = baseLead(t0);
+        pastFollowUp.setLastContactDate(t0.minusDays(5));
+        pastFollowUp.setNextFollowUpDate(t0.minusDays(2));
+
+        when(leads.findById(LEAD_ID)).thenReturn(Optional.of(noDates), Optional.of(pastFollowUp));
+        when(leads.lockById(LEAD_ID)).thenReturn(Optional.of(noDates), Optional.of(pastFollowUp));
+        when(leads.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        var captured = new java.util.ArrayList<LeadScoringInput>();
+        when(scoring.scoreLead(any())).thenAnswer(inv -> {
+            captured.add(inv.getArgument(0));
+            return new LeadScoringResult(LeadScoringResult.Status.SCORED, new BigDecimal("55.00"), AiClassification.WARM, "rf-clean-v2");
+        });
+
+        var service = new LeadRescoringService(leads, testDrives, quotations, scoring, clock, trackingTxManager(null));
+        assertThat(service.rescore(LEAD_ID)).isTrue();
+        assertThat(service.rescore(LEAD_ID)).isTrue();
+
+        assertThat(captured).hasSize(2);
+        assertThat(captured.get(0).daysSinceLastContact()).isNull();
+        assertThat(captured.get(0).daysToNextFollowUp()).isNull();
+        assertThat(captured.get(1).daysSinceLastContact()).isEqualTo(5L);
+        assertThat(captured.get(1).daysToNextFollowUp()).isNull();
+    }
+
+    @Test
+    void leadScoringClientScoreLeadSendsV2PayloadWithSavedUuidFacebookAndNullableFields() {
         RestClient.Builder builder = RestClient.builder().baseUrl("http://ai-service:8000");
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         LeadScoringClient client = new LeadScoringClient(builder.build(), true, List.of(1));
@@ -508,25 +543,31 @@ class LeadRescoringServiceTest {
         server.expect(requestTo("http://ai-service:8000/api/ai/lead-score"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(jsonPath("$.lead_id").value(LEAD_ID.toString()))
-                .andExpect(jsonPath("$.lead_status").value("CONTACTED"))
+                .andExpect(jsonPath("$.source").value("FACEBOOK"))
+                .andExpect(jsonPath("$.days_since_last_contact").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.days_to_next_follow_up").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.lead_age_days").value(10))
                 .andExpect(jsonPath("$.has_test_drive").value(1))
                 .andExpect(jsonPath("$.has_quotation").value(1))
-                .andExpect(jsonPath("$.is_recent_contact").value(1))
-                .andExpect(jsonPath("$.is_follow_up_soon").value(1))
+                .andExpect(jsonPath("$.lead_status").doesNotExist())
+                .andExpect(jsonPath("$.ai_score").doesNotExist())
+                .andExpect(jsonPath("$.ai_classification").doesNotExist())
+                .andExpect(jsonPath("$.budget_ratio").doesNotExist())
+                .andExpect(jsonPath("$.is_recent_contact").doesNotExist())
+                .andExpect(jsonPath("$.is_follow_up_soon").doesNotExist())
                 .andRespond(withSuccess("""
-                        {"lead_id":"%s","probability":0.84,"level":"HOT","model_version":"xgb-v2"}
+                        {"lead_id":"%s","probability":0.84,"level":"HOT","model_version":"rf-clean-v2"}
                         """.formatted(LEAD_ID), MediaType.APPLICATION_JSON));
 
         LeadScoringResult result = client.scoreLead(new LeadScoringInput(
-                LEAD_ID, LeadSource.WEB_PORTAL, 1,
-                new BigDecimal("500000000.00"), new BigDecimal("800000000.00"),
-                LeadStatus.CONTACTED, new BigDecimal("42.00"), AiClassification.WARM,
-                2L, 10L, 3L, true, true, true, true));
+                LEAD_ID, LeadSource.FACEBOOK, 1,
+                null, new BigDecimal("800000000.00"),
+                null, 10L, null, true, true));
 
         assertThat(result.status()).isEqualTo(LeadScoringResult.Status.SCORED);
         assertThat(result.score()).isEqualByComparingTo("84.00");
         assertThat(result.temperature()).isEqualTo(AiClassification.HOT);
-        assertThat(result.modelVersion()).isEqualTo("xgb-v2");
+        assertThat(result.modelVersion()).isEqualTo("rf-clean-v2");
         server.verify();
     }
 }

@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.sales.entity.AiClassification;
 import com.mekong.sales.entity.LeadSource;
-import com.mekong.sales.entity.LeadStatus;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -38,16 +37,11 @@ public class LeadScoringClient {
             Integer modelId,
             BigDecimal budgetMin,
             BigDecimal budgetMax,
-            LeadStatus status,
-            BigDecimal currentScore,
-            AiClassification currentClassification,
-            long daysSinceLastContact,
+            Long daysSinceLastContact,
             long leadAgeDays,
-            long daysToNextFollowUp,
+            Long daysToNextFollowUp,
             boolean hasTestDrive,
-            boolean hasQuotation,
-            boolean isRecentContact,
-            boolean isFollowUpSoon
+            boolean hasQuotation
     ) { }
 
     public LeadScoringClient(RestClient http, boolean enabled, List<Integer> supportedModels) {
@@ -63,8 +57,7 @@ public class LeadScoringClient {
         }
         if (source == null || modelId == null) return LeadScoringResult.unscored(INSUFFICIENT_DATA);
         if (!supportedModels.contains(modelId)) return LeadScoringResult.unscored(UNSUPPORTED_INPUT);
-        if (minimum == null || maximum == null) return LeadScoringResult.unscored(INSUFFICIENT_DATA);
-        if (minimum.signum() < 0 || maximum.signum() < 0 || minimum.compareTo(maximum) > 0) {
+        if (hasInvalidBudget(minimum, maximum)) {
             return LeadScoringResult.unscored(UNSUPPORTED_INPUT);
         }
         // This is an inference correlation ID; inference runs before the Lead INSERT assigns its DB UUID.
@@ -75,14 +68,9 @@ public class LeadScoringClient {
                 modelId,
                 minimum,
                 maximum,
-                LeadStatus.NEW,
-                BigDecimal.ZERO,
-                AiClassification.COLD,
+                null,
                 0L,
-                0L,
-                0L,
-                false,
-                false,
+                null,
                 false,
                 false);
         return postScore(correlationId, payload);
@@ -93,13 +81,11 @@ public class LeadScoringClient {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("AI scoring must run outside a database transaction");
         }
-        if (input == null || input.leadId() == null || input.source() == null || input.modelId() == null
-                || input.budgetMin() == null || input.budgetMax() == null || input.status() == null) {
+        if (input == null || input.leadId() == null || input.source() == null || input.modelId() == null) {
             return LeadScoringResult.unscored(INSUFFICIENT_DATA);
         }
         if (!supportedModels.contains(input.modelId())) return LeadScoringResult.unscored(UNSUPPORTED_INPUT);
-        if (input.budgetMin().signum() < 0 || input.budgetMax().signum() < 0
-                || input.budgetMin().compareTo(input.budgetMax()) > 0) {
+        if (hasInvalidBudget(input.budgetMin(), input.budgetMax())) {
             return LeadScoringResult.unscored(UNSUPPORTED_INPUT);
         }
         String correlationId = input.leadId().toString();
@@ -109,17 +95,18 @@ public class LeadScoringClient {
                 input.modelId(),
                 input.budgetMin(),
                 input.budgetMax(),
-                input.status(),
-                input.currentScore(),
-                input.currentClassification(),
                 input.daysSinceLastContact(),
                 input.leadAgeDays(),
                 input.daysToNextFollowUp(),
                 input.hasTestDrive(),
-                input.hasQuotation(),
-                input.isRecentContact(),
-                input.isFollowUpSoon());
+                input.hasQuotation());
         return postScore(correlationId, payload);
+    }
+
+    private static boolean hasInvalidBudget(BigDecimal minimum, BigDecimal maximum) {
+        return (minimum != null && minimum.signum() < 0)
+                || (maximum != null && maximum.signum() < 0)
+                || (minimum != null && maximum != null && minimum.compareTo(maximum) > 0);
     }
 
     private static Map<String, Object> buildPayload(
@@ -128,40 +115,29 @@ public class LeadScoringClient {
             Integer modelId,
             BigDecimal minimum,
             BigDecimal maximum,
-            LeadStatus status,
-            BigDecimal currentScore,
-            AiClassification currentClassification,
-            long daysSinceLastContact,
+            Long daysSinceLastContact,
             long leadAgeDays,
-            long daysToNextFollowUp,
+            Long daysToNextFollowUp,
             boolean hasTestDrive,
-            boolean hasQuotation,
-            boolean isRecentContact,
-            boolean isFollowUpSoon) {
+            boolean hasQuotation) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("lead_id", leadId);
         payload.put("source", switch (source) {
             case WEB_PORTAL, WEBSITE -> "WEBSITE";
             case SHOWROOM_DIRECT, SHOWROOM -> "SHOWROOM";
             case HOTLINE, PHONE -> "PHONE";
-            case FACEBOOK, OTHER -> "OTHER";
+            case FACEBOOK -> "FACEBOOK";
+            case OTHER -> "OTHER";
             default -> source.name();
         });
         payload.put("interested_model_id", modelId.toString());
         payload.put("budget_min", minimum);
         payload.put("budget_max", maximum);
-        payload.put("budget_ratio", maximum.signum() == 0 ? BigDecimal.ZERO
-                : minimum.divide(maximum, 8, RoundingMode.HALF_UP));
-        payload.put("lead_status", status.name());
-        payload.put("ai_score", currentScore == null ? BigDecimal.ZERO : currentScore);
-        payload.put("ai_classification", currentClassification == null ? "COLD" : currentClassification.name());
-        payload.put("days_since_last_contact", Math.max(0L, daysSinceLastContact));
+        payload.put("days_since_last_contact", daysSinceLastContact == null ? null : Math.max(0L, daysSinceLastContact));
         payload.put("lead_age_days", Math.max(0L, leadAgeDays));
-        payload.put("days_to_next_follow_up", Math.max(0L, daysToNextFollowUp));
+        payload.put("days_to_next_follow_up", daysToNextFollowUp == null ? null : Math.max(0L, daysToNextFollowUp));
         payload.put("has_test_drive", hasTestDrive ? 1 : 0);
         payload.put("has_quotation", hasQuotation ? 1 : 0);
-        payload.put("is_recent_contact", isRecentContact ? 1 : 0);
-        payload.put("is_follow_up_soon", isFollowUpSoon ? 1 : 0);
         return payload;
     }
 

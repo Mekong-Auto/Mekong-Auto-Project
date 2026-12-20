@@ -112,13 +112,16 @@ public class LeadRescoringService {
         OffsetDateTime nextFollowUp = utc(lead.getNextFollowUpDate());
         OffsetDateTime createdAt = utc(lead.getCreatedAt());
 
-        long daysSinceLastContact = lastContact == null ? 0L : Math.max(0L, ChronoUnit.DAYS.between(lastContact, now));
+        Long daysSinceLastContact = (lastContact == null || lastContact.isAfter(now))
+                ? null
+                : ChronoUnit.DAYS.between(lastContact, now);
         long leadAgeDays = createdAt == null ? 0L : Math.max(0L, ChronoUnit.DAYS.between(createdAt, now));
-        long daysToNextFollowUp = nextFollowUp == null ? 0L : Math.max(0L, ChronoUnit.DAYS.between(now, nextFollowUp));
+        // Overdue follow-up dates must NOT clamp to 0 (which AI treats as "follow up soon").
+        Long daysToNextFollowUp = (nextFollowUp == null || nextFollowUp.isBefore(now))
+                ? null
+                : ChronoUnit.DAYS.between(now, nextFollowUp);
         boolean hasTestDrive = testDrives.existsByLeadIdAndStatus(leadId, TestDriveStatus.COMPLETED);
         boolean hasQuotation = quotations.existsByLeadId(leadId);
-        boolean isRecentContact = lastContact != null && !lastContact.isBefore(now.minusDays(7));
-        boolean isFollowUpSoon = nextFollowUp != null && !nextFollowUp.isBefore(now) && !nextFollowUp.isAfter(now.plusDays(7));
 
         LeadScoringInput input = new LeadScoringInput(
                 lead.getLeadId(),
@@ -126,16 +129,11 @@ public class LeadRescoringService {
                 lead.getInterestedModelId(),
                 lead.getBudgetMin(),
                 lead.getBudgetMax(),
-                lead.getStatus(),
-                lead.getAiScore(),
-                lead.getAiClassification(),
                 daysSinceLastContact,
                 leadAgeDays,
                 daysToNextFollowUp,
                 hasTestDrive,
-                hasQuotation,
-                isRecentContact,
-                isFollowUpSoon);
+                hasQuotation);
         return new Snapshot(
                 input,
                 utc(lead.getLastContactDate()),
@@ -174,7 +172,6 @@ public class LeadRescoringService {
                 && Objects.equals(locked.getInterestedModelId(), input.modelId())
                 && sameAmount(locked.getBudgetMin(), input.budgetMin())
                 && sameAmount(locked.getBudgetMax(), input.budgetMax())
-                && locked.getStatus() == input.status()
                 && Objects.equals(utc(locked.getLastContactDate()), snapshot.lastContactDate())
                 && Objects.equals(utc(locked.getNextFollowUpDate()), snapshot.nextFollowUpDate())
                 && testDrives.existsByLeadIdAndStatus(leadId, TestDriveStatus.COMPLETED) == snapshot.hasTestDrive()
