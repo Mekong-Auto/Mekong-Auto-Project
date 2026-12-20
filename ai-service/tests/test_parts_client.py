@@ -267,6 +267,49 @@ def test_check_inventory_sends_filters() -> None:
     assert result.content[0].warehouse_location == "KHO-A1-02"
 
 
+def test_list_low_stock_parts_sends_filters() -> None:
+    harness = _Harness(json_responder(envelope(page_payload([part_inventory_payload()]))))
+
+    result = harness.run(
+        lambda client: client.list_low_stock_parts(
+            access_token=TOKEN,
+            location="KHO-A",
+            keyword="lọc gió",
+            page=0,
+            size=10,
+            sort="quantityAvailable,asc",
+        )
+    )
+
+    request = harness.requests[0]
+    assert request.method == "GET"
+    assert request.url.path == "/api/v1/parts/inventory/low-stock"
+    assert dict(request.url.params) == {
+        "location": "KHO-A",
+        "keyword": "lọc gió",
+        "page": "0",
+        "size": "10",
+        "sort": "quantityAvailable,asc",
+    }
+    assert isinstance(result.content[0], PartInventory)
+    assert result.content[0].stock_status == "LOW_STOCK"
+
+
+def test_list_substitutes_by_id_sends_in_stock_only() -> None:
+    harness = _Harness(json_responder(envelope([substitute_payload()])))
+
+    result = harness.run(
+        lambda client: client.list_substitutes_by_id(part_id=PART_ID.upper(), access_token=TOKEN, in_stock_only=True)
+    )
+
+    request = harness.requests[0]
+    assert request.method == "GET"
+    assert request.url.path == f"/api/v1/parts/{PART_ID}/substitutes"
+    assert dict(request.url.params) == {"inStockOnly": "true"}
+    assert isinstance(result[0], PartSubstituteItem)
+    assert result[0].substitute_part_number == "PT-000002"
+
+
 def test_get_substitutes_sends_in_stock_only() -> None:
     harness = _Harness(json_responder(envelope([substitute_payload()])))
 

@@ -2,16 +2,24 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.parts_assistant.api.router import get_conversation_store, get_orchestrator
+from app.parts_assistant.api.router import get_conversation_store, get_orchestrator, get_rate_limiter
 from app.parts_assistant.api.schemas import ChatResponse, MAX_CONVERSATION_ID_LENGTH, MAX_MESSAGE_LENGTH
 from app.parts_assistant.clients.parts_client import PartsApiClient
-from app.parts_assistant.config import DEFAULT_PARTS_SERVICE_URL, PartsAssistantSettings
+from app.parts_assistant.config import (
+    DEFAULT_MAX_TOOL_ITERATIONS,
+    DEFAULT_OPENAI_BASE_URL,
+    DEFAULT_OPENAI_TIMEOUT_SECONDS,
+    DEFAULT_PARTS_SERVICE_URL,
+    DEFAULT_RATE_LIMIT_PER_MINUTE,
+    PartsAssistantSettings,
+)
 from app.parts_assistant.llm.provider import (
     LLMConnectionError,
     LLMProviderError,
@@ -26,6 +34,7 @@ from app.parts_assistant.services.orchestrator import (
     OK_STATUS,
     PartsAssistantOrchestrator,
 )
+from app.parts_assistant.services.rate_limiter import SlidingWindowRateLimiter
 from app.parts_assistant.tools.base import ToolStatus
 from app.parts_assistant.tools.parts_tools import READ_ONLY_PARTS_TOOLS, build_parts_tool_registry
 from app.parts_assistant.tools.registry import ToolDefinition, ToolRegistry
@@ -193,6 +202,10 @@ def test_settings_blank_env_values_fall_back_to_defaults(monkeypatch: pytest.Mon
     monkeypatch.setenv("PARTS_API_TIMEOUT_SECONDS", "")
     monkeypatch.setenv("OPENAI_API_KEY", "   ")
     monkeypatch.setenv("OPENAI_MODEL", "")
+    monkeypatch.setenv("OPENAI_BASE_URL", "   ")
+    monkeypatch.setenv("OPENAI_TIMEOUT_SECONDS", "")
+    monkeypatch.setenv("PARTS_ASSISTANT_MAX_TOOL_ITERATIONS", "")
+    monkeypatch.setenv("PARTS_ASSISTANT_RATE_LIMIT_PER_MINUTE", "  ")
 
     settings = PartsAssistantSettings.from_env()
 
@@ -202,6 +215,10 @@ def test_settings_blank_env_values_fall_back_to_defaults(monkeypatch: pytest.Mon
     assert settings.parts_api_timeout_seconds == 10.0
     assert settings.openai_api_key is None
     assert settings.openai_model is None
+    assert settings.openai_base_url == DEFAULT_OPENAI_BASE_URL
+    assert settings.openai_timeout_seconds == DEFAULT_OPENAI_TIMEOUT_SECONDS
+    assert settings.max_tool_iterations == DEFAULT_MAX_TOOL_ITERATIONS
+    assert settings.rate_limit_per_minute == DEFAULT_RATE_LIMIT_PER_MINUTE
 
 
 @pytest.mark.parametrize("url", ["ftp://parts-service:8085", "parts-service:8085", "http://parts:8085?a=1"])
@@ -323,6 +340,8 @@ def test_get_orchestrator_wires_five_schemas_and_closes_client() -> None:
             "get_part_by_id",
             "get_part_by_code",
             "check_inventory",
+            "list_low_stock_parts",
+            "list_substitutes_by_id",
             "get_substitutes",
         ]
         assert "access_token" not in json.dumps(schemas)
@@ -584,7 +603,7 @@ def test_tool_calling_loop_executes_read_only_tool_sanitizes_and_saves_memory() 
             # Verify round 2 LLM messages received sanitized data, never unitCost or JWT.
             assert len(llm.calls) == 2
             round2_messages, round2_tools = llm.calls[1]
-            assert round2_tools is not None and len(round2_tools) == 5
+            assert round2_tools is not None and len(round2_tools) == 7
             serialized_llm_input = json.dumps(round2_messages, ensure_ascii=False)
             assert "PT-000001" in serialized_llm_input
             assert "unitCost" not in serialized_llm_input
@@ -740,3 +759,83 @@ def test_get_orchestrator_opens_and_closes_openai_provider_when_configured() -> 
         assert raw_llm_http.is_closed
 
     asyncio.run(scenario())
+
+
+def test_chat_enforces_per_user_rate_limit_before_opening_clients(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", "true")
+    monkeypatch.setenv("PARTS_ASSISTANT_RATE_LIMIT_PER_MINUTE", "2")
+    now = [500.0]
+    limiter = SlidingWindowRateLimiter(clock=lambda: now[0])
+    store = ConversationMemoryStore()
+
+    app.dependency_overrides[get_rate_limiter] = lambda: limiter
+    app.dependency_overrides[get_conversation_store] = lambda: store
+    try:
+        r1 = client.post(CHAT_URL, json={"message": "Hỏi 1"}, headers={"X-User-Id": "rate-user-a"})
+        r2 = client.post(CHAT_URL, json={"message": "Hỏi 2"}, headers={"X-User-Id": "rate-user-a"})
+        r3 = client.post(CHAT_URL, json={"message": "Hỏi 3"}, headers={"X-User-Id": "rate-user-a"})
+        rb = client.post(CHAT_URL, json={"message": "User B hỏi"}, headers={"X-User-Id": "rate-user-b"})
+    finally:
+        app.dependency_overrides.pop(get_rate_limiter, None)
+        app.dependency_overrides.pop(get_conversation_store, None)
+
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    assert r3.status_code == 429
+    assert "Too many requests" in r3.json()["detail"]
+    assert "null" not in r3.json()["detail"]
+    assert rb.status_code == 200
+
+
+def test_orchestrator_emits_safe_structured_audit_logs(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="app.parts_assistant.services.orchestrator")
+    token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhdWRpdCJ9.c2VjcmV0"
+    api_key = "sk-audit-secret-key-999"
+    secret_question = "Kiểm tra bí mật mã PT-000001"
+    llm = FakeLLMProvider(
+        [
+            LLMReply(
+                content=None,
+                tool_calls=(
+                    LLMToolCall(
+                        id="call_audit",
+                        name="get_part_by_code",
+                        arguments_raw='{"part_number": "PT-000001"}',
+                    ),
+                ),
+            ),
+            LLMReply(content="Còn 10 cái lọc gió."),
+        ]
+    )
+    settings = PartsAssistantSettings(enabled=True, openai_api_key=api_key, openai_model="gpt-test")
+
+    async def scenario() -> None:
+        async with httpx.AsyncClient(transport=_make_part_detail_transport([])) as http:
+            parts_client = PartsApiClient.from_settings(settings, client=http)
+            registry = build_parts_tool_registry(parts_client)
+            orchestrator = PartsAssistantOrchestrator(settings, tool_registry=registry, llm_provider=llm)
+            response = await orchestrator.chat(
+                secret_question,
+                conversation_id="conv-audit-1",
+                access_token=token,
+                user_id="staff-secret-id",
+            )
+            assert response.status == OK_STATUS
+
+    asyncio.run(scenario())
+
+    logs = caplog.text
+    assert "parts_assistant_tool_call" in logs
+    assert "tool=get_part_by_code" in logs
+    assert "status=OK" in logs
+    assert "parts_assistant_chat" in logs
+    assert "conversation_id=conv-audit-1" in logs
+    assert "tool_calls=1" in logs
+    assert "duration_ms=" in logs
+    # Verify no sensitive values leak into audit logs.
+    assert token not in logs
+    assert api_key not in logs
+    assert "staff-secret-id" not in logs
+    assert secret_question not in logs
+    assert "unitCost" not in logs
+    assert "120000" not in logs

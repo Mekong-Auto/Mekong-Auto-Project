@@ -112,6 +112,18 @@ class CheckInventoryArguments(_ToolArguments):
     size: int = Field(default=DEFAULT_TOOL_PAGE_SIZE, ge=1, le=MAX_TOOL_PAGE_SIZE)
 
 
+class ListLowStockPartsArguments(_ToolArguments):
+    keyword: str | None = Field(default=None, max_length=MAX_TEXT_ARGUMENT_LENGTH)
+    location: str | None = Field(default=None, max_length=MAX_TEXT_ARGUMENT_LENGTH)
+    page: int | None = Field(default=None, ge=0)
+    size: int = Field(default=DEFAULT_TOOL_PAGE_SIZE, ge=1, le=MAX_TOOL_PAGE_SIZE)
+
+
+class ListSubstitutesByIdArguments(_ToolArguments):
+    part_id: UUID
+    in_stock_only: bool | None = None
+
+
 class GetSubstitutesArguments(_PartNumberArguments):
     in_stock_only: bool | None = None
 
@@ -153,6 +165,30 @@ async def _check_inventory(
     return sanitize_page(page, sanitize_part_inventory, MAX_TOOL_PAGE_SIZE)
 
 
+async def _list_low_stock_parts(
+    client: PartsApiClient, arguments: ListLowStockPartsArguments, access_token: str
+) -> dict[str, Any]:
+    page = await client.list_low_stock_parts(
+        access_token=access_token,
+        location=arguments.location,
+        keyword=arguments.keyword,
+        page=arguments.page,
+        size=arguments.size,
+    )
+    return sanitize_page(page, sanitize_part_inventory, MAX_TOOL_PAGE_SIZE)
+
+
+async def _list_substitutes_by_id(
+    client: PartsApiClient, arguments: ListSubstitutesByIdArguments, access_token: str
+) -> dict[str, Any]:
+    items = await client.list_substitutes_by_id(
+        part_id=arguments.part_id,
+        access_token=access_token,
+        in_stock_only=arguments.in_stock_only,
+    )
+    return sanitize_items(items, sanitize_substitute, MAX_TOOL_PAGE_SIZE)
+
+
 async def _get_substitutes(
     client: PartsApiClient, arguments: GetSubstitutesArguments, access_token: str
 ) -> dict[str, Any]:
@@ -165,7 +201,7 @@ async def _get_substitutes(
 
 
 def register_parts_tools(registry: ToolRegistry, client: PartsApiClient) -> None:
-    """Bind the read-only Parts tools to a registry; the JWT never reaches the registry."""
+    """Bind all read-only Parts tools to a registry; the JWT never reaches the registry."""
 
     registry.bind(
         "search_parts",
@@ -188,6 +224,16 @@ def register_parts_tools(registry: ToolRegistry, client: PartsApiClient) -> None
         parameters_model=CheckInventoryArguments,
     )
     registry.bind(
+        "list_low_stock_parts",
+        make_tool_handler(ListLowStockPartsArguments, partial(_list_low_stock_parts, client)),
+        parameters_model=ListLowStockPartsArguments,
+    )
+    registry.bind(
+        "list_substitutes_by_id",
+        make_tool_handler(ListSubstitutesByIdArguments, partial(_list_substitutes_by_id, client)),
+        parameters_model=ListSubstitutesByIdArguments,
+    )
+    registry.bind(
         "get_substitutes",
         make_tool_handler(GetSubstitutesArguments, partial(_get_substitutes, client)),
         parameters_model=GetSubstitutesArguments,
@@ -195,7 +241,7 @@ def register_parts_tools(registry: ToolRegistry, client: PartsApiClient) -> None
 
 
 def build_parts_tool_registry(client: PartsApiClient) -> ToolRegistry:
-    """Create a read-only ToolRegistry with the 5 executable Parts tools bound."""
+    """Create a read-only ToolRegistry with all 7 executable Parts tools bound."""
 
     registry = ToolRegistry(READ_ONLY_PARTS_TOOLS)
     register_parts_tools(registry, client)

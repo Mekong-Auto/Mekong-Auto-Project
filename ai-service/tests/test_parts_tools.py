@@ -137,9 +137,9 @@ class RecordingPartsClient:
             raise self.error
         if name == "search_parts":
             return self.search_result
-        if name == "check_inventory":
+        if name in {"check_inventory", "list_low_stock_parts"}:
             return self.inventory_result
-        if name == "get_substitutes":
+        if name in {"get_substitutes", "list_substitutes_by_id"}:
             return self.substitutes_result
         return make_part_detail()
 
@@ -154,6 +154,12 @@ class RecordingPartsClient:
 
     async def check_inventory(self, **kwargs: Any) -> Page[PartInventory]:
         return self._record("check_inventory", kwargs)
+
+    async def list_low_stock_parts(self, **kwargs: Any) -> Page[PartInventory]:
+        return self._record("list_low_stock_parts", kwargs)
+
+    async def list_substitutes_by_id(self, **kwargs: Any) -> list[PartSubstituteItem]:
+        return self._record("list_substitutes_by_id", kwargs)
 
     async def get_substitutes(self, **kwargs: Any) -> list[PartSubstituteItem]:
         return self._record("get_substitutes", kwargs)
@@ -171,6 +177,12 @@ class SilentPartsClient:
 
     async def check_inventory(self, **kwargs: Any) -> Page[PartInventory]:
         return make_page([])
+
+    async def list_low_stock_parts(self, **kwargs: Any) -> Page[PartInventory]:
+        return make_page([])
+
+    async def list_substitutes_by_id(self, **kwargs: Any) -> list[PartSubstituteItem]:
+        return []
 
     async def get_substitutes(self, **kwargs: Any) -> list[PartSubstituteItem]:
         return []
@@ -233,7 +245,7 @@ def test_bind_requires_a_registered_tool() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["issue_parts", "list_low_stock_parts", "list_substitutes_by_id", "__init__", "getattr", "", "SEARCH_PARTS"],
+    ["issue_parts", "delete_part", "create_order", "__init__", "getattr", "", "SEARCH_PARTS"],
 )
 def test_only_allowlisted_tools_can_be_executed(name: str) -> None:
     client = RecordingPartsClient()
@@ -245,13 +257,15 @@ def test_only_allowlisted_tools_can_be_executed(name: str) -> None:
     assert client.calls == []
 
 
-def test_registry_binds_only_the_five_read_only_tools() -> None:
+def test_registry_binds_all_seven_read_only_tools() -> None:
     registry = build_registry(RecordingPartsClient())
     expected = {
         "search_parts",
         "get_part_by_code",
         "get_part_by_id",
         "check_inventory",
+        "list_low_stock_parts",
+        "list_substitutes_by_id",
         "get_substitutes",
     }
 
@@ -555,7 +569,7 @@ def test_invalid_arguments_never_reach_the_client(tool_name: str, arguments: Any
     assert client.calls == []
 
 
-def test_export_tool_schemas_includes_only_five_bound_tools() -> None:
+def test_export_tool_schemas_includes_all_seven_bound_tools() -> None:
     registry = build_parts_tool_registry(RecordingPartsClient())
 
     schemas = registry.export_tool_schemas()
@@ -566,10 +580,10 @@ def test_export_tool_schemas_includes_only_five_bound_tools() -> None:
         "get_part_by_id",
         "get_part_by_code",
         "check_inventory",
+        "list_low_stock_parts",
+        "list_substitutes_by_id",
         "get_substitutes",
     ]
-    assert "list_low_stock_parts" not in names
-    assert "list_substitutes_by_id" not in names
 
     serialized = json.dumps(schemas)
     assert "access_token" not in serialized
@@ -586,7 +600,14 @@ def test_export_tool_schemas_includes_only_five_bound_tools() -> None:
 
     assert by_name["get_part_by_code"]["function"]["parameters"]["required"] == ["part_number"]
     assert by_name["get_part_by_id"]["function"]["parameters"]["required"] == ["part_id"]
+    assert by_name["list_substitutes_by_id"]["function"]["parameters"]["required"] == ["part_id"]
     assert by_name["get_substitutes"]["function"]["parameters"]["required"] == ["part_number"]
+    assert set(by_name["list_low_stock_parts"]["function"]["parameters"]["properties"]) == {
+        "keyword",
+        "location",
+        "page",
+        "size",
+    }
     assert set(by_name["search_parts"]["function"]["parameters"]["properties"]) == {"keyword", "status", "page", "size"}
     assert set(by_name["check_inventory"]["function"]["parameters"]["properties"]) == {
         "keyword",
@@ -595,6 +616,48 @@ def test_export_tool_schemas_includes_only_five_bound_tools() -> None:
         "page",
         "size",
     }
+
+
+def test_list_low_stock_parts_and_list_substitutes_by_id_execute_and_sanitize() -> None:
+    client = RecordingPartsClient()
+    registry = build_registry(client)
+
+    low_stock = execute(registry, "list_low_stock_parts", {"location": "KHO-A", "keyword": "lọc", "size": 5})
+    assert low_stock["success"] is True
+    assert low_stock["data"]["content"][0]["stockStatus"] == "LOW_STOCK"
+    assert client.calls[0] == (
+        "list_low_stock_parts",
+        {"access_token": TOKEN, "location": "KHO-A", "keyword": "lọc", "page": None, "size": 5},
+    )
+
+    subs = execute(registry, "list_substitutes_by_id", {"part_id": str(PART_ID), "in_stock_only": True})
+    assert subs["success"] is True
+    assert "notes" not in subs["data"]["items"][0]
+    assert subs["data"]["items"][0]["substitutePartNumber"] == "PT-000002"
+    assert client.calls[1] == (
+        "list_substitutes_by_id",
+        {"part_id": PART_ID, "access_token": TOKEN, "in_stock_only": True},
+    )
+
+    invalid_uuid = execute(registry, "list_substitutes_by_id", {"part_id": "not-a-uuid"})
+    assert invalid_uuid["success"] is False
+    assert invalid_uuid["status"] == ToolStatus.INVALID_ARGUMENTS.value
+    assert invalid_uuid["data"] is None
+    assert len(client.calls) == 2
+
+
+def test_unbound_registered_tool_is_excluded_from_schemas_and_rejected() -> None:
+    registry = ToolRegistry([READ_ONLY_PARTS_TOOLS[0], READ_ONLY_PARTS_TOOLS[1]])
+
+    async def handler(arguments: Any, access_token: str) -> dict[str, Any]:
+        return {}
+
+    registry.bind("search_parts", handler)
+
+    assert [t.name for t in registry.list_executable_tools()] == ["search_parts"]
+    assert [s["function"]["name"] for s in registry.export_tool_schemas()] == ["search_parts"]
+    with pytest.raises(UnknownToolError):
+        execute(registry, "get_part_by_id", {})
 
 
 def test_export_tool_schemas_defaults_to_empty_object_without_model() -> None:

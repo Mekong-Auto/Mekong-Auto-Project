@@ -11,6 +11,7 @@ DEFAULT_PARTS_SERVICE_URL = "http://localhost:8085"
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_OPENAI_TIMEOUT_SECONDS = 30.0
 DEFAULT_MAX_TOOL_ITERATIONS = 5
+DEFAULT_RATE_LIMIT_PER_MINUTE = 20
 TRUTHY_VALUES = frozenset({"1", "true", "yes", "on"})
 ALLOWED_URL_SCHEMES = frozenset({"http", "https"})
 
@@ -46,6 +47,7 @@ class PartsAssistantSettings(BaseModel):
     openai_base_url: str = Field(default=DEFAULT_OPENAI_BASE_URL, min_length=1)
     openai_timeout_seconds: float = Field(default=DEFAULT_OPENAI_TIMEOUT_SECONDS, gt=0)
     max_tool_iterations: int = Field(default=DEFAULT_MAX_TOOL_ITERATIONS, ge=1, le=10)
+    rate_limit_per_minute: int = Field(default=DEFAULT_RATE_LIMIT_PER_MINUTE, ge=1)
     conversation_ttl_seconds: int = Field(default=1800, ge=1)
     max_conversation_messages: int = Field(default=20, ge=1)
     parts_api_timeout_seconds: float = Field(default=10.0, gt=0)
@@ -69,6 +71,9 @@ class PartsAssistantSettings(BaseModel):
             openai_base_url=_env_value("OPENAI_BASE_URL", DEFAULT_OPENAI_BASE_URL),
             openai_timeout_seconds=float(_env_value("OPENAI_TIMEOUT_SECONDS", str(DEFAULT_OPENAI_TIMEOUT_SECONDS))),
             max_tool_iterations=int(_env_value("PARTS_ASSISTANT_MAX_TOOL_ITERATIONS", str(DEFAULT_MAX_TOOL_ITERATIONS))),
+            rate_limit_per_minute=int(
+                _env_value("PARTS_ASSISTANT_RATE_LIMIT_PER_MINUTE", str(DEFAULT_RATE_LIMIT_PER_MINUTE))
+            ),
             conversation_ttl_seconds=int(_env_value("CONVERSATION_TTL_SECONDS", "1800")),
             max_conversation_messages=int(_env_value("MAX_CONVERSATION_MESSAGES", "20")),
             parts_api_timeout_seconds=float(_env_value("PARTS_API_TIMEOUT_SECONDS", "10")),

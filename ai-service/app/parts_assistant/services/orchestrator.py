@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any
 from uuid import uuid4
 
@@ -51,6 +52,14 @@ _LLM_ERROR_RESPONSES: tuple[tuple[type[LLMProviderError], str, str], ...] = (
     (LLMProviderError, "llm_error", "Dịch vụ AI tạm thời gặp lỗi. Vui lòng thử lại sau."),
 )
 MAX_ITERATIONS_ANSWER = "Yêu cầu cần quá nhiều bước tra cứu. Vui lòng nêu rõ hơn mã hoặc tên phụ tùng cần kiểm tra."
+
+
+def _audit_owner_tag(owner_key: str) -> str:
+    return owner_key[:18]
+
+
+def _elapsed_ms(started: float) -> float:
+    return round((time.perf_counter() - started) * 1000.0, 2)
 
 
 def _parse_tool_arguments(arguments_raw: str) -> dict[str, Any] | None:
@@ -134,16 +143,53 @@ class PartsAssistantOrchestrator:
             raise RuntimeError("Tool registry is not configured on PartsAssistantOrchestrator")
         return await self._tool_registry.execute(name, arguments, access_token=access_token or "")
 
-    async def _invoke_tool_call(self, call: LLMToolCall, *, access_token: str | None) -> dict[str, Any]:
+    async def _invoke_tool_call(
+        self,
+        call: LLMToolCall,
+        *,
+        access_token: str | None,
+        owner_tag: str,
+        conversation_id: str,
+    ) -> dict[str, Any]:
+        started = time.perf_counter()
         arguments = _parse_tool_arguments(call.arguments_raw)
         if arguments is None:
-            return error_result(ToolStatus.INVALID_ARGUMENTS, "Tool arguments must be a valid JSON object.")
-        if self._tool_registry is None:
-            return error_result(ToolStatus.BACKEND_UNAVAILABLE, "Parts tools are not configured.")
-        try:
-            return await self.execute_tool(call.name, arguments, access_token=access_token)
-        except UnknownToolError:
-            return error_result(ToolStatus.INVALID_ARGUMENTS, "Requested tool is not available.")
+            result = error_result(ToolStatus.INVALID_ARGUMENTS, "Tool arguments must be a valid JSON object.")
+        elif self._tool_registry is None:
+            result = error_result(ToolStatus.BACKEND_UNAVAILABLE, "Parts tools are not configured.")
+        else:
+            try:
+                result = await self.execute_tool(call.name, arguments, access_token=access_token)
+            except UnknownToolError:
+                result = error_result(ToolStatus.INVALID_ARGUMENTS, "Requested tool is not available.")
+
+        logger.info(
+            "parts_assistant_tool_call owner=%s conversation_id=%s tool=%s status=%s duration_ms=%.2f",
+            owner_tag,
+            conversation_id,
+            call.name,
+            result.get("status", "UNKNOWN"),
+            _elapsed_ms(started),
+        )
+        return result
+
+    def _audit_chat_end(
+        self,
+        *,
+        owner_tag: str,
+        conversation_id: str,
+        status: str,
+        tool_call_count: int,
+        started: float,
+    ) -> None:
+        logger.info(
+            "parts_assistant_chat owner=%s conversation_id=%s status=%s tool_calls=%d duration_ms=%.2f",
+            owner_tag,
+            conversation_id,
+            status,
+            tool_call_count,
+            _elapsed_ms(started),
+        )
 
     async def chat(
         self,
@@ -153,8 +199,11 @@ class PartsAssistantOrchestrator:
         access_token: str | None = None,
         user_id: str | None = None,
     ) -> ChatResponse:
+        started = time.perf_counter()
         resolved_conversation_id = conversation_id or str(uuid4())
         owner_key = derive_owner_key(user_id=user_id, access_token=access_token)
+        owner_tag = _audit_owner_tag(owner_key)
+        tool_call_count = 0
 
         prior_messages: list[dict[str, Any]] = []
         if self._memory is not None:
@@ -175,6 +224,13 @@ class PartsAssistantOrchestrator:
                     ttl_seconds=self._settings.conversation_ttl_seconds,
                     max_messages=self._settings.max_conversation_messages,
                 )
+            self._audit_chat_end(
+                owner_tag=owner_tag,
+                conversation_id=resolved_conversation_id,
+                status=PLACEHOLDER_STATUS,
+                tool_call_count=0,
+                started=started,
+            )
             return ChatResponse(
                 conversation_id=resolved_conversation_id,
                 answer=PLACEHOLDER_ANSWER,
@@ -194,6 +250,13 @@ class PartsAssistantOrchestrator:
             except LLMProviderError as exc:
                 status, fallback_answer = _map_llm_error(exc)
                 logger.warning("parts_assistant llm_error status=%s", status)
+                self._audit_chat_end(
+                    owner_tag=owner_tag,
+                    conversation_id=resolved_conversation_id,
+                    status=status,
+                    tool_call_count=tool_call_count,
+                    started=started,
+                )
                 return ChatResponse(
                     conversation_id=resolved_conversation_id,
                     answer=fallback_answer,
@@ -203,6 +266,13 @@ class PartsAssistantOrchestrator:
             if not reply.tool_calls:
                 answer = (reply.content or "").strip()
                 if not answer:
+                    self._audit_chat_end(
+                        owner_tag=owner_tag,
+                        conversation_id=resolved_conversation_id,
+                        status="llm_error",
+                        tool_call_count=tool_call_count,
+                        started=started,
+                    )
                     return ChatResponse(
                         conversation_id=resolved_conversation_id,
                         answer="Dịch vụ AI tạm thời gặp lỗi. Vui lòng thử lại sau.",
@@ -217,6 +287,13 @@ class PartsAssistantOrchestrator:
                         ttl_seconds=self._settings.conversation_ttl_seconds,
                         max_messages=self._settings.max_conversation_messages,
                     )
+                self._audit_chat_end(
+                    owner_tag=owner_tag,
+                    conversation_id=resolved_conversation_id,
+                    status=OK_STATUS,
+                    tool_call_count=tool_call_count,
+                    started=started,
+                )
                 return ChatResponse(
                     conversation_id=resolved_conversation_id,
                     answer=answer,
@@ -229,7 +306,13 @@ class PartsAssistantOrchestrator:
             bounded_calls = reply.tool_calls[:MAX_TOOL_CALLS_PER_TURN]
             llm_messages.append(_assistant_tool_call_message(reply.content, bounded_calls))
             for call in bounded_calls:
-                result = await self._invoke_tool_call(call, access_token=access_token)
+                tool_call_count += 1
+                result = await self._invoke_tool_call(
+                    call,
+                    access_token=access_token,
+                    owner_tag=owner_tag,
+                    conversation_id=resolved_conversation_id,
+                )
                 llm_messages.append(
                     {
                         "role": "tool",
@@ -238,6 +321,13 @@ class PartsAssistantOrchestrator:
                     }
                 )
 
+        self._audit_chat_end(
+            owner_tag=owner_tag,
+            conversation_id=resolved_conversation_id,
+            status=MAX_TOOL_CALLS_REACHED_STATUS,
+            tool_call_count=tool_call_count,
+            started=started,
+        )
         return ChatResponse(
             conversation_id=resolved_conversation_id,
             answer=MAX_ITERATIONS_ANSWER,

@@ -265,6 +265,35 @@ class PartsApiClient:
         data = await self._get(path, access_token=access_token, params=params)
         return _parse(_PART_INVENTORY_PAGE, data, path)
 
+    async def list_low_stock_parts(
+        self,
+        *,
+        access_token: str,
+        location: str | None = None,
+        keyword: str | None = None,
+        page: int | None = None,
+        size: int | None = None,
+        sort: str | None = None,
+    ) -> Page[PartInventory]:
+        path = f"{PARTS_BASE_PATH}/inventory/low-stock"
+        params = _paging_params(page=page, size=size, sort=sort, allowed_sort=INVENTORY_SORT_PROPERTIES)
+        if location is not None:
+            params["location"] = location
+        if keyword is not None:
+            params["keyword"] = keyword
+        data = await self._get(path, access_token=access_token, params=params)
+        return _parse(_PART_INVENTORY_PAGE, data, path)
+
+    async def list_substitutes_by_id(
+        self, *, part_id: str | UUID, access_token: str, in_stock_only: bool | None = None
+    ) -> list[PartSubstituteItem]:
+        path = f"{PARTS_BASE_PATH}/{_part_id_segment(part_id)}/substitutes"
+        params: dict[str, Any] = {}
+        if in_stock_only is not None:
+            params["inStockOnly"] = "true" if in_stock_only else "false"
+        data = await self._get(path, access_token=access_token, params=params)
+        return _parse(_PART_SUBSTITUTES, data, path)
+
     async def get_substitutes(
         self, *, part_number: str, access_token: str, in_stock_only: bool | None = None
     ) -> list[PartSubstituteItem]:
