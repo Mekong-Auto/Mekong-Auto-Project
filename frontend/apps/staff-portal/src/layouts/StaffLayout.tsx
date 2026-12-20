@@ -3,6 +3,7 @@ import { Outlet } from 'react-router-dom';
 import { StaffSidebar } from './StaffSidebar';
 import { StaffHeader } from './StaffHeader';
 import { CommandPalette } from './CommandPalette';
+import { PartsAssistantDrawer } from '../features/parts';
 
 export function StaffLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -45,6 +46,7 @@ export function StaffLayout() {
       ) : null}
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      <PartsAssistantDrawer />
     </div>
   );
 }
