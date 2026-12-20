@@ -57,14 +57,17 @@
       "responses": [
         {
           "uuid": "resp-claim-rejected",
+          "default": false,
           "rules": [
             {
               "target": "body",
               "modifier": "issueDescription",
               "value": "REJECT",
-              "operator": "includes-insensitive"
+              "invert": false,
+              "operator": "regex_i"
             }
           ],
+          "rulesOperator": "OR",
           "statusCode": 200,
           "label": "Ho so bao hanh bi tu choi",
           "headers": [
@@ -77,6 +80,7 @@
         },
         {
           "uuid": "resp-claim-created",
+          "default": true,
           "rules": [],
           "statusCode": 201,
           "label": "Ho so bao hanh chap nhan thanh toan",

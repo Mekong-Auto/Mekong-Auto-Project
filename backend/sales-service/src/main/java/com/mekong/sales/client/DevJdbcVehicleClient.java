@@ -63,7 +63,7 @@ public final class DevJdbcVehicleClient implements VehicleClient {
             """;
 
     private static final String FIND_DISPLAY_BY_VINS = """
-            SELECT i.vin, v.model_id, m.model_name, i.variant_id, v.variant_name
+            SELECT i.vin, v.model_id, m.model_code, m.model_name, i.variant_id, v.variant_name
             FROM public.vehicle_inventory i
             JOIN public.vehicle_variants v ON v.variant_id = i.variant_id
             JOIN public.vehicle_models m ON m.model_id = v.model_id
@@ -190,7 +190,8 @@ public final class DevJdbcVehicleClient implements VehicleClient {
                     Map<String, VehicleDisplayInfo> result = new LinkedHashMap<>();
                     while (rows.next()) {
                         result.put(rows.getString(1), new VehicleDisplayInfo(
-                                rows.getInt(2), rows.getString(3), rows.getInt(4), rows.getString(5)));
+                                rows.getInt(2), rows.getString(3), rows.getString(4),
+                                rows.getInt(5), rows.getString(6)));
                     }
                     return result;
                 }

@@ -1,5 +1,6 @@
 package com.mekong.sales.client;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.sales.exception.PreDeliveryAccessoryException;
 import java.io.IOException;
@@ -30,7 +31,9 @@ public final class RestWorkshopPreDeliveryClient implements WorkshopPreDeliveryC
 
     public RestWorkshopPreDeliveryClient(RestClient http, ObjectMapper objectMapper) {
         this.http = Objects.requireNonNull(http, "http is required");
-        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper is required");
+        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper is required")
+                .copy()
+                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
     }
 
     @Override
@@ -54,14 +57,17 @@ public final class RestWorkshopPreDeliveryClient implements WorkshopPreDeliveryC
                 .retrieve()
                 .toEntity(byte[].class));
 
-        WorkshopSubmitAck ack = parseBody(entity, WorkshopSubmitAck.class);
-        if (ack.salesRequestId() == null
-                || ack.requestVersion() < 1
-                || ack.workItemsHash() == null
-                || ack.workItemsHash().isBlank()) {
-            throw new PreDeliveryAccessoryException(502, "WORKSHOP_INVALID_RESPONSE");
-        }
-        return ack;
+        WorkshopSummarySnapshot summary = parseAndValidateSummary(entity);
+        return new WorkshopSubmitAck(
+                summary.salesRequestId(),
+                summary.requestVersion(),
+                summary.workItemsHash(),
+                summary.contractId(),
+                summary.vin(),
+                summary.eventSequence(),
+                summary.confirmation() == null ? null : summary.confirmation().status(),
+                summary.executionStatus(),
+                summary.confirmation() == null ? null : summary.confirmation().confirmedAt());
     }
 
     @Override
