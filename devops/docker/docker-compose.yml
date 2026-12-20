@@ -296,7 +296,7 @@ services:
       - PYTHONUNBUFFERED=1
       - TZ=Asia/Ho_Chi_Minh
       - MODEL_PATH=/app/models/lead_scoring_random_forest_pipeline.joblib
-      - MODEL_VERSION=${AI_MODEL_VERSION:-rf-balanced-v1}
+      - MODEL_VERSION=${AI_MODEL_VERSION:-rf-clean-v2}
       - HOT_THRESHOLD=${AI_HOT_THRESHOLD:-0.70}
       - WARM_THRESHOLD=${AI_WARM_THRESHOLD:-0.40}
       - LOG_LEVEL=${AI_LOG_LEVEL:-INFO}
