@@ -8,6 +8,9 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, Field, field_validator
 
 DEFAULT_PARTS_SERVICE_URL = "http://localhost:8085"
+DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+DEFAULT_OPENAI_TIMEOUT_SECONDS = 30.0
+DEFAULT_MAX_TOOL_ITERATIONS = 5
 TRUTHY_VALUES = frozenset({"1", "true", "yes", "on"})
 ALLOWED_URL_SCHEMES = frozenset({"http", "https"})
 
@@ -40,17 +43,20 @@ class PartsAssistantSettings(BaseModel):
     parts_service_url: str = Field(default=DEFAULT_PARTS_SERVICE_URL, min_length=1)
     openai_api_key: str | None = None
     openai_model: str | None = None
+    openai_base_url: str = Field(default=DEFAULT_OPENAI_BASE_URL, min_length=1)
+    openai_timeout_seconds: float = Field(default=DEFAULT_OPENAI_TIMEOUT_SECONDS, gt=0)
+    max_tool_iterations: int = Field(default=DEFAULT_MAX_TOOL_ITERATIONS, ge=1, le=10)
     conversation_ttl_seconds: int = Field(default=1800, ge=1)
     max_conversation_messages: int = Field(default=20, ge=1)
     parts_api_timeout_seconds: float = Field(default=10.0, gt=0)
 
-    @field_validator("parts_service_url")
+    @field_validator("parts_service_url", "openai_base_url")
     @classmethod
-    def validate_parts_service_url(cls, value: str) -> str:
+    def validate_http_url(cls, value: str) -> str:
         normalized = value.strip()
         parsed = urlsplit(normalized)
         if parsed.scheme not in ALLOWED_URL_SCHEMES or not parsed.netloc or parsed.query or parsed.fragment:
-            raise ValueError("parts_service_url must be a valid http or https URL")
+            raise ValueError("URL must be a valid http or https URL")
         return normalized
 
     @classmethod
@@ -60,6 +66,9 @@ class PartsAssistantSettings(BaseModel):
             parts_service_url=_env_value("PARTS_SERVICE_URL", DEFAULT_PARTS_SERVICE_URL),
             openai_api_key=_env_optional("OPENAI_API_KEY"),
             openai_model=_env_optional("OPENAI_MODEL"),
+            openai_base_url=_env_value("OPENAI_BASE_URL", DEFAULT_OPENAI_BASE_URL),
+            openai_timeout_seconds=float(_env_value("OPENAI_TIMEOUT_SECONDS", str(DEFAULT_OPENAI_TIMEOUT_SECONDS))),
+            max_tool_iterations=int(_env_value("PARTS_ASSISTANT_MAX_TOOL_ITERATIONS", str(DEFAULT_MAX_TOOL_ITERATIONS))),
             conversation_ttl_seconds=int(_env_value("CONVERSATION_TTL_SECONDS", "1800")),
             max_conversation_messages=int(_env_value("MAX_CONVERSATION_MESSAGES", "20")),
             parts_api_timeout_seconds=float(_env_value("PARTS_API_TIMEOUT_SECONDS", "10")),

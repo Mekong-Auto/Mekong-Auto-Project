@@ -1,12 +1,33 @@
 from __future__ import annotations
 
+import asyncio
+import json
+
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.parts_assistant.api.schemas import MAX_CONVERSATION_ID_LENGTH, MAX_MESSAGE_LENGTH
+from app.parts_assistant.api.router import get_conversation_store, get_orchestrator
+from app.parts_assistant.api.schemas import ChatResponse, MAX_CONVERSATION_ID_LENGTH, MAX_MESSAGE_LENGTH
+from app.parts_assistant.clients.parts_client import PartsApiClient
 from app.parts_assistant.config import DEFAULT_PARTS_SERVICE_URL, PartsAssistantSettings
-from app.parts_assistant.tools.parts_tools import READ_ONLY_PARTS_TOOLS
+from app.parts_assistant.llm.provider import (
+    LLMConnectionError,
+    LLMProviderError,
+    LLMRateLimitError,
+    LLMReply,
+    LLMTimeoutError,
+    LLMToolCall,
+)
+from app.parts_assistant.services.memory import ConversationMemoryStore, derive_owner_key
+from app.parts_assistant.services.orchestrator import (
+    MAX_TOOL_CALLS_REACHED_STATUS,
+    OK_STATUS,
+    PartsAssistantOrchestrator,
+)
+from app.parts_assistant.tools.base import ToolStatus
+from app.parts_assistant.tools.parts_tools import READ_ONLY_PARTS_TOOLS, build_parts_tool_registry
 from app.parts_assistant.tools.registry import ToolDefinition, ToolRegistry
 
 client = TestClient(app)
@@ -238,3 +259,484 @@ def test_lead_scoring_endpoints_are_unchanged() -> None:
         )
         assert legacy.status_code == 200, legacy.text
         assert legacy.json()["segment"] == "Hot"
+
+
+def test_chat_forwards_authorization_header_without_exposing_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", "true")
+    token = "Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1LTEifQ.c2lnbmF0dXJl"
+    recorded: list[tuple[str, str | None, str | None, str | None]] = []
+
+    class SpyOrchestrator:
+        async def chat(
+            self,
+            message: str,
+            conversation_id: str | None = None,
+            *,
+            access_token: str | None = None,
+            user_id: str | None = None,
+        ) -> ChatResponse:
+            recorded.append((message, conversation_id, access_token, user_id))
+            return ChatResponse(conversation_id=conversation_id or "conv-spy", answer="ok", status="placeholder")
+
+    app.dependency_overrides[get_orchestrator] = lambda: SpyOrchestrator()
+    try:
+        response = client.post(
+            CHAT_URL,
+            json={"message": "Kiểm tra tồn kho lọc gió", "conversation_id": "conv-auth-1"},
+            headers={"Authorization": token, "X-User-Id": "user-42"},
+        )
+    finally:
+        app.dependency_overrides.pop(get_orchestrator, None)
+
+    assert response.status_code == 200, response.text
+    assert recorded == [("Kiểm tra tồn kho lọc gió", "conv-auth-1", token, "user-42")]
+    assert token not in response.text
+
+
+def test_disabled_chat_does_not_open_parts_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("PARTS_ASSISTANT_ENABLED", raising=False)
+    opened = False
+
+    def fail_if_called(*args: object, **kwargs: object) -> PartsApiClient:
+        nonlocal opened
+        opened = True
+        raise AssertionError("PartsApiClient must not be created when feature is disabled")
+
+    monkeypatch.setattr(PartsApiClient, "from_settings", classmethod(fail_if_called))
+
+    response = client.post(CHAT_URL, json={"message": "Kiểm tra tồn kho"})
+
+    assert response.status_code == 503, response.text
+    assert opened is False
+
+
+def test_get_orchestrator_wires_five_schemas_and_closes_client() -> None:
+    async def scenario() -> None:
+        settings = PartsAssistantSettings(enabled=True, parts_service_url="http://parts-service:8085")
+        store = ConversationMemoryStore()
+        gen = get_orchestrator(settings, store)
+        orchestrator = await gen.__anext__()
+
+        schemas = orchestrator.tool_schemas()
+        assert [entry["function"]["name"] for entry in schemas] == [
+            "search_parts",
+            "get_part_by_id",
+            "get_part_by_code",
+            "check_inventory",
+            "get_substitutes",
+        ]
+        assert "access_token" not in json.dumps(schemas)
+
+        # Verify the underlying owned httpx client closes when the dependency exits.
+        assert orchestrator._tool_registry is not None
+        handler = orchestrator._tool_registry._handlers["get_part_by_code"]
+        parts_client = next(
+            cell.cell_contents.args[0]
+            for cell in (handler.__closure__ or ())
+            if hasattr(cell.cell_contents, "args") and cell.cell_contents.args
+        )
+        raw_http = parts_client._client
+        assert raw_http is not None
+        assert not raw_http.is_closed
+
+        with pytest.raises(StopAsyncIteration):
+            await gen.__anext__()
+        assert raw_http.is_closed
+
+    asyncio.run(scenario())
+
+
+def test_orchestrator_executes_wired_tool_with_per_request_jwt_and_sanitizes() -> None:
+    token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1LTEifQ.c2lnbmF0dXJl"
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "message": "Thành công",
+                "data": {
+                    "partId": "9e78e888-c107-4125-ac04-92748a6fd217",
+                    "partNumber": "PT-000001",
+                    "partName": "Lọc gió điều hòa",
+                    "unit": "Cái",
+                    "unitCost": 120000.00,
+                    "retailPrice": 180000.00,
+                    "warrantyMonths": 6,
+                    "warehouseLocation": "KHO-A1-02",
+                    "quantityOnHand": 12,
+                    "quantityReserved": 2,
+                    "quantityAvailable": 10,
+                    "minSafetyStock": 5,
+                    "stockStatus": "IN_STOCK",
+                    "status": "ACTIVE",
+                },
+                "timestamp": "2026-12-20T10:00:00",
+            },
+        )
+
+    async def scenario() -> None:
+        settings = PartsAssistantSettings(enabled=True, parts_service_url="http://parts-service:8085")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            parts_client = PartsApiClient.from_settings(settings, client=http)
+            registry = build_parts_tool_registry(parts_client)
+            orchestrator = PartsAssistantOrchestrator(settings, tool_registry=registry)
+
+            result = await orchestrator.execute_tool(
+                "get_part_by_code",
+                {"part_number": "PT-000001"},
+                access_token=token,
+            )
+            assert result["success"] is True
+            assert result["status"] == ToolStatus.OK.value
+            assert "unitCost" not in result["data"]
+            assert result["data"]["partNumber"] == "PT-000001"
+            assert len(requests) == 1
+            assert requests[0].headers["authorization"] == f"Bearer {token}"
+            assert token not in str(orchestrator.__dict__)
+
+            unauth = await orchestrator.execute_tool(
+                "get_part_by_code",
+                {"part_number": "PT-000001"},
+                access_token=None,
+            )
+            assert unauth["success"] is False
+            assert unauth["status"] == ToolStatus.UNAUTHORIZED.value
+            assert unauth["data"] is None
+            assert len(requests) == 1
+
+    asyncio.run(scenario())
+
+
+def test_unwired_orchestrator_reports_empty_schemas_and_rejects_execute() -> None:
+    orchestrator = PartsAssistantOrchestrator(PartsAssistantSettings(enabled=True))
+    assert orchestrator.tool_schemas() == []
+    assert orchestrator.get_conversation_history("conv-none") == []
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(orchestrator.execute_tool("search_parts", {}, access_token="token"))
+
+
+def test_chat_persists_isolated_conversation_memory_with_ttl_and_no_jwt(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", "true")
+    monkeypatch.setenv("CONVERSATION_TTL_SECONDS", "30")
+    monkeypatch.setenv("MAX_CONVERSATION_MESSAGES", "4")
+
+    now = [100.0]
+    store = ConversationMemoryStore(clock=lambda: now[0])
+    jwt_a = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1c2VyLWEifQ.c2lnLWE"
+    jwt_b = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1c2VyLWIifQ.c2lnLWI"
+
+    app.dependency_overrides[get_conversation_store] = lambda: store
+    try:
+        r1 = client.post(
+            CHAT_URL,
+            json={"message": "Hỏi lần 1", "conversation_id": "conv-shared"},
+            headers={"Authorization": f"Bearer {jwt_a}", "X-User-Id": "user-a"},
+        )
+        r2 = client.post(
+            CHAT_URL,
+            json={"message": "Hỏi lần 2", "conversation_id": "conv-shared"},
+            headers={"Authorization": f"Bearer {jwt_a}", "X-User-Id": "user-a"},
+        )
+        r3 = client.post(
+            CHAT_URL,
+            json={"message": "Hỏi lần 3", "conversation_id": "conv-shared"},
+            headers={"Authorization": f"Bearer {jwt_a}", "X-User-Id": "user-a"},
+        )
+        rb = client.post(
+            CHAT_URL,
+            json={"message": "User B hỏi", "conversation_id": "conv-shared"},
+            headers={"Authorization": f"Bearer {jwt_b}", "X-User-Id": "user-b"},
+        )
+    finally:
+        app.dependency_overrides.pop(get_conversation_store, None)
+
+    assert all(resp.status_code == 200 for resp in (r1, r2, r3, rb))
+
+    owner_a = derive_owner_key(user_id="user-a", access_token=jwt_a)
+    owner_b = derive_owner_key(user_id="user-b", access_token=jwt_b)
+    hist_a = store.get_messages(owner_a, "conv-shared", ttl_seconds=30)
+    hist_b = store.get_messages(owner_b, "conv-shared", ttl_seconds=30)
+
+    # Max 4 messages kept for user A (last 2 turns: Hỏi lần 2 & Hỏi lần 3).
+    assert [m.content for m in hist_a if m.role == "user"] == ["Hỏi lần 2", "Hỏi lần 3"]
+    # User B has an isolated session despite reusing the same conversation_id.
+    assert [m.content for m in hist_b if m.role == "user"] == ["User B hỏi"]
+
+    # Raw JWTs must never be stored in memory keys or session contents.
+    raw_state = repr(store._sessions)
+    assert jwt_a not in raw_state
+    assert jwt_b not in raw_state
+
+    # After TTL passes, both sessions expire cleanly.
+    now[0] += 31.0
+    assert store.active_conversation_count() == 0
+
+
+class FakeLLMProvider:
+    def __init__(self, responses: list[LLMReply | Exception], *, configured: bool = True) -> None:
+        self._responses = list(responses)
+        self._configured = configured
+        self.calls: list[tuple[list[dict[str, object]], list[dict[str, object]] | None]] = []
+
+    @property
+    def is_configured(self) -> bool:
+        return self._configured
+
+    async def generate_reply(
+        self,
+        messages: list[dict[str, object]],
+        *,
+        tools: list[dict[str, object]] | None = None,
+    ) -> LLMReply:
+        self.calls.append((json.loads(json.dumps(messages)), tools))
+        next_item = self._responses.pop(0)
+        if isinstance(next_item, Exception):
+            raise next_item
+        return next_item
+
+
+def _make_part_detail_transport(
+    requests_log: list[httpx.Request],
+    *,
+    status_code: int = 200,
+) -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests_log.append(request)
+        if status_code != 200:
+            return httpx.Response(status_code, json={"success": False, "message": "Denied", "data": None})
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "message": "Thành công",
+                "data": {
+                    "partId": "9e78e888-c107-4125-ac04-92748a6fd217",
+                    "partNumber": "PT-000001",
+                    "partName": "Lọc gió điều hòa",
+                    "unit": "Cái",
+                    "unitCost": 120000.00,
+                    "retailPrice": 180000.00,
+                    "warrantyMonths": 6,
+                    "warehouseLocation": "KHO-A1-02",
+                    "quantityOnHand": 12,
+                    "quantityReserved": 2,
+                    "quantityAvailable": 10,
+                    "minSafetyStock": 5,
+                    "stockStatus": "IN_STOCK",
+                    "status": "ACTIVE",
+                },
+                "timestamp": "2026-12-20T10:00:00",
+            },
+        )
+
+    return httpx.MockTransport(handler)
+
+
+def test_tool_calling_loop_executes_read_only_tool_sanitizes_and_saves_memory() -> None:
+    token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1LTk5In0.c2lnbmF0dXJl"
+    backend_requests: list[httpx.Request] = []
+    llm = FakeLLMProvider(
+        [
+            LLMReply(
+                content=None,
+                tool_calls=(
+                    LLMToolCall(
+                        id="call_1",
+                        name="get_part_by_code",
+                        arguments_raw='{"part_number": "PT-000001"}',
+                    ),
+                ),
+            ),
+            LLMReply(content="Mã PT-000001 (Lọc gió điều hòa) còn 10 cái tại KHO-A1-02, giá bán 180.000 VNĐ."),
+            LLMReply(content="Bảo hành 6 tháng theo thông tin vừa tra cứu."),
+        ]
+    )
+    memory = ConversationMemoryStore()
+    settings = PartsAssistantSettings(enabled=True, openai_api_key="sk-test", openai_model="gpt-test")
+
+    async def scenario() -> None:
+        async with httpx.AsyncClient(transport=_make_part_detail_transport(backend_requests)) as http:
+            parts_client = PartsApiClient.from_settings(settings, client=http)
+            registry = build_parts_tool_registry(parts_client)
+            orchestrator = PartsAssistantOrchestrator(
+                settings,
+                tool_registry=registry,
+                memory=memory,
+                llm_provider=llm,
+            )
+
+            turn1 = await orchestrator.chat(
+                "Kiểm tra mã PT-000001",
+                conversation_id="conv-loop-1",
+                access_token=token,
+                user_id="staff-99",
+            )
+            assert turn1.status == OK_STATUS
+            assert turn1.conversation_id == "conv-loop-1"
+            assert "180.000" in turn1.answer
+            assert len(backend_requests) == 1
+            assert backend_requests[0].headers["authorization"] == f"Bearer {token}"
+
+            # Verify round 2 LLM messages received sanitized data, never unitCost or JWT.
+            assert len(llm.calls) == 2
+            round2_messages, round2_tools = llm.calls[1]
+            assert round2_tools is not None and len(round2_tools) == 5
+            serialized_llm_input = json.dumps(round2_messages, ensure_ascii=False)
+            assert "PT-000001" in serialized_llm_input
+            assert "unitCost" not in serialized_llm_input
+            assert "120000" not in serialized_llm_input
+            assert token not in serialized_llm_input
+
+            # Turn 2 gets Turn 1 conversation history (only user/assistant text, no raw tool JSON).
+            turn2 = await orchestrator.chat(
+                "Bảo hành bao lâu?",
+                conversation_id="conv-loop-1",
+                access_token=token,
+                user_id="staff-99",
+            )
+            assert turn2.status == OK_STATUS
+            round3_messages, _ = llm.calls[2]
+            roles = [m["role"] for m in round3_messages]
+            assert roles == ["system", "user", "assistant", "user"]
+            assert token not in repr(memory._sessions)
+            assert "unitCost" not in repr(memory._sessions)
+
+    asyncio.run(scenario())
+
+
+def test_tool_calling_loop_preserves_permission_denied_and_handles_invalid_tool_calls() -> None:
+    token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1LTIifQ.c2ln"
+    backend_requests: list[httpx.Request] = []
+    llm = FakeLLMProvider(
+        [
+            LLMReply(
+                content=None,
+                tool_calls=(
+                    LLMToolCall(id="call_bad_json", name="search_parts", arguments_raw="{not-json"),
+                    LLMToolCall(id="call_unknown", name="issue_parts", arguments_raw="{}"),
+                    LLMToolCall(id="call_403", name="get_part_by_code", arguments_raw='{"part_number": "PT-000001"}'),
+                ),
+            ),
+            LLMReply(content="Bạn không có quyền xem phụ tùng này."),
+        ]
+    )
+    settings = PartsAssistantSettings(enabled=True, openai_api_key="sk-test", openai_model="gpt-test")
+
+    async def scenario() -> None:
+        async with httpx.AsyncClient(transport=_make_part_detail_transport(backend_requests, status_code=403)) as http:
+            parts_client = PartsApiClient.from_settings(settings, client=http)
+            registry = build_parts_tool_registry(parts_client)
+            orchestrator = PartsAssistantOrchestrator(settings, tool_registry=registry, llm_provider=llm)
+
+            reply = await orchestrator.chat("Xem PT-000001", access_token=token)
+            assert reply.status == OK_STATUS
+            # Only the valid read-only tool hit the backend; bad JSON and write tool never did.
+            assert len(backend_requests) == 1
+
+            round2_messages, _ = llm.calls[1]
+            tool_results = [json.loads(m["content"]) for m in round2_messages if m["role"] == "tool"]
+            assert tool_results[0]["status"] == ToolStatus.INVALID_ARGUMENTS.value
+            assert tool_results[0]["data"] is None
+            assert tool_results[1]["status"] == ToolStatus.INVALID_ARGUMENTS.value
+            assert tool_results[1]["data"] is None
+            assert tool_results[2]["status"] == ToolStatus.PERMISSION_DENIED.value
+            assert tool_results[2]["data"] is None
+
+    asyncio.run(scenario())
+
+
+def test_tool_calling_loop_stops_at_max_iterations_without_saving_failed_turn() -> None:
+    endless_calls = [
+        LLMReply(
+            content=None,
+            tool_calls=(LLMToolCall(id=f"call_{i}", name="get_part_by_code", arguments_raw='{"part_number": "PT-000001"}'),),
+        )
+        for i in range(5)
+    ]
+    llm = FakeLLMProvider(endless_calls)
+    memory = ConversationMemoryStore()
+    settings = PartsAssistantSettings(
+        enabled=True,
+        openai_api_key="sk-test",
+        openai_model="gpt-test",
+        max_tool_iterations=2,
+    )
+
+    async def scenario() -> None:
+        backend_requests: list[httpx.Request] = []
+        async with httpx.AsyncClient(transport=_make_part_detail_transport(backend_requests)) as http:
+            parts_client = PartsApiClient.from_settings(settings, client=http)
+            registry = build_parts_tool_registry(parts_client)
+            orchestrator = PartsAssistantOrchestrator(
+                settings,
+                tool_registry=registry,
+                memory=memory,
+                llm_provider=llm,
+            )
+
+            response = await orchestrator.chat("Tra mãi", conversation_id="conv-loop-cap", access_token="jwt-1")
+            assert response.status == MAX_TOOL_CALLS_REACHED_STATUS
+            assert len(llm.calls) == 2
+            # Trailing tool call on the final allowed LLM round is not executed wastefully.
+            assert len(backend_requests) == 1
+            assert memory.active_conversation_count() == 0
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected_status"),
+    [
+        (LLMTimeoutError("timeout"), "llm_timeout"),
+        (LLMRateLimitError("429", status_code=429), "llm_rate_limited"),
+        (LLMConnectionError("offline"), "llm_unavailable"),
+        (LLMProviderError("500", status_code=500), "llm_error"),
+    ],
+)
+def test_llm_errors_return_safe_response_and_do_not_pollute_memory(
+    exc: LLMProviderError,
+    expected_status: str,
+) -> None:
+    memory = ConversationMemoryStore()
+    settings = PartsAssistantSettings(enabled=True, openai_api_key="sk-secret", openai_model="gpt-test")
+    orchestrator = PartsAssistantOrchestrator(
+        settings,
+        memory=memory,
+        llm_provider=FakeLLMProvider([exc]),
+    )
+
+    response = asyncio.run(orchestrator.chat("Hỏi tồn kho", conversation_id="conv-err", access_token="jwt-1"))
+
+    assert response.status == expected_status
+    assert "sk-secret" not in response.answer
+    assert "jwt-1" not in response.answer
+    assert memory.active_conversation_count() == 0
+
+
+def test_get_orchestrator_opens_and_closes_openai_provider_when_configured() -> None:
+    async def scenario() -> None:
+        settings = PartsAssistantSettings(
+            enabled=True,
+            parts_service_url="http://parts-service:8085",
+            openai_api_key="sk-test-key",
+            openai_model="gpt-4o-mini",
+        )
+        store = ConversationMemoryStore()
+        gen = get_orchestrator(settings, store)
+        orchestrator = await gen.__anext__()
+
+        assert orchestrator._llm_provider is not None
+        assert orchestrator._llm_provider.is_configured is True
+        raw_llm_http = orchestrator._llm_provider._client
+        assert raw_llm_http is not None
+        assert not raw_llm_http.is_closed
+
+        with pytest.raises(StopAsyncIteration):
+            await gen.__anext__()
+        assert raw_llm_http.is_closed
+
+    asyncio.run(scenario())

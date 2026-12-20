@@ -30,7 +30,11 @@ from app.parts_assistant.clients.models import (
     PartSummary,
 )
 from app.parts_assistant.tools.base import DEFAULT_TOOL_PAGE_SIZE, MAX_TOOL_PAGE_SIZE, ToolStatus
-from app.parts_assistant.tools.parts_tools import READ_ONLY_PARTS_TOOLS, register_parts_tools
+from app.parts_assistant.tools.parts_tools import (
+    READ_ONLY_PARTS_TOOLS,
+    build_parts_tool_registry,
+    register_parts_tools,
+)
 from app.parts_assistant.tools.registry import ToolDefinition, ToolRegistry, UnknownToolError
 
 TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1LTEifQ.c2lnbmF0dXJl"
@@ -549,3 +553,62 @@ def test_invalid_arguments_never_reach_the_client(tool_name: str, arguments: Any
     assert result["data"] is None
     assert result["error"]["message"].startswith("Invalid tool arguments:")
     assert client.calls == []
+
+
+def test_export_tool_schemas_includes_only_five_bound_tools() -> None:
+    registry = build_parts_tool_registry(RecordingPartsClient())
+
+    schemas = registry.export_tool_schemas()
+    names = [entry["function"]["name"] for entry in schemas]
+
+    assert names == [
+        "search_parts",
+        "get_part_by_id",
+        "get_part_by_code",
+        "check_inventory",
+        "get_substitutes",
+    ]
+    assert "list_low_stock_parts" not in names
+    assert "list_substitutes_by_id" not in names
+
+    serialized = json.dumps(schemas)
+    assert "access_token" not in serialized
+    assert "unitCost" not in serialized
+
+    by_name = {entry["function"]["name"]: entry for entry in schemas}
+    for entry in schemas:
+        assert entry["type"] == "function"
+        fn = entry["function"]
+        assert fn["description"]
+        params = fn["parameters"]
+        assert params["type"] == "object"
+        assert params["additionalProperties"] is False
+
+    assert by_name["get_part_by_code"]["function"]["parameters"]["required"] == ["part_number"]
+    assert by_name["get_part_by_id"]["function"]["parameters"]["required"] == ["part_id"]
+    assert by_name["get_substitutes"]["function"]["parameters"]["required"] == ["part_number"]
+    assert set(by_name["search_parts"]["function"]["parameters"]["properties"]) == {"keyword", "status", "page", "size"}
+    assert set(by_name["check_inventory"]["function"]["parameters"]["properties"]) == {
+        "keyword",
+        "status",
+        "location",
+        "page",
+        "size",
+    }
+
+
+def test_export_tool_schemas_defaults_to_empty_object_without_model() -> None:
+    registry = ToolRegistry([READ_ONLY_PARTS_TOOLS[0]])
+
+    async def handler(arguments: Any, access_token: str) -> dict[str, Any]:
+        return {}
+
+    registry.bind("search_parts", handler)
+
+    schemas = registry.export_tool_schemas()
+    assert len(schemas) == 1
+    assert schemas[0]["function"]["parameters"] == {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": False,
+    }

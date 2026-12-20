@@ -167,8 +167,36 @@ async def _get_substitutes(
 def register_parts_tools(registry: ToolRegistry, client: PartsApiClient) -> None:
     """Bind the read-only Parts tools to a registry; the JWT never reaches the registry."""
 
-    registry.bind("search_parts", make_tool_handler(SearchPartsArguments, partial(_search_parts, client)))
-    registry.bind("get_part_by_code", make_tool_handler(GetPartByCodeArguments, partial(_get_part_by_code, client)))
-    registry.bind("get_part_by_id", make_tool_handler(GetPartByIdArguments, partial(_get_part_by_id, client)))
-    registry.bind("check_inventory", make_tool_handler(CheckInventoryArguments, partial(_check_inventory, client)))
-    registry.bind("get_substitutes", make_tool_handler(GetSubstitutesArguments, partial(_get_substitutes, client)))
+    registry.bind(
+        "search_parts",
+        make_tool_handler(SearchPartsArguments, partial(_search_parts, client)),
+        parameters_model=SearchPartsArguments,
+    )
+    registry.bind(
+        "get_part_by_code",
+        make_tool_handler(GetPartByCodeArguments, partial(_get_part_by_code, client)),
+        parameters_model=GetPartByCodeArguments,
+    )
+    registry.bind(
+        "get_part_by_id",
+        make_tool_handler(GetPartByIdArguments, partial(_get_part_by_id, client)),
+        parameters_model=GetPartByIdArguments,
+    )
+    registry.bind(
+        "check_inventory",
+        make_tool_handler(CheckInventoryArguments, partial(_check_inventory, client)),
+        parameters_model=CheckInventoryArguments,
+    )
+    registry.bind(
+        "get_substitutes",
+        make_tool_handler(GetSubstitutesArguments, partial(_get_substitutes, client)),
+        parameters_model=GetSubstitutesArguments,
+    )
+
+
+def build_parts_tool_registry(client: PartsApiClient) -> ToolRegistry:
+    """Create a read-only ToolRegistry with the 5 executable Parts tools bound."""
+
+    registry = ToolRegistry(READ_ONLY_PARTS_TOOLS)
+    register_parts_tools(registry, client)
+    return registry
