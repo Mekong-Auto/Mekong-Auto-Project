@@ -190,3 +190,36 @@ def test_provider_closes_only_owned_client() -> None:
         await external.aclose()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(("model", "expect_temperature"), [("gpt-4o-mini", True), ("gpt-5-mini", False), ("o4-mini", False)])
+def test_provider_omits_temperature_for_reasoning_models(model: str, expect_temperature: bool) -> None:
+    def responder(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"id": "cmpl", "choices": [{"index": 0, "message": {"role": "assistant", "content": "OK"}}]},
+        )
+
+    _, requests = run_with_transport(
+        responder,
+        messages=[{"role": "user", "content": "hi"}],
+        settings=make_settings(openai_model=model),
+    )
+
+    sent = json.loads(requests[0].content)
+    assert ("temperature" in sent) is expect_temperature
+
+
+def test_provider_extracts_safe_error_code_without_leaking_key() -> None:
+    def responder(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            401,
+            json={"error": {"message": f"Invalid key {API_KEY}", "type": "invalid_request_error", "code": "invalid_api_key"}},
+        )
+
+    with pytest.raises(LLMProviderError) as exc_info:
+        run_with_transport(responder, messages=[{"role": "user", "content": "hi"}])
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.error_code == "invalid_api_key"
+    assert API_KEY not in str(exc_info.value)

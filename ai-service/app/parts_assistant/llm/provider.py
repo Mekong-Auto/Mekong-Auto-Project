@@ -14,14 +14,23 @@ logger = logging.getLogger(__name__)
 
 CHAT_COMPLETIONS_PATH = "/chat/completions"
 DEFAULT_TEMPERATURE = 0.2
+_FIXED_TEMPERATURE_MODEL_PREFIXES = ("o1", "o3", "o4", "gpt-5")
+_MAX_ERROR_CODE_LENGTH = 64
 
 
 class LLMProviderError(Exception):
     """Base error for failures communicating with the LLM provider."""
 
-    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        error_code: str | None = None,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.error_code = error_code
 
 
 class LLMNotConfiguredError(LLMProviderError):
@@ -67,6 +76,28 @@ class LLMProvider(Protocol):
         *,
         tools: list[dict[str, Any]] | None = None,
     ) -> LLMReply: ...
+
+
+def _supports_custom_temperature(model: str) -> bool:
+    normalized = model.strip().lower()
+    return not normalized.startswith(_FIXED_TEMPERATURE_MODEL_PREFIXES)
+
+
+def _extract_error_code(response: httpx.Response) -> str | None:
+    try:
+        payload = response.json()
+    except ValueError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    error_obj = payload.get("error")
+    if not isinstance(error_obj, dict):
+        return None
+    raw = error_obj.get("code") or error_obj.get("type")
+    if not isinstance(raw, str):
+        return None
+    cleaned = "".join(ch for ch in raw.strip() if ch.isalnum() or ch in {"_", "-", "."})
+    return cleaned[:_MAX_ERROR_CODE_LENGTH] or None
 
 
 def _parse_chat_completion(payload: Any) -> LLMReply:
@@ -167,11 +198,13 @@ class OpenAIProvider:
         if not api_key or not all(33 <= ord(char) <= 126 for char in api_key):
             raise LLMNotConfiguredError("OpenAI API key is invalid")
 
+        model = self._settings.openai_model or ""
         body: dict[str, Any] = {
-            "model": self._settings.openai_model,
+            "model": model,
             "messages": messages,
-            "temperature": DEFAULT_TEMPERATURE,
         }
+        if _supports_custom_temperature(model):
+            body["temperature"] = DEFAULT_TEMPERATURE
         if tools:
             body["tools"] = tools
             body["tool_choice"] = "auto"
@@ -197,11 +230,16 @@ class OpenAIProvider:
         logger.debug("openai_api POST %s status=%s", CHAT_COMPLETIONS_PATH, response.status_code)
 
         if response.status_code == 429:
-            raise LLMRateLimitError("OpenAI API rate limit exceeded", status_code=429)
+            raise LLMRateLimitError(
+                "OpenAI API rate limit exceeded",
+                status_code=429,
+                error_code=_extract_error_code(response),
+            )
         if not response.is_success:
             raise LLMProviderError(
                 f"OpenAI API responded with HTTP {response.status_code}",
                 status_code=response.status_code,
+                error_code=_extract_error_code(response),
             )
 
         try:

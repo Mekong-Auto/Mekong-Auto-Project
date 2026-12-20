@@ -839,3 +839,54 @@ def test_orchestrator_emits_safe_structured_audit_logs(caplog: pytest.LogCapture
     assert secret_question not in logs
     assert "unitCost" not in logs
     assert "120000" not in logs
+
+
+def test_blank_tool_arguments_default_to_empty_dict_and_llm_error_logs_code(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.WARNING, logger="app.parts_assistant.services.orchestrator")
+    backend_requests: list[httpx.Request] = []
+
+    def low_stock_handler(request: httpx.Request) -> httpx.Response:
+        backend_requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "message": "OK",
+                "data": {
+                    "content": [],
+                    "page": 0,
+                    "size": 10,
+                    "totalElements": 0,
+                    "totalPages": 0,
+                    "first": True,
+                    "last": True,
+                },
+                "timestamp": "2026-12-20T15:00:00",
+            },
+        )
+
+    llm = FakeLLMProvider(
+        [
+            LLMReply(content=None, tool_calls=(LLMToolCall(id="call_blank", name="list_low_stock_parts", arguments_raw="   "),)),
+            LLMProviderError("OpenAI HTTP 404", status_code=404, error_code="model_not_found"),
+        ]
+    )
+    settings = PartsAssistantSettings(enabled=True, openai_api_key="sk-secret-key", openai_model="gpt-bad")
+
+    async def scenario() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(low_stock_handler)) as http:
+            parts_client = PartsApiClient.from_settings(settings, client=http)
+            registry = build_parts_tool_registry(parts_client)
+            orchestrator = PartsAssistantOrchestrator(settings, tool_registry=registry, llm_provider=llm)
+            response = await orchestrator.chat("Sắp hết hàng?", access_token="jwt-token")
+            assert response.status == "llm_error"
+
+    asyncio.run(scenario())
+
+    assert len(backend_requests) == 1
+    assert backend_requests[0].url.path == "/api/v1/parts/inventory/low-stock"
+    assert "http_status=404" in caplog.text
+    assert "error_code=model_not_found" in caplog.text
+    assert "sk-secret-key" not in caplog.text

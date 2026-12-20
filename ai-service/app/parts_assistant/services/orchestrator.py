@@ -63,6 +63,8 @@ def _elapsed_ms(started: float) -> float:
 
 
 def _parse_tool_arguments(arguments_raw: str) -> dict[str, Any] | None:
+    if not arguments_raw.strip():
+        return {}
     try:
         parsed = json.loads(arguments_raw)
     except ValueError:
@@ -249,7 +251,12 @@ class PartsAssistantOrchestrator:
                 reply = await self._llm_provider.generate_reply(llm_messages, tools=tools)
             except LLMProviderError as exc:
                 status, fallback_answer = _map_llm_error(exc)
-                logger.warning("parts_assistant llm_error status=%s", status)
+                logger.warning(
+                    "parts_assistant llm_error status=%s http_status=%s error_code=%s",
+                    status,
+                    exc.status_code,
+                    exc.error_code,
+                )
                 self._audit_chat_end(
                     owner_tag=owner_tag,
                     conversation_id=resolved_conversation_id,
