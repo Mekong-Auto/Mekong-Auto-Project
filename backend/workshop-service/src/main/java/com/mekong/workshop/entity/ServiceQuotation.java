@@ -5,6 +5,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -41,6 +42,9 @@ public class ServiceQuotation {
 
     @Column(name = "total_inspection_fee", nullable = false, precision = 15, scale = 2)
     private BigDecimal totalInspectionFee = BigDecimal.ZERO;
+
+    @Column(name = "tax_rate", nullable = false, precision = 5, scale = 2)
+    private BigDecimal taxRate;
 
     @Column(name = "tax_amount", nullable = false)
     private BigDecimal taxAmount;
@@ -97,4 +101,11 @@ public class ServiceQuotation {
 
     @Column(nullable = false, length = 24)
     private String status = "DRAFT";
+
+    @PrePersist
+    void ensureTaxRate() {
+        if (taxRate == null) {
+            taxRate = new BigDecimal("0.10");
+        }
+    }
 }

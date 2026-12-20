@@ -32,11 +32,12 @@ public interface JobCardRepository extends JpaRepository<JobCard, UUID> {
                    or card.createdAt >= :recentCutoff)
               and (
                    :roleScope = 'ALL'
-                   or (:roleScope = 'HANDED_OFF' and card.handedOffAt is not null)
+                   or (:roleScope = 'HANDED_OFF'
+                       and (card.handedOffAt is not null or card.status in ('COMPLETED', 'CLOSED')))
                    or (:roleScope = 'ADVISOR'
                        and (card.serviceAdvisorId = :personnelId or card.handedOffBy = :personnelId))
                    or (:roleScope = 'TECHNICIAN'
-                       and card.handedOffAt is not null
+                       and (card.handedOffAt is not null or card.status in ('COMPLETED', 'CLOSED'))
                        and (card.leadTechnicianId = :personnelId
                             or card.helperTechnicianId = :personnelId
                             or exists (

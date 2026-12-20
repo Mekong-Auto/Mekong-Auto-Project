@@ -625,8 +625,10 @@ public class AppointmentService {
                         .toList();
                 List<ServiceOperation> operations = serviceOperationRepository.findAllById(operationIds).stream()
                         .filter(ServiceOperation::isActive)
-                        .filter(operation -> operation.getModel() == null
-                                || modelCode.equalsIgnoreCase(operation.getModel()))
+                        .filter(operation -> {
+                            String operationModel = normalizeModel(operation.getModel());
+                            return operationModel == null || modelCode.equalsIgnoreCase(operationModel);
+                        })
                         .toList();
                 require(!operations.isEmpty(), HttpStatus.UNPROCESSABLE_ENTITY, "PACKAGE_NOT_APPLICABLE",
                         "Gói bảo dưỡng không có thao tác phù hợp với model xe.");
@@ -694,9 +696,8 @@ public class AppointmentService {
     }
 
     private String normalizeServiceType(String serviceType) {
-        String normalized = serviceType == null ? "" : serviceType.trim().toUpperCase(Locale.ROOT);
-        require(Set.of("PERIODIC_MAINTENANCE", "GENERAL_REPAIR", "RECALL",
-                        "INSPECTION_PACKAGE", "WARRANTY_CLAIM", "RECALL_SERVICE").contains(normalized),
+        String normalized = com.mekong.workshop.util.WorkshopServiceTypes.normalizeAppointmentType(serviceType);
+        require(normalized != null,
                 HttpStatus.BAD_REQUEST, "INVALID_SERVICE_TYPE",
                 "Loại lịch hẹn không hợp lệ.");
         return normalized;

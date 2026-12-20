@@ -2,6 +2,7 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobCardChangeLog;
+import com.mekong.workshop.entity.JobCardIntakePhoto;
 import com.mekong.workshop.entity.Appointment;
 import com.mekong.workshop.entity.WorkshopPersonnel;
 import com.mekong.workshop.exception.BusinessException;
@@ -11,6 +12,7 @@ import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.ServiceBay;
 import com.mekong.workshop.entity.Reception;
+import com.mekong.workshop.entity.ReceptionIntakePhoto;
 import com.mekong.workshop.entity.ServiceRequestItem;
 import com.mekong.workshop.entity.RecallCampaignEntity;
 import com.mekong.workshop.entity.RecallCampaignVin;
@@ -33,10 +35,12 @@ import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.JobCardChangeLogRepository;
+import com.mekong.workshop.repository.JobCardIntakePhotoRepository;
 import com.mekong.workshop.repository.QcInspectionRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.ReceptionRepository;
+import com.mekong.workshop.repository.ReceptionIntakePhotoRepository;
 import com.mekong.workshop.repository.ServiceRequestItemRepository;
 import com.mekong.workshop.repository.RecallCampaignRepository;
 import com.mekong.workshop.repository.RecallCampaignVinRepository;
@@ -166,12 +170,20 @@ class JobCardServiceTest {
     @Mock
     private InspectionCatalogService inspectionCatalogService;
 
+    @Mock
+    private ReceptionIntakePhotoRepository receptionIntakePhotoRepository;
+
+    @Mock
+    private JobCardIntakePhotoRepository jobCardIntakePhotoRepository;
+
     @InjectMocks
     private JobCardService jobCardService;
 
     @BeforeEach
     void setUp() {
         jobCardService.setReceptionRepository(receptionRepository);
+        jobCardService.setIntakePhotoDependencies(
+                receptionIntakePhotoRepository, jobCardIntakePhotoRepository, null);
         jobCardService.setServiceRequestItemRepository(serviceRequestItemRepository);
         jobCardService.setChangeLogRepository(changeLogRepository);
         jobCardService.setWorkshopPersonnelRepository(workshopPersonnelRepository);
@@ -505,6 +517,255 @@ class JobCardServiceTest {
         }
         verify(jobCardRepository).findByHandedOffAtIsNotNull();
         verify(jobCardRepository, times(3)).findAll();
+    }
+
+    @Test
+    void foremanCanViewCompletedOrClosedHistoricalCardWithoutHandedOffAtButNotOpenDraft() {
+        UUID completedId = UUID.randomUUID();
+        JobCard completedCard = jobCard(completedId, "COMPLETED");
+        completedCard.setHandedOffAt(null);
+        UUID closedId = UUID.randomUUID();
+        JobCard closedCard = jobCard(closedId, "CLOSED");
+        closedCard.setHandedOffAt(null);
+        UUID draftId = UUID.randomUUID();
+        JobCard draftCard = jobCard(draftId, "DRAFT");
+        draftCard.setHandedOffAt(null);
+
+        when(jobCardRepository.findById(completedId)).thenReturn(Optional.of(completedCard));
+        when(jobCardRepository.findById(closedId)).thenReturn(Optional.of(closedCard));
+        when(jobCardRepository.findById(draftId)).thenReturn(Optional.of(draftCard));
+        var foreman = new UsernamePasswordAuthenticationToken("foreman.qc", "token",
+                List.of(new SimpleGrantedAuthority("ROLE_FOREMAN_QC")));
+
+        assertSame(completedCard, jobCardService.getVisibleToStaff(completedId, foreman));
+        assertSame(closedCard, jobCardService.getVisibleToStaff(closedId, foreman));
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.getVisibleToStaff(draftId, foreman));
+        assertEquals("JOB_CARD_NOT_FOUND", exception.getCode());
+    }
+
+    @Test
+    void technicianCanViewAssignedCompletedHistoricalCardWithoutHandedOffAtButNotOpenUnHandedOffCard() {
+        UUID technicianId = UUID.randomUUID();
+        UUID completedId = UUID.randomUUID();
+        JobCard completedCard = jobCard(completedId, "COMPLETED");
+        completedCard.setHandedOffAt(null);
+        UUID openId = UUID.randomUUID();
+        JobCard openCard = jobCard(openId, "IN_PROGRESS");
+        openCard.setHandedOffAt(null);
+
+        when(workshopPersonnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue("tech.staff01", "TECHNICIAN"))
+                .thenReturn(Optional.of(new WorkshopPersonnel(
+                        technicianId, "KTV A", "TECHNICIAN", "tech.staff01")));
+        when(jobCardRepository.findById(completedId)).thenReturn(Optional.of(completedCard));
+        when(jobCardRepository.findById(openId)).thenReturn(Optional.of(openCard));
+        when(jobTaskRepository.existsByJobCardIdAndTechnicianId(completedId, technicianId)).thenReturn(true);
+        when(jobCardRepository.findByLeadTechnicianIdOrHelperTechnicianId(technicianId, technicianId))
+                .thenReturn(List.of());
+        JobTask finishedTask = new JobTask();
+        finishedTask.setJobCardId(completedId);
+        JobTask openTask = new JobTask();
+        openTask.setJobCardId(openId);
+        when(jobTaskRepository.findByTechnicianId(technicianId)).thenReturn(List.of(finishedTask, openTask));
+        when(jobCardRepository.findAllById(any())).thenReturn(List.of(completedCard, openCard));
+
+        var technician = new UsernamePasswordAuthenticationToken("tech.staff01", "token",
+                List.of(new SimpleGrantedAuthority("ROLE_TECHNICIAN")));
+
+        assertSame(completedCard, jobCardService.getVisibleToStaff(completedId, technician));
+        assertEquals(List.of(completedCard), jobCardService.getVisibleToStaff(technician));
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.getVisibleToStaff(openId, technician));
+        assertEquals("JOB_CARD_NOT_FOUND", exception.getCode());
+    }
+
+    @Test
+    void repositoryListQueriesAllowHistoricalCompletedCardsWhileRequiringHandoffForOpenCards() throws Exception {
+        var cardQueryMethod = JobCardRepository.class.getMethod("findVisibleForList",
+                String.class, UUID.class, UUID.class, boolean.class, String.class,
+                boolean.class, String.class, boolean.class, LocalDateTime.class,
+                boolean.class, LocalDateTime.class, boolean.class, LocalDateTime.class,
+                List.class, org.springframework.data.domain.Pageable.class);
+        String cardJpql = cardQueryMethod.getAnnotation(org.springframework.data.jpa.repository.Query.class).value();
+        assertTrue(cardJpql.contains("card.handedOffAt is not null or card.status in ('COMPLETED', 'CLOSED')"));
+
+        var taskQueryMethod = JobTaskRepository.class.getMethod("findTechnicianTasksForList",
+                UUID.class, UUID.class, boolean.class, boolean.class, boolean.class, String.class,
+                boolean.class, LocalDateTime.class, boolean.class, LocalDateTime.class,
+                boolean.class, LocalDateTime.class, List.class, List.class,
+                org.springframework.data.domain.Pageable.class);
+        String taskJpql = taskQueryMethod.getAnnotation(org.springframework.data.jpa.repository.Query.class).value();
+        assertTrue(taskJpql.contains("card.handedOffAt is not null"));
+        assertTrue(taskJpql.contains("card.status in ('COMPLETED', 'CLOSED') and task.status = 'FINISHED'"));
+    }
+
+    @Test
+    void createFromReceptionCopiesReceptionPhotosToJobCardTableAndIntakeImagesJson() throws Exception {
+        UUID receptionId = UUID.randomUUID();
+        Reception reception = new Reception();
+        reception.setId(receptionId);
+        reception.setStatus("RECEIVED");
+        reception.setVin("RL4BZ3CDX00000001");
+        reception.setCustomerId(UUID.randomUUID());
+        reception.setCreatedBy("service.advisor");
+        reception.setOdometerAtReception(12500);
+        reception.setFuelLevel("HALF");
+        reception.setPreliminarySymptoms("Kiểm tra phanh");
+        reception.setPreliminaryFindings("Má phanh mòn");
+
+        ReceptionIntakePhoto first = new ReceptionIntakePhoto(
+                receptionId,
+                "receptions/" + receptionId + "/intake/photo-1.jpg",
+                "http://localhost:9000/mekong-workshop/receptions/" + receptionId + "/intake/photo-1.jpg",
+                "image/jpeg");
+        first.setCreatedAt(LocalDateTime.of(2026, 12, 18, 9, 0, 0));
+        ReceptionIntakePhoto second = new ReceptionIntakePhoto(
+                receptionId,
+                "receptions/" + receptionId + "/intake/photo-2.png",
+                "http://localhost:9000/mekong-workshop/receptions/" + receptionId + "/intake/photo-2.png",
+                "image/png");
+        second.setCreatedAt(LocalDateTime.of(2026, 12, 18, 9, 1, 0));
+
+        when(receptionRepository.findByIdForUpdate(receptionId)).thenReturn(Optional.of(reception));
+        when(serviceRequestItemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId))
+                .thenReturn(List.of());
+        when(receptionIntakePhotoRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId))
+                .thenReturn(List.of(first, second));
+        when(customerVehicleRepository.existsById(reception.getVin())).thenReturn(true);
+        when(workshopPersonnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue(
+                "service.advisor", "SERVICE_ADVISOR"))
+                .thenReturn(Optional.of(personnel(UUID.randomUUID(), "SERVICE_ADVISOR")));
+        when(workshopPersonnelRepository.findFirstByRoleCodeAndActiveTrueOrderByIdAsc("FOREMAN_QC"))
+                .thenReturn(Optional.of(personnel(UUID.randomUUID(), "FOREMAN_QC")));
+        when(jobTaskRepository.save(any(JobTask.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var result = jobCardService.createFromReception(receptionId, null, "service.advisor");
+
+        List<String> parsedUrls = objectMapper.readValue(
+                result.jobCard().getIntakeImages(),
+                objectMapper.getTypeFactory().constructCollectionType(List.class, String.class));
+        assertEquals(List.of(first.getPhotoUrl(), second.getPhotoUrl()), parsedUrls);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<JobCardIntakePhoto>> photosCaptor = ArgumentCaptor.forClass(List.class);
+        verify(jobCardIntakePhotoRepository).saveAll(photosCaptor.capture());
+        List<JobCardIntakePhoto> savedPhotos = photosCaptor.getValue();
+        assertEquals(2, savedPhotos.size());
+        assertEquals(result.jobCard().getId(), savedPhotos.get(0).getJobCardId());
+        assertEquals(first.getObjectKey(), savedPhotos.get(0).getObjectKey());
+        assertEquals(first.getPhotoUrl(), savedPhotos.get(0).getPhotoUrl());
+        assertEquals("image/jpeg", savedPhotos.get(0).getContentType());
+        assertEquals(first.getCreatedAt().atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).toOffsetDateTime(),
+                savedPhotos.get(0).getCreatedAt());
+        assertEquals(result.jobCard().getId(), savedPhotos.get(1).getJobCardId());
+        assertEquals(second.getObjectKey(), savedPhotos.get(1).getObjectKey());
+        assertEquals(second.getPhotoUrl(), savedPhotos.get(1).getPhotoUrl());
+        assertEquals("image/png", savedPhotos.get(1).getContentType());
+        assertEquals(second.getCreatedAt().atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).toOffsetDateTime(),
+                savedPhotos.get(1).getCreatedAt());
+    }
+
+    @Test
+    void createFromReceptionWithNoPhotosKeepsEmptyJsonArrayAndSkipsPhotoTableInsert() {
+        UUID receptionId = UUID.randomUUID();
+        Reception reception = new Reception();
+        reception.setId(receptionId);
+        reception.setStatus("RECEIVED");
+        reception.setVin("RL4BZ3CDX00000001");
+        reception.setCustomerId(UUID.randomUUID());
+        reception.setCreatedBy("service.advisor");
+        reception.setOdometerAtReception(12500);
+        reception.setFuelLevel("HALF");
+        reception.setPreliminarySymptoms("Kiểm tra tổng quát");
+
+        when(receptionRepository.findByIdForUpdate(receptionId)).thenReturn(Optional.of(reception));
+        when(serviceRequestItemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId))
+                .thenReturn(List.of());
+        when(receptionIntakePhotoRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId))
+                .thenReturn(List.of());
+        when(customerVehicleRepository.existsById(reception.getVin())).thenReturn(true);
+        when(workshopPersonnelRepository.findByLoginUsernameAndRoleCodeAndActiveTrue(
+                "service.advisor", "SERVICE_ADVISOR"))
+                .thenReturn(Optional.of(personnel(UUID.randomUUID(), "SERVICE_ADVISOR")));
+        when(workshopPersonnelRepository.findFirstByRoleCodeAndActiveTrueOrderByIdAsc("FOREMAN_QC"))
+                .thenReturn(Optional.of(personnel(UUID.randomUUID(), "FOREMAN_QC")));
+        when(jobTaskRepository.save(any(JobTask.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var result = jobCardService.createFromReception(receptionId, null, "service.advisor");
+
+        assertEquals("[]", result.jobCard().getIntakeImages());
+        verify(jobCardIntakePhotoRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void createFromAppointmentWithReceptionCopiesReceptionPhotosAndPreservesOrder() throws Exception {
+        UUID appointmentId = UUID.randomUUID();
+        UUID receptionId = UUID.randomUUID();
+        UUID advisorId = UUID.randomUUID();
+        UUID foremanId = UUID.randomUUID();
+        Appointment appointment = new Appointment();
+        appointment.setId(appointmentId);
+        appointment.setVin("RL4BZ3CDX00000001");
+        appointment.setCustomerId(UUID.randomUUID());
+        appointment.setServiceType("PERIODIC_MAINTENANCE");
+        appointment.setStatus("ARRIVED");
+
+        Reception reception = new Reception();
+        reception.setId(receptionId);
+        reception.setAppointmentId(appointmentId);
+        reception.setStatus("RECEIVED");
+        reception.setVin(appointment.getVin());
+        reception.setCustomerId(appointment.getCustomerId());
+        reception.setOdometerAtReception(10000);
+        reception.setFuelLevel("FULL");
+
+        ReceptionIntakePhoto p1 = new ReceptionIntakePhoto(
+                receptionId,
+                "receptions/" + receptionId + "/intake/1.jpg",
+                "http://localhost:9000/mekong-workshop/receptions/" + receptionId + "/intake/1.jpg",
+                "image/jpeg");
+        ReceptionIntakePhoto p2 = new ReceptionIntakePhoto(
+                receptionId,
+                "receptions/" + receptionId + "/intake/2.jpg",
+                "http://localhost:9000/mekong-workshop/receptions/" + receptionId + "/intake/2.jpg",
+                "image/jpeg");
+
+        when(appointmentRepository.findByIdForUpdate(appointmentId)).thenReturn(Optional.of(appointment));
+        when(jobCardRepository.findByAppointmentId(appointmentId)).thenReturn(Optional.empty());
+        when(receptionRepository.findFirstByAppointmentIdAndStatusNotOrderByCreatedAtDesc(
+                appointmentId, "CANCELLED")).thenReturn(Optional.of(reception));
+        when(receptionIntakePhotoRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId))
+                .thenReturn(List.of(p1, p2));
+        when(serviceRequestItemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId))
+                .thenReturn(List.of());
+        when(customerVehicleRepository.existsById(appointment.getVin())).thenReturn(true);
+        when(workshopPersonnelRepository.findByIdAndRoleCodeAndActiveTrue(advisorId, "SERVICE_ADVISOR"))
+                .thenReturn(Optional.of(personnel(advisorId, "SERVICE_ADVISOR")));
+        when(workshopPersonnelRepository.findByIdAndRoleCodeAndActiveTrue(foremanId, "FOREMAN_QC"))
+                .thenReturn(Optional.of(personnel(foremanId, "FOREMAN_QC")));
+
+        JobCard requestCard = new JobCard();
+        requestCard.setServiceAdvisorId(advisorId);
+        requestCard.setForemanId(foremanId);
+        requestCard.setInitialSymptoms("Bảo dưỡng 10.000 km");
+        requestCard.setIntakeImages("[\"http://localhost:9000/mekong-workshop/existing.jpg\"]");
+
+        var result = jobCardService.createFromAppointmentResult(appointmentId, requestCard, "service.advisor");
+
+        List<String> parsedUrls = objectMapper.readValue(
+                result.jobCard().getIntakeImages(),
+                objectMapper.getTypeFactory().constructCollectionType(List.class, String.class));
+        assertEquals(List.of(
+                "http://localhost:9000/mekong-workshop/existing.jpg",
+                p1.getPhotoUrl(),
+                p2.getPhotoUrl()), parsedUrls);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<JobCardIntakePhoto>> photosCaptor = ArgumentCaptor.forClass(List.class);
+        verify(jobCardIntakePhotoRepository).saveAll(photosCaptor.capture());
+        assertEquals(2, photosCaptor.getValue().size());
+        assertEquals(p1.getObjectKey(), photosCaptor.getValue().get(0).getObjectKey());
+        assertEquals(p2.getObjectKey(), photosCaptor.getValue().get(1).getObjectKey());
     }
 
     @Test
@@ -868,11 +1129,134 @@ class JobCardServiceTest {
         assertEquals("IN_PACKAGE", task.getApprovalOrigin());
     }
 
+    @Test
+    void createFromReceptionResolvesRepairItemWithItemCodePreferringVehicleModel() {
+        ServiceOperation generic = serviceOperation(
+                "FRONT_BRAKE_PAD_REPLACEMENT", "Thay má phanh trước", null, "1.00", "350000.00");
+        ServiceOperation viosSpecific = serviceOperation(
+                "FRONT_BRAKE_PAD_REPLACEMENT", "Thay má phanh trước", "VIOS", "1.20", "400000.00");
+        when(serviceOperationRepository.findActiveOperationsForModel("VIOS"))
+                .thenReturn(List.of(generic, viosSpecific));
+
+        JobTask task = createReceptionTask(
+                "REPAIR", "  front_brake_pad_replacement ", "Thay má phanh trước", null, "VIOS");
+
+        assertEquals("FRONT_BRAKE_PAD_REPLACEMENT", task.getOperationCode());
+        assertEquals("Thay má phanh trước", task.getTaskName());
+        assertEquals(new java.math.BigDecimal("1.20"), task.getStandardLaborHours());
+        assertEquals(new java.math.BigDecimal("400000.00"), task.getHourlyRate());
+    }
+
+    @Test
+    void createFromReceptionResolvesDiagnosticItemWithItemCodeFallingBackToGenericModel() {
+        ServiceOperation generic = serviceOperation(
+                "BRAKE_INSPECTION", "Kiểm tra hệ thống phanh", null, "0.50", "350000.00");
+        when(serviceOperationRepository.findActiveOperationsForModel("CAMRY"))
+                .thenReturn(List.of(generic));
+
+        JobTask task = createReceptionTask(
+                "DIAGNOSTIC", "BRAKE_INSPECTION", "Kiểm tra phanh phát tiếng kêu", null, "CAMRY");
+
+        assertEquals("BRAKE_INSPECTION", task.getOperationCode());
+        assertEquals("Kiểm tra phanh phát tiếng kêu", task.getTaskName());
+        assertEquals(new java.math.BigDecimal("0.50"), task.getStandardLaborHours());
+        assertEquals(new java.math.BigDecimal("350000.00"), task.getHourlyRate());
+    }
+
+    @Test
+    void createFromReceptionResolvesRepairItemWithoutItemCodeForCabinAirFilterByNormalizedName() {
+        ServiceOperation cabinFilter = serviceOperation(
+                "CABIN_AIR_FILTER_REPLACEMENT", "Thay lọc gió điều hoà", null, "0.30", "350000.00");
+        ServiceOperation brakePad = serviceOperation(
+                "FRONT_BRAKE_PAD_REPLACEMENT", "Thay má phanh trước", null, "1.00", "350000.00");
+        when(serviceOperationRepository.findActiveOperationsForModel("VIOS"))
+                .thenReturn(List.of(cabinFilter, brakePad));
+
+        JobTask task = createReceptionTask(
+                "REPAIR", null, "  Thay   lọc gió   điều hòa  ", null, "VIOS");
+
+        assertEquals("CABIN_AIR_FILTER_REPLACEMENT", task.getOperationCode());
+        assertEquals("  Thay   lọc gió   điều hòa  ", task.getTaskName());
+        assertEquals(new java.math.BigDecimal("0.30"), task.getStandardLaborHours());
+        assertEquals(new java.math.BigDecimal("350000.00"), task.getHourlyRate());
+    }
+
+    @Test
+    void createFromReceptionResolvesRepairItemWithBlankItemCodeForFrontBrakePadByNormalizedName() {
+        ServiceOperation cabinFilter = serviceOperation(
+                "CABIN_AIR_FILTER_REPLACEMENT", "Thay lọc gió điều hoà", null, "0.30", "350000.00");
+        ServiceOperation brakePad = serviceOperation(
+                "FRONT_BRAKE_PAD_REPLACEMENT", "Thay má phanh trước", null, "1.00", "350000.00");
+        when(serviceOperationRepository.findActiveGenericOperations())
+                .thenReturn(List.of(cabinFilter, brakePad));
+
+        JobTask task = createReceptionTask(
+                "REPAIR", "   ", "THAY  MA  PHANH  TRUOC", null, null);
+
+        assertEquals("FRONT_BRAKE_PAD_REPLACEMENT", task.getOperationCode());
+        assertEquals(new java.math.BigDecimal("1.00"), task.getStandardLaborHours());
+        assertEquals(new java.math.BigDecimal("350000.00"), task.getHourlyRate());
+    }
+
+    @Test
+    void createFromReceptionPrefersUniqueModelSpecificMatchByNameOverGeneric() {
+        ServiceOperation generic = serviceOperation(
+                "AC_INSPECTION", "Kiểm tra hệ thống điều hòa", null, "0.30", "350000.00");
+        ServiceOperation vios = serviceOperation(
+                "VIOS_AIR_CONDITIONING_INSPECTION", "Kiểm tra hệ thống điều hoà", "VIOS", "0.40", "380000.00");
+        when(serviceOperationRepository.findActiveOperationsForModel("VIOS"))
+                .thenReturn(List.of(generic, vios));
+
+        JobTask task = createReceptionTask(
+                "DIAGNOSTIC", null, "Kiểm tra hệ thống điều hòa", null, "VIOS");
+
+        assertEquals("VIOS_AIR_CONDITIONING_INSPECTION", task.getOperationCode());
+        assertEquals(new java.math.BigDecimal("0.40"), task.getStandardLaborHours());
+        assertEquals(new java.math.BigDecimal("380000.00"), task.getHourlyRate());
+    }
+
+    @Test
+    void createFromReceptionKeepsZeroPricingWhenNameHasNoExactMatch() {
+        ServiceOperation brakePad = serviceOperation(
+                "FRONT_BRAKE_PAD_REPLACEMENT", "Thay má phanh trước", null, "1.00", "350000.00");
+        when(serviceOperationRepository.findActiveOperationsForModel("VIOS"))
+                .thenReturn(List.of(brakePad));
+
+        JobTask task = createReceptionTask(
+                "REPAIR", null, "Thay má phanh", null, "VIOS");
+
+        assertNull(task.getOperationCode());
+        assertEquals(java.math.BigDecimal.ZERO, task.getStandardLaborHours());
+        assertEquals(java.math.BigDecimal.ZERO, task.getHourlyRate());
+    }
+
+    @Test
+    void createFromReceptionKeepsZeroPricingWhenNameMatchesMultipleOperationsAmbiguously() {
+        ServiceOperation first = serviceOperation(
+                "BRAKE_INSPECTION_A", "Kiểm tra hệ thống phanh", null, "0.50", "350000.00");
+        ServiceOperation second = serviceOperation(
+                "BRAKE_INSPECTION_B", "Kiểm   tra hệ thống phanh", null, "0.70", "380000.00");
+        when(serviceOperationRepository.findActiveOperationsForModel("VIOS"))
+                .thenReturn(List.of(first, second));
+
+        JobTask task = createReceptionTask(
+                "DIAGNOSTIC", null, "Kiem tra he thong phanh", null, "VIOS");
+
+        assertNull(task.getOperationCode());
+        assertEquals(java.math.BigDecimal.ZERO, task.getStandardLaborHours());
+        assertEquals(java.math.BigDecimal.ZERO, task.getHourlyRate());
+    }
+
     private JobTask createReceptionTask(String itemType, String itemCode) {
         return createReceptionTask(itemType, itemCode, null);
     }
 
     private JobTask createReceptionTask(String itemType, String itemCode, String approvalOrigin) {
+        return createReceptionTask(itemType, itemCode, "Reception item test", approvalOrigin, null);
+    }
+
+    private JobTask createReceptionTask(
+            String itemType, String itemCode, String nameSnapshot, String approvalOrigin, String vehicleModelCode) {
         UUID receptionId = UUID.randomUUID();
         Reception reception = new Reception();
         reception.setId(receptionId);
@@ -888,11 +1272,18 @@ class JobCardServiceTest {
         appointment.setServiceType("PERIODIC_MAINTENANCE");
         when(appointmentRepository.findById(appointmentId)).thenReturn(Optional.of(appointment));
 
+        if (vehicleModelCode != null) {
+            com.mekong.workshop.entity.CustomerVehicle vehicle = new com.mekong.workshop.entity.CustomerVehicle();
+            vehicle.setVin(reception.getVin());
+            vehicle.setModelCode(vehicleModelCode);
+            when(customerVehicleRepository.findById(reception.getVin())).thenReturn(Optional.of(vehicle));
+        }
+
         ServiceRequestItem item = new ServiceRequestItem();
         item.setId(UUID.randomUUID());
         item.setItemType(itemType);
         item.setItemCode(itemCode);
-        item.setNameSnapshot("Reception item test");
+        item.setNameSnapshot(nameSnapshot);
         item.setApprovalStatus("ACCEPTED");
         item.setApprovalOrigin(approvalOrigin);
 
@@ -922,6 +1313,19 @@ class JobCardServiceTest {
         operation.setName("Thay dầu động cơ");
         operation.setStandardLaborHours(new java.math.BigDecimal("0.50"));
         operation.setDefaultHourlyRate(new java.math.BigDecimal("350000.00"));
+        return operation;
+    }
+
+    private ServiceOperation serviceOperation(
+            String code, String name, String model, String hours, String rate) {
+        ServiceOperation operation = new ServiceOperation();
+        operation.setId(UUID.randomUUID());
+        operation.setOperationCode(code);
+        operation.setName(name);
+        operation.setModel(model);
+        operation.setStandardLaborHours(new java.math.BigDecimal(hours));
+        operation.setDefaultHourlyRate(new java.math.BigDecimal(rate));
+        operation.setActive(true);
         return operation;
     }
 
@@ -1251,6 +1655,8 @@ class JobCardServiceTest {
             when(jobCardRepository.findByIdForUpdate(cardId)).thenReturn(Optional.of(card));
             when(jobCardRepository.save(card)).thenReturn(card);
             when(jobTaskRepository.findByJobCardId(cardId)).thenReturn(List.of(task));
+            when(serviceQuotationRepository.findByJobCardId(cardId))
+                    .thenReturn(List.of(approvedQuotation(cardId)));
 
             jobCardService.advanceStatusFromTaskProgress(cardId, "technician");
 
@@ -1276,6 +1682,8 @@ class JobCardServiceTest {
         when(jobCardRepository.findByIdForUpdate(cardId)).thenReturn(Optional.of(card));
         when(jobCardRepository.save(card)).thenReturn(card);
         when(jobTaskRepository.findByJobCardId(cardId)).thenReturn(List.of(finishedTask, cancelledTask));
+        when(serviceQuotationRepository.findByJobCardId(cardId))
+                .thenReturn(List.of(approvedQuotation(cardId)));
 
         jobCardService.advanceStatusFromTaskProgress(cardId, "technician");
 
@@ -1325,6 +1733,8 @@ class JobCardServiceTest {
         when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
         when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
         when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(finishedTask, cancelledTask));
+        when(serviceQuotationRepository.findByJobCardId(jobCardId))
+                .thenReturn(List.of(approvedQuotation(jobCardId)));
         jobCardService.setRecallDependencies(recallCampaignRepository, recallCampaignVinRepository, jobTaskRepository);
 
         JobCard updated = jobCardService.updateStatus(jobCardId, "QC_PENDING", "foreman");
@@ -1348,6 +1758,8 @@ class JobCardServiceTest {
                 .thenReturn(List.of(passedInspection(jobCardId)));
         when(jobCardRepository.save(jobCard)).thenReturn(jobCard);
         when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(finishedTask));
+        when(serviceQuotationRepository.findByJobCardId(jobCardId))
+                .thenReturn(List.of(approvedQuotation(jobCardId)));
         jobCardService.setRecallDependencies(recallCampaignRepository, recallCampaignVinRepository, jobTaskRepository);
 
         JobCard updated = jobCardService.updateStatus(jobCardId, "QC_PASSED", "foreman");
@@ -1818,7 +2230,11 @@ class JobCardServiceTest {
 
         assertEquals("INSPECTION_COMPLETED", jobCard.getStatus());
         assertTrue(jobCard.getInspectionFeeCollectedAt() != null);
-        assertEquals(new java.math.BigDecimal("300000.00"), invoice.totalAmount());
+        assertEquals(new java.math.BigDecimal("300000.00"), invoice.subtotal());
+        assertEquals(new java.math.BigDecimal("30000.00"), invoice.taxAmount());
+        assertEquals(new java.math.BigDecimal("330000.00"), invoice.totalAmount());
+        verify(financePaymentVerifier).requirePaid(
+                invoice.invoiceNumber(), jobCardId, new java.math.BigDecimal("330000.00"));
         verify(jobCardRepository).save(jobCard);
     }
 
@@ -1866,8 +2282,12 @@ class JobCardServiceTest {
 
         InvoiceDTO invoice = jobCardService.checkout(jobCardId);
 
-        assertEquals(new BigDecimal("300000.00"), invoice.totalAmount());
+        assertEquals(new BigDecimal("300000.00"), invoice.subtotal());
+        assertEquals(new BigDecimal("30000.00"), invoice.taxAmount());
+        assertEquals(new BigDecimal("330000.00"), invoice.totalAmount());
         assertEquals("INSPECTION_COMPLETED", card.getStatus());
+        verify(financePaymentVerifier).requirePaid(
+                invoice.invoiceNumber(), jobCardId, new BigDecimal("330000.00"));
         verify(jobCardRepository).save(card);
     }
 

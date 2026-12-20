@@ -2,12 +2,10 @@ package com.mekong.workshop.service;
 
 import com.mekong.workshop.exception.BusinessException;
 import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.util.UUID;
 
-@Component
 public class UnavailableFinancePaymentVerifier implements FinancePaymentVerifier {
     @Override
     public void requirePaid(String invoiceNumber, UUID jobCardId, BigDecimal expectedAmount) {

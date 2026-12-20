@@ -29,7 +29,8 @@ public class WorkshopSalesClientConfig {
     @Bean
     RestSalesDeliveryClient salesDeliveryClient(
             @Qualifier("workshopSalesRestClient") RestClient restClient,
-            ObjectMapper objectMapper) {
-        return new RestSalesDeliveryClient(restClient, objectMapper);
+            ObjectMapper objectMapper,
+            @Value("${workshop.sales.sync.service-token:}") String serviceToken) {
+        return new RestSalesDeliveryClient(restClient, objectMapper, serviceToken);
     }
 }

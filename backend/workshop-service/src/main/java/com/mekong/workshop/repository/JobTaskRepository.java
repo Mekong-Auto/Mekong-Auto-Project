@@ -23,7 +23,8 @@ public interface JobTaskRepository extends JpaRepository<JobTask, UUID> {
             join JobCard card on card.id = task.jobCardId
             where (
                     (:technicianMode = true
-                     and card.handedOffAt is not null
+                     and (card.handedOffAt is not null
+                          or (card.status in ('COMPLETED', 'CLOSED') and task.status = 'FINISHED'))
                      and task.technicianId = :authenticatedTechnicianId)
                     or (:technicianMode = false
                         and (:filterByRequestedTechnician = false
