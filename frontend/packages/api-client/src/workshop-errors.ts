@@ -32,6 +32,8 @@ export const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
   RECEPTION_NOT_OPEN: 'Chỉ phiếu đang kiểm tra hoặc chờ khoang mới thao tác được.',
   RECEPTION_NOT_WAITING: 'Phiếu không còn ở trạng thái chờ khoang.',
   RECEPTION_ODOMETER: 'Số km tiếp nhận không hợp lệ.',
+  RECEPTION_ITEM_REQUIRED:
+    'Phiếu tiếp nhận chưa có hạng mục nào (RECEPTION_ITEM_REQUIRED). Cần thêm ít nhất một hạng mục không bị hủy trước khi chốt tiếp nhận.',
   RECEPTION_DIAGNOSIS_NOT_ALLOWED: 'Không sửa được chẩn đoán khi phiếu đã chốt tiếp nhận.',
   RECEPTION_HANDOVER_REQUIRED: 'Cần nhập người bàn giao xe cho phiếu tiếp nhận.',
   RECEPTION_FORBIDDEN: 'Bạn không có quyền thao tác phiếu tiếp nhận này.',

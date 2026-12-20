@@ -1856,13 +1856,20 @@ export function ReceptionPage() {
     [receiveForm.checklist, receiveExtraEntries],
   );
 
+  const activeReceptionItems = useMemo(
+    () => (reception?.items ?? []).filter((item) => item.approvalStatus !== 'CANCELLED'),
+    [reception?.items],
+  );
+  const missingVerifyReceptionItem = isVerifyReception && activeReceptionItems.length === 0;
+
   const canReceive =
     receiveForm.handedOverBy.trim().length > 0 &&
     receiveForm.odometer.trim().length > 0 &&
     Number(receiveForm.odometer) >= 0 &&
     receiveChecklist.length > 0 &&
     (!receiveForm.safetyWarningFlag || receiveForm.safetyNote.trim().length > 0) &&
-    receiveForm.customerAcknowledged;
+    receiveForm.customerAcknowledged &&
+    !missingVerifyReceptionItem;
 
   const submitReceive = () => {
     if (!canReceive) return;
@@ -2947,6 +2954,23 @@ export function ReceptionPage() {
                       </>
                     ) : reception.status === 'CHECKING' ? (
                       <>
+                        {missingVerifyReceptionItem ? (
+                          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11.5px] leading-relaxed text-amber-900">
+                            <p className="font-extrabold">
+                              Chưa thể chốt tiếp nhận — phiếu chưa có hạng mục (RECEPTION_ITEM_REQUIRED).
+                            </p>
+                            <p className="mt-1">
+                              BE yêu cầu ít nhất một hạng mục không bị hủy trước khi chốt tiếp nhận. Quay lại bước
+                              «Gói &amp; hạng mục» để thêm hạng mục khách trả/xác minh trước; việc 0đ theo chính sách
+                              bảo hành/triệu hồi chỉ được tạo sau khi bàn giao xưởng.
+                            </p>
+                            <div className="mt-2">
+                              <Button size="sm" variant="outline" onClick={() => setReceptionStep(1)}>
+                                Quay lại thêm hạng mục
+                              </Button>
+                            </div>
+                          </div>
+                        ) : null}
                         <div className="grid gap-3 sm:grid-cols-2">
                           <Field label="Người bàn giao xe" required>
                             <Input
@@ -3086,7 +3110,9 @@ export function ReceptionPage() {
                         </div>
                         {!canReceive ? (
                           <p className="text-[10.5px] font-semibold text-amber-700">
-                            Thiếu thông tin bắt buộc để chốt tiếp nhận.
+                            {missingVerifyReceptionItem
+                              ? 'Chưa có hạng mục trên phiếu — xem hướng dẫn RECEPTION_ITEM_REQUIRED ở trên.'
+                              : 'Thiếu thông tin bắt buộc để chốt tiếp nhận.'}
                           </p>
                         ) : null}
                         <div className="flex flex-wrap gap-2">
@@ -3683,7 +3709,7 @@ export function ReceptionPage() {
                         : isPackageReception
                           ? 'Không có hạng mục phát sinh ngoài gói. Gói bảo dưỡng chạy đúng phạm vi khách đã chọn.'
                           : isVerifyReception
-                            ? 'Không có hạng mục khách tự trả. Việc theo chính sách do xưởng tạo khi bàn giao.'
+                            ? 'Chưa có hạng mục khách tự trả. BE yêu cầu ít nhất một hạng mục không bị hủy trước khi chốt tiếp nhận — thêm hạng mục bên dưới nếu khách có việc riêng; việc 0đ theo chính sách được tạo sau khi bàn giao.'
                             : 'Chưa có hạng mục. Thêm bên dưới hoặc tạo từ gói/thao tác khi đặt lịch.'}
                     </p>
                   ) : (

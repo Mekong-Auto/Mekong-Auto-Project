@@ -23,6 +23,7 @@ import {
   Card,
   Field,
   Input,
+  Modal,
   PageHeader,
   SearchInput,
   Textarea,
@@ -121,6 +122,16 @@ export function WarrantyPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [busyClaimId, setBusyClaimId] = useState<number | null>(null);
+  const [oemTarget, setOemTarget] = useState<StaffWarrantyClaim | null>(null);
+  const [oemAmount, setOemAmount] = useState('');
+  const [oemNotes, setOemNotes] = useState('');
+  const [oemError, setOemError] = useState('');
+  const [oemSubmitting, setOemSubmitting] = useState(false);
+  const [rejectTarget, setRejectTarget] = useState<StaffWarrantyClaim | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState('');
+  const [rejectSubmitting, setRejectSubmitting] = useState(false);
 
   const loadInitial = useCallback(async () => {
     setLoading(true);
@@ -250,61 +261,112 @@ export function WarrantyPage() {
   const handleUpdateClaimStatus = async (claim: StaffWarrantyClaim, nextStatus: string) => {
     setError('');
     setFeedback('');
-    let reason: string | undefined;
-    if (nextStatus === 'REJECTED') {
-      const rawReason = window.prompt('Nhập lý do từ chối hồ sơ bảo hành:');
-      if (!rawReason || !rawReason.trim()) {
-        setError('Cần nhập lý do khi từ chối hồ sơ bảo hành.');
-        return;
-      }
-      reason = rawReason.trim();
-    }
+    setBusyClaimId(claim.id);
     try {
-      await updateStaffWarrantyClaimStatus(claim.id, nextStatus, reason);
+      await updateStaffWarrantyClaimStatus(claim.id, nextStatus, undefined);
       setFeedback(`Đã cập nhật hồ sơ #${claim.id} sang ${warrantyStatusOf(nextStatus).label}.`);
       await loadInitial();
     } catch (err) {
       setError(describeWorkshopError(err, 'Không thể cập nhật trạng thái hồ sơ bảo hành.'));
+    } finally {
+      setBusyClaimId(null);
     }
   };
 
-  const handleSubmitClaimToOem = async (claim: StaffWarrantyClaim) => {
+  const openOemModal = (claim: StaffWarrantyClaim) => {
     setError('');
     setFeedback('');
-    const amountRaw = window.prompt(
-      'Số tiền đề nghị hãng bảo hành (VND, bỏ trống nếu không gửi):',
-      claim.approvedAmount != null ? String(claim.approvedAmount) : '',
+    setOemTarget(claim);
+    setOemAmount(
+      claim.claimedAmount != null
+        ? String(claim.claimedAmount)
+        : claim.approvedAmount != null
+          ? String(claim.approvedAmount)
+          : '',
     );
-    if (amountRaw === null) return;
+    setOemNotes('');
+    setOemError('');
+  };
+
+  const closeOemModal = () => {
+    if (oemSubmitting) return;
+    setOemTarget(null);
+    setOemError('');
+  };
+
+  const submitOemModal = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!oemTarget || oemSubmitting) return;
+    setOemError('');
+    const cleanAmount = oemAmount.trim().replace(/,/g, '');
     let claimedAmount: number | undefined;
-    const cleanAmount = amountRaw.trim().replace(/,/g, '');
     if (cleanAmount) {
       const parsed = Number(cleanAmount);
       if (!Number.isFinite(parsed) || parsed < 0) {
-        setError('Số tiền đề nghị hãng bảo hành không hợp lệ (cần số không âm).');
+        setOemError('Số tiền đề nghị hãng bảo hành không hợp lệ (cần số không âm).');
         return;
       }
       claimedAmount = parsed;
     }
-    const notesRaw = window.prompt('Ghi chú gửi hãng (bỏ trống nếu không có):');
-    if (notesRaw === null) return;
+    setOemSubmitting(true);
     try {
-      const updated = await submitStaffWarrantyClaimToOem(claim.id, {
+      const updated = await submitStaffWarrantyClaimToOem(oemTarget.id, {
         ...(claimedAmount != null ? { claimedAmount } : {}),
-        ...(notesRaw.trim() ? { notes: notesRaw.trim() } : {}),
+        ...(oemNotes.trim() ? { notes: oemNotes.trim() } : {}),
       });
+      setOemTarget(null);
       setFeedback(
         `Đã gửi hồ sơ #${updated.id} sang hãng${updated.oemRef ? ` · mã OEM ${updated.oemRef}` : ''} → ${warrantyStatusOf(updated.status).label}.`,
       );
       await loadInitial();
     } catch (err) {
-      setError(describeWorkshopError(err, 'Không thể gửi hồ sơ bảo hành sang hãng.'));
+      setOemError(describeWorkshopError(err, 'Không thể gửi hồ sơ bảo hành sang hãng.'));
+    } finally {
+      setOemSubmitting(false);
+    }
+  };
+
+  const openRejectModal = (claim: StaffWarrantyClaim) => {
+    setError('');
+    setFeedback('');
+    setRejectTarget(claim);
+    setRejectReason('');
+    setRejectError('');
+  };
+
+  const closeRejectModal = () => {
+    if (rejectSubmitting) return;
+    setRejectTarget(null);
+    setRejectError('');
+  };
+
+  const submitRejectModal = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!rejectTarget || rejectSubmitting) return;
+    const reason = rejectReason.trim();
+    if (!reason) {
+      setRejectError('Cần nhập lý do khi từ chối hồ sơ bảo hành.');
+      return;
+    }
+    setRejectError('');
+    setRejectSubmitting(true);
+    try {
+      await updateStaffWarrantyClaimStatus(rejectTarget.id, 'REJECTED', reason);
+      const rejectedId = rejectTarget.id;
+      setRejectTarget(null);
+      setFeedback(`Đã cập nhật hồ sơ #${rejectedId} sang ${warrantyStatusOf('REJECTED').label}.`);
+      await loadInitial();
+    } catch (err) {
+      setRejectError(describeWorkshopError(err, 'Không thể cập nhật trạng thái hồ sơ bảo hành.'));
+    } finally {
+      setRejectSubmitting(false);
     }
   };
 
   const handlePayoutClaimFromOem = async (claim: StaffWarrantyClaim) => {
     setError('');
     setFeedback('');
+    setBusyClaimId(claim.id);
     try {
       const updated = await payoutStaffWarrantyClaimFromOem(claim.id);
       setFeedback(
@@ -313,6 +375,8 @@ export function WarrantyPage() {
       await loadInitial();
     } catch (err) {
       setError(describeWorkshopError(err, 'Không thể xác nhận hãng đã chi trả hồ sơ bảo hành.'));
+    } finally {
+      setBusyClaimId(null);
     }
   };
 
@@ -341,12 +405,18 @@ export function WarrantyPage() {
       />
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700"
+        >
           {error}
         </div>
       )}
       {feedback && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700"
+        >
           {feedback}
         </div>
       )}
@@ -557,7 +627,8 @@ export function WarrantyPage() {
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => void handleSubmitClaimToOem(claim)}
+                          disabled={busyClaimId === claim.id}
+                          onClick={() => openOemModal(claim)}
                         >
                           Gửi hãng (OEM)
                         </Button>
@@ -568,17 +639,19 @@ export function WarrantyPage() {
                         {hasOemRef(claim) ? (
                           <Button
                             size="sm"
+                            disabled={busyClaimId === claim.id}
                             onClick={() => void handlePayoutClaimFromOem(claim)}
                           >
-                            Hãng đã chi trả (OEM)
+                            {busyClaimId === claim.id ? 'Đang xác nhận…' : 'Hãng đã chi trả (OEM)'}
                           </Button>
                         ) : (
                           <Button
                             size="sm"
                             variant="outline"
+                            disabled={busyClaimId === claim.id}
                             onClick={() => void handleUpdateClaimStatus(claim, 'PAID')}
                           >
-                            Xác nhận hãng đã chi trả
+                            {busyClaimId === claim.id ? 'Đang xác nhận…' : 'Xác nhận hãng đã chi trả'}
                           </Button>
                         )}
                       </div>
@@ -588,14 +661,16 @@ export function WarrantyPage() {
                         <Button
                           size="sm"
                           variant="outline"
+                          disabled={busyClaimId === claim.id}
                           onClick={() => void handleUpdateClaimStatus(claim, 'APPROVED')}
                         >
-                          Duyệt claim
+                          {busyClaimId === claim.id ? 'Đang duyệt…' : 'Duyệt claim'}
                         </Button>
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => void handleUpdateClaimStatus(claim, 'REJECTED')}
+                          disabled={busyClaimId === claim.id}
+                          onClick={() => openRejectModal(claim)}
                         >
                           Từ chối
                         </Button>
@@ -641,6 +716,82 @@ export function WarrantyPage() {
           )}
         </Card>
       </div>
+
+      <Modal
+        open={oemTarget != null}
+        onClose={closeOemModal}
+        title={`Gửi hồ sơ #${oemTarget?.id ?? ''} sang hãng bảo hành`}
+      >
+        <form onSubmit={(event) => void submitOemModal(event)} className="grid gap-3">
+          <p className="text-ink-2">
+            Nhập số tiền đề nghị hãng chi trả (bỏ trống nếu không gửi kèm) và ghi chú cho hãng.
+          </p>
+          <Field label="Số tiền đề nghị (VND)">
+            <Input
+              value={oemAmount}
+              onChange={(event) => setOemAmount(event.target.value)}
+              inputMode="decimal"
+              placeholder="VD: 2000000 (bỏ trống nếu không gửi)"
+            />
+          </Field>
+          <Field label="Ghi chú gửi hãng">
+            <Textarea
+              value={oemNotes}
+              onChange={(event) => setOemNotes(event.target.value)}
+              placeholder="Bỏ trống nếu không có"
+            />
+          </Field>
+          {oemError ? (
+            <p
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
+            >
+              {oemError}
+            </p>
+          ) : null}
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="outline" onClick={closeOemModal} disabled={oemSubmitting}>
+              Hủy
+            </Button>
+            <Button type="submit" disabled={oemSubmitting}>
+              {oemSubmitting ? 'Đang gửi…' : 'Gửi hãng'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={rejectTarget != null}
+        onClose={closeRejectModal}
+        title={`Từ chối hồ sơ #${rejectTarget?.id ?? ''}`}
+      >
+        <form onSubmit={(event) => void submitRejectModal(event)} className="grid gap-3">
+          <p className="text-ink-2">Cần ghi rõ lý do từ chối để hồ sơ và khách hàng có căn cứ đối chiếu.</p>
+          <Field label="Lý do từ chối" required>
+            <Textarea
+              value={rejectReason}
+              onChange={(event) => setRejectReason(event.target.value)}
+              placeholder="VD: Không đủ điều kiện bảo hành theo chính sách hãng"
+            />
+          </Field>
+          {rejectError ? (
+            <p
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
+            >
+              {rejectError}
+            </p>
+          ) : null}
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="outline" onClick={closeRejectModal} disabled={rejectSubmitting}>
+              Hủy
+            </Button>
+            <Button type="submit" disabled={rejectSubmitting}>
+              {rejectSubmitting ? 'Đang từ chối…' : 'Xác nhận từ chối'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import type { StaffReception } from '@mekong/api-client';
+import { ApiError, type StaffReception } from '@mekong/api-client';
 import { ReceptionPage } from '../ReceptionPage';
 
 const api = vi.hoisted(() => ({
@@ -259,5 +259,64 @@ describe('ReceptionPage — đồng bộ bản nháp lên BE trước khi chốt
     expect(api.updateStaffReceptionPreliminaryDiagnosis).not.toHaveBeenCalled();
     expect(api.updateStaffReceptionInspectionSelection).not.toHaveBeenCalled();
     expect(api.receiveStaffReception).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReceptionPage — chặn chốt tiếp nhận khi phiếu bảo hành/triệu hồi chưa có hạng mục', () => {
+  it.each([
+    ['bảo hành', 'WARRANTY_CLAIM', 'Hạng mục khách tự trả ngoài chính sách'],
+    ['triệu hồi', 'RECALL_SERVICE', 'Hạng mục khách tự trả ngoài chính sách'],
+  ])('phiếu %s không có hạng mục bị chặn ở bước chốt và giải thích RECEPTION_ITEM_REQUIRED', async (_label, serviceType, stepOneTitle) => {
+    api.getStaffReception.mockResolvedValue(reception({ appointmentId: 'appt-1', items: [] }));
+    api.listStaffAppointments.mockResolvedValue([
+      { id: 'appt-1', serviceType } as never,
+    ]);
+
+    renderPage();
+
+    expect(await screen.findByText(stepOneTitle)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp tục/ }));
+
+    expect((await screen.findAllByText(/RECEPTION_ITEM_REQUIRED/)).length).toBeGreaterThan(0);
+    fillReceiveStep();
+    expect(screen.getByRole('button', { name: 'Chốt tiếp nhận' }).hasAttribute('disabled')).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quay lại thêm hạng mục' }));
+    expect(await screen.findByText(/Chưa có hạng mục khách tự trả/)).toBeTruthy();
+    expect(api.receiveStaffReception).not.toHaveBeenCalled();
+  });
+
+  it('hiển thị hướng dẫn RECEPTION_ITEM_REQUIRED khi BE vẫn trả 422 lúc chốt', async () => {
+    api.getStaffReception.mockResolvedValue(
+      reception({
+        appointmentId: 'appt-1',
+        items: [
+          {
+            id: 'item-1',
+            itemType: 'REPAIR',
+            name: 'Thay má phanh',
+            diagnosisStatus: 'NOT_STARTED',
+            approvalStatus: 'ACCEPTED',
+            repairAuthorized: true,
+          },
+        ],
+      }),
+    );
+    api.listStaffAppointments.mockResolvedValue([
+      { id: 'appt-1', serviceType: 'WARRANTY_CLAIM' } as never,
+    ]);
+    api.receiveStaffReception.mockRejectedValue(
+      new ApiError(422, 'Cần có ít nhất một hạng mục', { code: 'RECEPTION_ITEM_REQUIRED' }),
+    );
+
+    renderPage();
+
+    expect(await screen.findByText('Hạng mục khách tự trả ngoài chính sách')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp tục/ }));
+    fillReceiveStep();
+    fireEvent.click(await screen.findByRole('button', { name: 'Chốt tiếp nhận' }));
+
+    await waitFor(() => expect(api.receiveStaffReception).toHaveBeenCalledTimes(1));
+    expect((await screen.findAllByText(/RECEPTION_ITEM_REQUIRED/)).length).toBeGreaterThan(0);
   });
 });

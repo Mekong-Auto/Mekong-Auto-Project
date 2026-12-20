@@ -229,7 +229,7 @@ describe('WarrantyPage — lịch sử/chuyển chủ sở hữu xe', () => {
 });
 
 describe('WarrantyPage — nút OEM cho hồ sơ bảo hành', () => {
-  it('WARRANTY_SPECIALIST gửi hãng qua prompt và xác nhận chi trả OEM', async () => {
+  it('WARRANTY_SPECIALIST gửi hãng bằng modal có kiểm tra và xác nhận chi trả OEM', async () => {
     authState.user = {
       id: 'u-3',
       fullName: 'Chuyên viên bảo hành',
@@ -240,10 +240,7 @@ describe('WarrantyPage — nút OEM cho hồ sơ bảo hành', () => {
       claim({ id: 7, status: 'OPEN' }),
       claim({ id: 8, status: 'APPROVED', oemRef: 'OEM-88', approvedAmount: 1_500_000 }),
     ]);
-    const promptSpy = vi
-      .spyOn(window, 'prompt')
-      .mockReturnValueOnce('2,000,000')
-      .mockReturnValueOnce('  Kèm ảnh  ');
+    const promptSpy = vi.spyOn(window, 'prompt');
     api.submitStaffWarrantyClaimToOem.mockResolvedValue(
       claim({ id: 7, status: 'OPEN', oemRef: 'OEM-77' }),
     );
@@ -260,17 +257,104 @@ describe('WarrantyPage — nút OEM cho hồ sơ bảo hành', () => {
     await screen.findByText('OEM-88');
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Gửi hãng (OEM)' })[0]);
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Số tiền đề nghị (VND)'), {
+      target: { value: '2,000,000' },
+    });
+    fireEvent.change(screen.getByLabelText('Ghi chú gửi hãng'), {
+      target: { value: '  Kèm ảnh  ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi hãng' }));
     await waitFor(() =>
       expect(api.submitStaffWarrantyClaimToOem).toHaveBeenCalledWith(7, {
         claimedAmount: 2_000_000,
         notes: 'Kèm ảnh',
       }),
     );
-    expect(promptSpy).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText(/Đã gửi hồ sơ #7 sang hãng/)).toBeTruthy();
+    expect(promptSpy).not.toHaveBeenCalled();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Hãng đã chi trả (OEM)' }));
     await waitFor(() => expect(api.payoutStaffWarrantyClaimFromOem).toHaveBeenCalledWith(8));
     expect(await screen.findByText(/Đã cập nhật|Hãng đã chi trả hồ sơ #8/)).toBeTruthy();
+  });
+
+  it('modal gửi hãng hủy thì không gọi API và chặn số tiền âm', async () => {
+    authState.user = {
+      id: 'u-5',
+      fullName: 'Chuyên viên bảo hành',
+      roles: ['WARRANTY_SPECIALIST'],
+      permissions: [],
+    };
+    api.listStaffWarrantyClaims.mockResolvedValue([claim({ id: 10, status: 'OPEN' })]);
+    renderPage();
+    await screen.findByText(/#10/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi hãng (OEM)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Hủy' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi hãng (OEM)' }));
+    fireEvent.change(screen.getByLabelText('Số tiền đề nghị (VND)'), {
+      target: { value: '-1000' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi hãng' }));
+    expect(await screen.findByText(/Số tiền đề nghị hãng bảo hành không hợp lệ/)).toBeTruthy();
+    expect(api.submitStaffWarrantyClaimToOem).not.toHaveBeenCalled();
+  });
+
+  it('modal từ chối chặn lý do rỗng và gửi lý do đã nhập', async () => {
+    authState.user = {
+      id: 'u-6',
+      fullName: 'Chuyên viên bảo hành',
+      roles: ['WARRANTY_SPECIALIST'],
+      permissions: [],
+    };
+    api.listStaffWarrantyClaims.mockResolvedValue([claim({ id: 11, status: 'OPEN' })]);
+    api.updateStaffWarrantyClaimStatus.mockResolvedValue(claim({ id: 11, status: 'REJECTED' }));
+    renderPage();
+    await screen.findByText(/#11/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Từ chối' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận từ chối' }));
+    expect(await screen.findByText(/Cần nhập lý do khi từ chối/)).toBeTruthy();
+    expect(api.updateStaffWarrantyClaimStatus).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/Lý do từ chối/), {
+      target: { value: '  Không đủ điều kiện bảo hành  ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận từ chối' }));
+    await waitFor(() =>
+      expect(api.updateStaffWarrantyClaimStatus).toHaveBeenCalledWith(
+        11,
+        'REJECTED',
+        'Không đủ điều kiện bảo hành',
+      ),
+    );
+    expect(await screen.findByText(/Đã cập nhật hồ sơ #11/)).toBeTruthy();
+  });
+
+  it('modal gửi hãng giữ nguyên form và hiển thị lỗi khi API thất bại', async () => {
+    authState.user = {
+      id: 'u-7',
+      fullName: 'Chuyên viên bảo hành',
+      roles: ['WARRANTY_SPECIALIST'],
+      permissions: [],
+    };
+    api.listStaffWarrantyClaims.mockResolvedValue([claim({ id: 12, status: 'OPEN' })]);
+    api.submitStaffWarrantyClaimToOem.mockRejectedValue(new ApiError(503, 'Unavailable'));
+    renderPage();
+    await screen.findByText(/#12/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi hãng (OEM)' }));
+    fireEvent.change(screen.getByLabelText('Số tiền đề nghị (VND)'), {
+      target: { value: '500000' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi hãng' }));
+
+    expect(await screen.findByText(/Hệ thống xưởng đang gián đoạn/)).toBeTruthy();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect((screen.getByLabelText('Số tiền đề nghị (VND)') as HTMLInputElement).value).toBe('500000');
   });
 
   it('hồ sơ APPROVED thiếu oemRef dùng fallback PATCH /status thay vì payout-oem', async () => {

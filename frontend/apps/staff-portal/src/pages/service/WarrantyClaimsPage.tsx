@@ -108,6 +108,9 @@ export function WarrantyClaimsPage() {
   const [jobCardClaimError, setJobCardClaimError] = useState<string | null>(null);
   const [oemSubmitClaim, setOemSubmitClaim] = useState<StaffWarrantyClaim | null>(null);
   const [oemForm, setOemForm] = useState({ claimedAmount: '', notes: '' });
+  const [rejectClaim, setRejectClaim] = useState<StaffWarrantyClaim | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -287,17 +290,37 @@ export function WarrantyClaimsPage() {
   });
 
   const updateStatus = (claim: StaffWarrantyClaim, status: string) => {
-    let reason: string | undefined;
     if (status === 'REJECTED') {
-      const rawReason = window.prompt('Nhập lý do từ chối hồ sơ bảo hành:');
-      if (!rawReason || !rawReason.trim()) {
-        setError('Cần nhập lý do khi từ chối hồ sơ bảo hành.');
-        setFlash(null);
-        return;
-      }
-      reason = rawReason.trim();
+      setRejectClaim(claim);
+      setRejectReason('');
+      setRejectError(null);
+      return;
     }
-    statusMutation.mutate({ claim, status, reason });
+    statusMutation.mutate({ claim, status });
+  };
+
+  const submitRejectClaim = () => {
+    if (!rejectClaim || statusMutation.isPending) return;
+    const reason = rejectReason.trim();
+    if (!reason) {
+      setRejectError('Cần nhập lý do khi từ chối hồ sơ bảo hành.');
+      return;
+    }
+    setRejectError(null);
+    statusMutation.mutate(
+      { claim: rejectClaim, status: 'REJECTED', reason },
+      {
+        onSuccess: () => {
+          setRejectClaim(null);
+          setRejectReason('');
+        },
+        onError: (mutationError) => {
+          setRejectError(
+            describeWorkshopError(mutationError, 'Không cập nhật được trạng thái hồ sơ.'),
+          );
+        },
+      },
+    );
   };
 
   const submitted = claims.filter((row) => row.status === 'SUBMITTED').length;
@@ -887,6 +910,56 @@ export function WarrantyClaimsPage() {
             Hãng trả về mã hồ sơ (oemRef) và trạng thái APPROVED / REJECTED / PENDING_APPROVAL. Nếu hãng không phản hồi hoặc
             dữ liệu không hợp lệ, hồ sơ giữ nguyên trạng thái cũ.
           </p>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(rejectClaim)}
+        onClose={() => {
+          if (statusMutation.isPending) return;
+          setRejectClaim(null);
+          setRejectError(null);
+        }}
+        title={rejectClaim ? `Từ chối hồ sơ · WC-${rejectClaim.id}` : ''}
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setRejectClaim(null);
+                setRejectError(null);
+              }}
+              disabled={statusMutation.isPending}
+            >
+              Hủy
+            </Button>
+            <Button onClick={submitRejectClaim} disabled={statusMutation.isPending}>
+              {statusMutation.isPending ? 'Đang từ chối…' : 'Xác nhận từ chối'}
+            </Button>
+          </>
+        }
+      >
+        <div className="grid gap-3">
+          <div className="rounded-xl bg-mist p-3 text-[11.5px] text-ink-3">
+            <p>
+              <span className="font-bold text-ink">VIN:</span> {rejectClaim?.vin ?? '-'} ·{' '}
+              <span className="font-bold text-ink">Trạng thái:</span>{' '}
+              {rejectClaim ? warrantyStatusOf(rejectClaim.status).label : '-'}
+            </p>
+            <p className="mt-1">{rejectClaim?.issueDescription ?? '-'}</p>
+          </div>
+          <Field label="Lý do từ chối" required>
+            <Textarea
+              value={rejectReason}
+              onChange={(event) => setRejectReason(event.target.value)}
+              placeholder="VD: Không đủ điều kiện bảo hành theo chính sách hãng"
+            />
+          </Field>
+          {rejectError ? (
+            <p role="alert" className="rounded-lg bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-700">
+              {rejectError}
+            </p>
+          ) : null}
         </div>
       </Modal>
 

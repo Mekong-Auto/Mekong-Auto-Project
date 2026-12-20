@@ -2044,12 +2044,85 @@ export interface StaffRecallCheck {
   campaigns: StaffRecallCampaign[];
 }
 
+type LegacyRecallCampaign = Partial<StaffRecallCampaign> & {
+  campaignId?: unknown;
+  campaignName?: unknown;
+};
+
+function optionalText(value: unknown): string | null | undefined {
+  if (typeof value !== 'string') return value == null ? null : undefined;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+function normalizeRecallCampaign(raw: unknown): StaffRecallCampaign | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const row = raw as LegacyRecallCampaign & Record<string, unknown>;
+  const legacyId = typeof row.campaignId === 'string' ? row.campaignId.trim() : '';
+  const id = typeof row.id === 'string' && row.id.trim() ? row.id.trim() : legacyId;
+  if (!id) return null;
+  const campaignCode =
+    typeof row.campaignCode === 'string' && row.campaignCode.trim()
+      ? row.campaignCode.trim()
+      : legacyId || id;
+  const title =
+    typeof row.title === 'string' && row.title.trim()
+      ? row.title.trim()
+      : typeof row.campaignName === 'string' && row.campaignName.trim()
+        ? row.campaignName.trim()
+        : campaignCode;
+  const defaultTaskName =
+    typeof row.defaultTaskName === 'string' && row.defaultTaskName.trim()
+      ? row.defaultTaskName.trim()
+      : title;
+  const issuedAt = optionalText(row.issuedAt) ?? null;
+  const createdAt =
+    typeof row.createdAt === 'string' && row.createdAt.trim()
+      ? row.createdAt.trim()
+      : issuedAt ?? '';
+  const rawHours = row.laborHours;
+  const laborHours =
+    rawHours != null && Number.isFinite(Number(rawHours)) ? Number(rawHours) : null;
+  return {
+    id,
+    campaignCode,
+    title,
+    description: optionalText(row.description) ?? null,
+    defaultTaskName,
+    status:
+      typeof row.status === 'string' && row.status.trim() ? row.status.trim() : 'ACTIVE',
+    createdAt,
+    requiredPartCode: optionalText(row.requiredPartCode) ?? null,
+    laborHours,
+    issuedAt,
+    remedyType: optionalText(row.remedyType) ?? null,
+  };
+}
+
 /** Tra VIN có thuộc chiến dịch triệu hồi đang hiệu lực; VIN phải đúng 17 ký tự. */
 export async function checkStaffRecallByVin(vin: string): Promise<StaffRecallCheck> {
-  const { data } = await staffWorkshopHttp.get<StaffRecallCheck>(
+  const { data } = await staffWorkshopHttp.get<unknown>(
     `/recalls/check/${encodeURIComponent(vin)}`,
   );
-  return data;
+  const body =
+    data && typeof data === 'object' && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : null;
+  const rawCampaigns = Array.isArray(body?.campaigns)
+    ? body.campaigns
+    : Array.isArray(data)
+      ? data
+      : [];
+  const campaigns = rawCampaigns
+    .map((campaign) => normalizeRecallCampaign(campaign))
+    .filter((campaign): campaign is StaffRecallCampaign => campaign !== null);
+  const recallFound =
+    typeof body?.recallFound === 'boolean' ? body.recallFound : campaigns.length > 0;
+  return {
+    vin: typeof body?.vin === 'string' && body.vin.trim() ? body.vin : vin,
+    recallFound,
+    campaigns,
+  };
 }
 
 export interface StaffAppointmentDayAvailabilityPayload {

@@ -46,6 +46,7 @@ describe('map lỗi workshop', () => {
       ['PRELIMINARY_DIAGNOSIS_REQUIRED', 422, 'chẩn đoán sơ bộ'],
       ['SERVICE_TYPE_MISMATCH', 409, 'không khớp với dịch vụ'],
       ['INVALID_RECEPTION_ODOMETER', 400, 'Số km tiếp nhận'],
+      ['RECEPTION_ITEM_REQUIRED', 422, 'RECEPTION_ITEM_REQUIRED'],
       ['JOB_CARD_ODOMETER_INVALID', 400, 'Số km vào xưởng'],
       ['QUOTATION_NOT_APPROVED', 409, 'báo giá đã được duyệt'],
       ['JOB_CARD_INCOMPLETE', 409, 'còn hạng mục chưa hoàn tất'],

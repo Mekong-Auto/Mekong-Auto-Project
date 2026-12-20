@@ -194,4 +194,32 @@ describe('WarrantyClaimsPage — submit-oem / payout-oem và fallback PATCH /sta
 
     expect(await screen.findByText(/hệ thống bảo hành của hãng/i)).toBeTruthy();
   });
+
+  it('từ chối hồ sơ dùng modal bắt buộc lý do thay vì window.prompt', async () => {
+    const promptSpy = vi.spyOn(window, 'prompt');
+    api.updateStaffWarrantyClaimStatus.mockResolvedValue(claim({ status: 'REJECTED' }));
+    renderPage();
+    await openRow();
+
+    const rejectButtons = screen.getAllByRole('button', { name: /Từ chối/ });
+    fireEvent.click(rejectButtons[rejectButtons.length - 1]);
+    expect(await screen.findByText('Từ chối hồ sơ · WC-7')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận từ chối' }));
+    expect(await screen.findByText(/Cần nhập lý do khi từ chối/)).toBeTruthy();
+    expect(api.updateStaffWarrantyClaimStatus).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/Lý do từ chối/), {
+      target: { value: '  Không đủ điều kiện  ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận từ chối' }));
+    await waitFor(() =>
+      expect(api.updateStaffWarrantyClaimStatus).toHaveBeenCalledWith(
+        7,
+        'REJECTED',
+        'Không đủ điều kiện',
+      ),
+    );
+    expect(await screen.findByText('Hồ sơ #7 → Từ chối.')).toBeTruthy();
+    expect(promptSpy).not.toHaveBeenCalled();
+  });
 });

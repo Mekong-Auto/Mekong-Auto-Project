@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PackageCheck, Plus } from 'lucide-react';
 import {
@@ -65,6 +65,17 @@ export function ReturnedPartsPanel({ claimId, jobCardId, canManage, onNotify }: 
     staleTime: 15_000,
   });
   const parts = partsQuery.data ?? [];
+  const [slowLoading, setSlowLoading] = useState(false);
+
+  useEffect(() => {
+    if (!partsQuery.isPending) {
+      setSlowLoading(false);
+      return;
+    }
+    setSlowLoading(false);
+    const timer = setTimeout(() => setSlowLoading(true), 8000);
+    return () => clearTimeout(timer);
+  }, [claimId, jobCardId, partsQuery.isPending]);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_PART_FORM);
@@ -186,11 +197,34 @@ export function ReturnedPartsPanel({ claimId, jobCardId, canManage, onNotify }: 
           Chỉ chuyên viên bảo hành/quản đốc/quản lý được xem và cập nhật phụ tùng thu hồi.
         </p>
       ) : partsQuery.isPending ? (
-        <p className="mt-3 text-[11px] text-muted">Đang tải phụ tùng thu hồi…</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <p className="text-[11px] text-muted">
+            {slowLoading ? 'Tải phụ tùng thu hồi quá lâu…' : 'Đang tải phụ tùng thu hồi…'}
+          </p>
+          {slowLoading ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void partsQuery.refetch()}
+            >
+              Thử lại
+            </Button>
+          ) : null}
+        </div>
       ) : partsQuery.isError ? (
-        <p className="mt-3 text-[11px] text-red-600">
-          {describeWorkshopError(partsQuery.error, 'Không tải được phụ tùng thu hồi.')}
-        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-[11px] text-red-600">
+            {describeWorkshopError(partsQuery.error, 'Không tải được phụ tùng thu hồi.')}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={partsQuery.isFetching}
+            onClick={() => void partsQuery.refetch()}
+          >
+            {partsQuery.isFetching ? 'Đang thử lại…' : 'Thử lại'}
+          </Button>
+        </div>
       ) : parts.length === 0 ? (
         <p className="mt-3 text-[11px] text-muted">Chưa ghi nhận phụ tùng thu hồi.</p>
       ) : (

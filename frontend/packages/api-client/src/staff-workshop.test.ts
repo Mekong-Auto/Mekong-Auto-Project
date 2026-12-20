@@ -11,6 +11,7 @@ vi.mock('./http-client', () => ({ staffWorkshopHttp: http }));
 import {
   assignStaffJobTask,
   cancelStaffPreDeliveryAccessory,
+  checkStaffRecallByVin,
   checkoutStaffJobCard,
   confirmStaffPreDeliveryAccessory,
   createStaffAppointment,
@@ -63,6 +64,83 @@ beforeEach(() => {
 });
 
 describe('staff-workshop API client — FE-WS-01/02/03', () => {
+  it('checkStaffRecallByVin chuẩn hóa response legacy campaignId/campaignName sang shape StaffRecallCampaign', async () => {
+    http.get.mockResolvedValue({
+      data: {
+        vin: 'RL4BZ3CDX00000010',
+        recallFound: true,
+        campaigns: [
+          {
+            campaignId: 'RC-2026-01',
+            campaignName: 'Thay túi khí lái',
+            requiredPartCode: 'K1234',
+            laborHours: 1.5,
+            issuedAt: '2026-12-01T08:00:00+07:00',
+            remedyType: 'REPLACE_ALL',
+            completionStatus: 'NOT_STARTED',
+          },
+        ],
+      },
+    });
+
+    const result = await checkStaffRecallByVin('RL4BZ3CDX00000010');
+
+    expect(http.get).toHaveBeenCalledWith('/recalls/check/RL4BZ3CDX00000010');
+    expect(result).toMatchObject({ vin: 'RL4BZ3CDX00000010', recallFound: true });
+    expect(result.campaigns[0]).toMatchObject({
+      id: 'RC-2026-01',
+      campaignCode: 'RC-2026-01',
+      title: 'Thay túi khí lái',
+      defaultTaskName: 'Thay túi khí lái',
+      status: 'ACTIVE',
+      createdAt: '2026-12-01T08:00:00+07:00',
+      issuedAt: '2026-12-01T08:00:00+07:00',
+      requiredPartCode: 'K1234',
+      laborHours: 1.5,
+      remedyType: 'REPLACE_ALL',
+    });
+  });
+
+  it('checkStaffRecallByVin giữ shape mới và chịu được campaign legacy thiếu ngày/trường bắt buộc', async () => {
+    http.get.mockResolvedValue({
+      data: {
+        vin: 'RL4BZ3CDX00000010',
+        recallFound: true,
+        campaigns: [
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            campaignCode: 'RC-2026-02',
+            title: 'Cập nhật phần mềm',
+            defaultTaskName: 'Flash ECU',
+            status: 'ACTIVE',
+            createdAt: '2026-12-10T09:00:00+07:00',
+            issuedAt: null,
+          },
+          { campaignId: 'RC-LEGACY', campaignName: 'Chiến dịch cũ' },
+        ],
+      },
+    });
+
+    const result = await checkStaffRecallByVin('RL4BZ3CDX00000010');
+
+    expect(result.campaigns).toHaveLength(2);
+    expect(result.campaigns[0]).toMatchObject({
+      id: '11111111-1111-4111-8111-111111111111',
+      campaignCode: 'RC-2026-02',
+      title: 'Cập nhật phần mềm',
+      defaultTaskName: 'Flash ECU',
+      createdAt: '2026-12-10T09:00:00+07:00',
+      issuedAt: null,
+    });
+    expect(result.campaigns[1]).toMatchObject({
+      id: 'RC-LEGACY',
+      campaignCode: 'RC-LEGACY',
+      title: 'Chiến dịch cũ',
+      defaultTaskName: 'Chiến dịch cũ',
+      status: 'ACTIVE',
+      createdAt: '',
+    });
+  });
   it('listStaffJobCardsPage gửi đủ params lọc/phân trang và đọc meta từ header', async () => {
     http.get.mockResolvedValue({
       data: [{ id: 'job-1' }, { id: 'job-2' }],
