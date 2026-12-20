@@ -54,7 +54,7 @@ class LeadScoringConfigTest {
             LeadScoringClient client = context.getBean(LeadScoringClient.class);
             assertThat(ReflectionTestUtils.getField(client, "enabled")).isEqualTo(false);
             assertThat(ReflectionTestUtils.getField(client, "supportedModels"))
-                    .isEqualTo(Set.of(1, 2, 3));
+                    .isEqualTo(Set.of(1, 2, 3, 4, 5, 6, 7, 8));
         });
     }
 

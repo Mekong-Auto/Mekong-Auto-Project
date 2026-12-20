@@ -10,6 +10,7 @@ import com.mekong.sales.dto.response.StaffConversionItemResponse;
 import com.mekong.sales.entity.AiClassification;
 import com.mekong.sales.repository.SalesAnalyticsRepository;
 import com.mekong.sales.repository.SalesAnalyticsRepository.LeadClassificationRow;
+import com.mekong.sales.repository.SalesAnalyticsRepository.LeadCohortTotals;
 import com.mekong.sales.repository.SalesAnalyticsRepository.StaffConversionRow;
 import com.mekong.sales.security.CurrentActor;
 import com.mekong.sales.security.CurrentActorProvider;
@@ -87,6 +88,7 @@ public class SalesAnalyticsService {
 
         OffsetDateTime from = request.getFrom();
         OffsetDateTime to = request.getTo();
+        LeadCohortTotals totals = repository.findLeadClassificationTotals(from, to);
         List<LeadClassificationRow> rows = repository.findLeadClassification(from, to);
 
         Map<AiClassification, LeadClassificationRow> byClassification = new EnumMap<>(AiClassification.class);
@@ -100,17 +102,11 @@ public class SalesAnalyticsService {
         }
 
         List<LeadClassificationBucketResponse> buckets = new ArrayList<>(CLASSIFICATION_ORDER.size());
-        long totalLeads = 0;
-        long totalClosedLeads = 0;
-        long totalHandedOverLeads = 0;
         for (AiClassification classification : CLASSIFICATION_ORDER) {
             LeadClassificationRow row = byClassification.get(classification);
             long count = row == null ? 0L : row.totalLeads();
             long closed = row == null ? 0L : row.closedLeads();
             long handedOver = row == null ? 0L : row.handedOverLeads();
-            totalLeads += count;
-            totalClosedLeads += closed;
-            totalHandedOverLeads += handedOver;
             buckets.add(new LeadClassificationBucketResponse(
                     classification,
                     count,
@@ -119,10 +115,16 @@ public class SalesAnalyticsService {
                     computeRate(closed, count)));
         }
 
+        long totalLeads = totals == null ? 0L : totals.totalLeads();
+        long unscoredLeads = totals == null ? 0L : totals.unscoredLeads();
+        long totalClosedLeads = totals == null ? 0L : totals.closedLeads();
+        long totalHandedOverLeads = totals == null ? 0L : totals.handedOverLeads();
+
         return new LeadClassificationAnalyticsResponse(
                 from.withOffsetSameInstant(ZoneOffset.UTC),
                 to.withOffsetSameInstant(ZoneOffset.UTC),
                 totalLeads,
+                unscoredLeads,
                 totalClosedLeads,
                 totalHandedOverLeads,
                 computeRate(totalClosedLeads, totalLeads),

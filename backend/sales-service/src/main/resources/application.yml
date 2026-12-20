@@ -47,8 +47,8 @@ sales:
     enabled: ${SALES_AI_SCORING_ENABLED:true}
     base-url: ${AI_SERVICE_URL:http://ai-service:8000}
     connect-timeout-ms: ${SALES_AI_CONNECT_TIMEOUT_MS:500}
-    read-timeout-ms: ${SALES_AI_READ_TIMEOUT_MS:1500}
-    supported-model-ids: ${SALES_AI_SUPPORTED_MODEL_IDS:1,2,3}
+    read-timeout-ms: ${SALES_AI_READ_TIMEOUT_MS:3000}
+    supported-model-ids: ${SALES_AI_SUPPORTED_MODEL_IDS:1,2,3,4,5,6,7,8}
   features:
     test-drives-enabled: false
     quotations-enabled: false

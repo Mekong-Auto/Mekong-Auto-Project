@@ -17,8 +17,8 @@ public class LeadScoringConfig {
             @Value("${sales.ai-scoring.enabled:true}") boolean enabled,
             @Value("${sales.ai-scoring.base-url:http://ai-service:8000}") String baseUrl,
             @Value("${sales.ai-scoring.connect-timeout-ms:500}") int connectTimeout,
-            @Value("${sales.ai-scoring.read-timeout-ms:1500}") int readTimeout,
-            @Value("${sales.ai-scoring.supported-model-ids:1,2,3}") List<Integer> supportedModels) {
+            @Value("${sales.ai-scoring.read-timeout-ms:3000}") int readTimeout,
+            @Value("${sales.ai-scoring.supported-model-ids:1,2,3,4,5,6,7,8}") List<Integer> supportedModels) {
         if (baseUrl == null || baseUrl.isBlank()) {
             throw new IllegalArgumentException("AI scoring base URL must be an http(s) origin");
         }
