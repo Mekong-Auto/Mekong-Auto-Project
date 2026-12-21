@@ -1,7 +1,6 @@
 package com.mekong.workshop.service;
 
 import com.mekong.workshop.dto.WarrantyClaimOemSubmissionRequest;
-import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.entity.WarrantyClaim;
 import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
