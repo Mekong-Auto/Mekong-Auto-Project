@@ -453,6 +453,20 @@ function SalesWorkScreen() {
     [showModal]
   );
 
+  // Quietly sync Lead AI scores after operations that trigger backend LeadRescoringService (PR #217)
+  const refreshLeadsSilently = useCallback(async () => {
+    if (USE_MOCK_API) return;
+    try {
+      const freshLeads = await salesService.getAssignedLeads();
+      setLeads(freshLeads);
+      setSelectedLead((prev) =>
+        freshLeads.find((lead) => lead.lead_id === prev?.lead_id) ?? prev,
+      );
+    } catch {
+      // Non-blocking: preserve current leads if silent background sync fails.
+    }
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     void loadSalesData(controller.signal).finally(() => {
@@ -630,6 +644,9 @@ function SalesWorkScreen() {
       setLiveTestDrives((current) =>
         current.map((item) => (item.appointment_id === appointmentId ? { ...item, ...updated } : item)),
       );
+      if (nextStatus === 'COMPLETED') {
+        void refreshLeadsSilently();
+      }
     }
   };
 
@@ -1156,6 +1173,9 @@ function SalesWorkScreen() {
       const customerName = selectedLead.customer_name;
       const vehicleName = formatVehicleDisplayName(selectedVariantCar.model_name, selectedVariantCar.variant_name);
       const quoteId = created.quotation_id;
+      if (!USE_MOCK_API) {
+        void refreshLeadsSilently();
+      }
       showModal({
         type: 'success',
         title: USE_MOCK_API ? 'Đã tạo báo giá demo' : 'Đã lưu bản nháp báo giá',
