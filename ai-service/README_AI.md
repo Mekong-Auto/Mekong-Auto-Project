@@ -46,6 +46,7 @@ Cấu trúc mã nguồn:
 - [src/models/train_final_model.py](src/models/train_final_model.py): huấn luyện Random Forest Pipeline và lưu artifact.
 - [src/models/train_pipeline.py](src/models/train_pipeline.py): huấn luyện Logistic Regression Pipeline tham chiếu.
 - [src/evaluation/final_evaluation.py](src/evaluation/final_evaluation.py): so sánh baseline, Logistic Regression, Random Forest và time-based split.
+- [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb) → [notebooks/05_evaluation.ipynb](notebooks/05_evaluation.ipynb): bộ 5 notebook khám phá dữ liệu, baseline, huấn luyện Logistic Regression / Random Forest và tổng kết đánh giá đồng bộ 100% với pipeline `rf-clean-v2` (chạy trên dữ liệu mock).
 - [tests/test_api.py](tests/test_api.py), [tests/test_week9.py](tests/test_week9.py), [tests/test_lead_scoring.py](tests/test_lead_scoring.py): bộ test hồi quy API & chống leakage.
 
 ---
@@ -156,3 +157,12 @@ docker run --rm -p 8000:8000 --name mekong-ai-service mekong-ai-service
   - Cho phép `budget_min`, `budget_max`, `days_since_last_contact`, `days_to_next_follow_up`, `lead_age_days` nhận `null` và tự tính feature dẫn xuất trong `ai-service`, đồng thời giữ tương thích ngược 100% với payload v1 của `sales-service`.
   - Sửa thông tin tích hợp trong `README_AI.md` từ ASP.NET Core sang Java Spring Boot (`sales-service`).
 - **Cách chạy & kiểm thử:** xem Mục 5 ở trên (`pytest -q`).
+
+### 21/12/2026 – Đồng bộ bộ 5 notebook với pipeline `rf-clean-v2` & dọn thư mục cũ
+- **File đã sửa:** `notebooks/01_eda.ipynb`, `notebooks/02_baseline.ipynb`, `notebooks/03_logistic_regression.ipynb`, `notebooks/04_random_forest.ipynb`, `notebooks/05_evaluation.ipynb`, `data/processed/model_comparison3.csv`, `data/processed/model_comparison4.csv`, `README_AI.md`.
+- **File đã xóa:** `processed/mock_leads.csv`, `processed/mock_sales_contracts.csv` (bản sao mock data cũ của `01_eda.ipynb` v1, không còn script/notebook nào sử dụng; dữ liệu chuẩn nằm tại `data/processed/`).
+- **Nội dung & Lý do thay đổi:**
+  - Cập nhật lại toàn bộ 5 notebook theo đúng quy tắc chống Data Leakage của `rf-clean-v2` (đọc dữ liệu chuẩn từ `data/processed/`, 12 feature sạch, nhãn `converted` theo `signed_at IS NOT NULL`, đủ 7 nguồn gồm `FACEBOOK` và 8 dòng xe `1–8`, dùng `SimpleImputer` + `StandardScaler` + `OneHotEncoder`, không ghi đè `.joblib` hoặc `mock_*.csv`).
+  - Thực thi lại toàn bộ cell với output thực tế (stdout, bảng kết quả, biểu đồ) khớp hoàn toàn với [model_evaluation_summary.md](model_evaluation_summary.md) và cập nhật lại `model_comparison3.csv`, `model_comparison4.csv`.
+  - Xóa thư mục trùng lặp `processed/` để tránh nhầm lẫn nguồn dữ liệu mock cũ/mới.
+- **Cách chạy & kiểm thử:** mở từng notebook trong VS Code với kernel `.venv312` (Python 3.12) để chạy từ trên xuống dưới; chạy `.\.venv312\Scripts\pytest.exe tests/ -q` từ thư mục `ai-service/` (40/40 PASS).
