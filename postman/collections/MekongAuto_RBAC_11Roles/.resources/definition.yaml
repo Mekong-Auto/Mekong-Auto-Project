@@ -124,3 +124,9 @@ variables:
   - key: live_jwt_gm_director_ts
     value: ""
     disabled: false
+  - key: live_jwt_vehicle_wh
+    value: ""
+    disabled: false
+  - key: live_jwt_vehicle_wh_ts
+    value: ""
+    disabled: false

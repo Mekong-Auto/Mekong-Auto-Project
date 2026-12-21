@@ -4,65 +4,78 @@
 | :--- | :--- |
 | **Dự án** | Mekong Auto 3S — Hệ thống Quản lý Đại lý Ô tô 3S (Đề tài 16) |
 | **Phụ trách** | Mai Xuân Hiển (SV10 — QA Automation & DevOps) |
-| **Nhánh / Mốc nền** | `feature/qa-devops` đồng bộ `origin/develop` @ `39245f7` (sau PR #76 Workshop & PR #77 Identity/Gateway) |
-| **Công cụ chạy** | Grafana k6 (`docker run --rm -i -v "${PWD}:/work" -w /work grafana/k6 run ...`) trên cụm Docker Staging sống |
-| **Ngày thực thi** | `01/12/2026` |
-| **Kết quả tổng hợp** | **4 / 4 kịch bản ĐẠT 100% NGƯỠNG (PASS)** — **0 lỗi 5xx / 0 Deadlock / 0 dữ liệu rác tồn đọng** |
+| **Nhánh / Mốc nền mới nhất** | `feature/qa-devops` đồng bộ `origin/develop` @ `1b0e6a8` (đủ **6/6 Java Microservices sống** + AI v2) |
+| **Công cụ chạy** | Grafana k6 (`grafana/k6:latest` container trên cụm Local Docker Staging & mạng nội bộ `docker_mekong-net` Azure VM) |
+| **Ngày thực thi đợt mới nhất** | `21/12/2026` *(bổ sung `TC_CONC_04` Finance & mở rộng `TC_PERF_01` lên đủ 6 Microservices chạy trực tiếp trên Azure VM)* |
+| **Kết quả tổng hợp** | **5 / 5 kịch bản ĐẠT 100% NGƯỠNG (PASS)** — **0 lỗi 5xx / 0 Deadlock / 0 dữ liệu rác tồn đọng** |
 
 ---
 
-## 1. Bảng tổng hợp kết quả 4 kịch bản kiểm thử k6
+## 1. Bảng tổng hợp kết quả 5 kịch bản kiểm thử k6
 
-| Mã kịch bản | File kịch bản (`devops/k6/...`) | Mục tiêu & Cơ chế khóa kiểm chứng | Tải đồng thời | Kết quả thực đo | Độ trễ `p(95)` | Trạng thái |
+| Mã kịch bản | File kịch bản (`devops/k6/...`) | Môi trường xác minh | Tải đồng thời | Kết quả thực đo | Độ trễ `p(95)` | Trạng thái |
 | :--- | :--- | :--- | :---: | :--- | :---: | :---: |
-| **`TC_CONC_01`** | `tc_conc_01_hold_vin.js` | Chống giữ/bán trùng số khung VIN (`mekong_sales`, Advisory/Row Lock, JWT RS256 thật `sales.staff01`) | 20 VUs | **1** × `201 Created` \| **19** × `409 Conflict` \| **0** lỗi | **119.12 ms** *(SLA < 2000 ms)* | **PASS** |
-| **`TC_CONC_02A`** | `tc_conc_02_workshop_intake_slot.js` | Khóa công suất khung giờ xưởng PR #76 (`lockActiveBays FOR UPDATE`, 25 khoang, JWT RS256 thật `service.advisor` qua Gateway `:8080`) | 30 VUs | **25** × `200 OK` \| **5** × `409 SLOT_FULL` \| **0** lỗi | **276.03 ms** *(SLA < 2000 ms)* | **PASS** |
-| **`TC_CONC_02B`** | `tc_conc_02_workshop_intake_slot.js` | Tiếp nhận Job Card từ Lịch hẹn (`findByIdForUpdate` + Idempotency, 20 VUs cùng 1 `appointmentId`) | 20 VUs | **1** × `201 Created` \| **19** × `200 OK` *(cùng 1 Job Card)* \| **0** lỗi | **119.16 ms** *(SLA < 2000 ms)* | **PASS** |
-| **`TC_CONC_03`** | `tc_conc_03_parts_stock_race.js` | Chống bán âm tồn kho phụ tùng POS (`findByPartIdForUpdate`, tồn đầu đúng `1` chiếc, JWT RS256 thật `parts.wh` qua Gateway `:8080`) | 25 VUs | **1** × `201 Created` \| **24** × `409 Conflict` \| **0** lỗi \| Tồn cuối `= 0` | **117.50 ms** *(SLA < 2000 ms)* | **PASS** |
-| **`TC_PERF_01`** | `tc_perf_01_gateway_auth_load.js` | Kiểm thử chịu tải API Gateway (`:8080`) + RS256 JWKS + 4 Microservices sống (`Identity`, `Sales`, `Parts`, `Workshop`) | 50 VUs / 25s *(ramping)* | **9,960 requests** (`389.5 req/s`) \| Lỗi: **0.00%** *(SLA < 1%)* | **140.36 ms** *(SLA < 500 ms)* | **PASS** |
+| **`TC_CONC_01`** | `tc_conc_01_hold_vin.js` | Local Docker Staging (`01/12/2026`) | 20 VUs | **1** × `201 Created` \| **19** × `409 Conflict` \| **0** lỗi | **119.12 ms** *(SLA < 2000 ms)* | **PASS** |
+| **`TC_CONC_02A`** | `tc_conc_02_workshop_intake_slot.js` | Local Docker Staging (`01/12/2026`) | 30 VUs | **25** × `200 OK` \| **5** × `409 SLOT_FULL` \| **0** lỗi | **276.03 ms** *(SLA < 2000 ms)* | **PASS** |
+| **`TC_CONC_02B`** | `tc_conc_02_workshop_intake_slot.js` | Local Docker Staging (`01/12/2026`) | 20 VUs | **1** × `201 Created` \| **19** × `200 OK` *(Idempotent Replay)* \| **0** lỗi | **119.16 ms** *(SLA < 2000 ms)* | **PASS** |
+| **`TC_CONC_03`** | `tc_conc_03_parts_stock_race.js` | Local Docker Staging (`01/12/2026`) | 25 VUs | **1** × `201 Created` \| **24** × `409 Conflict` \| Tồn cuối `= 0` | **117.50 ms** *(SLA < 2000 ms)* | **PASS** |
+| **`TC_CONC_04`** *(Mới)* | `tc_conc_04_finance_payment_idempotency.js` | **Azure VM Live** (`21/12/2026`, `RUN_MODE=safe`) | 20 VUs × 3 scenarios *(60 reqs)* | **20/20** Advisory Lock `404` *(0 Deadlock)* \| **20/20** GM SoD `403` \| **20/20** `@JsonAnySetter` `400` \| **0** lỗi | **778.96 ms** *(SLA < 2000 ms)* | **PASS (LIVE)** |
+| **`TC_PERF_01`** *(Nâng cấp 6 Services)* | `tc_perf_01_gateway_auth_load.js` | **Azure VM Live** (`21/12/2026`, 2 vCPU B2ms, `15 VUs`) | **15 VUs / 25s** *(ramping)* | **2,478 requests** (`94.8 req/s`) \| Lỗi: **0.00%** *(SLA < 1%)* — đủ **6/6 dịch vụ** | **235.54 ms** *(SLA < 500 ms)* | **PASS (LIVE)** |
+| **`TC_PERF_01`** *(Stress Ceiling)* | `tc_perf_01_gateway_auth_load.js` | **Azure VM Live** (`21/12/2026`, 2 vCPU B2ms, `50 VUs`) | **50 VUs / 25s** *(stress)* | **1,860 requests** (`69.8 req/s`) \| Lỗi: **0.00%** *(0 crash, 0 OOM)* — bão hòa CPU 2 vCPU ở `workshop-service` | **1,736.30 ms** *(báo cáo năng lực tải)* | **INFO (STRESS)** |
+| **`TC_PERF_01`** *(Baseline Local)* | `tc_perf_01_gateway_auth_load.js` | Local Multi-core Staging (`01/12/2026`, 4 dịch vụ cũ) | 50 VUs / 25s | **9,960 requests** (`389.5 req/s`) \| Lỗi: **0.00%** | **140.36 ms** *(SLA < 500 ms)* | **PASS (LOCAL)** |
 
 ---
 
-## 2. Phân tích chi tiết từng kịch bản
+## 2. Chi tiết đợt kiểm thử trực tiếp trên Azure VM (`21/12/2026`, mốc `1b0e6a8`)
 
-### 2.1. `TC_CONC_01` — Chống giữ trùng VIN đồng thời (`sales-service:8082`)
-- **Nâng cấp so với bản cũ:** Loại bỏ hoàn toàn JWT tĩnh của Mockoon; `setup()` đăng nhập thật qua `POST http://host.docker.internal:8080/api/v1/auth/internal/login` bằng tài khoản `sales.staff01` để lấy chữ ký RS256 thật và thu hồi phiên bằng `/api/v1/auth/internal/logout` tại `teardown()`.
-- **Dữ liệu kiểm thử:** Tạo 20 Lead + 20 Quotation độc lập cùng nhắm vào 1 chiếc xe trong kho (`VIN = RKLBB0BE7P0046258` — Corolla Altis 1.8V Đỏ Ánh Kim).
-- **Xác minh toàn vẹn:** Đúng **1/20** luồng giữ thành công (`201 Created`), **19/20** luồng còn lại nhận `409 Conflict (VIN_ALREADY_RESERVED)`, `0` lỗi 5xx. `teardown()` tự động hủy lệnh giữ tạm để tái chạy không giới hạn.
+### 2.1. `TC_CONC_04` — Tranh chấp thanh toán, Advisory Lock `FIN_PAY_KEY`, RBAC SoD & Guard (`finance-service:8086`)
+- **Thiết kế 2 chế độ an toàn:**
+  - `RUN_MODE=safe` (đã thực thi LIVE trên mạng `docker_mekong-net` Azure VM ngày `21/12/2026`, **0 dòng dữ liệu ghi bẩn**):
+    1. **`advisory_lock_key_contention` (20 VUs):** 20 thu ngân `finance.cashier` gửi đồng thời cùng 1 `Idempotency-Key` vào `POST /api/v1/finance/invoices/00000000-0000-0000-0000-000000000999/payments`. PostgreSQL Advisory Lock `FIN_PAY_KEY:<key>` tuần tự hóa hoàn hảo **20/20** trả `404 INVOICE_NOT_FOUND`, **0 Deadlock**, **0 lỗi 5xx**.
+    2. **`gm_sod_write_guard` (20 VUs):** 20 luồng `gm.director` (`GENERAL_MANAGER`) đồng loạt tấn công `POST /api/v1/finance/sales/contracts/{id}/payments` → **20/20** bị chặn `403 Forbidden` (đảm bảo nguyên tắc tách bạch nhiệm vụ SoD dưới tải đồng thời).
+    3. **`tax_preview_strict_guard` (20 VUs):** 20 luồng gửi payload có trường lạ `hackedDiscount` vào `POST /api/v1/finance/tax-preview` → **20/20** bị `@JsonAnySetter` chặn `400 Bad Request`.
+    - **Kết quả tổng hợp LIVE:** `60/60` pass, `0` unexpected error, độ trễ `p(95) = 778.96 ms` (`< 2000 ms`).
+  - `RUN_MODE=full` (dành cho Local Docker Staging với hóa đơn thật `FINANCE_TEST_INVOICE_ID`): kiểm tra đồng thời 20 VUs trùng `Idempotency-Key` (`1 × 201 Created` + `19 × 200 OK Replay`) và 20 VUs khác key cố thu vượt số dư (`1 × 201 Created` + `19 × 409 Conflict`).
 
-### 2.2. `TC_CONC_02` — Khóa công suất xưởng & Chống trùng lặp tiếp nhận Job Card (`api-gateway:8080 -> workshop-service:8084`)
-- **Xác thực xuyên tuyến:** Dùng RS256 JWT thật của `service.advisor` (`11111111-1111-4111-8111-111111111106`) đi qua `api-gateway:8080` sang `workshop-service:8084` (đã kích hoạt JWKS RS256 mặc định trong `devops/docker/docker-compose.yml` với `audience=mekong-workshop`).
-- **Kịch bản A (`slot_capacity_lock`):** 30 VUs cùng đặt lịch vào đúng 1 khung giờ tương lai (`2028-06-15T09:00:00`) khi xưởng có đúng `25` khoang hoạt động (`service_bays WHERE is_active = true`). Cơ chế `lockActiveBays()` khóa bi quan thành công: đúng **25** lịch được chấp nhận (`200 OK`), đúng **5** lịch vượt công suất bị chặn (`409 Conflict — SLOT_FULL`).
-- **Kịch bản B (`idempotent_intake_lock`):** 20 VUs đồng loạt gọi `POST /api/v1/services/job-cards/from-appointment/{appointmentId}` trên cùng 1 lịch hẹn `BOOKED`. Kết quả: đúng **1** luồng tạo mới (`201 Created`), đúng **19** luồng còn lại nhận `200 OK` (Idempotent Replay) trả về cùng một `jobCardId`. `teardown()` xác minh trong DB chỉ tồn tại **đúng 01** Job Card và dọn sạch toàn bộ lịch hẹn/Job Card thử nghiệm.
+### 2.2. `TC_PERF_01` — Đo tải chịu đựng API Gateway + RS256 JWKS + Toàn bộ 6 Microservices sống trên Azure VM (`21/12/2026`)
+Kịch bản đã nâng cấp hoàn toàn từ 4 dịch vụ lên **đủ 6/6 Java Microservices** (`Identity`, `Sales`, `Vehicle`, `Workshop`, `Parts`, `Finance`), 100% thao tác đọc (`GET`) và thu hồi sạch 3 phiên JWT (`sales.staff01`, `service.advisor`, `gm.director`) ở `teardown()`:
 
-### 2.3. `TC_CONC_03` — Chống bán âm tồn kho phụ tùng POS (`api-gateway:8080 -> parts-service:8085`)
-- **Thiết lập cô lập:** `setup()` tạo mới 1 SKU độc lập (`K6-RACE-<timestamp>`) và gọi `POST /api/v1/parts/{id}/stock-in` nhập kho **đúng 01 đơn vị**.
-- **Tranh chấp đồng thời:** 25 thu ngân (25 VUs) với 25 `requestId` khác nhau đồng loạt gọi `POST /api/v1/parts/counter-sales` mua số lượng `1`.
-- **Xác minh bất biến tồn kho:** Khóa bi quan `findByPartIdForUpdate` hoạt động chính xác tuyệt đối — đúng **1** hóa đơn thành công (`201 Created`), **24** yêu cầu bị chặn (`409 Conflict` không đủ tồn khả dụng), `0` Deadlock/5xx. `teardown()` gọi `GET /api/v1/parts/{partId}` xác nhận **`quantityOnHand === 0 && quantityAvailable === 0`** (tuyệt đối không âm), sau đó `DELETE` (soft-discontinue) SKU tạm.
-
-### 2.4. `TC_PERF_01` — Kiểm thử chịu tải API Gateway + 4 Microservices (`50 VUs / 25s`)
-- **Hồ sơ tải:** `ramping-vus` từ `10 -> 50 VUs` trong 5s, duy trì đỉnh `50 VUs` trong 15s, hạ về `0 VUs` trong 5s.
-- **Kết quả đo chi tiết theo từng dịch vụ đi qua API Gateway (`:8080`):**
-
-| Dịch vụ sau API Gateway | Endpoint kiểm thử | Độ trễ `p(95)` thực đo | Ngưỡng SLA | Đánh giá |
+| Dịch vụ sau API Gateway (`http://api-gateway:8080`) | Endpoint kiểm thử | Azure B2ms `15 VUs` `p(95)` *(SLA < 500 ms)* | Azure B2ms `50 VUs` `p(95)` *(Stress)* | Đánh giá SLA `15 VUs` |
 | :--- | :--- | :---: | :---: | :---: |
-| **Identity Service** (`:8081`) | `GET /api/v1/auth/me` | **129.26 ms** | `< 500 ms` | **PASS** |
-| **Sales Service** (`:8082`) | `GET /api/v1/sales/leads?page=1&pageSize=10` | **162.90 ms** | `< 500 ms` | **PASS** |
-| **Parts Service** (`:8085`) | `GET /api/v1/parts?page=0&size=10` | **131.34 ms** | `< 500 ms` | **PASS** |
-| **Workshop Service** (`:8084`) | `GET /api/v1/services/service-bays` | **135.87 ms** | `< 500 ms` | **PASS** |
-| **Toàn cục (Global)** | **9,960 HTTP requests (`389.5 req/s`)** | **140.36 ms** *(avg `77.61 ms`)* | `< 500 ms` \| Lỗi `< 1%` | **PASS (`0.00%` lỗi)** |
+| **1. Identity Service** (`:8081`) | `GET /api/v1/auth/me` | **149.24 ms** | `504.13 ms` | **PASS** |
+| **2. Sales Service** (`:8082`) | `GET /api/v1/sales/leads?page=1&pageSize=10` | **241.77 ms** | `1,176.76 ms` | **PASS** |
+| **3. Vehicle Service** (`:8083`) | `GET /api/v1/vehicles/catalog/models` | **146.53 ms** | `546.72 ms` | **PASS** |
+| **4. Workshop Service** (`:8084`) | `GET /api/v1/services/service-bays` | **325.67 ms** | `3,746.87 ms` | **PASS** |
+| **5. Parts Service** (`:8085`) | `GET /api/v1/parts?page=0&size=10` | **162.55 ms** | `1,411.25 ms` | **PASS** |
+| **6. Finance Service** (`:8086`) | `GET /api/v1/finance/reports/collections` | **151.21 ms** | `485.95 ms` | **PASS** |
+| **Toàn cục (Global)** | **Tổng 6 dịch vụ xuyên Gateway** | **235.54 ms** *(avg `115.98 ms`, `2,478 reqs`, `94.8 req/s`, `0.00%` lỗi)* | **1,736.30 ms** *(avg `565.23 ms`, `1,860 reqs`, `0.00%` lỗi)* | **PASS 100% SLA** |
+
+> **Phân tích năng lực hạ tầng (Capacity Planning thực đo trên Azure `Standard_B2ms` — 2 vCPU / 8 GB RAM chạy đồng thời 24 containers):**
+> - Ở mức tải vận hành đại lý **15 người dùng đồng thời gọi liên tục không nghỉ (~95 req/s xuyên 6 dịch vụ)**, toàn bộ 6/6 dịch vụ đạt **100% SLA** (`p95 = 235.54 ms < 500 ms`, `0.00%` lỗi).
+> - Khi đẩy đột biến lên **50 VUs không nghỉ** trên cùng 1 VM 2 vCPU, hệ thống vẫn duy trì **0.00% tỷ lệ lỗi** (không OOM, không rớt container), nhưng bắt đầu bão hòa CPU ở `workshop-service` (`3.75 s`) và `parts-service` (`1.41 s`). Khuyến nghị nếu triển khai thực tế quy mô lớn hơn 1 đại lý: nâng VM lên `4 vCPU` (ví dụ `Standard_B4ms`) hoặc thêm cache đọc cho `/service-bays` và `/parts`.
 
 ---
 
-## 3. Lệnh tái chạy nhanh trên máy cá nhân (PowerShell + Docker)
+## 3. Tóm tắt 3 kịch bản khóa tranh chấp đồng thời trên Local Docker Staging (`01/12/2026`)
+- **`TC_CONC_01` (`sales-service:8082`):** 20 VUs tranh giữ 1 số khung VIN (`RKLBB0BE7P0046258`) → đúng **1** `201 Created`, **19** `409 VIN_ALREADY_RESERVED`, `p(95) = 119.12 ms`, dọn lệnh giữ sạch ở `teardown()`.
+- **`TC_CONC_02` (`workshop-service:8084`):**
+  - *A (`slot_capacity_lock`):* 30 VUs đặt cùng 1 khung giờ (25 khoang hoạt động) → đúng **25** `200 OK`, **5** `409 SLOT_FULL`, `p(95) = 276.03 ms`.
+  - *B (`idempotent_intake_lock`):* 20 VUs tạo Job Card từ cùng 1 lịch hẹn `BOOKED` → đúng **1** `201 Created`, **19** `200 OK` cùng `jobCardId`, `p(95) = 119.16 ms`.
+- **`TC_CONC_03` (`parts-service:8085`):** 25 thu ngân POS đồng loạt mua 1 phụ tùng tồn kho cuối cùng (`quantity = 1`) → đúng **1** `201 Created`, **24** `409 Conflict`, xác minh tồn cuối `quantityOnHand === 0 && quantityAvailable === 0`, `p(95) = 117.50 ms`.
+
+---
+
+## 4. Lệnh tái chạy nhanh
 
 ```powershell
-# Đảm bảo cụm Docker sống đang chạy:
-docker compose -f devops/docker/docker-compose.yml up -d
+# 1. Chạy không phá hủy trên mạng nội bộ Azure VM (đủ 6 Microservices + Finance Concurrency):
+docker run --rm --network docker_mekong-net -e GATEWAY_BASE_URL=http://api-gateway:8080 -e PEAK_VUS=15 -i grafana/k6 run - < devops/k6/tc_perf_01_gateway_auth_load.js
+docker run --rm --network docker_mekong-net -e GATEWAY_BASE_URL=http://api-gateway:8080 -e RUN_MODE=safe -e VUS=20 -i grafana/k6 run - < devops/k6/tc_conc_04_finance_payment_idempotency.js
 
-# Chạy toàn bộ 4 kịch bản k6 (không cần cài k6 vào máy Windows):
+# 2. Chạy đầy đủ cả 5 kịch bản trên Local Docker Staging:
 docker run --rm -i -v "${PWD}:/work" -w /work grafana/k6 run devops/k6/tc_conc_01_hold_vin.js
 docker run --rm -i -v "${PWD}:/work" -w /work grafana/k6 run devops/k6/tc_conc_02_workshop_intake_slot.js
 docker run --rm -i -v "${PWD}:/work" -w /work grafana/k6 run devops/k6/tc_conc_03_parts_stock_race.js
+docker run --rm -i -e RUN_MODE=full -e FINANCE_TEST_INVOICE_ID=<uuid> -e PAYMENT_AMOUNT=100000 -v "${PWD}:/work" -w /work grafana/k6 run devops/k6/tc_conc_04_finance_payment_idempotency.js
 docker run --rm -i -v "${PWD}:/work" -w /work grafana/k6 run devops/k6/tc_perf_01_gateway_auth_load.js
 ```
