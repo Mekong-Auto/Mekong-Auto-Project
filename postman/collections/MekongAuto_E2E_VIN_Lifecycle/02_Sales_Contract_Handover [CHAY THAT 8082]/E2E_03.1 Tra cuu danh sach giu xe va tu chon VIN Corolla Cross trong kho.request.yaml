@@ -1,14 +1,11 @@
 $kind: http-request
-name: "E2E_03.1 [TC_E2E_03] Tự động chọn VIN Corolla Cross Đen Ánh Kim trống trong kho (IN_WAREHOUSE, PDI PASSED)"
-description: "Kiểm tra các lệnh giữ xe hiện hành để tự chọn 1 mã VIN trống trong lô 5 xe variantId=2 (MR2KUAAG2N0057206..254)."
-url: "http://localhost:8082/api/v1/sales/vin-reservations?pageSize=100&sort=createdAt,desc"
+name: "E2E_03.1 [TC_E2E_03] Tự động chọn VIN trống trong kho thật từ vehicle-service (IN_WAREHOUSE, PDI PASSED)"
+description: "Truy vấn trực tiếp kho xe vehicle-service (8083) kết hợp danh sách giữ xe hiện hành để chọn 1 mã VIN trống khớp variantId báo giá."
+url: "http://localhost:8080/api/v1/vehicles/inventory"
 method: GET
 headers:
   Accept: "application/json"
   Authorization: "Bearer {{live_jwt_sales_manager}}"
-queryParams:
-  pageSize: "100"
-  sort: "createdAt,desc"
 scripts:
   - type: beforeRequest
     code: |-
@@ -25,8 +22,22 @@ scripts:
           _isFresh = Boolean(_pl && _pl.exp && (_pl.exp * 1000 > Date.now() + 60000));
         } catch (_e) { _isFresh = false; }
       }
+      function fetchReserved(tok) {
+        pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + tok });
+        pm.sendRequest({
+          url: 'http://localhost:8082/api/v1/sales/vin-reservations?pageSize=100&sort=createdAt,desc',
+          method: 'GET',
+          header: { Accept: 'application/json', Authorization: 'Bearer ' + tok }
+        }, function (e, r) {
+          if (!e && r && r.code === 200) {
+            var rows = (r.json() && r.json().data) || [];
+            var taken = rows.filter(function (x) { return x.status !== 'CANCELLED' && x.status !== 'EXPIRED'; }).map(function (x) { return x.vin; });
+            pm.variables.set('_e2e_taken_vins', JSON.stringify(taken));
+          }
+        });
+      }
       if (_isFresh) {
-        pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + _cached });
+        fetchReserved(_cached);
       } else {
         pm.sendRequest({
           url: 'http://localhost:8080/api/v1/auth/internal/login',
@@ -38,7 +49,7 @@ scripts:
             var tok = res.json().data.accessToken;
             pm.collectionVariables.set(_cacheKey, tok);
             pm.collectionVariables.set(_tsKey, String(Date.now()));
-            pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + tok });
+            fetchReserved(tok);
           }
         });
       }
@@ -47,20 +58,17 @@ scripts:
     code: |-
       pm.test('E2E_03.1 - Tự động chọn được VIN trống sẵn sàng giao dịch (HTTP 200)', function () {
           pm.response.to.have.status(200);
-          var allPools = {
-              '2': ['MR2KUAAG2N0057206', 'MR2KUAAG2N0057218', 'MR2KUAAG2N0057230', 'MR2KUAAG2N0057242', 'MR2KUAAG2N0057254'],
-              '4': ['MR2KUAAG6N0045208', 'MR2KUAAG6N0045220', 'MR2KUAAG6N0045232', 'MR2KUAAG6N0045244', 'MR2KUAAG6N0045256'],
-              '10': ['MR0BA8CD4N0024202', 'MR0BA8CD4N0024214', 'MR0BA8CD4N0024226', 'MR0BA8CD4N0024238', 'MR0BA8CD4N0024250']
-          };
-          var vid = String(pm.collectionVariables.get('e2e_sales_variant_id') || '2');
-          var pool = allPools[vid] || allPools['2'];
-          var rows = pm.response.json().data || [];
-          var taken = rows
-              .filter(function (r) { return r.status !== 'CANCELLED' && r.status !== 'EXPIRED'; })
-              .map(function (r) { return r.vin; });
-          var freeVin = pool.find(function (v) { return taken.indexOf(v) === -1; }) || pool[0];
-          pm.collectionVariables.set('e2e_sales_vin', freeVin);
-          pm.expect(freeVin).to.be.a('string');
+          var vid = Number(pm.collectionVariables.get('e2e_sales_variant_id') || 2);
+          var inv = pm.response.json().data || [];
+          var taken = [];
+          try { taken = JSON.parse(pm.variables.get('_e2e_taken_vins') || '[]'); } catch (_e) { taken = []; }
+          var isFree = function (v) { return taken.indexOf(v.vin) === -1; };
+          var freeItem = inv.find(function (v) { return Number(v.variantId) === vid && v.status === 'IN_WAREHOUSE' && v.pdiStatus === 'PASSED' && isFree(v); })
+              || inv.find(function (v) { return Number(v.variantId) === vid && v.status === 'IN_WAREHOUSE' && isFree(v); })
+              || inv.find(function (v) { return Number(v.variantId) === vid && v.status === 'IN_WAREHOUSE'; });
+          pm.expect(freeItem).to.be.an('object');
+          pm.collectionVariables.set('e2e_sales_vin', freeItem.vin);
+          pm.expect(freeItem.vin).to.be.a('string');
       });
     language: text/javascript
 order: 3100

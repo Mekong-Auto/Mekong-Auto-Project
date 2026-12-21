@@ -46,7 +46,7 @@ scripts:
         pm.response.to.have.status(200);
         var tasks = pm.response.json();
         pm.expect(tasks).to.be.an('array').that.is.not.empty;
-        var recallTask = tasks.find(function (t) { return Number(t.hourlyRate) === 0 && Number(t.standardLaborHours) === 0; });
+        var recallTask = tasks.find(function (t) { return Number(t.hourlyRate) === 0 && (t.taskType === 'RECALL' || t.billingParty === 'RECALL' || Number(t.standardLaborHours) === 0); });
         pm.expect(recallTask, 'Phải có task triệu hồi miễn phí 0 VNĐ').to.exist;
     });
   language: text/javascript

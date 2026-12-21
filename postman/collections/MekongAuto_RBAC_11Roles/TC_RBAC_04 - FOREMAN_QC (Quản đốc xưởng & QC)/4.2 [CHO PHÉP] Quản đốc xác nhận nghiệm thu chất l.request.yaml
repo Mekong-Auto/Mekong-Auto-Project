@@ -53,59 +53,147 @@ scripts:
           pm.request.headers.upsert({ key: 'Authorization', value: authForeman });
           getLiveJwt('service.advisor', function (advisorTok) {
               var authAdvisor = 'Bearer ' + advisorTok;
-              pm.sendRequest({
-                  url: base,
-                  method: 'POST',
-                  header: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: authAdvisor },
-                  body: {
-                      mode: 'raw',
-                      raw: JSON.stringify({
-                          vin: 'RL4BZ3CDX00000002',
-                          customerId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-                          serviceAdvisorId: '11111111-1111-4111-8111-111111111106',
-                          foremanId: '11111111-1111-4111-8111-111111111107',
-                          intakeOdometer: 18500,
-                          fuelLevel: 'HALF',
-                          initialSymptoms: 'RBAC_04.2 QC inspection fixture',
-                          serviceType: 'GENERAL_REPAIR'
-                      })
-                  }
-              }, function (err, jcRes) {
-                  if (err || !jcRes || jcRes.code !== 201) return;
-                  var jcId = jcRes.json().id;
-                  pm.collectionVariables.set('rbac_qc_job_card_id', jcId);
+              var fixtureVin = 'RL4BZ3CDX00000062';
+              var freshMorningSlot = function () {
+                  var d = new Date('2028-09-01T00:00:00Z');
+                  d.setUTCDate(d.getUTCDate() + Math.floor(Math.random() * 90));
+                  if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() + 1);
+                  var hrs = ['08', '09', '10'];
+                  return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0') + 'T' + hrs[Math.floor(Math.random() * hrs.length)] + ':30:00';
+              };
+              var createQcFixture = function () {
                   pm.sendRequest({
-                      url: base + '/' + jcId + '/tasks',
+                      url: 'http://localhost:8084/api/v1/services/appointments',
                       method: 'POST',
                       header: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: authAdvisor },
-                      body: { mode: 'raw', raw: JSON.stringify({ taskName: 'Hang muc chuan bi QC', standardLaborHours: 1.0, hourlyRate: 300000 }) }
-                  }, function (tErr, tRes) {
-                      if (tErr || !tRes || tRes.code !== 201) return;
-                      var patchStatus = function (url, auth, next) {
-                          pm.sendRequest({ url: url, method: 'PATCH', header: { Accept: 'application/json', Authorization: auth } }, function () { if (next) next(); });
-                      };
-                      var advanceCard = function () {
-                          patchStatus(base + '/' + jcId + '/status?status=QUOTED', authAdvisor, function () {
-                              patchStatus(base + '/' + jcId + '/status?status=CUSTOMER_APPROVED', authAdvisor, function () {
-                                  patchStatus(base + '/' + jcId + '/status?status=IN_PROGRESS', authForeman, function () {
-                                      patchStatus(base + '/' + jcId + '/status?status=QC_PENDING', authForeman);
+                      body: {
+                          mode: 'raw',
+                          raw: JSON.stringify({
+                              vin: fixtureVin,
+                              customerId: '11111111-1111-4111-8111-111111111201',
+                              appointmentDate: freshMorningSlot(),
+                              serviceType: 'PERIODIC_MAINTENANCE',
+                              mileageMilestone: 20000,
+                              note: 'RBAC_04.2 QC fixture appointment'
+                          })
+                      }
+                  }, function (aErr, aRes) {
+                      if (aErr || !aRes || (aRes.code !== 200 && aRes.code !== 201)) return;
+                      var aptId = aRes.json().id;
+                      pm.sendRequest({
+                          url: 'http://localhost:8084/api/v1/services/appointments/' + aptId + '/arrived',
+                          method: 'PATCH',
+                          header: { Accept: 'application/json', Authorization: authAdvisor }
+                      }, function () {
+                          pm.sendRequest({
+                              url: base + '/from-appointment/' + aptId,
+                              method: 'POST',
+                              header: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: authAdvisor },
+                              body: {
+                                  mode: 'raw',
+                                  raw: JSON.stringify({
+                                      foremanId: '11111111-1111-4111-8111-111111111107',
+                                      intakeOdometer: 95000,
+                                      fuelLevel: 'HALF',
+                                      initialSymptoms: 'RBAC_04.2 QC inspection fixture'
+                                  })
+                              }
+                          }, function (err, jcRes) {
+                              if (err || !jcRes || (jcRes.code !== 200 && jcRes.code !== 201)) return;
+                              var jcId = jcRes.json().id;
+                              pm.collectionVariables.set('rbac_qc_job_card_id', jcId);
+                              pm.sendRequest({
+                                  url: base + '/' + jcId + '/tasks',
+                                  method: 'POST',
+                                  header: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: authAdvisor },
+                                  body: { mode: 'raw', raw: JSON.stringify({ taskName: 'Hang muc chuan bi QC', standardLaborHours: 1.0, hourlyRate: 0, sourceType: 'RECEPTION_REQUEST', approvalStatus: 'NOT_REQUIRED' }) }
+                              }, function (tErr, tRes) {
+                                  if (tErr || !tRes || tRes.code !== 201) return;
+                                  var patchStatus = function (url, auth, next) {
+                                      pm.sendRequest({ url: url, method: 'PATCH', header: { Accept: 'application/json', Authorization: auth } }, function () { if (next) next(); });
+                                  };
+                                  var runDispatchAndFinish = function () {
+                                      pm.sendRequest({ url: base + '/' + jcId + '/tasks', method: 'GET', header: { Accept: 'application/json', Authorization: authForeman } }, function (lErr, lRes) {
+                                          var tasks = (!lErr && lRes && lRes.code === 200) ? (lRes.json() || []) : [{ id: tRes.json().id }];
+                                          var assignIdx = 0;
+                                          var finishIdx = 0;
+                                          var finishNext = function () {
+                                              if (finishIdx >= tasks.length) {
+                                                  patchStatus(base + '/' + jcId + '/status?status=QC_PENDING', authForeman);
+                                                  return;
+                                              }
+                                              var tid = tasks[finishIdx++].id;
+                                              patchStatus(base + '/' + jcId + '/tasks/' + tid + '/status?status=IN_PROGRESS', authForeman, function () {
+                                                  patchStatus(base + '/' + jcId + '/tasks/' + tid + '/complete', authForeman, finishNext);
+                                              });
+                                          };
+                                          var assignNext = function () {
+                                              if (assignIdx >= tasks.length) {
+                                                  patchStatus(base + '/' + jcId + '/status?status=IN_PROGRESS', authForeman, finishNext);
+                                                  return;
+                                              }
+                                              var tid = tasks[assignIdx++].id;
+                                              patchStatus(base + '/' + jcId + '/tasks/' + tid + '/assignment?technicianId=11111111-1111-4111-8111-111111111113&bayId=6', authForeman, assignNext);
+                                          };
+                                          assignNext();
+                                      });
+                                  };
+                                  // Lập, gửi và khách duyệt báo giá trước (tự chuyển Job Card sang CUSTOMER_APPROVED) rồi mới điều phối & thi công
+                                  pm.sendRequest({
+                                      url: base + '/' + jcId + '/quotations/details',
+                                      method: 'POST',
+                                      header: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: authAdvisor },
+                                      body: { mode: 'raw', raw: JSON.stringify({ taxRate: 0.10, parts: [] }) }
+                                  }, function (qErr, qRes) {
+                                      if (qErr || !qRes || (qRes.code !== 200 && qRes.code !== 201)) return;
+                                      var qId = qRes.json().id;
+                                      patchStatus('http://localhost:8084/api/v1/services/quotations/' + qId + '/send', authAdvisor, function () {
+                                          var existingCustTok = pm.collectionVariables.get('live_jwt_kh_nguyenvanan');
+                                          if (existingCustTok) {
+                                              patchStatus('http://localhost:8084/api/v1/services/quotations/' + qId + '/approve', 'Bearer ' + existingCustTok, runDispatchAndFinish);
+                                          } else {
+                                              pm.sendRequest({
+                                                  url: 'http://localhost:8080/api/v1/auth/customer/login',
+                                                  method: 'POST',
+                                                  header: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                                                  body: { mode: 'raw', raw: JSON.stringify({ identifier: 'kh.nguyenvanan', password: pm.collectionVariables.get('seed_password') || 'MekongAuto@2026' }) }
+                                              }, function (cErr, cRes) {
+                                                  if (cErr || !cRes || cRes.code !== 200) return;
+                                                  var cTok = cRes.json().data.accessToken;
+                                                  pm.collectionVariables.set('live_jwt_kh_nguyenvanan', cTok);
+                                                  pm.collectionVariables.set('live_jwt_kh_nguyenvanan_ts', String(Date.now()));
+                                                  patchStatus('http://localhost:8084/api/v1/services/quotations/' + qId + '/approve', 'Bearer ' + cTok, runDispatchAndFinish);
+                                              });
+                                          }
+                                      });
                                   });
                               });
                           });
-                      };
-                      pm.sendRequest({ url: base + '/' + jcId + '/tasks', method: 'GET', header: { Accept: 'application/json', Authorization: authForeman } }, function (lErr, lRes) {
-                          var tasks = (!lErr && lRes && lRes.code === 200) ? (lRes.json() || []) : [{ id: tRes.json().id }];
-                          var idx = 0;
-                          var finishNext = function () {
-                              if (idx >= tasks.length) { advanceCard(); return; }
-                              var tid = tasks[idx++].id;
-                              patchStatus(base + '/' + jcId + '/tasks/' + tid + '/status?status=IN_PROGRESS', authForeman, function () {
-                                  patchStatus(base + '/' + jcId + '/tasks/' + tid + '/complete', authForeman, finishNext);
-                              });
-                          };
-                          finishNext();
                       });
                   });
+              };
+              var keepJobCardId = pm.collectionVariables.get('rbac_ws_job_card_id') || '';
+              pm.sendRequest({
+                  url: base,
+                  method: 'GET',
+                  header: { Accept: 'application/json', Authorization: authForeman }
+              }, function (lErr, lRes) {
+                  var openCards = (!lErr && lRes && lRes.code === 200)
+                      ? (lRes.json() || []).filter(function (jc) {
+                          return jc.id !== keepJobCardId && jc.status !== 'COMPLETED' && jc.status !== 'CLOSED' && jc.status !== 'CANCELLED';
+                      })
+                      : [];
+                  if (openCards.length === 0) { createQcFixture(); return; }
+                  var idx = 0;
+                  var cancelNext = function () {
+                      if (idx >= openCards.length) { createQcFixture(); return; }
+                      pm.sendRequest({
+                          url: base + '/' + openCards[idx++].id + '/cancel?reason=rbac_4_2_preclean',
+                          method: 'PATCH',
+                          header: { Accept: 'application/json', Authorization: authForeman }
+                      }, cancelNext);
+                  };
+                  cancelNext();
               });
           });
       });
@@ -117,5 +205,19 @@ scripts:
           var jsonData = pm.response.json();
           pm.expect(jsonData.result).to.eql('PASSED');
       });
+      // Đóng gọn Job Card QC fixture (0đ -> COMPLETED) để giải phóng khoang 6, KTV và VIN cho các lần chạy lại
+      if (pm.response.code === 201) {
+          var jcId = pm.collectionVariables.get('rbac_qc_job_card_id');
+          var fmTok = pm.collectionVariables.get('live_jwt_foreman_qc');
+          var advTok = pm.collectionVariables.get('live_jwt_service_advisor');
+          if (jcId && fmTok && advTok) {
+              var base = 'http://localhost:8084/api/v1/services/job-cards/' + jcId;
+              pm.sendRequest({ url: base + '/status?status=QC_PASSED', method: 'PATCH', header: { Accept: 'application/json', Authorization: 'Bearer ' + fmTok } }, function () {
+                  pm.sendRequest({ url: base + '/checkout', method: 'POST', header: { Accept: 'application/json', Authorization: 'Bearer ' + advTok } }, function () {
+                      pm.sendRequest({ url: base + '/handover', method: 'PATCH', header: { Accept: 'application/json', Authorization: 'Bearer ' + advTok } }, function () {});
+                  });
+              });
+          }
+      }
     language: text/javascript
 order: 2000

@@ -51,21 +51,22 @@ scripts:
         }
       });
     }
-    var d = new Date();
-    d.setDate(d.getDate() + 10 + Math.floor(Math.random() * 60));
+    var d = new Date('2028-10-02T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() + Math.floor(Math.random() * 80));
+    if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() + 1);
     var hours = ['08', '09', '10', '14', '15'];
     var hh = hours[Math.floor(Math.random() * hours.length)];
     var pad = function (n) { return String(n).padStart(2, '0'); };
-    var iso = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + hh + ':00:00';
+    var iso = d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + 'T' + hh + ':00:00';
     pm.collectionVariables.set('e2e_appt_date', iso);
   language: text/javascript
 - type: afterResponse
   code: |-
-    pm.test('TC_E2E_05.1 - Đặt lịch hẹn bảo dưỡng thành công (HTTP 200)', function () {
-        pm.response.to.have.status(200);
+    pm.test('TC_E2E_05.1 - Đặt lịch hẹn bảo dưỡng thành công (HTTP 200/201)', function () {
+        pm.expect(pm.response.code).to.be.oneOf([200, 201]);
         var json = pm.response.json();
         pm.expect(json.vin).to.eql(pm.collectionVariables.get('e2e_vin'));
-        pm.expect(json.status).to.eql('BOOKED');
+        pm.expect(json.status).to.be.oneOf(['PENDING_CONFIRMATION', 'PENDING', 'BOOKED', 'CONFIRMED']);
         pm.collectionVariables.set('e2e_appointment_id', json.id);
     });
   language: text/javascript

@@ -41,47 +41,142 @@ scripts:
           });
       }
       getLiveJwt('foreman.qc', function (foremanTok) {
-          pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + foremanTok });
+          var authForeman = 'Bearer ' + foremanTok;
+          pm.request.headers.upsert({ key: 'Authorization', value: authForeman });
           getLiveJwt('service.advisor', function (advisorTok) {
               var authAdv = 'Bearer ' + advisorTok;
-              pm.sendRequest({
-                  url: 'http://localhost:8084/api/v1/services/job-cards',
-                  method: 'POST',
-                  header: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: authAdv },
-                  body: {
-                      mode: 'raw',
-                      raw: JSON.stringify({
-                          vin: 'RL4BZ3CDX00000002',
-                          customerId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-                          serviceAdvisorId: '11111111-1111-4111-8111-111111111106',
-                          foremanId: '11111111-1111-4111-8111-111111111107',
-                          intakeOdometer: 18000,
-                          fuelLevel: 'HALF',
-                          initialSymptoms: 'RBAC_04_05 fresh task assignment fixture',
-                          serviceType: 'GENERAL_REPAIR'
-                      })
-                  }
-              }, function (err, jcRes) {
-                  if (err || !jcRes || jcRes.code !== 201) return;
-                  var jcId = jcRes.json().id;
-                  pm.collectionVariables.set('rbac_ws_job_card_id', jcId);
+              var fixtureVin = 'RL4BZ3CDX00000061';
+              var freshMorningSlot = function () {
+                  var d = new Date('2028-09-01T00:00:00Z');
+                  d.setUTCDate(d.getUTCDate() + Math.floor(Math.random() * 90));
+                  if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() + 1);
+                  var hrs = ['08', '09', '10'];
+                  return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0') + 'T' + hrs[Math.floor(Math.random() * hrs.length)] + ':00:00';
+              };
+              var createFixture = function () {
                   pm.sendRequest({
-                      url: 'http://localhost:8084/api/v1/services/job-cards/' + jcId + '/tasks',
+                      url: 'http://localhost:8084/api/v1/services/appointments',
                       method: 'POST',
                       header: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: authAdv },
                       body: {
                           mode: 'raw',
                           raw: JSON.stringify({
-                              taskName: 'Kiem tra he thong lai (RBAC)',
-                              standardLaborHours: 1.0,
-                              hourlyRate: 300000
+                              vin: fixtureVin,
+                              customerId: '11111111-1111-4111-8111-111111111201',
+                              appointmentDate: freshMorningSlot(),
+                              serviceType: 'PERIODIC_MAINTENANCE',
+                              mileageMilestone: 20000,
+                              note: 'RBAC_04_05 fixture appointment'
                           })
                       }
-                  }, function (tErr, tRes) {
-                      if (!tErr && tRes && tRes.code === 201) {
-                          pm.collectionVariables.set('rbac_ws_task_id', tRes.json().id);
-                      }
+                  }, function (aErr, aRes) {
+                      if (aErr || !aRes || (aRes.code !== 200 && aRes.code !== 201)) return;
+                      var aptId = aRes.json().id;
+                      pm.sendRequest({
+                          url: 'http://localhost:8084/api/v1/services/appointments/' + aptId + '/arrived',
+                          method: 'PATCH',
+                          header: { Accept: 'application/json', Authorization: authAdv }
+                      }, function () {
+                          pm.sendRequest({
+                              url: 'http://localhost:8084/api/v1/services/job-cards/from-appointment/' + aptId,
+                              method: 'POST',
+                              header: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: authAdv },
+                              body: {
+                                  mode: 'raw',
+                                  raw: JSON.stringify({
+                                      foremanId: '11111111-1111-4111-8111-111111111107',
+                                      intakeOdometer: 95000,
+                                      fuelLevel: 'HALF',
+                                      initialSymptoms: 'RBAC_04_05 fresh task assignment fixture'
+                                  })
+                              }
+                          }, function (err, jcRes) {
+                              if (err || !jcRes || (jcRes.code !== 200 && jcRes.code !== 201)) return;
+                              var jcId = jcRes.json().id;
+                              pm.collectionVariables.set('rbac_ws_job_card_id', jcId);
+                              pm.sendRequest({
+                                  url: 'http://localhost:8084/api/v1/services/job-cards/' + jcId + '/tasks',
+                                  method: 'POST',
+                                  header: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: authAdv },
+                                  body: {
+                                      mode: 'raw',
+                                      raw: JSON.stringify({
+                                          taskName: 'Kiem tra he thong lai (RBAC)',
+                                          standardLaborHours: 1.0,
+                                          hourlyRate: 0,
+                                          sourceType: 'RECEPTION_REQUEST',
+                                          approvalStatus: 'NOT_REQUIRED'
+                                      })
+                                  }
+                              }, function (tErr, tRes) {
+                                  if (tErr || !tRes || tRes.code !== 201) return;
+                                  pm.collectionVariables.set('rbac_ws_task_id', tRes.json().id);
+                                  // Lập, gửi và khách duyệt báo giá để 5.2/5.3 có thể bắt đầu và hoàn tất thi công
+                                  pm.sendRequest({
+                                      url: 'http://localhost:8084/api/v1/services/job-cards/' + jcId + '/quotations/details',
+                                      method: 'POST',
+                                      header: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: authAdv },
+                                      body: { mode: 'raw', raw: JSON.stringify({ taxRate: 0.10, parts: [] }) }
+                                  }, function (qErr, qRes) {
+                                      if (qErr || !qRes || (qRes.code !== 200 && qRes.code !== 201)) return;
+                                      var qId = qRes.json().id;
+                                      pm.sendRequest({
+                                          url: 'http://localhost:8084/api/v1/services/quotations/' + qId + '/send',
+                                          method: 'PATCH',
+                                          header: { Accept: 'application/json', Authorization: authAdv }
+                                      }, function () {
+                                          var existingCustTok = pm.collectionVariables.get('live_jwt_kh_nguyenvanan');
+                                          if (existingCustTok) {
+                                              pm.sendRequest({
+                                                  url: 'http://localhost:8084/api/v1/services/quotations/' + qId + '/approve',
+                                                  method: 'PATCH',
+                                                  header: { Accept: 'application/json', Authorization: 'Bearer ' + existingCustTok }
+                                              }, function () {});
+                                          } else {
+                                              pm.sendRequest({
+                                                  url: 'http://localhost:8080/api/v1/auth/customer/login',
+                                                  method: 'POST',
+                                                  header: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                                                  body: { mode: 'raw', raw: JSON.stringify({ identifier: 'kh.nguyenvanan', password: pm.collectionVariables.get('seed_password') || 'MekongAuto@2026' }) }
+                                              }, function (cErr, cRes) {
+                                                  if (cErr || !cRes || cRes.code !== 200) return;
+                                                  var cTok = cRes.json().data.accessToken;
+                                                  pm.collectionVariables.set('live_jwt_kh_nguyenvanan', cTok);
+                                                  pm.collectionVariables.set('live_jwt_kh_nguyenvanan_ts', String(Date.now()));
+                                                  pm.sendRequest({
+                                                      url: 'http://localhost:8084/api/v1/services/quotations/' + qId + '/approve',
+                                                      method: 'PATCH',
+                                                      header: { Accept: 'application/json', Authorization: 'Bearer ' + cTok }
+                                                  }, function () {});
+                                              });
+                                          }
+                                      });
+                                  });
+                              });
+                          });
+                      });
                   });
+              };
+              // Dọn toàn bộ Job Card đang mở để giải phóng KTV (tech.staff01), khoang 5 và VIN fixture trước khi phân công
+              pm.sendRequest({
+                  url: 'http://localhost:8084/api/v1/services/job-cards',
+                  method: 'GET',
+                  header: { Accept: 'application/json', Authorization: authForeman }
+              }, function (lErr, lRes) {
+                  var openCards = (!lErr && lRes && lRes.code === 200)
+                      ? (lRes.json() || []).filter(function (jc) { return jc.status !== 'COMPLETED' && jc.status !== 'CLOSED' && jc.status !== 'CANCELLED'; })
+                      : [];
+                  if (openCards.length === 0) { createFixture(); return; }
+                  var idx = 0;
+                  var cancelNext = function () {
+                      if (idx >= openCards.length) { createFixture(); return; }
+                      pm.sendRequest({
+                          url: 'http://localhost:8084/api/v1/services/job-cards/' + openCards[idx++].id + '/cancel?reason=rbac_4_1_preclean',
+                          method: 'PATCH',
+                          header: { Accept: 'application/json', Authorization: authForeman }
+                      }, cancelNext);
+                  };
+                  cancelNext();
               });
           });
       });
