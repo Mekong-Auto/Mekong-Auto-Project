@@ -4,61 +4,75 @@
 | :--- | :--- |
 | **Dự án** | Mekong Auto 3S — Hệ thống Quản lý Đại lý Ô tô 3S (Đề tài 16) |
 | **Phụ trách** | Mai Xuân Hiển (SV10 — QA Automation & DevOps) |
-| **Công cụ diễn tập** | `devops/scripts/backup-db.ps1` & `devops/scripts/restore-db.ps1` trên Windows PowerShell + PostgreSQL `17.11` (`mekong-postgres-17`) |
-| **Ngày thực thi** | `01/12/2026` (Snapshot: `devops/backups/20261201_235005/`) |
-| **Kết quả tổng hợp** | **ĐẠT 100% (PASS)** — Sao lưu trọn vẹn **6 / 6 CSDL (`8,210.22 KB`)**, khôi phục thành công cả hai luồng (tạo mới độc lập + ghi đè trực tiếp có ngắt kết nối), **khớp 100% MD5 nội dung & bảo toàn dấu tiếng Việt UTF-8 không vỡ ký tự / không BOM**. |
+| **Đợt diễn tập mới nhất (Azure Server Live)** | `21/12/2026` trên Azure VM (`85.211.181.252`, PostgreSQL 17 `mekong-postgres-17`), khôi phục từ bản sao lưu tự động ban đêm `/opt/mekong-auto/backups/20261220-233001` |
+| **Phương thức an toàn** | **Non-destructive Restore Drill:** khôi phục song song vào 6 CSDL diễn tập tạm `mekong_drill_*`, đối chiếu toàn vẹn `SHA256SUMS` + số bảng + số dòng + mã băm MD5 tiếng Việt UTF-8 với 6 CSDL sống, sau đó `DROP DATABASE` dọn sạch |
+| **Kết quả tổng hợp** | **ĐẠT 100% (PASS — 6/6 CSDL)** — Toàn bộ `6/6` tệp `.sql.gz` khớp `SHA256SUMS`, tổng thời gian khôi phục cả 6 CSDL (RTO) đạt **`5.38 giây`** (`5,377 ms`), **khớp 100% số bảng (`96/96`), số dòng và mã băm MD5 tiếng Việt UTF-8 trên cả 6 CSDL (`identity`, `vehicle`, `sales`, `workshop`, `parts`, `finance`)** |
 
 ---
 
-## 1. Kết quả Sao lưu toàn bộ 6 CSDL (`backup-db.ps1`)
+## 1. Kết quả Diễn tập Khôi phục 6/6 CSDL từ Bản sao lưu Đêm trên Azure VM (`21/12/2026`)
 
-Lệnh thực thi:
-```powershell
-powershell -ExecutionPolicy Bypass -File devops/scripts/backup-db.ps1
+### 1.1. Xác minh toàn vẹn gói sao lưu đêm (`/opt/mekong-auto/backups/20261220-233001`)
+Cron sao lưu tự động lúc `23:30` mỗi tối (`backup-db-linux.sh`) đã xuất trọn vẹn 6 tệp nén `.sql.gz` (~`1,564.83 KB` tổng dung lượng nén) cùng tệp kiểm tổng `SHA256SUMS`. Kết quả `sha256sum -c SHA256SUMS` đạt **`6/6 OK`**:
+
+```text
+mekong_finance.sql.gz: OK
+mekong_identity.sql.gz: OK
+mekong_parts.sql.gz: OK
+mekong_sales.sql.gz: OK
+mekong_vehicle.sql.gz: OK
+mekong_workshop.sql.gz: OK
 ```
 
-| STT | Cơ sở dữ liệu | Trạng thái | Dung lượng `.sql` | Tệp đích (được chặn trong `.gitignore`) |
-| :-: | :--- | :---: | :---: | :--- |
-| 1 | `mekong_identity` | **OK** | `34.50 KB` | `devops/backups/20261201_235005/mekong_identity.sql` |
-| 2 | `mekong_vehicle` | **OK** | `131.54 KB` | `devops/backups/20261201_235005/mekong_vehicle.sql` |
-| 3 | `mekong_sales` | **OK** | `862.87 KB` | `devops/backups/20261201_235005/mekong_sales.sql` |
-| 4 | `mekong_workshop` | **OK** | `5,891.44 KB` | `devops/backups/20261201_235005/mekong_workshop.sql` |
-| 5 | `mekong_parts` | **OK** | `1,276.02 KB` | `devops/backups/20261201_235005/mekong_parts.sql` |
-| 6 | `mekong_finance` | **OK** | `13.85 KB` | `devops/backups/20261201_235005/mekong_finance.sql` |
-| | **TỔNG CỘNG** | **6 / 6 OK (`EXIT 0`)** | **`8,210.22 KB` (~8.02 MB)** | Tự động giữ tối đa `-KeepLatest 5` bản gần nhất |
+### 1.2. Đối chiếu khôi phục độc lập (`mekong_*` ↔ `mekong_drill_*`) — 6/6 CSDL
 
-> **Cơ chế chống lỗi UTF-8 trên Windows:** `backup-db.ps1` chạy `pg_dump --encoding=UTF8 --clean --if-exists --no-owner --no-privileges -f /tmp/...` trực tiếp bên trong container Linux và dùng `docker cp` kéo ra host Windows (tuyệt đối không dùng pipe `>` của PowerShell gây ghi đè UTF-16LE/BOM).
+| STT | CSDL nguồn ↔ CSDL diễn tập | Dung lượng `.sql.gz` | Thời gian nạp (`RTO`) | Số bảng (`Nguồn / Khôi phục`) | Bảng đối chiếu | Số dòng (`Nguồn / Khôi phục`) | Mã băm MD5 cột văn bản UTF-8 (`Nguồn = Khôi phục`) | Mẫu tiếng Việt UTF-8 xác minh | Kết quả |
+| :-: | :--- | :---: | :---: | :---: | :--- | :---: | :--- | :--- | :---: |
+| 1 | `mekong_identity` ↔ `mekong_drill_identity` | `13,756 B` (`13.4 KB`) | `616 ms` | `7 / 7` | `public.users` | `18 / 18` | `3168c772b5570c38c716b6c2b1786f7e` | `Đặng Hệ Thống (Admin)` | **KHỚP 100%** |
+| 2 | `mekong_vehicle` ↔ `mekong_drill_vehicle` | `13,789 B` (`13.5 KB`) | `523 ms` | `5 / 5` | `public.vehicle_inventory` | `300 / 300` | `ddea3810132ef5756eff84a476561b72` | `Trắng Ngọc Trai (089) \| Đã bàn giao cho khách hàng (HDMB-2026-0014)` | **KHỚP 100%** |
+| 3 | `mekong_sales` ↔ `mekong_drill_sales` | `67,143 B` (`65.6 KB`) | `942 ms` | `16 / 16` | `public.customers` | `404 / 404` | `d7725e20ab702cae2a5df4e0246ae0c8` | `nguyễn văn p` | **KHỚP 100%** |
+| 4 | `mekong_workshop` ↔ `mekong_drill_workshop` | `1,108,618 B` (`1.06 MB`) | `1,853 ms` | `43 / 43` | `public.workshop_personnel` | `4 / 4` | `bb1898e47e24319d35a46715cbc530bc` | `Cố vấn dịch vụ demo` | **KHỚP 100%** |
+| 5 | `mekong_parts` ↔ `mekong_drill_parts` | `394,790 B` (`385.5 KB`) | `764 ms` | `16 / 16` | `public.parts` | `6,001 / 6,001` | `fb11067070b9f5f0bd001c41ceeb2fd0` | `[Corolla Cross] Cụm bơm nước kèm gioăng phớt - Toyota Genuine Parts` | **KHỚP 100%** |
+| 6 | `mekong_finance` ↔ `mekong_drill_finance` | `4,286 B` (`4.2 KB`) | `679 ms` | `9 / 9` | `public.invoices` | `1 / 1` | `2563a4b6fa990847865de7af4660a30c` | `FIN-20261220-6C67AB44 \| PAID` | **KHỚP 100%** |
+| | **TỔNG CỘNG (6/6 CSDL)** | **`1,602,382 B` (~1.53 MB)** | **`5,377 ms` (`5.38 s`)** | **`96 / 96` bảng** | **Toàn bộ 6 dịch vụ** | **Khớp 100%** | **6 / 6 MD5 trùng khớp tuyệt đối** | **Không lỗi font / không BOM** | **PASS 100%** |
+
+### 1.3. Xác nhận dọn sạch CSDL diễn tập tạm sau kiểm tra
+Ngay sau khi hoàn tất đối chiếu, toàn bộ 6 CSDL diễn tập `mekong_drill_*` đã được gỡ bỏ (`DROP DATABASE IF EXISTS ...`) bằng bẫy `trap cleanup EXIT`. Danh sách CSDL sống còn lại trên cụm `mekong-postgres-17` sạch tuyệt đối với mã hóa `UTF8`:
+
+```text
+mekong_finance|UTF8
+mekong_identity|UTF8
+mekong_parts|UTF8
+mekong_sales|UTF8
+mekong_vehicle|UTF8
+mekong_workshop|UTF8
+postgres|UTF8
+```
 
 ---
 
-## 2. Kết quả Diễn tập Khôi phục & Đối chiếu MD5 Tiếng Việt UTF-8 (`restore-db.ps1`)
+## 2. Cơ chế vận hành Sao lưu / Khôi phục tự động trên Azure & Windows
 
-Diễn tập kiểm chứng cả 2 kịch bản khôi phục thực tế:
-1. **Khôi phục độc lập sang CSDL diễn tập (`mekong_drill_*`):** Nạp bản sao lưu `mekong_identity.sql`, `mekong_parts.sql` (>6.000 dòng) và `mekong_sales.sql` qua `docker cp` + `psql -v ON_ERROR_STOP=1 -f` để so khớp số dòng, ký tự tiếng Việt có dấu và mã băm MD5 toàn cột văn bản với CSDL sống.
-2. **Khôi phục ghi đè trực tiếp (`in-place`):** Khôi phục đè `mekong_finance.sql` trực tiếp lên `mekong_finance` để kiểm chứng cơ chế ngắt kết nối (`pg_terminate_backend`) + `--clean --if-exists` hoàn tất `EXIT 0`.
-
-| CSDL nguồn vs CSDL diễn tập | Bảng đối chiếu | Số dòng nguồn / khôi phục | Mã băm MD5 toàn cột tiếng Việt (Nguồn / Khôi phục) | Mẫu tiếng Việt UTF-8 xác minh | Kết quả |
-| :--- | :--- | :---: | :---: | :--- | :---: |
-| `mekong_identity` ↔ `mekong_drill_identity` | `public.users` | `14` / `14` | `c5a98dbff808784a682f3b5c07fdaf84` = `c5a98dbff808784a682f3b5c07fdaf84` | `Nguyễn Văn An` | **KHỚP 100%** |
-| `mekong_parts` ↔ `mekong_drill_parts` | `public.parts` | `6,002` / `6,002` | `899365d3453e5061fd7ea2b0b489f1cf` = `899365d3453e5061fd7ea2b0b489f1cf` | `Phụ tùng kiểm thử Race Condition k6 (...)` | **KHỚP 100%** |
-| `mekong_sales` ↔ `mekong_drill_sales` | `public.customers` | `424` / `424` | `0eed792262c3c103e2368c7c66308a1f` = `0eed792262c3c103e2368c7c66308a1f` | `Nguyễn Minh Quân (RBAC Sales)` | **KHỚP 100%** |
-| `mekong_finance` *(ghi đè trực tiếp)* | Toàn bộ schema | `EXIT 0` | `pg_terminate_backend` + `--clean --if-exists` không lỗi | Encoding `UTF8` (`en_US.utf8`) | **PASS** |
-
-- Sau khi đối chiếu khớp 100%, cả 3 CSDL diễn tập tạm (`mekong_drill_identity`, `mekong_drill_parts`, `mekong_drill_sales`) đã được xóa sạch (`DROP DATABASE`), hệ thống PostgreSQL giữ nguyên đúng 6 CSDL chính thức.
+- **Trên Azure Server Linux (`devops/scripts/backup-db-linux.sh` & `.github/workflows/ops-restore-drill.yml`):**
+  - Cron tự động chạy lúc `23:30` mỗi tối (`Asia/Ho_Chi_Minh`), xuất nén `.sql.gz` chuẩn UTF-8 cho cả 6 CSDL kèm `SHA256SUMS` vào `/opt/mekong-auto/backups/<YYYYMMDD-HHMMSS>/` và xoay vòng giữ bản gần nhất.
+  - Có sẵn workflow `ops-restore-drill.yml` hỗ trợ kích hoạt diễn tập khôi phục 1 chạm trên GitHub Actions không làm gián đoạn dịch vụ đang chạy.
+- **Trên máy phát triển Windows (`devops/scripts/backup-db.ps1` & `devops/scripts/restore-db.ps1`):**
+  - Đã kiểm chứng từ đợt nền `01/12/2026` (`8,210.22 KB` dạng `.sql` chưa nén cho 6/6 CSDL, bao gồm cả luồng khôi phục độc lập lẫn luồng ghi đè trực tiếp `in-place` có `pg_terminate_backend` + `--clean --if-exists`).
+  - Xuất tệp trực tiếp trong container Linux (`pg_dump --encoding=UTF8 -f /tmp/...`) rồi `docker cp` ra host Windows để tuyệt đối tránh lỗi UTF-16LE/BOM của PowerShell pipe `>`.
 
 ---
 
 ## 3. Lệnh tái chạy diễn tập nhanh
 
 ```powershell
-# 1. Sao lưu cả 6 CSDL:
+# 1. Sao lưu cả 6 CSDL trên máy cá nhân Windows:
 powershell -ExecutionPolicy Bypass -File devops/scripts/backup-db.ps1
 
 # 2. Khôi phục thử 1 CSDL sang DB tạm không ảnh hưởng dữ liệu thật:
 powershell -ExecutionPolicy Bypass -File devops/scripts/restore-db.ps1 `
-  -BackupFile devops\backups\<timestamp>\mekong_identity.sql `
-  -Database mekong_drill_identity -Force
+  -BackupFile devops\backups\<timestamp>\mekong_vehicle.sql `
+  -Database mekong_drill_vehicle -Force
 
-# 3. Xóa DB tạm sau khi kiểm tra:
-docker exec mekong-postgres-17 psql -U postgres -d postgres -c "DROP DATABASE IF EXISTS mekong_drill_identity;"
+# 3. Xóa DB tạm sau khi đối chiếu:
+docker exec mekong-postgres-17 psql -U postgres -d postgres -c "DROP DATABASE IF EXISTS mekong_drill_vehicle;"
 ```

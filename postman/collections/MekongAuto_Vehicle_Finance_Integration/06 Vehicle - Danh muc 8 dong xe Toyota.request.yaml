@@ -1,0 +1,23 @@
+$kind: http-request
+name: '06 Vehicle - Lay danh muc 8 dong xe Toyota (Catalog Models)'
+description: 'Kiểm tra danh mục 8 dòng xe Toyota từ vehicle-service cho nhân viên kinh doanh.'
+url: '{{gateway_base_url}}/api/v1/vehicles/catalog/models'
+method: GET
+headers:
+  Accept: application/json
+  Authorization: 'Bearer {{jwt_sales_staff}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-06 - Danh mục dòng xe trả đủ >= 8 dòng xe Toyota (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var list = pm.response.json().data;
+          pm.expect(list).to.be.an('array');
+          pm.expect(list.length).to.be.at.least(8);
+          pm.expect(list[0]).to.have.property('id');
+          pm.expect(list[0]).to.have.property('modelCode');
+          pm.expect(list[0]).to.have.property('modelName');
+          pm.collectionVariables.set('sample_model_id', String(list[0].id));
+      });
+    language: text/javascript
+order: 6000
