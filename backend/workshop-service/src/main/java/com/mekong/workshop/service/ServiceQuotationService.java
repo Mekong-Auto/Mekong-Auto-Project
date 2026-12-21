@@ -18,7 +18,6 @@ import com.mekong.workshop.entity.JobCardStatusHistory;
 import com.mekong.workshop.dto.ServiceQuotationSummaryDTO;
 import org.springframework.stereotype.Service;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.jwt.Jwt;

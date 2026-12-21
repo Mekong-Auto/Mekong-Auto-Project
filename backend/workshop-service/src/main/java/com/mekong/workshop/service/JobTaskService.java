@@ -31,7 +31,6 @@ import com.mekong.workshop.repository.WarrantyClaimRepository;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.entity.ServiceOperation;
 import com.mekong.workshop.entity.JobCardStatusHistory;
-import com.mekong.workshop.service.IdentityCustomerClient;
 import org.springframework.http.HttpStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -56,7 +55,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.LinkedHashSet;
-import java.util.HashMap;
 import java.util.UUID;
 import java.util.stream.Collectors;
 

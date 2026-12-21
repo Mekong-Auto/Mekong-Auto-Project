@@ -262,7 +262,7 @@ public class InspectionReportService {
                                               Authentication authentication) {
         requireRole(authentication, "FOREMAN_QC", "ADMIN", "SYSTEM_ADMIN",
                 "GENERAL_MANAGER", "MANAGER", "GM");
-        JobCard card = jobCardRepository.findByIdForUpdate(jobCardId)
+        jobCardRepository.findByIdForUpdate(jobCardId)
                 .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
                         "Không tìm thấy Job Card."));
         InspectionReport report = reportRepository.findByIdForUpdate(reportId)
@@ -304,7 +304,7 @@ public class InspectionReportService {
                                              Authentication authentication) {
         requireRole(authentication, "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN", "SYSTEM_ADMIN",
                 "GENERAL_MANAGER", "MANAGER", "GM");
-        JobCard card = jobCardRepository.findByIdForUpdate(jobCardId)
+        jobCardRepository.findByIdForUpdate(jobCardId)
                 .orElseThrow(() -> business(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
                         "Không tìm thấy Job Card."));
         InspectionReport report = reportRepository.findByIdForUpdate(reportId)
