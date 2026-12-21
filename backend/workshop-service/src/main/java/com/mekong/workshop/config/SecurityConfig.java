@@ -227,7 +227,8 @@ public class SecurityConfig {
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/services/reports/kpi",
-                                "/api/v1/services/reports/sla-alerts")
+                                "/api/v1/services/reports/sla-alerts",
+                                "/api/v1/services/reports/vehicle-history")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST",
                                         "SERVICE_MANAGER", "GENERAL_MANAGER", "ADMIN",
                                         "SYSTEM_ADMIN", "MANAGER", "GM")

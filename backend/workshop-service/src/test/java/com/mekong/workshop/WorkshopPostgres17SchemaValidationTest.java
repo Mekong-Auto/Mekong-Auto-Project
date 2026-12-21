@@ -142,12 +142,18 @@ class WorkshopPostgres17SchemaValidationTest {
         LocalDateTime to = LocalDateTime.of(2027, 1, 1, 0, 0);
 
         assertNotNull(serviceQuotationRepository.sumCustomerSettledRevenue(from, to));
+        assertNotNull(serviceQuotationRepository.findCustomerSettledRevenueEntries(from, to));
         assertNotNull(serviceQuotationRepository.findCurrentSentBefore(LocalDateTime.now().minusHours(24)));
         assertNotNull(qcInspectionRepository.findByInspectedAtGreaterThanEqualAndInspectedAtLessThan(from, to));
+        assertNotNull(jobCardRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(from, to));
         assertNotNull(jobCardRepository.findByStatusInAndEndTimeGreaterThanEqualAndEndTimeLessThan(
                 List.of("COMPLETED", "CLOSED", "INSPECTION_COMPLETED"), from, to));
         assertNotNull(jobCardRepository.findByStatusNotIn(
                 List.of("COMPLETED", "CLOSED", "CANCELLED", "INSPECTION_COMPLETED")));
+        assertNotNull(jobCardRepository.findForVehicleHistoryReport(
+                from, to, false, "%", false, "", false, "", PageRequest.of(0, 20)));
+        assertNotNull(jobCardRepository.findForVehicleHistoryReport(
+                from, to, true, "%RL4%", true, "COMPLETED", true, "GENERAL_REPAIR", PageRequest.of(0, 20)));
         assertNotNull(preDeliveryAccessoryRequestRepository.findByVinOrderByCreatedAtDesc("RL4BZ3CDX00000001"));
         assertTrue(preDeliveryAccessoryRequestRepository.countByExecutionStatus("WAITING_PARTS") >= 0);
         assertNotNull(preDeliveryAccessoryRequestRepository.findByExecutionStatusNotIn(
@@ -158,8 +164,43 @@ class WorkshopPostgres17SchemaValidationTest {
         assertNotNull(warrantyReturnedPartRepository.findByReturnStatusAndCreatedAtBeforeOrderByCreatedAtAsc(
                 "PENDING_RETURN", OffsetDateTime.now().minusDays(3)));
 
-        assertNotNull(workshopReportService.getKpiReport("2026-01-01", "2026-12-31"));
-        assertNotNull(workshopReportService.getSlaAlerts());
-        assertNotNull(vehicleLifecycleService.getLifecycle("RL4BZ3CDX00000001", null));
+        var dailyKpi = workshopReportService.getKpiReport("2026-01-01", "2026-12-31", "DAY");
+        assertNotNull(dailyKpi.generatedAt());
+        assertTrue("DAY".equals(dailyKpi.groupByApplied()));
+        assertTrue(!dailyKpi.trend().isEmpty());
+        java.math.BigDecimal dailyTrendSum = dailyKpi.trend().stream()
+                .map(com.mekong.workshop.dto.WorkshopKpiReportDTO.TrendBucket::customerSettledRevenue)
+                .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+        assertTrue(dailyTrendSum.compareTo(dailyKpi.financialReconciliation().customerSettledRevenue()) == 0,
+                "Daily trend revenue sum must equal financialReconciliation.customerSettledRevenue");
+
+        var hourlyKpi = workshopReportService.getKpiReport(
+                "2026-12-21T00:00:00+07:00", "2026-12-21T23:59:59+07:00", "AUTO");
+        assertNotNull(hourlyKpi.generatedAt());
+        assertTrue("HOUR".equals(hourlyKpi.groupByApplied()));
+        assertTrue(hourlyKpi.trend().size() == 24);
+        java.math.BigDecimal hourlyTrendSum = hourlyKpi.trend().stream()
+                .map(com.mekong.workshop.dto.WorkshopKpiReportDTO.TrendBucket::customerSettledRevenue)
+                .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+        assertTrue(hourlyTrendSum.compareTo(hourlyKpi.financialReconciliation().customerSettledRevenue()) == 0,
+                "Hourly trend revenue sum must equal financialReconciliation.customerSettledRevenue");
+
+        var sla = workshopReportService.getSlaAlerts();
+        assertNotNull(sla.generatedAt());
+
+        var history = workshopReportService.getVehicleHistory(
+                "2026-01-01", "2030-12-31", null, null, null, 0, 20);
+        assertNotNull(history.generatedAt());
+        assertNotNull(history.items());
+
+        var filteredHistory = workshopReportService.getVehicleHistory(
+                "2026-12-21T00:00:00+07:00", "2026-12-21T23:59:59+07:00", "rl4", "COMPLETED", "GENERAL_REPAIR", 0, 20);
+        assertNotNull(filteredHistory.generatedAt());
+        assertNotNull(filteredHistory.items());
+
+        var lifecycle = vehicleLifecycleService.getLifecycle(
+                "RL4BZ3CDX00000001", null, "2026-01-01", "2030-12-31");
+        assertNotNull(lifecycle.generatedAt());
+        assertNotNull(lifecycle.events());
     }
 }
