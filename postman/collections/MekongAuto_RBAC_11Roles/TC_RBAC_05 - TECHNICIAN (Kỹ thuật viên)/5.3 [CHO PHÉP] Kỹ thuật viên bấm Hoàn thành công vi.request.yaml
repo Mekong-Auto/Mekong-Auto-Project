@@ -46,5 +46,28 @@ scripts:
           pm.response.to.have.status(200);
           pm.expect(pm.response.json().status).to.eql('FINISHED');
       });
+      // Hoàn tất vòng đời Job Card fixture 0đ -> COMPLETED để giải phóng khoang 5, tech.staff01 và VIN cho các lần chạy lại
+      if (pm.response.code === 200) {
+          var jcId = pm.collectionVariables.get('rbac_ws_job_card_id');
+          var fmTok = pm.collectionVariables.get('live_jwt_foreman_qc');
+          var advTok = pm.collectionVariables.get('live_jwt_service_advisor');
+          if (jcId && fmTok && advTok) {
+              var base = 'http://localhost:8084/api/v1/services/job-cards/' + jcId;
+              pm.sendRequest({ url: base + '/status?status=QC_PENDING', method: 'PATCH', header: { Accept: 'application/json', Authorization: 'Bearer ' + fmTok } }, function () {
+                  pm.sendRequest({
+                      url: base + '/qc-inspections',
+                      method: 'POST',
+                      header: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + fmTok },
+                      body: { mode: 'raw', raw: JSON.stringify({ inspectorId: '11111111-1111-4111-8111-111111111107', testDriveRequired: false, checklistItems: '[{"item":"RBAC cleanup","passed":true}]', result: 'PASSED' }) }
+                  }, function () {
+                      pm.sendRequest({ url: base + '/status?status=QC_PASSED', method: 'PATCH', header: { Accept: 'application/json', Authorization: 'Bearer ' + fmTok } }, function () {
+                          pm.sendRequest({ url: base + '/checkout', method: 'POST', header: { Accept: 'application/json', Authorization: 'Bearer ' + advTok } }, function () {
+                              pm.sendRequest({ url: base + '/handover', method: 'PATCH', header: { Accept: 'application/json', Authorization: 'Bearer ' + advTok } }, function () {});
+                          });
+                      });
+                  });
+              });
+          }
+      }
     language: text/javascript
 order: 3000

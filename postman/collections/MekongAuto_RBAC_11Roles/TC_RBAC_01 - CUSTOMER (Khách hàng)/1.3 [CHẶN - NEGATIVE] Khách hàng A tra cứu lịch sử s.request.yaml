@@ -1,7 +1,7 @@
 $kind: http-request
 name: 1.3 [CHẶN - NEGATIVE] Khách hàng A tra cứu lịch sử sửa chữa xe của Khách hàng B
 description: Khách hàng A cố tình nhập mã VIN không thuộc quyền sở hữu để xem lịch sử bảo dưỡng/bảo hành.
-url: http://localhost:8084/api/v1/services/vehicles/RL4BZ3CDX00000099/service-history
+url: http://localhost:8084/api/v1/services/vehicles/RL4BZ3CDX00000151/service-history
 method: GET
 headers:
   Accept: application/json

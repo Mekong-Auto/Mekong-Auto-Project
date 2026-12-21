@@ -4,9 +4,9 @@
 | :--- | :--- |
 | **Dự án** | Mekong Auto 3S — Hệ thống Quản lý Đại lý Ô tô 3S (Đề tài 16) |
 | **Phụ trách** | Mai Xuân Hiển (SV10 — QA Automation & DevOps) |
-| **Nhánh / Mốc nền mới nhất** | `feature/qa-devops` đồng bộ `origin/develop` @ `1b0e6a8` (đủ **6/6 Java Microservices sống** + AI v2) |
-| **Công cụ chạy** | Grafana k6 (`grafana/k6:latest` container trên cụm Local Docker Staging & mạng nội bộ `docker_mekong-net` Azure VM) |
-| **Ngày thực thi đợt mới nhất** | `21/12/2026` *(bổ sung `TC_CONC_04` Finance & mở rộng `TC_PERF_01` lên đủ 6 Microservices chạy trực tiếp trên Azure VM)* |
+| **Nhánh / Mốc nền mới nhất** | `feature/qa-devops` đồng bộ `origin/develop` @ `8c4d146` (đủ **6/6 Java Microservices sống** + AI v2) |
+| **Công cụ chạy** | Grafana k6 (`grafana/k6:latest` container trên cụm Local Docker `21/12/2026` & mạng nội bộ `docker_mekong-net` Azure VM) |
+| **Ngày thực thi đợt mới nhất** | `21/12/2026` *(xác minh lại toàn bộ **5 / 5 kịch bản** trên Local Docker `21/12/2026` + xác minh LIVE trên Azure VM)* |
 | **Kết quả tổng hợp** | **5 / 5 kịch bản ĐẠT 100% NGƯỠNG (PASS)** — **0 lỗi 5xx / 0 Deadlock / 0 dữ liệu rác tồn đọng** |
 
 ---
@@ -15,14 +15,15 @@
 
 | Mã kịch bản | File kịch bản (`devops/k6/...`) | Môi trường xác minh | Tải đồng thời | Kết quả thực đo | Độ trễ `p(95)` | Trạng thái |
 | :--- | :--- | :--- | :---: | :--- | :---: | :---: |
-| **`TC_CONC_01`** | `tc_conc_01_hold_vin.js` | Local Docker Staging (`01/12/2026`) | 20 VUs | **1** × `201 Created` \| **19** × `409 Conflict` \| **0** lỗi | **119.12 ms** *(SLA < 2000 ms)* | **PASS** |
-| **`TC_CONC_02A`** | `tc_conc_02_workshop_intake_slot.js` | Local Docker Staging (`01/12/2026`) | 30 VUs | **25** × `200 OK` \| **5** × `409 SLOT_FULL` \| **0** lỗi | **276.03 ms** *(SLA < 2000 ms)* | **PASS** |
-| **`TC_CONC_02B`** | `tc_conc_02_workshop_intake_slot.js` | Local Docker Staging (`01/12/2026`) | 20 VUs | **1** × `201 Created` \| **19** × `200 OK` *(Idempotent Replay)* \| **0** lỗi | **119.16 ms** *(SLA < 2000 ms)* | **PASS** |
-| **`TC_CONC_03`** | `tc_conc_03_parts_stock_race.js` | Local Docker Staging (`01/12/2026`) | 25 VUs | **1** × `201 Created` \| **24** × `409 Conflict` \| Tồn cuối `= 0` | **117.50 ms** *(SLA < 2000 ms)* | **PASS** |
-| **`TC_CONC_04`** *(Mới)* | `tc_conc_04_finance_payment_idempotency.js` | **Azure VM Live** (`21/12/2026`, `RUN_MODE=safe`) | 20 VUs × 3 scenarios *(60 reqs)* | **20/20** Advisory Lock `404` *(0 Deadlock)* \| **20/20** GM SoD `403` \| **20/20** `@JsonAnySetter` `400` \| **0** lỗi | **778.96 ms** *(SLA < 2000 ms)* | **PASS (LIVE)** |
-| **`TC_PERF_01`** *(Nâng cấp 6 Services)* | `tc_perf_01_gateway_auth_load.js` | **Azure VM Live** (`21/12/2026`, 2 vCPU B2ms, `15 VUs`) | **15 VUs / 25s** *(ramping)* | **2,478 requests** (`94.8 req/s`) \| Lỗi: **0.00%** *(SLA < 1%)* — đủ **6/6 dịch vụ** | **235.54 ms** *(SLA < 500 ms)* | **PASS (LIVE)** |
+| **`TC_CONC_01`** *(Đồng bộ `8083`)* | `tc_conc_01_hold_vin.js` | **Local Docker** (`21/12/2026`) | 20 VUs | **1** × `201 Created` \| **19** × `409 Conflict` \| **0** lỗi *(tự tìm VIN `IN_WAREHOUSE`+`PASSED` từ `vehicle-service:8083`)* | **327.73 ms** *(SLA < 2000 ms)* | **PASS** |
+| **`TC_CONC_02A`** *(Đồng bộ `8084`)* | `tc_conc_02_workshop_intake_slot.js` | **Local Docker** (`21/12/2026`) | 30 VUs | **25** × `200 OK` \| **5** × `409 SLOT_FULL` \| **0** lỗi *(tránh Chủ nhật & khung sáng)* | **277.03 ms** *(SLA < 2000 ms)* | **PASS** |
+| **`TC_CONC_02B`** *(Đồng bộ `8084`)* | `tc_conc_02_workshop_intake_slot.js` | **Local Docker** (`21/12/2026`) | 20 VUs | **1** × `201 Created` \| **19** × `200 OK` *(Idempotent Replay từ `ARRIVED`)* \| **0** lỗi | **116.51 ms** *(SLA < 2000 ms)* | **PASS** |
+| **`TC_CONC_03`** | `tc_conc_03_parts_stock_race.js` | **Local Docker** (`21/12/2026`) | 25 VUs | **1** × `201 Created` \| **24** × `409 Conflict` \| Tồn cuối `= 0` | **196.25 ms** *(SLA < 2000 ms)* | **PASS** |
+| **`TC_CONC_04`** *(Mới — Local)* | `tc_conc_04_finance_payment_idempotency.js` | **Local Docker** (`21/12/2026`, `RUN_MODE=safe`) | 20 VUs × 3 scenarios *(60 reqs)* | **20/20** Advisory Lock `404` \| **20/20** GM SoD `403` \| **20/20** `@JsonAnySetter` `400` \| **0** lỗi | **185.17 ms** *(SLA < 2000 ms)* | **PASS (LOCAL)** |
+| **`TC_CONC_04`** *(Mới — Azure)* | `tc_conc_04_finance_payment_idempotency.js` | **Azure VM Live** (`21/12/2026`, `RUN_MODE=safe`) | 20 VUs × 3 scenarios *(60 reqs)* | **20/20** Advisory Lock `404` *(0 Deadlock)* \| **20/20** GM SoD `403` \| **20/20** `@JsonAnySetter` `400` \| **0** lỗi | **778.96 ms** *(SLA < 2000 ms)* | **PASS (LIVE)** |
+| **`TC_PERF_01`** *(6 Services — Local)* | `tc_perf_01_gateway_auth_load.js` | **Local Multi-core** (`21/12/2026`, `50 VUs`) | **50 VUs / 25s** *(ramping)* | **13,116 requests** (`506.6 req/s`) \| Lỗi: **0.00%** — đủ **6/6 dịch vụ** (`avg 61.70 ms`) | **114.86 ms** *(SLA < 500 ms)* | **PASS (LOCAL)** |
+| **`TC_PERF_01`** *(6 Services — Azure)* | `tc_perf_01_gateway_auth_load.js` | **Azure VM Live** (`21/12/2026`, 2 vCPU B2ms, `15 VUs`) | **15 VUs / 25s** *(ramping)* | **2,478 requests** (`94.8 req/s`) \| Lỗi: **0.00%** *(SLA < 1%)* — đủ **6/6 dịch vụ** | **235.54 ms** *(SLA < 500 ms)* | **PASS (LIVE)** |
 | **`TC_PERF_01`** *(Stress Ceiling)* | `tc_perf_01_gateway_auth_load.js` | **Azure VM Live** (`21/12/2026`, 2 vCPU B2ms, `50 VUs`) | **50 VUs / 25s** *(stress)* | **1,860 requests** (`69.8 req/s`) \| Lỗi: **0.00%** *(0 crash, 0 OOM)* — bão hòa CPU 2 vCPU ở `workshop-service` | **1,736.30 ms** *(báo cáo năng lực tải)* | **INFO (STRESS)** |
-| **`TC_PERF_01`** *(Baseline Local)* | `tc_perf_01_gateway_auth_load.js` | Local Multi-core Staging (`01/12/2026`, 4 dịch vụ cũ) | 50 VUs / 25s | **9,960 requests** (`389.5 req/s`) \| Lỗi: **0.00%** | **140.36 ms** *(SLA < 500 ms)* | **PASS (LOCAL)** |
 
 ---
 
@@ -56,12 +57,12 @@ Kịch bản đã nâng cấp hoàn toàn từ 4 dịch vụ lên **đủ 6/6 Ja
 
 ---
 
-## 3. Tóm tắt 3 kịch bản khóa tranh chấp đồng thời trên Local Docker Staging (`01/12/2026`)
-- **`TC_CONC_01` (`sales-service:8082`):** 20 VUs tranh giữ 1 số khung VIN (`RKLBB0BE7P0046258`) → đúng **1** `201 Created`, **19** `409 VIN_ALREADY_RESERVED`, `p(95) = 119.12 ms`, dọn lệnh giữ sạch ở `teardown()`.
-- **`TC_CONC_02` (`workshop-service:8084`):**
-  - *A (`slot_capacity_lock`):* 30 VUs đặt cùng 1 khung giờ (25 khoang hoạt động) → đúng **25** `200 OK`, **5** `409 SLOT_FULL`, `p(95) = 276.03 ms`.
-  - *B (`idempotent_intake_lock`):* 20 VUs tạo Job Card từ cùng 1 lịch hẹn `BOOKED` → đúng **1** `201 Created`, **19** `200 OK` cùng `jobCardId`, `p(95) = 119.16 ms`.
-- **`TC_CONC_03` (`parts-service:8085`):** 25 thu ngân POS đồng loạt mua 1 phụ tùng tồn kho cuối cùng (`quantity = 1`) → đúng **1** `201 Created`, **24** `409 Conflict`, xác minh tồn cuối `quantityOnHand === 0 && quantityAvailable === 0`, `p(95) = 117.50 ms`.
+## 3. Kết quả 3 kịch bản khóa tranh chấp đồng thời xác minh lại trên Local Docker (`21/12/2026`)
+- **`TC_CONC_01` (`sales-service:8082` ↔ `vehicle-service:8083`):** Đã nâng cấp tự động truy vấn `GET /api/v1/vehicles/inventory` lấy VIN tồn kho `IN_WAREHOUSE` + `PASSED` thực tế (mặc định `RKLBB0BE7P0046230`) thay vì mã VIN seed cũ. 20 VUs tranh giữ 1 VIN → đúng **1** `201 Created`, **19** `409 Conflict`, `p(95) = 327.73 ms`, dọn lệnh giữ sạch ở `teardown()`.
+- **`TC_CONC_02` (`workshop-service:8084`):** Đã đồng bộ hoàn toàn với quy chuẩn Workshop `21/12/2026` (`customerId` hợp lệ, dùng `exec.scenario.iterationInTest` tránh trùng VIN, khung giờ sáng tránh Chủ nhật, `PATCH /arrived`, `PATCH /cancel`, tự dọn Job Card mở trên VIN mục tiêu):
+  - *A (`slot_capacity_lock`):* 30 VUs đặt cùng 1 khung giờ (25 khoang hoạt động) → đúng **25** `200 OK`, **5** `409 SLOT_FULL`, `p(95) = 277.03 ms`.
+  - *B (`idempotent_intake_lock`):* 20 VUs tạo Job Card từ cùng 1 lịch hẹn `ARRIVED` → đúng **1** `201 Created`, **19** `200 OK` cùng `jobCardId`, `p(95) = 116.51 ms`.
+- **`TC_CONC_03` (`parts-service:8085`):** 25 thu ngân POS đồng loạt mua 1 phụ tùng tồn kho cuối cùng (`quantity = 1`) → đúng **1** `201 Created`, **24** `409 Conflict`, xác minh tồn cuối `quantityOnHand === 0 && quantityAvailable === 0`, `p(95) = 196.25 ms`.
 
 ---
 
