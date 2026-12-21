@@ -234,6 +234,15 @@ reload_services_configs() {
   if is_container_running "mekong-blackbox-exporter"; then
     docker exec mekong-blackbox-exporter wget -qO- --post-data='' http://127.0.0.1:9115/-/reload >/dev/null 2>&1 || true
   fi
+  if is_container_running "mekong-mockoon-oem"; then
+    docker restart mekong-mockoon-oem >/dev/null 2>&1 || true
+    for _m in $(seq 1 15); do
+      if [[ "$(container_health "mekong-mockoon-oem")" == "healthy" ]]; then
+        break
+      fi
+      sleep 2
+    done
+  fi
   if is_container_running "mekong-grafana"; then
     local g_user g_pass
     g_user=$(read_env_val GRAFANA_ADMIN_USER admin)
@@ -250,7 +259,7 @@ reload_services_configs() {
 snapshot_live_config() {
   mkdir -p "$ROLLBACK_DIR"
   local subdir
-  for subdir in caddy docker monitoring; do
+  for subdir in caddy docker mockoon monitoring; do
     if [[ -d "${APP_ROOT}/devops/${subdir}" ]]; then
       mkdir -p "${ROLLBACK_DIR}/${subdir}"
       rsync -a --exclude='.env' --exclude='backups/' \
@@ -261,7 +270,7 @@ snapshot_live_config() {
 
 restore_live_config() {
   local subdir
-  for subdir in caddy docker monitoring; do
+  for subdir in caddy docker mockoon monitoring; do
     if [[ -d "${ROLLBACK_DIR}/${subdir}" ]]; then
       mkdir -p "${APP_ROOT}/devops/${subdir}"
       rsync -a --delete --exclude='.env' --exclude='backups/' \
@@ -285,7 +294,7 @@ if [[ -f .current_image_tag ]]; then
   PREV_TAG="$(tr -d '\r\n' < .current_image_tag)"
 fi
 
-echo "=== [1/7] Snapshotting live devops/{caddy,docker,monitoring} for atomic rollback ==="
+echo "=== [1/7] Snapshotting live devops/{caddy,docker,mockoon,monitoring} for atomic rollback ==="
 snapshot_live_config
 
 echo "=== [2/7] Syncing staged deployment descriptors & SQL scripts ==="
@@ -531,7 +540,7 @@ else
       --body "Deploy bản ${NEW_TAG} (${MODE}) không vượt qua kiểm tra sẵn sàng / HTTPS smoke test và đang tự động hoàn tác về ${PREV_TAG:-none}. Thời điểm: $(date '+%Y-%m-%d %H:%M:%S %Z')" || true
   fi
 
-  echo "Restoring previous devops/{caddy,docker,monitoring} configuration..." >&2
+  echo "Restoring previous devops/{caddy,docker,mockoon,monitoring} configuration..." >&2
   restore_live_config
   ROLLBACK_DONE=1
 
