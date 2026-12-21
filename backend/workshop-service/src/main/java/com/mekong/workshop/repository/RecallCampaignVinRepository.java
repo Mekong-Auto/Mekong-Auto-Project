@@ -15,6 +15,7 @@ public interface RecallCampaignVinRepository extends JpaRepository<RecallCampaig
     List<RecallCampaignVin> findByCampaignIdAndInvitedFalse(UUID campaignId);
     Optional<RecallCampaignVin> findByCampaignIdAndVinIgnoreCase(UUID campaignId, String vin);
     List<RecallCampaignVin> findByVinAndResolvedFalseAndCampaignIdIn(String vin, List<UUID> campaignIds);
+    List<RecallCampaignVin> findByVin(String vin);
     long countByCampaignId(UUID campaignId);
 
     @Modifying
