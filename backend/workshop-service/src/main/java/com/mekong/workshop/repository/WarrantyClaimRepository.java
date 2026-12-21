@@ -31,4 +31,13 @@ public interface WarrantyClaimRepository extends JpaRepository<WarrantyClaim, Lo
 
     Optional<WarrantyClaim> findFirstByJobCardIdAndClaimTypeIgnoreCaseOrderByIdDesc(
             UUID jobCardId, String claimType);
+
+    @Query("""
+            select claim from WarrantyClaim claim
+            where coalesce(claim.claimDate, claim.statusUpdatedAt) >= :fromTime
+              and coalesce(claim.claimDate, claim.statusUpdatedAt) < :toTime
+            """)
+    List<WarrantyClaim> findInPeriod(
+            @Param("fromTime") java.time.LocalDateTime fromTime,
+            @Param("toTime") java.time.LocalDateTime toTime);
 }

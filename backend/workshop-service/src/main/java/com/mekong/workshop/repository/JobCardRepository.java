@@ -140,4 +140,9 @@ public interface JobCardRepository extends JpaRepository<JobCard, UUID> {
 
     @Query("select card.status, count(card) from JobCard card group by card.status")
     List<Object[]> countGroupedByStatus();
+
+    List<JobCard> findByStatusInAndEndTimeGreaterThanEqualAndEndTimeLessThan(
+            java.util.Collection<String> statuses, LocalDateTime fromInclusive, LocalDateTime toExclusive);
+
+    List<JobCard> findByStatusNotIn(java.util.Collection<String> statuses);
 }

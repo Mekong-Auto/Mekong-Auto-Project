@@ -168,6 +168,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/*")
                                 .hasAnyRole("ADMIN", "SYSTEM_ADMIN", "CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC",
                                         "TECHNICIAN", "WARRANTY_SPECIALIST", "GENERAL_MANAGER", "SERVICE_MANAGER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/*/lifecycle")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC",
+                                        "WARRANTY_SPECIALIST", "SERVICE_MANAGER", "GENERAL_MANAGER",
+                                        "ADMIN", "SYSTEM_ADMIN", "MANAGER", "GM")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/*/warranty-policy")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC",
                                         "WARRANTY_SPECIALIST", "MANAGER", "GM", "ADMIN", "SYSTEM_ADMIN",
@@ -221,6 +225,12 @@ public class SecurityConfig {
                                 .hasAnyRole("ADMIN", "SYSTEM_ADMIN", "SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/dashboard/summary")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/v1/services/reports/kpi",
+                                "/api/v1/services/reports/sla-alerts")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST",
+                                        "SERVICE_MANAGER", "GENERAL_MANAGER", "ADMIN",
+                                        "SYSTEM_ADMIN", "MANAGER", "GM")
 
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/quotations/*/send").hasRole("SERVICE_ADVISOR")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/quotations/*/approve", "/api/v1/services/quotations/*/reject").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR")
