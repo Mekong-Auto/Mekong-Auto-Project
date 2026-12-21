@@ -144,5 +144,28 @@ public interface JobCardRepository extends JpaRepository<JobCard, UUID> {
     List<JobCard> findByStatusInAndEndTimeGreaterThanEqualAndEndTimeLessThan(
             java.util.Collection<String> statuses, LocalDateTime fromInclusive, LocalDateTime toExclusive);
 
+    List<JobCard> findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+            LocalDateTime fromInclusive, LocalDateTime toExclusive);
+
     List<JobCard> findByStatusNotIn(java.util.Collection<String> statuses);
+
+    @Query("""
+            select card from JobCard card
+            where card.createdAt >= :fromAt
+              and card.createdAt < :toExclusive
+              and (:filterByVin = false or upper(card.vin) like :vinPattern)
+              and (:filterByStatus = false or upper(card.status) = :status)
+              and (:filterByServiceType = false or upper(card.serviceType) = :serviceType)
+            order by card.createdAt desc, card.id desc
+            """)
+    Page<JobCard> findForVehicleHistoryReport(
+            @Param("fromAt") LocalDateTime fromAt,
+            @Param("toExclusive") LocalDateTime toExclusive,
+            @Param("filterByVin") boolean filterByVin,
+            @Param("vinPattern") String vinPattern,
+            @Param("filterByStatus") boolean filterByStatus,
+            @Param("status") String status,
+            @Param("filterByServiceType") boolean filterByServiceType,
+            @Param("serviceType") String serviceType,
+            Pageable pageable);
 }

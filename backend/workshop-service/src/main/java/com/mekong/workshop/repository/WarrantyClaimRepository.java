@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import jakarta.persistence.LockModeType;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,6 +16,8 @@ public interface WarrantyClaimRepository extends JpaRepository<WarrantyClaim, Lo
     List<WarrantyClaim> findByVin(String vin);
 
     List<WarrantyClaim> findByVinIn(List<String> vins);
+
+    List<WarrantyClaim> findByJobCardIdIn(Collection<UUID> jobCardIds);
 
     Optional<WarrantyClaim> findFirstByVinAndStatusInOrderByClaimDateDescIdDesc(
             String vin, List<String> statuses);

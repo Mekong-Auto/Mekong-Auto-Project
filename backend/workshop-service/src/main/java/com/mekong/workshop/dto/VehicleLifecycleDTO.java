@@ -7,6 +7,9 @@ import java.util.Map;
 import java.util.UUID;
 
 public record VehicleLifecycleDTO(
+        OffsetDateTime generatedAt,
+        OffsetDateTime fromDate,
+        OffsetDateTime toDate,
         VehicleSummary vehicle,
         String sortOrder,
         int totalEvents,
@@ -37,6 +40,7 @@ public record VehicleLifecycleDTO(
             String status,
             String title,
             String summary,
-            Map<String, Object> metadata) {
+            Map<String, Object> metadata,
+            Map<String, Object> details) {
     }
 }

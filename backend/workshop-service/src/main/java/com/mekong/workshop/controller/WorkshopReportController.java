@@ -2,6 +2,7 @@ package com.mekong.workshop.controller;
 
 import com.mekong.workshop.dto.WorkshopKpiReportDTO;
 import com.mekong.workshop.dto.WorkshopSlaAlertsDTO;
+import com.mekong.workshop.dto.WorkshopVehicleHistoryPageDTO;
 import com.mekong.workshop.service.WorkshopReportService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,13 +28,27 @@ public class WorkshopReportController {
     @PreAuthorize(REPORT_INTERNAL_ROLES)
     public WorkshopKpiReportDTO getKpiReport(
             @RequestParam(name = "fromDate", required = false) String fromDate,
-            @RequestParam(name = "toDate", required = false) String toDate) {
-        return workshopReportService.getKpiReport(fromDate, toDate);
+            @RequestParam(name = "toDate", required = false) String toDate,
+            @RequestParam(name = "groupBy", required = false, defaultValue = "AUTO") String groupBy) {
+        return workshopReportService.getKpiReport(fromDate, toDate, groupBy);
     }
 
     @GetMapping("/sla-alerts")
     @PreAuthorize(REPORT_INTERNAL_ROLES)
     public WorkshopSlaAlertsDTO getSlaAlerts() {
         return workshopReportService.getSlaAlerts();
+    }
+
+    @GetMapping("/vehicle-history")
+    @PreAuthorize(REPORT_INTERNAL_ROLES)
+    public WorkshopVehicleHistoryPageDTO getVehicleHistory(
+            @RequestParam(name = "fromDate", required = false) String fromDate,
+            @RequestParam(name = "toDate", required = false) String toDate,
+            @RequestParam(name = "vin", required = false) String vin,
+            @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "serviceType", required = false) String serviceType,
+            @RequestParam(name = "page", required = false, defaultValue = "0") Integer page,
+            @RequestParam(name = "size", required = false, defaultValue = "20") Integer size) {
+        return workshopReportService.getVehicleHistory(fromDate, toDate, vin, status, serviceType, page, size);
     }
 }

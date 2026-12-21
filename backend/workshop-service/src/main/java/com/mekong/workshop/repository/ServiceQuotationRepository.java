@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -21,6 +22,8 @@ public interface ServiceQuotationRepository extends JpaRepository<ServiceQuotati
     List<ServiceQuotation> findByJobCardIdAndStatus(UUID jobCardId, String status);
 
     List<ServiceQuotation> findByJobCardIdInAndStatus(List<UUID> jobCardIds, String status);
+
+    List<ServiceQuotation> findByJobCardIdInAndStatusIn(Collection<UUID> jobCardIds, Collection<String> statuses);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select quotation from ServiceQuotation quotation where quotation.jobCardId = :jobCardId")
@@ -137,6 +140,34 @@ public interface ServiceQuotationRepository extends JpaRepository<ServiceQuotati
             """, nativeQuery = true)
     BigDecimal sumCustomerSettledRevenue(@Param("fromTime") java.time.LocalDateTime fromTime,
                                          @Param("toTime") java.time.LocalDateTime toTime);
+
+    @Query(value = """
+            SELECT latest.settled_at, latest.grand_total
+            FROM (
+                SELECT quotation.grand_total,
+                       COALESCE(card.end_time, quotation.customer_approved_at, quotation.approved_at) AS settled_at,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY quotation.job_card_id
+                           ORDER BY quotation.quotation_version DESC,
+                                    quotation.customer_approved_at DESC NULLS LAST,
+                                    quotation.updated_at DESC NULLS LAST,
+                                    quotation.created_at DESC NULLS LAST,
+                                    quotation.quotation_id DESC
+                       ) AS row_number
+                FROM public.service_quotations quotation
+                JOIN public.job_cards card ON card.job_card_id = quotation.job_card_id
+                WHERE card.status IN ('COMPLETED', 'CLOSED')
+                  AND card.billing_mode NOT IN ('WARRANTY_ONLY', 'RECALL_ONLY')
+                  AND quotation.status IN ('APPROVED', 'PARTIALLY_APPROVED')
+            ) latest
+            WHERE latest.row_number = 1
+              AND latest.settled_at IS NOT NULL
+              AND latest.settled_at >= CAST(:fromTime AS timestamp)
+              AND latest.settled_at < CAST(:toTime AS timestamp)
+            ORDER BY latest.settled_at ASC
+            """, nativeQuery = true)
+    List<Object[]> findCustomerSettledRevenueEntries(@Param("fromTime") java.time.LocalDateTime fromTime,
+                                                     @Param("toTime") java.time.LocalDateTime toTime);
 
     @Query("""
             select quotation from ServiceQuotation quotation

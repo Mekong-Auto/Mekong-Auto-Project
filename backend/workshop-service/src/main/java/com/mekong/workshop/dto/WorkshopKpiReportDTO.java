@@ -2,6 +2,7 @@ package com.mekong.workshop.dto;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 
 public record WorkshopKpiReportDTO(
@@ -11,7 +12,9 @@ public record WorkshopKpiReportDTO(
         QcQualityMetrics qcQuality,
         CapacityBottleneckMetrics capacityAndBottlenecks,
         CycleTimeMetrics cycleTime,
-        FinancialReconciliationMetrics financialReconciliation) {
+        FinancialReconciliationMetrics financialReconciliation,
+        String groupByApplied,
+        List<TrendBucket> trend) {
 
     public record QcQualityMetrics(
             long totalQcInspections,
@@ -47,5 +50,16 @@ public record WorkshopKpiReportDTO(
     public record ClaimStatusSummary(
             long count,
             BigDecimal totalAmount) {
+    }
+
+    public record TrendBucket(
+            String bucketLabel,
+            OffsetDateTime bucketStart,
+            OffsetDateTime bucketEnd,
+            long intakeJobCardsCount,
+            long completedJobCardsCount,
+            long qcPassedCount,
+            long qcFailedCount,
+            BigDecimal customerSettledRevenue) {
     }
 }
