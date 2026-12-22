@@ -689,7 +689,7 @@ ON CONFLICT (reservation_id) DO NOTHING;
 INSERT INTO sales_contracts (
     contract_id, contract_number, lead_id, quotation_id, reservation_id, customer_id,
     vin, sales_staff_id, total_price, paid_amount, payment_method_expected,
-    contract_status, pdi_passed_snapshot, signed_at
+    contract_status, workflow_status, pdi_passed_snapshot, signed_at
 )
 VALUES
     ('b0000001-0000-4000-8000-000000000001', 'HDMB-2026-0001',
@@ -697,13 +697,13 @@ VALUES
      'c0000001-0000-4000-8000-000000000001', 'MR2KUAAG2N0056519',
      '11111111-1111-4111-8111-111111111104',
      881095000.00, 881095000.00, 'FINANCING',
-     'FULLY_PAID', TRUE, CURRENT_TIMESTAMP - INTERVAL '14 days'),
+     'FULLY_PAID', 'VERIFIED', TRUE, CURRENT_TIMESTAMP - INTERVAL '14 days'),
     ('b0000002-0000-4000-8000-000000000002', 'HDMB-2026-0002',
      '50000002-0000-4000-8000-000000000002', 'f0000002-0000-4000-8000-000000000002', 'e0000002-0000-4000-8000-000000000002',
      'c0000002-0000-4000-8000-000000000002', 'MR0BA8CD4N0239739',
      '11111111-1111-4111-8111-111111111104',
      1003985000.00, 50000000.00, 'FINANCING',
-     'DEPOSITED', FALSE, CURRENT_TIMESTAMP - INTERVAL '12 hours')
+     'DEPOSITED', 'VERIFIED', FALSE, CURRENT_TIMESTAMP - INTERVAL '12 hours')
 ON CONFLICT (contract_number) DO NOTHING;
 
 INSERT INTO sales_contract_items (item_id, contract_id, item_type, item_name, promotion_id, quantity, unit_price, discount_amount, line_total)
@@ -987,7 +987,7 @@ ON CONFLICT (reservation_id) DO NOTHING;
 INSERT INTO sales_contracts (
     contract_id, contract_number, lead_id, quotation_id, reservation_id, customer_id,
     vin, sales_staff_id, total_price, paid_amount, payment_method_expected,
-    contract_status, pdi_passed_snapshot, created_at, signed_at
+    contract_status, workflow_status, pdi_passed_snapshot, created_at, signed_at
 )
 SELECT
     ('b0000000-0000-4000-8000-' || LPAD(c::text, 12, '0'))::uuid AS contract_id,
@@ -1008,6 +1008,7 @@ SELECT
         WHEN c <= 186 THEN 'FULLY_PAID'
         ELSE 'DEPOSITED'
     END AS contract_status,
+    'VERIFIED' AS workflow_status,
     (c <= 186) AS pdi_passed_snapshot,
     CURRENT_TIMESTAMP - ((240 - c) || ' days')::interval AS created_at,
     CURRENT_TIMESTAMP - ((239 - c) || ' days')::interval AS signed_at

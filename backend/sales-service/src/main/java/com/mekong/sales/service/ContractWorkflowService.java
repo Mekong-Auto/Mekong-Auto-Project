@@ -80,6 +80,7 @@ public class ContractWorkflowService {
                 FROM public.sales_contracts c
                 JOIN public.customers cu ON cu.customer_id = c.customer_id
                 WHERE c.workflow_status IN ('PENDING_REVIEW', 'PENDING_SIGNATURE_VERIFICATION')
+                  AND c.contract_status <> 'CANCELLED'
                 ORDER BY c.created_at DESC, c.contract_id
                 """, (rs, row) -> {
             return new QueueContract(
@@ -116,6 +117,9 @@ public class ContractWorkflowService {
         requireWriteRole(actor);
         SalesContract contract = findVisible(contractId, actor, true);
         requireNotCancelled(contract);
+        if (contract.getSignedAt() != null) {
+            throw new ContractException(422, "CONTRACT_NOT_SUBMITTABLE");
+        }
         ContractWorkflowStatus current = contract.getWorkflowStatus();
         if (current != ContractWorkflowStatus.DRAFT && current != ContractWorkflowStatus.CHANGES_REQUESTED) {
             throw new ContractException(422, "CONTRACT_NOT_SUBMITTABLE");
@@ -130,6 +134,7 @@ public class ContractWorkflowService {
         CurrentActor actor = actors.current();
         requireManager(actor);
         SalesContract contract = findVisible(contractId, actor, true);
+        requireNotCancelled(contract);
         if (contract.getWorkflowStatus() != ContractWorkflowStatus.PENDING_REVIEW) {
             throw new ContractException(422, "CONTRACT_NOT_AWAITING_REVIEW");
         }
@@ -182,6 +187,7 @@ public class ContractWorkflowService {
         CurrentActor actor = actors.current();
         requireManager(actor);
         SalesContract contract = findVisible(contractId, actor, true);
+        requireNotCancelled(contract);
         if (contract.getWorkflowStatus() != ContractWorkflowStatus.PENDING_SIGNATURE_VERIFICATION) {
             throw new ContractException(422, "CONTRACT_NOT_AWAITING_SIGNATURE_VERIFICATION");
         }
@@ -207,6 +213,7 @@ public class ContractWorkflowService {
         CurrentActor actor = actors.current();
         requireManager(actor);
         SalesContract contract = findVisible(contractId, actor, true);
+        requireNotCancelled(contract);
         if (contract.getWorkflowStatus() != ContractWorkflowStatus.PENDING_SIGNATURE_VERIFICATION) {
             throw new ContractException(422, "CONTRACT_NOT_AWAITING_SIGNATURE_VERIFICATION");
         }

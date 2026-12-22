@@ -270,6 +270,21 @@ export function ContractDetailPage() {
     PENDING_SIGNATURE_VERIFICATION: 'Chờ quản lý xác minh bản ký',
     VERIFIED: 'Đã xác minh bản ký',
   };
+  const workflowSteps = [
+    { label: 'Sale gửi quản lý kiểm tra', detail: 'Lưu hợp đồng và gửi hồ sơ để bắt đầu quy trình duyệt.' },
+    { label: 'Quản lý kiểm tra', detail: 'Người có thẩm quyền kiểm tra thông tin và quyết định duyệt.' },
+    { label: 'Sale ký với khách hàng', detail: 'Sau khi được duyệt, in hợp đồng để hai bên ký.' },
+    { label: 'Quản lý xác minh bản ký', detail: 'Sale tải bản scan; quản lý xác minh trước khi ghi nhận đã ký.' },
+    { label: 'Hoàn tất xác minh', detail: 'Bản ký đã được xác minh và lưu trong hồ sơ hợp đồng.' },
+  ];
+  const workflowStepIndex: Record<ContractWorkflowStatus, number> = {
+    DRAFT: 0,
+    CHANGES_REQUESTED: 0,
+    PENDING_REVIEW: 1,
+    APPROVED: 2,
+    PENDING_SIGNATURE_VERIFICATION: 3,
+    VERIFIED: 4,
+  };
 
   const printDocument = () => window.print();
 
@@ -538,30 +553,42 @@ export function ContractDetailPage() {
             </div>
             <div className="space-y-3 p-4">
               <ol className="space-y-3 border-l border-line pl-3">
-                <li className="relative">
-                  <span className="absolute -left-[17px] top-1 size-2 rounded-full bg-brand-600" />
-                  <p className="text-[10.5px] font-bold text-ink">1. Sale lưu bản nháp</p>
-                  <p className="text-[9.5px] text-muted">Đã lưu trên hệ thống hợp đồng.</p>
-                </li>
-                <li className="relative">
-                  <span className="absolute -left-[17px] top-1 size-2 rounded-full bg-slate-300" />
-                  <p className="text-[10.5px] font-bold text-ink">2. Người có thẩm quyền kiểm tra</p>
-                  <p className="text-[9.5px] text-muted">Chưa có trạng thái duyệt hoặc API chuyển hồ sơ trong hệ thống.</p>
-                </li>
-                <li className="relative">
-                  <span className="absolute -left-[17px] top-1 size-2 rounded-full bg-slate-300" />
-                  <p className="text-[10.5px] font-bold text-ink">3. Sale in hợp đồng đã duyệt</p>
-                  <p className="text-[9.5px] text-muted">Chức năng in hiện chỉ tạo bản tóm tắt, chưa phải mẫu hợp đồng pháp lý.</p>
-                </li>
-                <li className="relative">
-                  <span className="absolute -left-[17px] top-1 size-2 rounded-full bg-slate-300" />
-                  <p className="text-[10.5px] font-bold text-ink">4. Tải bản đã ký và gửi xác nhận</p>
-                  <p className="text-[9.5px] text-muted">Chưa có API tải/lưu tài liệu và xác minh chữ ký.</p>
-                </li>
+                {workflowSteps.map((step, index) => {
+                  const activeIndex = workflowStatus ? workflowStepIndex[workflowStatus] : -1;
+                  const complete = workflowStatus !== undefined
+                    && contract.contractStatus !== 'CANCELLED'
+                    && index < activeIndex;
+                  const active = workflowStatus !== undefined
+                    && contract.contractStatus !== 'CANCELLED'
+                    && index === activeIndex;
+                  return (
+                    <li key={step.label} className="relative" aria-current={active ? 'step' : undefined}>
+                      <span className={`absolute -left-[17px] top-1 size-2 rounded-full ${
+                        complete || active ? 'bg-brand-600' : 'bg-slate-300'
+                      }`} />
+                      <p className={`text-[10.5px] font-bold ${active ? 'text-brand-700' : 'text-ink'}`}>
+                        {index + 1}. {step.label}
+                      </p>
+                      <p className="text-[9.5px] text-muted">{step.detail}</p>
+                    </li>
+                  );
+                })}
               </ol>
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">
-                Chưa thể hoàn tất luồng duyệt–ký an toàn bằng giao diện: backend hiện chưa có nơi lưu tài liệu, API duyệt, nộp bản đã ký hoặc xác minh. Nút bên dưới chỉ ghi nhận ngày ký, không đính kèm hay xác minh bản scan.
-              </div>
+              {contract.contractStatus === 'CANCELLED' ? (
+                <p role="status" className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[10px] leading-5 text-slate-700">
+                  Hợp đồng đã hủy; quy trình duyệt và ký không tiếp tục.
+                </p>
+              ) : workflowStatus === 'CHANGES_REQUESTED' ? (
+                <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">
+                  Quản lý yêu cầu chỉnh sửa. Cập nhật hồ sơ theo ghi chú rồi gửi lại để duyệt.
+                </p>
+              ) : workflowStatus ? (
+                <p role="status" className="rounded-xl bg-indigo-50 p-3 text-[10px] leading-5 text-indigo-900">
+                  Trạng thái hiện tại: {workflowLabels[workflowStatus]}.
+                </p>
+              ) : workflowQuery.isPending ? (
+                <p role="status" className="text-[10px] text-muted">Đang tải trạng thái quy trình…</p>
+              ) : null}
               <div className="flex items-start gap-2.5">
                 <CalendarClock size={15} className="mt-0.5 text-muted" />
                 <div>

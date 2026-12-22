@@ -16,6 +16,11 @@ $$;
 ALTER TABLE public.sales_contracts
     ADD COLUMN IF NOT EXISTS workflow_status VARCHAR(40) NOT NULL DEFAULT 'DRAFT';
 
+UPDATE public.sales_contracts
+SET workflow_status = 'VERIFIED'
+WHERE signed_at IS NOT NULL
+  AND workflow_status = 'DRAFT';
+
 DO $$
 BEGIN
     IF NOT EXISTS (
