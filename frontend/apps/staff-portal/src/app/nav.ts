@@ -9,6 +9,7 @@ import {
   CarFront,
   ClipboardList,
   Factory,
+  FileCheck2,
   FileText,
   Gauge,
   Handshake,
@@ -82,6 +83,27 @@ export const NAV: NavGroup[] = [
         roles: ['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER'],
       },
       { id: 'vin-holds', label: 'Giữ VIN', path: '/staff/sales/vin-holds', icon: CarFront, permission: 'VIN_HOLD' },
+      {
+        id: 'contracts',
+        label: 'Hợp đồng mua bán',
+        path: '/staff/sales/contracts',
+        icon: FileCheck2,
+        roles: ['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER', 'FINANCE_CASHIER'],
+      },
+    ],
+  },
+  {
+    id: 'personal',
+    label: 'Cá nhân',
+    items: [
+      {
+        id: 'sales-reports',
+        label: 'Báo cáo của tôi',
+        path: '/staff/sales/reports',
+        icon: BarChart3,
+        permission: 'LEAD_VIEW',
+        roles: ['CAR_SALES_STAFF'],
+      },
     ],
   },
   {
@@ -148,14 +170,6 @@ export const NAV: NavGroup[] = [
     label: 'Quản lý',
     items: [
       { id: 'approvals', label: 'Hàng chờ duyệt', path: '/staff/sales/approvals', icon: BadgeCheck, permission: 'QUOTE_APPROVE' },
-      {
-        id: 'sales-reports',
-        label: 'Báo cáo của tôi',
-        path: '/staff/sales/reports',
-        icon: BarChart3,
-        permission: 'LEAD_VIEW',
-        roles: ['CAR_SALES_STAFF'],
-      },
       { id: 'reports', label: 'Báo cáo 3S', path: '/staff/reports', icon: BarChart3, permission: 'REPORT_VIEW' },
     ],
   },

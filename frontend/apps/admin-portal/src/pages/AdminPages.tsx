@@ -1,15 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiEndpoints } from '@mekong/api-client';
 import { getRoleLabel, useAuth } from '@mekong/auth';
-import {
-  AlertTriangle,
-  BadgeCheck,
-  BarChart3,
-  ShieldCheck,
-  Wrench,
-} from 'lucide-react';
+import { AlertTriangle, BadgeCheck, BarChart3, ShieldCheck, Wrench } from 'lucide-react';
+import { AdminContractReviewQueue } from './AdminContractReviewQueue';
 
-export function AdminOverviewPage({ section }: { section: 'system' }) {
+export function AdminOverviewPage({ section }: { section: 'system' | 'executive' | 'sales-manager' }) {
   const { user } = useAuth();
 
   const titles = {
@@ -17,6 +12,16 @@ export function AdminOverviewPage({ section }: { section: 'system' }) {
       eyebrow: 'SYSTEM_ADMIN',
       title: 'Quản trị Hệ thống & Phân quyền',
       desc: 'Quản lý tài khoản, RBAC 12 vai trò, danh mục kỹ thuật xưởng và cấu hình bảo hành/triệu hồi.',
+    },
+    executive: {
+      eyebrow: 'GENERAL_MANAGER',
+      title: 'Bảng điều hành Giám đốc Đại lý',
+      desc: 'Tổng quan doanh thu 3S, tồn kho xe/phụ tùng, hiệu suất xưởng và báo cáo điều hành.',
+    },
+    'sales-manager': {
+      eyebrow: 'SALES_MANAGER',
+      title: 'Quản lý Kinh doanh & Phê duyệt',
+      desc: 'Giám sát Lead, phê duyệt báo giá và hợp đồng, xác minh bản hợp đồng đã ký.',
     },
   }[section];
 
@@ -49,6 +54,7 @@ export function AdminOverviewPage({ section }: { section: 'system' }) {
           <p className="mt-1 font-mono text-[11px] text-muted">{(user?.roles ?? []).join(', ')}</p>
         </div>
       </div>
+      {section === 'sales-manager' ? <AdminContractReviewQueue /> : null}
     </div>
   );
 }
