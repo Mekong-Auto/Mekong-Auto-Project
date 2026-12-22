@@ -38,6 +38,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -520,6 +521,94 @@ class WorkshopReportServiceTest {
                 .allMatch(alert -> "HIGH".equals(alert.severity()));
         assertThat(result.alerts().subList(4, 6))
                 .allMatch(alert -> "MEDIUM".equals(alert.severity()));
+    }
+
+    @Test
+    void exportsVehicleHistoryCsvWith5000CapUtf8BomAndValidatesDateRange() {
+        UUID jcId = UUID.randomUUID();
+        JobCard card = new JobCard();
+        card.setId(jcId);
+        card.setJobCardNumber("JC-20261219-EXP01");
+        card.setVin("MR2KUAAG2N0056519");
+        card.setServiceType("GENERAL_REPAIR");
+        card.setBillingMode("CUSTOMER_PAY");
+        card.setStatus("COMPLETED");
+        card.setCreatedAt(LocalDateTime.of(2026, 12, 19, 8, 15));
+        card.setStartTime(LocalDateTime.of(2026, 12, 19, 9, 0));
+        card.setEndTime(LocalDateTime.of(2026, 12, 19, 10, 30));
+
+        when(jobCardRepository.findForVehicleHistoryReport(
+                any(), any(), anyBoolean(), anyString(), anyBoolean(), anyString(), anyBoolean(), anyString(),
+                eq(PageRequest.of(0, WorkshopReportService.MAX_CSV_EXPORT_RECORDS))))
+                .thenReturn(new PageImpl<>(List.of(card), PageRequest.of(0, WorkshopReportService.MAX_CSV_EXPORT_RECORDS), 1));
+        when(customerVehicleRepository.findByVinIn(anyList())).thenReturn(List.of());
+        when(qcInspectionRepository.findByJobCardIdInOrderByInspectedAtAscIdAsc(anyCollection())).thenReturn(List.of());
+        when(jobCardStatusHistoryRepository.findByJobCardIdInOrderByChangedAtAscIdAsc(anyList())).thenReturn(List.of());
+        when(jobTaskRepository.findByJobCardIdIn(anyList())).thenReturn(List.of());
+        when(serviceQuotationRepository.findByJobCardIdInAndStatusIn(anyCollection(), anyCollection())).thenReturn(List.of());
+        when(warrantyClaimRepository.findByJobCardIdIn(anyCollection())).thenReturn(List.of());
+
+        WorkshopReportService.CsvExportResult export = service.exportVehicleHistoryCsv(
+                "2026-12-18", "2026-12-21", null, null, null);
+
+        assertThat(export.filename()).isEqualTo("workshop-vehicle-history-2026-12-18_2026-12-21.csv");
+        assertThat(export.content()[0]).isEqualTo((byte) 0xEF);
+        assertThat(export.content()[1]).isEqualTo((byte) 0xBB);
+        assertThat(export.content()[2]).isEqualTo((byte) 0xBF);
+        String csv = new String(export.content(), StandardCharsets.UTF_8);
+        assertThat(csv)
+                .contains("Mã phiếu,Số khung (VIN),Biển số,Dòng xe,Khách hàng")
+                .contains("JC-20261219-EXP01,MR2KUAAG2N0056519");
+
+        verify(jobCardRepository, times(1)).findForVehicleHistoryReport(
+                any(), any(), eq(false), eq("%"), eq(false), eq(""), eq(false), eq(""),
+                eq(PageRequest.of(0, 5000)));
+
+        assertThatThrownBy(() -> service.exportVehicleHistoryCsv("2026-12-22", "2026-12-18", null, null, null))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getCode()).isEqualTo("INVALID_DATE_RANGE"));
+    }
+
+    @Test
+    void exportsKpiCsvWithUtf8BomAndRejectsHourlyRangeOverSevenDays() {
+        when(qcInspectionRepository.findByInspectedAtGreaterThanEqualAndInspectedAtLessThan(any(), any()))
+                .thenReturn(List.of());
+        when(serviceBayRepository.countByActiveTrue()).thenReturn(10L);
+        when(serviceBayRepository.countByActiveFalse()).thenReturn(0L);
+        when(jobTaskRepository.findDistinctBayIdsByStatusIn(anyList())).thenReturn(List.of());
+        when(jobCardRepository.countGroupedByStatus()).thenReturn(List.of());
+        when(preDeliveryRepository.countByExecutionStatus("WAITING_PARTS")).thenReturn(0L);
+        when(jobCardRepository.findByStatusInAndEndTimeGreaterThanEqualAndEndTimeLessThan(anyCollection(), any(), any()))
+                .thenReturn(List.of());
+        when(jobCardRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(any(), any()))
+                .thenReturn(List.of());
+        when(serviceQuotationRepository.sumCustomerSettledRevenue(any(), any())).thenReturn(new BigDecimal("654500.00"));
+        when(serviceQuotationRepository.findCustomerSettledRevenueEntries(any(), any()))
+                .thenReturn(List.<Object[]>of(new Object[]{
+                        Timestamp.valueOf(LocalDateTime.of(2026, 12, 10, 11, 0)), new BigDecimal("654500.00")}));
+        when(warrantyClaimRepository.findInPeriod(any(), any())).thenReturn(List.of());
+
+        WorkshopReportService.CsvExportResult export = service.exportKpiCsv("2026-12-10", "2026-12-12", "DAY");
+
+        assertThat(export.filename()).isEqualTo("workshop-kpi-2026-12-10_2026-12-12.csv");
+        assertThat(export.content()[0]).isEqualTo((byte) 0xEF);
+        assertThat(export.content()[1]).isEqualTo((byte) 0xBB);
+        assertThat(export.content()[2]).isEqualTo((byte) 0xBF);
+        String csv = new String(export.content(), StandardCharsets.UTF_8);
+        assertThat(csv)
+                .contains("BẢNG TỔNG HỢP KPI VẬN HÀNH XƯỞNG")
+                .contains("2026-12-21T12:00:00+07:00")
+                .contains("CHI TIẾT CHUỖI XU HƯỚNG (TREND)")
+                .contains("2026-12-10")
+                .contains("654500.00");
+
+        assertThatThrownBy(() -> service.exportKpiCsv("2026-12-01", "2026-12-21", "HOUR"))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException biz = (BusinessException) ex;
+                    assertThat(biz.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(biz.getCode()).isEqualTo("INVALID_DATE_RANGE_FOR_HOURLY_GROUP");
+                });
     }
 
     private QcInspection qc(UUID jobCardId, String result, LocalDateTime inspectedAt) {
