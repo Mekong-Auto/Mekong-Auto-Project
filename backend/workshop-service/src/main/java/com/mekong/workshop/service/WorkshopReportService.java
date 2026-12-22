@@ -29,6 +29,7 @@ import com.mekong.workshop.repository.WarrantyClaimRepository;
 import com.mekong.workshop.repository.WarrantyReturnedPartRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import com.mekong.workshop.util.WorkshopAnalyticsDateRange;
+import com.mekong.workshop.util.WorkshopCsvExporter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -94,6 +95,8 @@ public class WorkshopReportService {
     private static final int DEFAULT_HISTORY_DAYS = 7;
     private static final int DEFAULT_PAGE_SIZE = 20;
     private static final int MAX_PAGE_SIZE = 100;
+    public static final int MAX_CSV_EXPORT_RECORDS = 5000;
+    private static final int EXPORT_ENRICHMENT_BATCH_SIZE = 500;
 
     private final JobCardRepository jobCardRepository;
     private final QcInspectionRepository qcInspectionRepository;
@@ -259,6 +262,58 @@ public class WorkshopReportService {
                 totalElements,
                 totalPages,
                 items);
+    }
+
+    public CsvExportResult exportVehicleHistoryCsv(
+            String fromDateRaw,
+            String toDateRaw,
+            String vinRaw,
+            String statusRaw,
+            String serviceTypeRaw) {
+        OffsetDateTime now = OffsetDateTime.now(clock).atZoneSameInstant(VIETNAM_ZONE).toOffsetDateTime();
+        WorkshopAnalyticsDateRange.ResolvedRange range =
+                WorkshopAnalyticsDateRange.resolveDefaulted(fromDateRaw, toDateRaw, now, DEFAULT_HISTORY_DAYS);
+
+        String vinTrimmed = trimUpperOrNull(vinRaw);
+        boolean filterByVin = vinTrimmed != null;
+        String vinPattern = filterByVin ? "%" + vinTrimmed + "%" : "%";
+
+        String statusTrimmed = trimUpperOrNull(statusRaw);
+        boolean filterByStatus = statusTrimmed != null;
+
+        String serviceTypeTrimmed = trimUpperOrNull(serviceTypeRaw);
+        boolean filterByServiceType = serviceTypeTrimmed != null;
+
+        Page<JobCard> cardsPage = jobCardRepository.findForVehicleHistoryReport(
+                range.fromLocal(),
+                range.toLocalExclusive(),
+                filterByVin,
+                vinPattern,
+                filterByStatus,
+                filterByStatus ? statusTrimmed : "",
+                filterByServiceType,
+                filterByServiceType ? serviceTypeTrimmed : "",
+                PageRequest.of(0, MAX_CSV_EXPORT_RECORDS));
+
+        List<JobCard> cards = cardsPage == null ? List.of() : cardsPage.getContent();
+        List<WorkshopVehicleHistoryPageDTO.VehicleHistoryItem> items = new ArrayList<>(cards.size());
+        for (int i = 0; i < cards.size(); i += EXPORT_ENRICHMENT_BATCH_SIZE) {
+            int end = Math.min(i + EXPORT_ENRICHMENT_BATCH_SIZE, cards.size());
+            items.addAll(buildVehicleHistoryItems(cards.subList(i, end)));
+        }
+
+        String filename = "workshop-vehicle-history-"
+                + range.fromOffset().toLocalDate().format(DAY_LABEL) + "_"
+                + range.toOffset().toLocalDate().format(DAY_LABEL) + ".csv";
+        return new CsvExportResult(filename, WorkshopCsvExporter.buildVehicleHistoryCsv(items));
+    }
+
+    public CsvExportResult exportKpiCsv(String fromDateRaw, String toDateRaw, String groupByRaw) {
+        WorkshopKpiReportDTO kpi = getKpiReport(fromDateRaw, toDateRaw, groupByRaw);
+        String filename = "workshop-kpi-"
+                + kpi.fromDate().toLocalDate().format(DAY_LABEL) + "_"
+                + kpi.toDate().toLocalDate().format(DAY_LABEL) + ".csv";
+        return new CsvExportResult(filename, WorkshopCsvExporter.buildKpiCsv(kpi));
     }
 
     public WorkshopSlaAlertsDTO getSlaAlerts() {
@@ -1129,6 +1184,9 @@ public class WorkshopReportService {
 
     private static String stringify(Object value) {
         return value == null ? null : String.valueOf(value);
+    }
+
+    public record CsvExportResult(String filename, byte[] content) {
     }
 
     private static final class MutableTrendBucket {
