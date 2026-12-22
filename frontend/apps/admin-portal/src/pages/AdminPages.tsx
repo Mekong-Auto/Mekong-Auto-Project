@@ -3,18 +3,13 @@ import { apiEndpoints } from '@mekong/api-client';
 import { getRoleLabel, useAuth } from '@mekong/auth';
 import { AlertTriangle, BadgeCheck, BarChart3, ShieldCheck, Wrench } from 'lucide-react';
 
-export function AdminOverviewPage({ section }: { section: 'system' | 'executive' | 'sales-manager' }) {
+export function AdminOverviewPage({ section }: { section: 'system' | 'sales-manager' }) {
   const { user } = useAuth();
   const titles = {
     system: {
       eyebrow: 'SYSTEM_ADMIN',
       title: 'Quản trị Hệ thống & Phân quyền',
       desc: 'Quản lý tài khoản, RBAC 12 vai trò, danh mục kỹ thuật xưởng và cấu hình bảo hành/triệu hồi.',
-    },
-    executive: {
-      eyebrow: 'GENERAL_MANAGER',
-      title: 'Bảng điều hành Giám đốc Đại lý',
-      desc: 'Tổng quan doanh thu 3S, tồn kho xe/phụ tùng, hiệu suất xưởng và báo cáo điều hành.',
     },
     'sales-manager': {
       eyebrow: 'SALES_MANAGER',

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, useRoutes, type RouteObject } from 'react-router-dom';
 import { getDefaultRouteForRoles, getPortalForRoles, useAuth } from '@mekong/auth';
 import { AdminLayout } from '../layouts/AdminLayout';
+import { AdminBusinessPage, AdminExecutiveDashboard } from '../pages/AdminExecutivePages';
 import { AdminDirectorSectionPage, AdminOverviewPage, AdminWarrantyPage, AdminWorkshopCatalogPage } from '../pages/AdminPages';
 import { ChangePasswordPage } from '../pages/ChangePasswordPage';
 import { LoginPage } from '../pages/LoginPage';
@@ -66,7 +67,7 @@ const routes: RouteObject[] = [
         path: 'executive',
         element: (
           <RequireAdminRole roles={['GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
-            <AdminOverviewPage section="executive" />
+            <AdminExecutiveDashboard />
           </RequireAdminRole>
         ),
       },
@@ -74,7 +75,7 @@ const routes: RouteObject[] = [
         path: 'business',
         element: (
           <RequireAdminRole roles={['GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
-            <AdminDirectorSectionPage section="business" />
+            <AdminBusinessPage />
           </RequireAdminRole>
         ),
       },
