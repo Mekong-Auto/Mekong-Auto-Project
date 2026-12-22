@@ -1215,6 +1215,7 @@ function VehicleInventoryTab({ token }: { token: string | undefined }) {
   const [model, setModel] = useState('Tất cả dòng xe');
   const [variant, setVariant] = useState('Tất cả phiên bản');
   const [color, setColor] = useState('Tất cả màu sắc');
+  const [page, setPage] = useState(1);
   const inventoryResource = useDirectorApi<ApiInventoryVehicle[]>(
     token ? directorApiUrl(apiEndpoints.vehicle, '/api/v1/vehicles/inventory') : null,
     token,
@@ -1268,6 +1269,13 @@ function VehicleInventoryTab({ token }: { token: string | undefined }) {
     (color === 'Tất cả màu sắc' || vehicle.color === color) &&
     vehicle.vin.toLowerCase().includes(search.trim().toLowerCase()),
   );
+  const pageSize = 10;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const visibleVehicles = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  useEffect(() => {
+    setPage(1);
+  }, [color, model, search, status, variant]);
   const inventoryKpis = [
     ['Tổng xe tồn', inventoryResource.data ? String(vehicles.length) : '—', 'blue'],
     ['Sẵn sàng bán', inventoryResource.data ? String(vehicles.filter((vehicle) => vehicle.rawStatus === 'IN_WAREHOUSE' && vehicle.rawPdi === 'PASSED' && !reservationsByVin.get(vehicle.vin)?.hasActiveReservation).length) : '—', 'green'],
@@ -1293,7 +1301,7 @@ function VehicleInventoryTab({ token }: { token: string | undefined }) {
         <div className="flex flex-col gap-4 border-b border-line p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><h2 className="text-base font-extrabold text-ink">Kho xe theo VIN</h2><p className="mt-1 text-xs text-muted">VIN · dòng xe · phiên bản · màu sắc · trạng thái</p></div>
-            <span className="rounded-lg bg-mist px-2.5 py-1.5 text-[10px] font-bold text-muted">Đang xem {filtered.length} / {vehicles.length} VIN</span>
+            <span className="rounded-lg bg-mist px-2.5 py-1.5 text-[10px] font-bold text-muted">Có {filtered.length} / {vehicles.length} VIN phù hợp</span>
           </div>
           <div className="flex flex-wrap gap-2">
             <label className="relative">
@@ -1316,7 +1324,7 @@ function VehicleInventoryTab({ token }: { token: string | undefined }) {
             </thead>
             <tbody className="divide-y divide-line">
               {inventoryResource.loading && <tr><td colSpan={9} className="px-4 py-12 text-center text-sm text-muted">Đang tải kho xe từ hệ thống...</td></tr>}
-              {!inventoryResource.loading && filtered.map((vehicle) => (
+              {!inventoryResource.loading && visibleVehicles.map((vehicle) => (
                 <tr key={vehicle.vin} className="hover:bg-slate-50">
                   <td className="whitespace-nowrap px-3 py-3.5"><span className="font-mono font-extrabold text-brand-700">{vehicle.vin}</span><span className="mt-1 block font-mono text-[10px] text-muted">{vehicle.engine}</span></td>
                   <td className="px-3 py-3.5"><span className="font-bold text-ink">{vehicle.model}</span><span className="mt-1 block text-[10px] text-muted">{vehicle.variant}</span></td>
@@ -1330,6 +1338,34 @@ function VehicleInventoryTab({ token }: { token: string | undefined }) {
             </tbody>
           </table>
         </div>
+        {!inventoryResource.loading && !inventoryResource.error && filtered.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
+            <p className="text-xs text-muted">
+              Hiển thị {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filtered.length)} trong {filtered.length} xe
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setPage(currentPage - 1)}
+                className="inline-flex items-center gap-1 rounded-lg border border-line px-3 py-2 text-xs font-semibold text-ink enabled:hover:bg-mist disabled:opacity-40"
+                aria-label="Trang trước"
+              >
+                <ChevronLeft size={14} /> Trước
+              </button>
+              <span className="text-xs text-muted">Trang {currentPage} / {totalPages}</span>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage(currentPage + 1)}
+                className="inline-flex items-center gap-1 rounded-lg border border-line px-3 py-2 text-xs font-semibold text-ink enabled:hover:bg-mist disabled:opacity-40"
+                aria-label="Trang tiếp"
+              >
+                Tiếp <ChevronRight size={14} />
+              </button>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );
@@ -1339,6 +1375,7 @@ function VehiclePdiHandoverTab({ token }: { token: string | undefined }) {
   const [search, setSearch] = useState('');
   const [pdiStatus, setPdiStatus] = useState('Tất cả trạng thái PDI');
   const [handoverStatus, setHandoverStatus] = useState('Tất cả trạng thái bàn giao');
+  const [page, setPage] = useState(1);
   const inventoryResource = useDirectorApi<ApiInventoryVehicle[]>(
     token ? directorApiUrl(apiEndpoints.vehicle, '/api/v1/vehicles/inventory') : null,
     token,
@@ -1381,6 +1418,13 @@ function VehiclePdiHandoverTab({ token }: { token: string | undefined }) {
     (handoverStatus === 'Tất cả trạng thái bàn giao' || vehicle.handover === handoverStatus) &&
     vehicle.vin.toLowerCase().includes(search.trim().toLowerCase()),
   );
+  const pageSize = 10;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const visibleVehicles = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  useEffect(() => {
+    setPage(1);
+  }, [handoverStatus, pdiStatus, search]);
   const pdiKpis = [
     ['Chờ kiểm tra PDI', inventoryResource.data ? String(vehicles.filter((vehicle) => vehicle.rawPdi === 'PENDING').length) : '—', 'amber'],
     ['Đang kiểm tra PDI', '—', 'blue'],
@@ -1409,7 +1453,7 @@ function VehiclePdiHandoverTab({ token }: { token: string | undefined }) {
               <h2 className="text-base font-extrabold text-ink">Danh sách xe PDI & bàn giao</h2>
               <p className="mt-1 text-xs text-muted">Theo dõi trạng thái kiểm tra và lịch giao xe cho khách hàng</p>
             </div>
-            <span className="rounded-lg bg-mist px-2.5 py-1.5 text-[10px] font-bold text-muted">Đang xem {filtered.length} VIN</span>
+            <span className="rounded-lg bg-mist px-2.5 py-1.5 text-[10px] font-bold text-muted">Có {filtered.length} VIN phù hợp</span>
           </div>
           <div className="flex flex-wrap gap-2">
             <label className="relative">
@@ -1430,7 +1474,7 @@ function VehiclePdiHandoverTab({ token }: { token: string | undefined }) {
             </thead>
             <tbody className="divide-y divide-line">
               {isLoading && <tr><td colSpan={6} className="px-4 py-12 text-center text-sm text-muted">Đang tải PDI và bàn giao từ hệ thống...</td></tr>}
-              {!isLoading && filtered.map((vehicle) => (
+              {!isLoading && visibleVehicles.map((vehicle) => (
                 <tr key={vehicle.vin} className="hover:bg-slate-50">
                   <td className="whitespace-nowrap px-3 py-3.5 font-mono font-extrabold text-brand-700">{vehicle.vin}</td>
                   <td className="px-3 py-3.5"><span className="font-bold text-ink">{vehicle.model}</span><span className="mt-1 block text-[10px] text-muted">{vehicle.variant}</span></td>
@@ -1444,6 +1488,34 @@ function VehiclePdiHandoverTab({ token }: { token: string | undefined }) {
             </tbody>
           </table>
         </div>
+        {!isLoading && !inventoryResource.error && filtered.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
+            <p className="text-xs text-muted">
+              Hiển thị {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filtered.length)} trong {filtered.length} xe
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setPage(currentPage - 1)}
+                className="inline-flex items-center gap-1 rounded-lg border border-line px-3 py-2 text-xs font-semibold text-ink enabled:hover:bg-mist disabled:opacity-40"
+                aria-label="Trang trước"
+              >
+                <ChevronLeft size={14} /> Trước
+              </button>
+              <span className="text-xs text-muted">Trang {currentPage} / {totalPages}</span>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage(currentPage + 1)}
+                className="inline-flex items-center gap-1 rounded-lg border border-line px-3 py-2 text-xs font-semibold text-ink enabled:hover:bg-mist disabled:opacity-40"
+                aria-label="Trang tiếp"
+              >
+                Tiếp <ChevronRight size={14} />
+              </button>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );
