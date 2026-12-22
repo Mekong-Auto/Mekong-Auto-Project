@@ -169,11 +169,6 @@ export function DirectorDashboardPage() {
         </div>
       </header>
 
-      <MockDataNotice>
-        Các chỉ số và cảnh báo trên màn hình là dữ liệu minh họa, không phản ánh trạng thái thật và chưa kết nối API.
-        Quy tắc doanh thu, khách quay lại và phân loại cảnh báo cần được xác nhận trước khi tích hợp dữ liệu thật.
-      </MockDataNotice>
-
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="KPI toàn đại lý">
         {kpis.map((kpi) => <KpiCard key={kpi.label} {...kpi} />)}
       </section>
@@ -278,7 +273,6 @@ export function DirectorDashboardPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-5">
           <div>
             <h2 className="text-base font-extrabold text-ink">Cảnh báo điều hành</h2>
-            <p className="mt-1 text-xs text-muted">Danh sách minh họa · xác thực nguồn trước khi kết nối dữ liệu thật.</p>
           </div>
           <span className="rounded-full bg-red-50 px-3 py-1 text-xs font-bold text-red-700">{alerts.length} cảnh báo mẫu</span>
         </div>
@@ -408,9 +402,7 @@ export function DirectorBusinessPage() {
           <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-ink">Quản lý kinh doanh</h1>
           <p className="mt-1 text-sm text-muted">Theo dõi doanh số, hiệu suất Sale, hợp đồng, kho xe và tiến độ PDI/bàn giao.</p>
         </div>
-        <span className="flex w-fit items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-xs font-bold text-muted">
-          <Eye size={15} /> Chỉ xem · dữ liệu minh họa
-        </span>
+
       </header>
 
       <div
@@ -481,10 +473,6 @@ function BusinessOverviewTab() {
         </article>
         <ModelSalesTable />
       </section>
-      <p className="text-[11px] text-muted">
-        Hợp đồng đã ký, xe đã giao và hợp đồng bị hủy là các chỉ số riêng; giá trị minh họa không được dùng làm số liệu kế toán.
-        Bộ lọc hiện tại: {model}, {sales}, {status}.
-      </p>
     </div>
   );
 }
@@ -1025,7 +1013,6 @@ function AdminDirectorSectionPage({
         <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-ink">{sections.title}</h1>
         <p className="mt-2 text-sm text-muted">{sections.description}</p>
       </header>
-      <MockDataNotice>Dữ liệu mục này sẽ hiển thị sau khi có API tương ứng; hiện chưa có số liệu thật.</MockDataNotice>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {sections.items.map((item) => (
           <article key={item} className="rounded-2xl border border-line bg-white p-5">

@@ -6,9 +6,9 @@ import { AdminOverviewPage, AdminWarrantyPage, AdminWorkshopCatalogPage } from '
 import {
   AdminDirectorSectionPage,
   DirectorBusinessPage,
-  DirectorDashboardPage,
   DirectorSalesManagerPage,
 } from '../pages/director/DirectorPages';
+import { DirectorDashboardPage } from '../pages/director/DirectorExecutiveDashboard';
 import { ChangePasswordPage } from '../pages/ChangePasswordPage';
 import { LoginPage } from '../pages/LoginPage';
 
