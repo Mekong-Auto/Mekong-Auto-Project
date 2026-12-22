@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, useRoutes, type RouteObject } from 'react-router-dom';
 import { getDefaultRouteForRoles, getPortalForRoles, useAuth } from '@mekong/auth';
 import { AdminLayout } from '../layouts/AdminLayout';
-import { AdminOverviewPage, AdminWarrantyPage, AdminWorkshopCatalogPage } from '../pages/AdminPages';
+import { AdminDirectorSectionPage, AdminOverviewPage, AdminWarrantyPage, AdminWorkshopCatalogPage } from '../pages/AdminPages';
 import { ChangePasswordPage } from '../pages/ChangePasswordPage';
 import { LoginPage } from '../pages/LoginPage';
 
@@ -67,6 +67,46 @@ const routes: RouteObject[] = [
         element: (
           <RequireAdminRole roles={['GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
             <AdminOverviewPage section="executive" />
+          </RequireAdminRole>
+        ),
+      },
+      {
+        path: 'business',
+        element: (
+          <RequireAdminRole roles={['GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
+            <AdminDirectorSectionPage section="business" />
+          </RequireAdminRole>
+        ),
+      },
+      {
+        path: 'service',
+        element: (
+          <RequireAdminRole roles={['GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
+            <AdminDirectorSectionPage section="service" />
+          </RequireAdminRole>
+        ),
+      },
+      {
+        path: 'parts',
+        element: (
+          <RequireAdminRole roles={['GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
+            <AdminDirectorSectionPage section="parts" />
+          </RequireAdminRole>
+        ),
+      },
+      {
+        path: 'approvals',
+        element: (
+          <RequireAdminRole roles={['GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
+            <AdminDirectorSectionPage section="approvals" />
+          </RequireAdminRole>
+        ),
+      },
+      {
+        path: 'reports',
+        element: (
+          <RequireAdminRole roles={['GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
+            <AdminDirectorSectionPage section="reports" />
           </RequireAdminRole>
         ),
       },
