@@ -1145,3 +1145,129 @@ test('persists shift session in native SecureStore, restores with rotation, clea
   await secondLaunch.identitySession.signOut();
   assert.equal(store.size, 0);
 });
+
+test('biometricAuth binds strictly to enrolled user/role, forces Identity refresh on unlock, preserves on offline, and wipes on revoke', async () => {
+  const env = { EXPO_PUBLIC_API_BASE_URL: 'https://gateway.example.test/api/v1' };
+  const store = new Map();
+  const secureStore = {
+    getItemAsync: async (key) => store.get(key) ?? null,
+    setItemAsync: async (key, val) => { store.set(key, val); },
+    deleteItemAsync: async (key) => { store.delete(key); },
+  };
+  let refreshCalls = 0;
+  let refreshMode = 'ok';
+  const makeTokens = (accessToken, refreshToken, expiresIn, roles = ['CAR_SALES_STAFF'], id = staffId) => ({
+    data: { accessToken, refreshToken, expiresIn, tokenType: 'Bearer', user: { id, roles } },
+  });
+
+  const axiosMod = loadAxiosModule(async (config) => {
+    if (config.url.endsWith('/login')) {
+      return { status: 200, statusText: 'OK', headers: {}, config, data: makeTokens('tok-1', 'ref-1', 3600) };
+    }
+    if (config.url.endsWith('/refresh')) {
+      refreshCalls += 1;
+      if (refreshMode === 'offline') {
+        const netErr = new Error('Network Error');
+        netErr.isAxiosError = true;
+        throw netErr;
+      }
+      if (refreshMode === 'revoked') {
+        const err = new Error('Unauthorized');
+        err.isAxiosError = true;
+        err.response = { status: 401, data: { message: 'Token revoked' } };
+        throw err;
+      }
+      return { status: 200, statusText: 'OK', headers: {}, config, data: makeTokens('tok-2', 'ref-2', 3600) };
+    }
+    if (config.url.endsWith('/logout')) {
+      return { status: 200, statusText: 'OK', headers: {}, config, data: {} };
+    }
+    assert.fail(`Unexpected request ${config.url}`);
+  }, env, { platform: 'ios', secureStore });
+
+  let authResult = { success: true };
+  const loadBiometric = () => {
+    const filename = join(__dirname, '../src/services/biometricAuth.ts');
+    const { outputText } = ts.transpileModule(readFileSync(filename, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS },
+    });
+    const exports = {};
+    runInNewContext(outputText, {
+      exports,
+      require: (name) => {
+        if (name === 'react-native') return { Platform: { OS: 'ios' } };
+        if (name === 'expo-secure-store') return secureStore;
+        if (name === 'expo-local-authentication') {
+          return {
+            AuthenticationType: { FINGERPRINT: 1, FACIAL_RECOGNITION: 2 },
+            hasHardwareAsync: async () => true,
+            isEnrolledAsync: async () => true,
+            supportedAuthenticationTypesAsync: async () => [2],
+            authenticateAsync: async () => authResult,
+          };
+        }
+        if (name === './axiosClient') return axiosMod;
+        assert.fail(`Unexpected import ${name}`);
+      },
+    }, { filename });
+    return exports.biometricAuth;
+  };
+
+  const biometricAuth = loadBiometric();
+  await axiosMod.identitySession.signIn('sales.staff01', 'secret-pw', ['CAR_SALES_STAFF']);
+
+  // 1. Offer enrollment & enroll Face ID (verify no password stored anywhere in SecureStore)
+  const cap = await biometricAuth.canOfferEnrollment('CAR_SALES_STAFF', staffId);
+  assert.equal(cap?.label, 'Face ID');
+  const enrollRes = await biometricAuth.enrollCurrentAccount({
+    role: 'CAR_SALES_STAFF',
+    username: 'sales.staff01',
+    userId: staffId,
+  });
+  assert.equal(enrollRes.ok, true);
+  assert.equal([...store.values()].some((val) => val.includes('secret-pw')), false);
+
+  // Already enrolled for same role+user -> don't re-prompt
+  assert.equal(await biometricAuth.canOfferEnrollment('CAR_SALES_STAFF', staffId), null);
+
+  // 2. Quick Lock clears RAM session without wiping SecureStore or biometric enrollment
+  axiosMod.identitySession.lockSession();
+  assert.equal(axiosMod.identitySession.userId('CAR_SALES_STAFF'), undefined);
+  const profile = await biometricAuth.getEnrolledProfile();
+  assert.equal(profile?.role, 'CAR_SALES_STAFF');
+  assert.equal(profile?.username, 'sales.staff01');
+
+  // 3. Cross-role check fails closed (Sales enrollment cannot unlock Technician)
+  assert.equal(
+    (await axiosMod.identitySession.restoreSessionWithStatus(['TECHNICIAN'], { forceRefresh: true })).status,
+    'expired',
+  );
+  // Re-sign-in & re-enroll after cross-role wipe test
+  await axiosMod.identitySession.signIn('sales.staff01', 'secret-pw', ['CAR_SALES_STAFF']);
+  await biometricAuth.enrollCurrentAccount({ role: 'CAR_SALES_STAFF', username: 'sales.staff01', userId: staffId });
+  axiosMod.identitySession.lockSession();
+
+  // 4. Offline error keeps enrollment intact for retry
+  refreshMode = 'offline';
+  const offlineRes = await biometricAuth.authenticateAndUnlock(await biometricAuth.getEnrolledProfile());
+  assert.equal(offlineRes.ok, false);
+  assert.equal(offlineRes.reason, 'offline');
+  assert.ok(await biometricAuth.getEnrolledProfile());
+
+  // 5. Successful Face ID unlock forces live Identity /refresh even with unexpired accessToken
+  refreshMode = 'ok';
+  const beforeCalls = refreshCalls;
+  const okRes = await biometricAuth.authenticateAndUnlock(await biometricAuth.getEnrolledProfile());
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.role, 'CAR_SALES_STAFF');
+  assert.equal(refreshCalls, beforeCalls + 1);
+  assert.equal(await axiosMod.identitySession.accessToken('CAR_SALES_STAFF'), 'tok-2');
+
+  // 6. Server revocation (401) fails closed and wipes BOTH SecureStore session & Face ID enrollment
+  axiosMod.identitySession.lockSession();
+  refreshMode = 'revoked';
+  const revokedRes = await biometricAuth.authenticateAndUnlock(await biometricAuth.getEnrolledProfile());
+  assert.equal(revokedRes.ok, false);
+  assert.equal(revokedRes.reason, 'expired');
+  assert.equal(store.size, 0);
+});

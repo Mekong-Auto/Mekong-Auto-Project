@@ -24,6 +24,8 @@ import Reanimated, { useSharedValue } from 'react-native-reanimated';
 import { Href, Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { JobTaskStatus } from '../../types/database';
+import { USE_IDENTITY_WORKSHOP } from '../../services/axiosClient';
+import { biometricAuth } from '../../services/biometricAuth';
 import {
   workshopService,
   TechnicianJobTask,
@@ -467,7 +469,41 @@ function TechnicianWorkScreen() {
     void executeStatusChange(task, nextStatus);
   };
 
-  const handleConfirmLogout = () => {
+  const handleConfirmLogout = async () => {
+    const enrolledProfile = USE_IDENTITY_WORKSHOP ? await biometricAuth.getEnrolledProfile() : null;
+    const hasQuickLock = Boolean(enrolledProfile && enrolledProfile.role === 'TECHNICIAN');
+    const biometricLabel = enrolledProfile?.label ?? 'Face ID';
+
+    if (hasQuickLock) {
+      showModal({
+        type: 'confirm',
+        title: 'Khóa ca hay đăng xuất hẳn?',
+        message: `Khóa nhanh sẽ quay về màn hình đăng nhập nhưng giữ ${biometricLabel} để mở lại ngay. Đăng xuất hẳn sẽ hủy phiên trên máy chủ và tắt ${biometricLabel} trên máy này.`,
+        actions: [
+          { label: 'Ở lại', variant: 'secondary' },
+          {
+            label: `Khóa nhanh (${biometricLabel})`,
+            variant: 'primary',
+            onPress: () => {
+              socketService.disconnect();
+              workshopTechnicianService.lockSession();
+              router.replace('/?step=login' as Href);
+            },
+          },
+          {
+            label: 'Đăng xuất hẳn',
+            variant: 'danger',
+            onPress: async () => {
+              socketService.disconnect();
+              await workshopTechnicianService.signOut();
+              router.replace('/?step=login' as Href);
+            },
+          },
+        ],
+      });
+      return;
+    }
+
     showModal({
       type: 'confirm',
       title: 'Đăng xuất ca Kỹ thuật viên?',

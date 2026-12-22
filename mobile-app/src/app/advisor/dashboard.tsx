@@ -23,6 +23,8 @@ import { CameraView, useCameraPermissions, type BarcodeSettings } from 'expo-cam
 import * as ImagePicker from 'expo-image-picker';
 
 import type { CustomerVehicle } from '../../types/database';
+import { USE_IDENTITY_WORKSHOP } from '../../services/axiosClient';
+import { biometricAuth } from '../../services/biometricAuth';
 import { WORKSHOP_SAMPLE_VINS, workshopService } from '../../services/workshopService';
 import {
   clearAdvisorIntakeDraft,
@@ -933,7 +935,41 @@ export default function ServiceAdvisorIntakeScreen() {
     }
   };
 
-  const handleConfirmLogout = () => {
+  const handleConfirmLogout = async () => {
+    const enrolledProfile = USE_IDENTITY_WORKSHOP ? await biometricAuth.getEnrolledProfile() : null;
+    const hasQuickLock = Boolean(enrolledProfile && enrolledProfile.role === 'SERVICE_ADVISOR');
+    const biometricLabel = enrolledProfile?.label ?? 'Face ID';
+
+    if (hasQuickLock) {
+      showModal({
+        type: 'confirm',
+        title: 'Khóa ca hay đăng xuất hẳn?',
+        message: uploadProgress && !intakeComplete
+          ? `Phiếu đã lưu, ảnh còn chờ gửi sẽ bị bỏ khi rời màn hình. Khóa nhanh sẽ giữ ${biometricLabel} để mở lại ngay; Đăng xuất hẳn sẽ tắt ${biometricLabel} trên máy này.`
+          : `Khóa nhanh sẽ quay về màn hình đăng nhập nhưng giữ ${biometricLabel} để mở lại ngay. Đăng xuất hẳn sẽ hủy phiên trên máy chủ và tắt ${biometricLabel} trên máy này.`,
+        actions: [
+          { label: 'Ở lại', variant: 'secondary' },
+          {
+            label: `Khóa nhanh (${biometricLabel})`,
+            variant: 'primary',
+            onPress: () => {
+              workshopIntakeService.lockSession();
+              router.replace({ pathname: '/', params: { step: 'login' } });
+            },
+          },
+          {
+            label: 'Đăng xuất hẳn',
+            variant: 'danger',
+            onPress: async () => {
+              await workshopIntakeService.signOut();
+              router.replace({ pathname: '/', params: { step: 'login' } });
+            },
+          },
+        ],
+      });
+      return;
+    }
+
     showModal({
       type: 'confirm',
       title: 'Đăng xuất ca làm việc?',

@@ -38,6 +38,7 @@ import {
   type SalesTestDriveRecord,
 } from '../../services/salesService';
 import { ApiRequestError, identitySession, USE_MOCK_API } from '../../services/axiosClient';
+import { biometricAuth } from '../../services/biometricAuth';
 import { SalesQuotationPromotions } from '../../components/SalesQuotationPromotions';
 import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
 import { RoleThemeProvider, useRoleTheme } from '../../theme/RoleThemeContext';
@@ -1199,7 +1200,47 @@ function SalesWorkScreen() {
     }
   };
 
-  const handleConfirmLogout = () => {
+  const handleConfirmLogout = async () => {
+    const enrolledProfile = !USE_MOCK_API ? await biometricAuth.getEnrolledProfile() : null;
+    const hasQuickLock = Boolean(enrolledProfile && enrolledProfile.role === 'CAR_SALES_STAFF');
+    const biometricLabel = enrolledProfile?.label ?? 'Face ID';
+
+    if (hasQuickLock) {
+      showModal({
+        type: 'confirm',
+        title: 'Khóa phiên hay đăng xuất hẳn?',
+        message: `Khóa nhanh sẽ quay về màn hình đăng nhập nhưng giữ ${biometricLabel} để mở lại ngay. Đăng xuất hẳn sẽ hủy phiên trên máy chủ và tắt ${biometricLabel} trên máy này.`,
+        actions: [
+          { label: 'Ở lại', variant: 'secondary' },
+          {
+            label: `Khóa nhanh (${biometricLabel})`,
+            variant: 'primary',
+            onPress: () => {
+              cancelLicenseRead();
+              setLicensePhoto(null);
+              setLicenseViewer(null);
+              setSessionLicensePhotos({});
+              identitySession.lockSession();
+              router.replace('/?step=login' as Href);
+            },
+          },
+          {
+            label: 'Đăng xuất hẳn',
+            variant: 'danger',
+            onPress: async () => {
+              cancelLicenseRead();
+              setLicensePhoto(null);
+              setLicenseViewer(null);
+              setSessionLicensePhotos({});
+              await identitySession.signOut();
+              router.replace('/?step=login' as Href);
+            },
+          },
+        ],
+      });
+      return;
+    }
+
     showModal({
       type: 'confirm',
       title: 'Đăng xuất phiên Tư vấn viên?',

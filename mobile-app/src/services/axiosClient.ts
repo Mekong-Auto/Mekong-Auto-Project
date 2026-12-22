@@ -78,6 +78,7 @@ export const resolveServiceUrl = (
 const ACCESS_TOKEN_KEY = 'mekong_auto_3s_jwt_token';
 const USER_ROLE_KEY = 'mekong_auto_3s_user_role';
 const STAFF_SESSION_KEY = 'mekong_auto_3s_staff_session_v1';
+export const BIOMETRIC_ENROLLMENT_KEY = 'mekong_auto_3s_biometric_enrollment_v1';
 let memoryTokenFallback: string | null = null;
 let memoryRoleFallback: string | null = null;
 
@@ -256,6 +257,7 @@ async function clearPersistedStaffSession(): Promise<void> {
   if (Platform.OS === 'web' || typeof SecureStore.deleteItemAsync !== 'function') return;
   try {
     await SecureStore.deleteItemAsync(STAFF_SESSION_KEY);
+    await SecureStore.deleteItemAsync(BIOMETRIC_ENROLLMENT_KEY);
   } catch {
     // Ignore cleanup errors when key does not exist.
   }
@@ -344,6 +346,11 @@ function hasStaffRole(roles: readonly string[], target: MobileStaffRole): boolea
     role.trim().toUpperCase().replace(/^ROLE_/, '') === target);
 }
 
+export type SessionRestoreResult =
+  | { status: 'restored'; role: MobileStaffRole }
+  | { status: 'expired' }
+  | { status: 'offline'; message: string };
+
 export const identitySession = {
   async signIn(identifier: string, password: string, allowedRoles: readonly MobileStaffRole[]) {
     const tokens = requireIdentityTokens(await identityRequest<IdentityTokens>('login', {
@@ -362,42 +369,91 @@ export const identitySession = {
   },
 
   /**
+   * Checks whether an encrypted shift session for the given role (and optional userId)
+   * currently exists in native SecureStore (used to prevent orphan biometric prompts).
+   */
+  async hasPersistedSession(role: MobileStaffRole, expectedUserId?: string): Promise<boolean> {
+    const persisted = await readPersistedStaffSession();
+    if (!persisted || persisted.role !== role) return false;
+    if (expectedUserId && persisted.tokens.user.id.toLowerCase() !== expectedUserId.toLowerCase()) {
+      return false;
+    }
+    return hasStaffRole(persisted.tokens.user.roles, role) && !persisted.tokens.user.mustChangePassword;
+  },
+
+  /**
+   * Restores a valid shift session from native SecureStore with detailed status.
+   * When `forceRefresh` is true (e.g. biometric unlock), always validates against
+   * Identity /refresh so revoked, locked, or role-changed accounts are rejected immediately.
+   */
+  async restoreSessionWithStatus(
+    allowedRoles: readonly MobileStaffRole[],
+    options: { forceRefresh?: boolean; expectedUserId?: string } = {},
+  ): Promise<SessionRestoreResult> {
+    const { forceRefresh = false, expectedUserId } = options;
+    if (!forceRefresh && staffSession && allowedRoles.includes(staffSession.role)) {
+      if (!expectedUserId || staffSession.tokens.user.id.toLowerCase() === expectedUserId.toLowerCase()) {
+        return { status: 'restored', role: staffSession.role };
+      }
+    }
+    const persisted = await readPersistedStaffSession();
+    if (!persisted) return { status: 'expired' };
+    const matchesUser =
+      !expectedUserId || persisted.tokens.user.id.toLowerCase() === expectedUserId.toLowerCase();
+    if (
+      !allowedRoles.includes(persisted.role) ||
+      !matchesUser ||
+      !hasStaffRole(persisted.tokens.user.roles, persisted.role) ||
+      persisted.tokens.user.mustChangePassword
+    ) {
+      await clearPersistedStaffSession();
+      return { status: 'expired' };
+    }
+    const candidate: StaffSession = {
+      role: persisted.role,
+      tokens: persisted.tokens,
+      expiresAt: forceRefresh ? 0 : persisted.expiresAt,
+    };
+    staffSession = candidate;
+    try {
+      await identitySession.accessToken(candidate.role);
+      return { status: 'restored', role: candidate.role };
+    } catch (error) {
+      if (error instanceof ApiRequestError && [401, 403].includes(error.status)) {
+        expireStaffSession(candidate, true);
+        return { status: 'expired' };
+      }
+      if (staffSession === candidate) {
+        // Keep SecureStore intact during transient offline startup; caller decides retry UX.
+        staffSession = undefined;
+      }
+      return {
+        status: 'offline',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Không kết nối được Identity để xác thực phiên. Vui lòng kiểm tra mạng và thử lại.',
+      };
+    }
+  },
+
+  /**
    * Restores a valid shift session from native SecureStore on cold launch so
    * staff do not lose their session when the OS closes the background process.
    * Silently clears expired/revoked credentials without triggering error modals.
    */
   async restoreSession(allowedRoles: readonly MobileStaffRole[]): Promise<MobileStaffRole | null> {
-    if (staffSession && allowedRoles.includes(staffSession.role)) {
-      return staffSession.role;
-    }
-    const persisted = await readPersistedStaffSession();
-    if (!persisted) return null;
-    if (
-      !allowedRoles.includes(persisted.role) ||
-      !hasStaffRole(persisted.tokens.user.roles, persisted.role) ||
-      persisted.tokens.user.mustChangePassword
-    ) {
-      await clearPersistedStaffSession();
-      return null;
-    }
-    const candidate: StaffSession = {
-      role: persisted.role,
-      tokens: persisted.tokens,
-      expiresAt: persisted.expiresAt,
-    };
-    staffSession = candidate;
-    try {
-      await identitySession.accessToken(candidate.role);
-      return candidate.role;
-    } catch (error) {
-      if (error instanceof ApiRequestError && [401, 403].includes(error.status)) {
-        expireStaffSession(candidate, true);
-      } else if (staffSession === candidate) {
-        // Keep SecureStore intact during transient offline startup; return to login safely.
-        staffSession = undefined;
-      }
-      return null;
-    }
+    const outcome = await identitySession.restoreSessionWithStatus(allowedRoles);
+    return outcome.status === 'restored' ? outcome.role : null;
+  },
+
+  /**
+   * Locks the active RAM session without revoking the refresh token on server
+   * or wiping SecureStore — used for bank-grade Quick Lock when Face ID / Biometric
+   * unlock is enrolled on a personal staff device.
+   */
+  lockSession(): void {
+    staffSession = undefined;
   },
 
   userId(role: MobileStaffRole): string | undefined {

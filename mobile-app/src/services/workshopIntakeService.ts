@@ -706,6 +706,11 @@ export const workshopIntakeService = {
     credentials = auth;
   },
 
+  lockSession(): void {
+    credentials = undefined;
+    if (USE_IDENTITY_WORKSHOP) identitySession.lockSession();
+  },
+
   async signOut(): Promise<void> {
     credentials = undefined;
     if (USE_IDENTITY_WORKSHOP) await identitySession.signOut();

@@ -158,6 +158,11 @@ export const workshopTechnicianService = {
     session = access;
   },
 
+  lockSession(): void {
+    session = undefined;
+    if (USE_IDENTITY_WORKSHOP) identitySession.lockSession();
+  },
+
   async signOut(): Promise<void> {
     session = undefined;
     if (USE_IDENTITY_WORKSHOP) await identitySession.signOut();

@@ -11,7 +11,8 @@
       "bundleIdentifier": "com.mekongauto.staff3s",
       "icon": "./assets/images/icon.png",
       "infoPlist": {
-        "CADisableMinimumFrameDurationOnPhone": true
+        "CADisableMinimumFrameDurationOnPhone": true,
+        "NSFaceIDUsageDescription": "Cho phép Mekong Auto 3S sử dụng Face ID để mở khóa nhanh phiên làm việc nhân viên."
       }
     },
     "android": {
@@ -39,6 +40,12 @@
         }
       ],
       "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Cho phép Mekong Auto 3S sử dụng Face ID để mở khóa nhanh phiên làm việc nhân viên."
+        }
+      ],
       [
         "expo-camera",
         {
