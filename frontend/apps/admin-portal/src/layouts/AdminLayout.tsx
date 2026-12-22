@@ -54,8 +54,8 @@ export function AdminLayout() {
   };
 
   return (
-    <div className="flex min-h-screen bg-mist">
-      <aside className="flex w-64 shrink-0 flex-col justify-between bg-ink p-5 text-white">
+    <div className="flex h-screen overflow-hidden bg-mist">
+      <aside className="sticky top-0 flex h-screen w-64 shrink-0 flex-col justify-between overflow-y-auto bg-ink p-5 text-white">
         <div>
           <div className="border-b border-white/10 pb-4">
             <p className="text-[11px] font-bold tracking-[0.18em] text-white/50 uppercase">Mekong Auto 3S</p>
@@ -104,7 +104,7 @@ export function AdminLayout() {
         </div>
       </aside>
 
-      <main className="flex-1 p-6 lg:p-8">
+      <main className="min-w-0 flex-1 overflow-y-auto p-6 lg:p-8">
         <Outlet />
       </main>
     </div>

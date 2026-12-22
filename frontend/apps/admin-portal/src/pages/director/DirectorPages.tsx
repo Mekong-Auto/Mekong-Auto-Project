@@ -388,13 +388,14 @@ function DepartmentCard({
   );
 }
 
-type BusinessTab = 'overview' | 'sales' | 'contracts' | 'inventory';
+type BusinessTab = 'overview' | 'sales' | 'contracts' | 'inventory' | 'pdi';
 
 const businessTabs: { id: BusinessTab; label: string; icon: LucideIcon }[] = [
   { id: 'overview', label: 'Tổng quan', icon: BarChart3 },
   { id: 'sales', label: 'Hiệu suất Sale', icon: Users },
   { id: 'contracts', label: 'Hợp đồng', icon: FileText },
   { id: 'inventory', label: 'Kho xe', icon: CarFront },
+  { id: 'pdi', label: 'Tiến độ PDI & bàn giao', icon: ClipboardList },
 ];
 
 export function DirectorBusinessPage() {
@@ -405,19 +406,18 @@ export function DirectorBusinessPage() {
         <div>
           <p className="text-[11px] font-extrabold tracking-[0.16em] text-brand-600 uppercase">GIÁM ĐỐC ĐẠI LÝ · KINH DOANH</p>
           <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-ink">Quản lý kinh doanh</h1>
-          <p className="mt-1 text-sm text-muted">Theo dõi doanh số, hiệu suất Sale, hợp đồng và tình hình kho xe.</p>
+          <p className="mt-1 text-sm text-muted">Theo dõi doanh số, hiệu suất Sale, hợp đồng, kho xe và tiến độ PDI/bàn giao.</p>
         </div>
         <span className="flex w-fit items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-xs font-bold text-muted">
-          <Eye size={15} /> Chế độ giám sát · chỉ xem
+          <Eye size={15} /> Chỉ xem · dữ liệu minh họa
         </span>
       </header>
 
-      <MockDataNotice>
-        Các số liệu hiện là dữ liệu minh họa, chưa kết nối API. Màn hình chỉ phục vụ theo dõi; không có thao tác phân công Lead,
-        sửa/xóa hợp đồng, nhập kho, giữ VIN hoặc thực hiện PDI.
-      </MockDataNotice>
-
-      <div className="inline-flex w-fit max-w-full gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label="Các màn quản lý kinh doanh">
+      <div
+        className="flex w-fit max-w-full gap-1 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        role="tablist"
+        aria-label="Các màn quản lý kinh doanh"
+      >
         {businessTabs.map((item) => {
           const Icon = item.icon;
           return (
@@ -441,6 +441,7 @@ export function DirectorBusinessPage() {
       {tab === 'sales' && <SalesEfficiencyTab />}
       {tab === 'contracts' && <ContractsTab />}
       {tab === 'inventory' && <VehicleInventoryTab />}
+      {tab === 'pdi' && <VehiclePdiHandoverTab />}
     </div>
   );
 }
@@ -691,11 +692,11 @@ type Contract = {
 };
 
 const contracts: Contract[] = [
-  { code: 'HD-2026-0095', date: '2026-11-28', customer: 'Nguyễn Văn Minh', phone: '09** *** 218', model: 'Mekong X5', variant: 'Premium 2.0', vin: 'VNMX5A2600095', sales: 'Sale 01 · Nguyễn Minh Khang', value: '1,245 tỷ', discount: '25 triệu', status: 'Đã ký', payment: 'Đã nhận cọc 100 triệu · thanh toán đợt 2 chờ xác nhận', history: ['28/11/2026 · Hợp đồng được ký hợp lệ', '27/11/2026 · Quản lý duyệt chiết khấu', '26/11/2026 · Tạo hợp đồng'] },
-  { code: 'HD-2026-0094', date: '2026-11-27', customer: 'Trần Thị Hương', phone: '08** *** 704', model: 'Mekong S3', variant: 'Standard 1.5', vin: 'VNMS3B2600094', sales: 'Sale 02 · Trần Thảo Vy', value: '865 triệu', discount: '10 triệu', status: 'Chờ ký', payment: 'Chưa phát sinh thanh toán', history: ['27/11/2026 · Gửi khách hàng ký', '26/11/2026 · Tạo hợp đồng'] },
-  { code: 'HD-2026-0093', date: '2026-11-26', customer: 'Lê Quốc Bảo', phone: '09** *** 391', model: 'Mekong E2', variant: 'Premium EV', vin: 'VNME2A2600093', sales: 'Sale 03 · Lê Hoàng Phúc', value: '728 triệu', discount: '18 triệu', status: 'Chờ duyệt', payment: 'Chưa phát sinh thanh toán', history: ['26/11/2026 · Chờ duyệt chiết khấu', '25/11/2026 · Tạo hợp đồng'] },
-  { code: 'HD-2026-0092', date: '2026-11-25', customer: 'Phạm Ngọc Lan', phone: '07** *** 055', model: 'Mekong X5', variant: 'Luxury 2.0', vin: 'VNMX5B2600092', sales: 'Sale 04 · Phạm Ngọc Anh', value: '1,568 tỷ', discount: '30 triệu', status: 'Đã hủy', payment: 'Đã hoàn tất đối soát hoàn cọc', history: ['25/11/2026 · Hợp đồng hủy theo yêu cầu khách', '22/11/2026 · Tạo hợp đồng'] },
-  { code: 'HD-2026-0091', date: '2026-11-22', customer: 'Đỗ Thanh Tâm', phone: '09** *** 672', model: 'Mekong S3', variant: 'Luxury 1.5', vin: 'VNMS3A2600091', sales: 'Sale 01 · Nguyễn Minh Khang', value: '695 triệu', discount: '8 triệu', status: 'Đã ký', payment: 'Đã nhận cọc 80 triệu', history: ['22/11/2026 · Hợp đồng được ký hợp lệ', '21/11/2026 · Tạo hợp đồng'] },
+  { code: 'HD-2026-0095', date: '2026-11-28', customer: 'Nguyễn Văn Minh', phone: '09** *** 218', model: 'Mekong X5', variant: 'Premium 2.0', vin: 'VNMX5A26000095001', sales: 'Sale 01 · Nguyễn Minh Khang', value: '1,245 tỷ', discount: '25 triệu', status: 'Đã ký', payment: 'Đã nhận cọc 100 triệu · thanh toán đợt 2 chờ xác nhận', history: ['28/11/2026 · Hợp đồng được ký hợp lệ', '27/11/2026 · Quản lý duyệt chiết khấu', '26/11/2026 · Tạo hợp đồng'] },
+  { code: 'HD-2026-0094', date: '2026-11-27', customer: 'Trần Thị Hương', phone: '08** *** 704', model: 'Mekong S3', variant: 'Standard 1.5', vin: 'VNMS3B26000094002', sales: 'Sale 02 · Trần Thảo Vy', value: '865 triệu', discount: '10 triệu', status: 'Chờ ký', payment: 'Chưa phát sinh thanh toán', history: ['27/11/2026 · Gửi khách hàng ký', '26/11/2026 · Tạo hợp đồng'] },
+  { code: 'HD-2026-0093', date: '2026-11-26', customer: 'Lê Quốc Bảo', phone: '09** *** 391', model: 'Mekong E2', variant: 'Premium EV', vin: 'VNME2A26000093003', sales: 'Sale 03 · Lê Hoàng Phúc', value: '728 triệu', discount: '18 triệu', status: 'Chờ duyệt', payment: 'Chưa phát sinh thanh toán', history: ['26/11/2026 · Chờ duyệt chiết khấu', '25/11/2026 · Tạo hợp đồng'] },
+  { code: 'HD-2026-0092', date: '2026-11-25', customer: 'Phạm Ngọc Lan', phone: '07** *** 055', model: 'Mekong X5', variant: 'Luxury 2.0', vin: 'VNMX5B26000092004', sales: 'Sale 04 · Phạm Ngọc Anh', value: '1,568 tỷ', discount: '30 triệu', status: 'Đã hủy', payment: 'Đã hoàn tất đối soát hoàn cọc', history: ['25/11/2026 · Hợp đồng hủy theo yêu cầu khách', '22/11/2026 · Tạo hợp đồng'] },
+  { code: 'HD-2026-0091', date: '2026-11-22', customer: 'Đỗ Thanh Tâm', phone: '09** *** 672', model: 'Mekong S3', variant: 'Luxury 1.5', vin: 'VNMS3A26000091005', sales: 'Sale 01 · Nguyễn Minh Khang', value: '695 triệu', discount: '8 triệu', status: 'Đã ký', payment: 'Đã nhận cọc 80 triệu', history: ['22/11/2026 · Hợp đồng được ký hợp lệ', '21/11/2026 · Tạo hợp đồng'] },
 ];
 
 function ContractsTab() {
@@ -703,13 +704,13 @@ function ContractsTab() {
   const [staff, setStaff] = useState('Tất cả nhân viên');
   const [model, setModel] = useState('Tất cả dòng xe');
   const [status, setStatus] = useState('Tất cả trạng thái');
-  const [month, setMonth] = useState('2026-11');
+  const [createdDate, setCreatedDate] = useState('');
   const [selected, setSelected] = useState<Contract | null>(null);
   const filtered = contracts.filter((contract) =>
     (status === 'Tất cả trạng thái' || contract.status === status) &&
     (staff === 'Tất cả nhân viên' || contract.sales.startsWith(staff)) &&
     (model === 'Tất cả dòng xe' || contract.model === model) &&
-    contract.date.startsWith(month) &&
+    (!createdDate || contract.date === createdDate) &&
     `${contract.code} ${contract.customer} ${contract.vin}`.toLowerCase().includes(search.toLowerCase()),
   );
   const contractKpis = [
@@ -741,7 +742,7 @@ function ContractsTab() {
             </label>
             <label className="flex items-center gap-2 rounded-xl border border-line px-3 py-2">
               <span className="text-[10px] font-semibold text-muted">Ngày tạo</span>
-              <input aria-label="Lọc hợp đồng theo tháng tạo" type="month" value={month} onChange={(event) => setMonth(event.target.value)} className="text-xs font-semibold text-ink outline-none" />
+              <input aria-label="Lọc hợp đồng theo ngày tạo" type="date" value={createdDate} onChange={(event) => setCreatedDate(event.target.value)} className="text-xs font-semibold text-ink outline-none" />
             </label>
             <FilterSelect value={staff} onChange={setStaff} options={['Tất cả nhân viên', 'Sale 01', 'Sale 02', 'Sale 03', 'Sale 04']} />
             <FilterSelect value={model} onChange={setModel} options={['Tất cả dòng xe', 'Mekong X5', 'Mekong S3', 'Mekong E2']} />
@@ -825,18 +826,22 @@ function VehicleInventoryTab() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('Tất cả trạng thái');
   const [model, setModel] = useState('Tất cả dòng xe');
+  const [variant, setVariant] = useState('Tất cả phiên bản');
+  const [color, setColor] = useState('Tất cả màu sắc');
   const vehicles = [
-    { vin: 'VNMX5A2600211', engine: 'ENG-X5-88201', model: 'Mekong X5', variant: 'Premium 2.0', color: 'Trắng ngọc trai', received: '18/11/2026', source: 'Mekong Factory', status: 'Sẵn sàng bán', pdi: 'Đạt', handover: 'Chưa giao', heldBy: '—' },
-    { vin: 'VNMS3B2600208', engine: 'ENG-S3-77190', model: 'Mekong S3', variant: 'Standard 1.5', color: 'Đen ánh kim', received: '16/11/2026', source: 'Mekong Factory', status: 'Đang giữ VIN', pdi: 'Đạt', handover: 'Chờ giao', heldBy: 'Khách N.V.M.' },
-    { vin: 'VNMX7C2600202', engine: 'ENG-X7-66302', model: 'Mekong X7', variant: 'Premium 2.5', color: 'Xám bạc', received: '12/11/2026', source: 'Mekong Factory', status: 'Trưng bày', pdi: 'Đạt', handover: '—', heldBy: '—' },
-    { vin: 'VNME2A2600197', engine: 'ENG-E2-55197', model: 'Mekong E2', variant: 'Premium EV', color: 'Xanh đại dương', received: 'Đang vận chuyển', source: 'Mekong Factory', status: 'Đang về', pdi: 'Chờ kiểm tra', handover: '—', heldBy: '—' },
-    { vin: 'VNMX5B2600192', engine: 'ENG-X5-88182', model: 'Mekong X5', variant: 'Luxury 2.0', color: 'Đỏ đô', received: '10/11/2026', source: 'Mekong Factory', status: 'Lái thử', pdi: 'Đạt', handover: '—', heldBy: '—' },
-    { vin: 'VNMS3A2600189', engine: 'ENG-S3-77171', model: 'Mekong S3', variant: 'Luxury 1.5', color: 'Bạc ánh kim', received: '09/11/2026', source: 'Mekong Factory', status: 'Sẵn sàng bán', pdi: 'Chờ kiểm tra', handover: 'Chưa giao', heldBy: '—' },
+    { vin: 'VNMX5A26002110001', engine: 'ENG-X5-88201', model: 'Mekong X5', variant: 'Premium 2.0', color: 'Trắng ngọc trai', received: '18/11/2026', source: 'Mekong Factory', status: 'Sẵn sàng bán', pdi: 'Đạt', handover: 'Chưa giao', heldBy: '—' },
+    { vin: 'VNMS3B26002080002', engine: 'ENG-S3-77190', model: 'Mekong S3', variant: 'Standard 1.5', color: 'Đen ánh kim', received: '16/11/2026', source: 'Mekong Factory', status: 'Đang giữ VIN', pdi: 'Đạt', handover: 'Chờ giao', heldBy: 'Khách N.V.M.' },
+    { vin: 'VNMX7C26002020003', engine: 'ENG-X7-66302', model: 'Mekong X7', variant: 'Premium 2.5', color: 'Xám bạc', received: '12/11/2026', source: 'Mekong Factory', status: 'Trưng bày', pdi: 'Đạt', handover: '—', heldBy: '—' },
+    { vin: 'VNME2A26001970004', engine: 'ENG-E2-55197', model: 'Mekong E2', variant: 'Premium EV', color: 'Xanh đại dương', received: '—', source: 'Mekong Factory', status: 'Đang về', pdi: 'Chờ kiểm tra', handover: '—', heldBy: '—' },
+    { vin: 'VNMX5B26001920005', engine: 'ENG-X5-88182', model: 'Mekong X5', variant: 'Luxury 2.0', color: 'Đỏ đô', received: '10/11/2026', source: 'Mekong Factory', status: 'Lái thử', pdi: 'Đạt', handover: '—', heldBy: '—' },
+    { vin: 'VNMS3A26001890006', engine: 'ENG-S3-77171', model: 'Mekong S3', variant: 'Luxury 1.5', color: 'Bạc ánh kim', received: '09/11/2026', source: 'Mekong Factory', status: 'PDI không đạt', pdi: 'Không đạt', handover: 'Chưa giao', heldBy: '—' },
   ];
   const filtered = vehicles.filter((vehicle) =>
     (status === 'Tất cả trạng thái' || vehicle.status === status) &&
     (model === 'Tất cả dòng xe' || vehicle.model === model) &&
-    `${vehicle.vin} ${vehicle.model} ${vehicle.variant} ${vehicle.color}`.toLowerCase().includes(search.toLowerCase()),
+    (variant === 'Tất cả phiên bản' || vehicle.variant === variant) &&
+    (color === 'Tất cả màu sắc' || vehicle.color === color) &&
+    vehicle.vin.toLowerCase().includes(search.trim().toLowerCase()),
   );
   const inventoryKpis = [
     ['Tổng xe tồn', '120', 'blue'],
@@ -855,7 +860,6 @@ function VehicleInventoryTab() {
           </div>
         ))}
       </div>
-      <MockDataNotice>VIN, số máy và thông tin người giữ chỉ là dữ liệu minh họa. Danh sách không có chức năng nhập kho, giữ VIN hay thực hiện PDI.</MockDataNotice>
       <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm shadow-slate-200/50">
         <div className="flex flex-col gap-4 border-b border-line p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -865,10 +869,12 @@ function VehicleInventoryTab() {
           <div className="flex flex-wrap gap-2">
             <label className="relative">
               <Search size={14} className="absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
-              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm VIN, dòng xe, phiên bản" className="w-60 rounded-xl border border-line py-2.5 pr-3 pl-9 text-xs outline-none focus:border-brand-600" />
+              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm theo VIN (17 ký tự)" className="w-60 rounded-xl border border-line py-2.5 pr-3 pl-9 text-xs outline-none focus:border-brand-600" />
             </label>
             <FilterSelect value={model} onChange={setModel} options={['Tất cả dòng xe', 'Mekong X5', 'Mekong S3', 'Mekong X7', 'Mekong E2']} />
-            <FilterSelect value={status} onChange={setStatus} options={['Tất cả trạng thái', 'Sẵn sàng bán', 'Đang giữ VIN', 'Trưng bày', 'Lái thử', 'Đang về']} />
+            <FilterSelect value={variant} onChange={setVariant} options={['Tất cả phiên bản', 'Premium 2.0', 'Standard 1.5', 'Premium 2.5', 'Premium EV', 'Luxury 2.0', 'Luxury 1.5']} />
+            <FilterSelect value={color} onChange={setColor} options={['Tất cả màu sắc', 'Trắng ngọc trai', 'Đen ánh kim', 'Xám bạc', 'Xanh đại dương', 'Đỏ đô', 'Bạc ánh kim']} />
+            <FilterSelect value={status} onChange={setStatus} options={['Tất cả trạng thái', 'Sẵn sàng bán', 'Đang giữ VIN', 'Trưng bày', 'Lái thử', 'Đang về', 'PDI không đạt']} />
           </div>
         </div>
         <div className="overflow-x-auto">
@@ -892,38 +898,93 @@ function VehicleInventoryTab() {
           </table>
         </div>
       </section>
-      <section className="grid gap-4 xl:grid-cols-2">
-        <article className="rounded-2xl border border-line bg-white p-5">
-          <h2 className="flex items-center gap-2 text-sm font-extrabold text-ink"><ClipboardList size={16} className="text-brand-600" /> Theo dõi PDI & bàn giao</h2>
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <MiniCount label="Chờ kiểm tra" value="8" tone="amber" />
-            <MiniCount label="Đang kiểm tra" value="3" tone="blue" />
-            <MiniCount label="Đạt PDI" value="102" tone="green" />
-            <MiniCount label="Chờ bàn giao" value="12" tone="violet" />
+    </div>
+  );
+}
+
+function VehiclePdiHandoverTab() {
+  const [search, setSearch] = useState('');
+  const [pdiStatus, setPdiStatus] = useState('Tất cả trạng thái PDI');
+  const [handoverStatus, setHandoverStatus] = useState('Tất cả trạng thái bàn giao');
+  const vehicles = [
+    { vin: 'VNMS3A26001890006', model: 'Mekong S3', variant: 'Luxury 1.5', pdi: 'Không đạt', handover: 'Chưa giao', customer: '—', plannedHandover: '—' },
+    { vin: 'VNMS3B26002080002', model: 'Mekong S3', variant: 'Standard 1.5', pdi: 'Đạt', handover: 'Chờ giao', customer: 'Trần Văn B', plannedHandover: '23/12/2026' },
+    { vin: 'VNMX5A26002110001', model: 'Mekong X5', variant: 'Premium 2.0', pdi: 'Đạt', handover: 'Chờ giao', customer: 'Nguyễn Văn A', plannedHandover: '24/12/2026' },
+    { vin: 'VNME2A26001970004', model: 'Mekong E2', variant: 'Premium EV', pdi: 'Chờ kiểm tra', handover: '—', customer: '—', plannedHandover: '—' },
+    { vin: 'VNMX5B26001920005', model: 'Mekong X5', variant: 'Luxury 2.0', pdi: 'Đang kiểm tra', handover: '—', customer: '—', plannedHandover: '—' },
+    { vin: 'VNMS3A26001870007', model: 'Mekong S3', variant: 'Luxury 1.5', pdi: 'Đạt', handover: 'Đã bàn giao', customer: 'Phạm Thị C', plannedHandover: '20/12/2026' },
+  ];
+  const filtered = vehicles.filter((vehicle) =>
+    (pdiStatus === 'Tất cả trạng thái PDI' || vehicle.pdi === pdiStatus) &&
+    (handoverStatus === 'Tất cả trạng thái bàn giao' || vehicle.handover === handoverStatus) &&
+    vehicle.vin.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const pdiKpis = [
+    ['Chờ kiểm tra PDI', '8', 'amber'],
+    ['Đang kiểm tra PDI', '4', 'blue'],
+    ['PDI không đạt', '2', 'red'],
+    ['Đạt PDI, chờ bàn giao', '6', 'violet'],
+    ['Đã bàn giao', '80', 'green'],
+  ] as const;
+
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {pdiKpis.map(([label, value, tone]) => (
+          <div key={label} className="rounded-2xl border border-line bg-white p-4 shadow-sm shadow-slate-200/50">
+            <p className="text-xs font-semibold text-muted">{label}</p>
+            <p className={`mt-2 text-2xl font-extrabold ${toneClasses[tone].text}`}>{value} <span className="text-xs font-semibold text-muted">xe</span></p>
           </div>
-        </article>
-        <article className="rounded-2xl border border-amber-200 bg-amber-50/60 p-5">
-          <h2 className="flex items-center gap-2 text-sm font-extrabold text-amber-950"><AlertTriangle size={16} /> Cảnh báo kho xe · minh họa</h2>
-          <ul className="mt-3 space-y-2 text-xs text-amber-950">
-            <li className="flex gap-2"><span className="size-1.5 mt-1.5 rounded-full bg-amber-500" />8 xe tồn kho lâu cần theo dõi</li>
-            <li className="flex gap-2"><span className="size-1.5 mt-1.5 rounded-full bg-amber-500" />4 xe có hợp đồng nhưng chưa bàn giao</li>
-            <li className="flex gap-2"><span className="size-1.5 mt-1.5 rounded-full bg-amber-500" />8 xe chưa hoàn tất PDI</li>
-          </ul>
-        </article>
+        ))}
+      </div>
+      <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm shadow-slate-200/50">
+        <div className="flex flex-col gap-4 border-b border-line p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-base font-extrabold text-ink">Danh sách xe PDI & bàn giao</h2>
+              <p className="mt-1 text-xs text-muted">Theo dõi trạng thái kiểm tra và lịch giao xe cho khách hàng</p>
+            </div>
+            <span className="rounded-lg bg-mist px-2.5 py-1.5 text-[10px] font-bold text-muted">Đang xem {filtered.length} VIN mẫu</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <label className="relative">
+              <Search size={14} className="absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
+              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm theo VIN (17 ký tự)" className="w-60 rounded-xl border border-line py-2.5 pr-3 pl-9 text-xs outline-none focus:border-brand-600" />
+            </label>
+            <FilterSelect value={pdiStatus} onChange={setPdiStatus} options={['Tất cả trạng thái PDI', 'Chờ kiểm tra', 'Đang kiểm tra', 'Không đạt', 'Đạt']} />
+            <FilterSelect value={handoverStatus} onChange={setHandoverStatus} options={['Tất cả trạng thái bàn giao', 'Chờ giao', 'Chưa giao', 'Đã bàn giao', '—']} />
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[950px] text-left text-xs">
+            <thead className="bg-mist text-[10px] font-extrabold uppercase tracking-wide text-muted">
+              <tr>{['VIN', 'Dòng xe / Phiên bản', 'Trạng thái PDI', 'Bàn giao', 'Khách hàng', 'Dự kiến giao'].map((head) => <th key={head} className="px-3 py-3">{head}</th>)}</tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {filtered.map((vehicle) => (
+                <tr key={vehicle.vin} className="hover:bg-slate-50">
+                  <td className="whitespace-nowrap px-3 py-3.5 font-mono font-extrabold text-brand-700">{vehicle.vin}</td>
+                  <td className="px-3 py-3.5"><span className="font-bold text-ink">{vehicle.model}</span><span className="mt-1 block text-[10px] text-muted">{vehicle.variant}</span></td>
+                  <td className="px-3 py-3.5"><StatusBadge value={vehicle.pdi} /></td>
+                  <td className="px-3 py-3.5"><StatusBadge value={vehicle.handover} /></td>
+                  <td className="px-3 py-3.5 text-muted">{vehicle.customer}</td>
+                  <td className="whitespace-nowrap px-3 py-3.5 text-muted">{vehicle.plannedHandover}</td>
+                </tr>
+              ))}
+              {filtered.length === 0 && <tr><td colSpan={6} className="px-4 py-12 text-center text-sm text-muted">Không tìm thấy xe phù hợp bộ lọc.</td></tr>}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );
 }
 
-function MiniCount({ label, value, tone }: { label: string; value: string; tone: Tone }) {
-  return <div className="rounded-xl bg-mist p-3"><p className="text-[10px] text-muted">{label}</p><p className={`mt-1 text-lg font-extrabold ${toneClasses[tone].text}`}>{value}</p></div>;
-}
-
 function StatusBadge({ value }: { value: string }) {
   let tone: Tone = 'blue';
-  if (['Đã ký', 'Đạt', 'Sẵn sàng bán', 'Đã giao'].includes(value)) tone = 'green';
+  if (['Đã ký', 'Đạt', 'Sẵn sàng bán', 'Đã giao', 'Đã bàn giao'].includes(value)) tone = 'green';
   else if (['Chờ ký', 'Chờ duyệt', 'Chờ PDI', 'Chờ kiểm tra', 'Đang về', 'Chờ giao', 'Chưa giao'].includes(value)) tone = 'amber';
-  else if (['Đã hủy', 'Không đạt'].includes(value)) tone = 'red';
+  else if (['Đã hủy', 'Không đạt', 'PDI không đạt'].includes(value)) tone = 'red';
   else if (['Trưng bày', 'Đang giữ VIN', 'Đang kiểm tra', 'Lái thử'].includes(value)) tone = 'violet';
   else if (value === '—') tone = 'blue';
   return <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-bold ${toneClasses[tone].badge}`}>{value}</span>;
