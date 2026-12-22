@@ -1,18 +1,9 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import {
-  BadgeCheck,
-  BarChart3,
-  KeyRound,
-  LayoutDashboard,
-  LogOut,
-  Package,
-  ShieldCheck,
-  Users,
-  Wrench,
-} from 'lucide-react';
+import { BarChart3, BadgeCheck, KeyRound, LogOut, ShieldCheck, Users, Wrench } from 'lucide-react';
 import { getRoleLabel, useAuth } from '@mekong/auth';
+import { DIRECTOR_NAV } from '../pages/director/director-navigation';
 
-const SYSTEM_ADMIN_NAV = [
+const ADMIN_NAV = [
   {
     to: '/admin/system',
     label: 'Quản trị hệ thống',
@@ -45,53 +36,17 @@ const SYSTEM_ADMIN_NAV = [
   },
 ];
 
-const DIRECTOR_NAV = [
-  {
-    to: '/admin/executive',
-    label: 'Tổng quan',
-    icon: LayoutDashboard,
-  },
-  {
-    to: '/admin/business',
-    label: 'Quản lý kinh doanh',
-    icon: Users,
-  },
-  {
-    to: '/admin/service',
-    label: 'Quản lý dịch vụ',
-    icon: Wrench,
-  },
-  {
-    to: '/admin/parts',
-    label: 'Quản lý phụ tùng',
-    icon: Package,
-  },
-  {
-    to: '/admin/approvals',
-    label: 'Phê duyệt',
-    icon: BadgeCheck,
-  },
-  {
-    to: '/admin/reports',
-    label: 'Báo cáo',
-    icon: BarChart3,
-  },
-];
-
 export function AdminLayout() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const userRoles = user?.roles ?? [];
   const isDirector = userRoles.some((role) => role === 'GENERAL_MANAGER' || role === 'ROLE_GENERAL_MANAGER');
-  const isSystemAdmin = userRoles.some((role) => role === 'SYSTEM_ADMIN' || role === 'ROLE_SYSTEM_ADMIN');
 
   const visibleNav = isDirector
     ? DIRECTOR_NAV
-    : isSystemAdmin
-      ? SYSTEM_ADMIN_NAV
-      : SYSTEM_ADMIN_NAV.filter((item) =>
-          item.roles?.some((role) => userRoles.includes(role) || userRoles.includes(`ROLE_${role}`)),
-        );
+    : ADMIN_NAV.filter((item) =>
+        item.roles.some((role) => userRoles.includes(role) || userRoles.includes(`ROLE_${role}`)),
+      );
 
   const handleLogout = async () => {
     await signOut();
@@ -104,7 +59,9 @@ export function AdminLayout() {
         <div>
           <div className="border-b border-white/10 pb-4">
             <p className="text-[11px] font-bold tracking-[0.18em] text-white/50 uppercase">Mekong Auto 3S</p>
-            <p className="mt-1 text-base font-extrabold">Admin Portal</p>
+            <p className="mt-1 text-base font-extrabold">
+              {isDirector ? 'Giám đốc Đại lý' : 'Admin Portal'}
+            </p>
           </div>
 
           <div className="mt-4 rounded-xl border border-white/10 bg-white/5 p-3">

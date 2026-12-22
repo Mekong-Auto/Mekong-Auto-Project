@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiEndpoints } from '@mekong/api-client';
 import { getRoleLabel, useAuth } from '@mekong/auth';
-import { AlertTriangle, BadgeCheck, BarChart3, ShieldCheck, Wrench } from 'lucide-react';
+import {
+  AlertTriangle,
+  BadgeCheck,
+  BarChart3,
+  ShieldCheck,
+  Wrench,
+} from 'lucide-react';
 
-export function AdminOverviewPage({ section }: { section: 'system' | 'sales-manager' }) {
+export function AdminOverviewPage({ section }: { section: 'system' }) {
   const { user } = useAuth();
+
   const titles = {
     system: {
       eyebrow: 'SYSTEM_ADMIN',
       title: 'Quản trị Hệ thống & Phân quyền',
       desc: 'Quản lý tài khoản, RBAC 12 vai trò, danh mục kỹ thuật xưởng và cấu hình bảo hành/triệu hồi.',
-    },
-    'sales-manager': {
-      eyebrow: 'SALES_MANAGER',
-      title: 'Quản lý Kinh doanh & Phê duyệt',
-      desc: 'Giám sát Lead, phê duyệt chiết khấu vượt hạn mức và quản lý giữ VIN.',
     },
   }[section];
 
@@ -46,59 +48,6 @@ export function AdminOverviewPage({ section }: { section: 'system' | 'sales-mana
           <p className="mt-3 text-sm font-bold text-ink">Quyền hạn kích hoạt</p>
           <p className="mt-1 font-mono text-[11px] text-muted">{(user?.roles ?? []).join(', ')}</p>
         </div>
-      </div>
-    </div>
-  );
-}
-
-export function AdminDirectorSectionPage({
-  section,
-}: {
-  section: 'business' | 'service' | 'parts' | 'approvals' | 'reports';
-}) {
-  const sections = {
-    business: {
-      title: 'Quản lý kinh doanh',
-      description: 'Theo dõi tổng quan kinh doanh, hợp đồng và tình trạng kho xe.',
-      items: ['Tổng quan kinh doanh', 'Hợp đồng', 'Kho xe'],
-    },
-    service: {
-      title: 'Quản lý dịch vụ',
-      description: 'Giám sát hoạt động xưởng, lệnh sửa chữa, bảo hành và triệu hồi.',
-      items: ['Tổng quan xưởng', 'Lệnh sửa chữa', 'Bảo hành và triệu hồi'],
-    },
-    parts: {
-      title: 'Quản lý phụ tùng',
-      description: 'Theo dõi tồn kho, nhập xuất và tình trạng đặt hàng phụ tùng.',
-      items: ['Tổng quan kho', 'Nhập xuất', 'Đặt hàng'],
-    },
-    approvals: {
-      title: 'Phê duyệt',
-      description: 'Xử lý các yêu cầu đang chờ giám đốc đại lý phê duyệt.',
-      items: ['Chờ phê duyệt', 'Đã xử lý', 'Chi tiết yêu cầu'],
-    },
-    reports: {
-      title: 'Báo cáo',
-      description: 'Xem và tổng hợp báo cáo kinh doanh, dịch vụ, phụ tùng và toàn đại lý.',
-      items: ['Báo cáo kinh doanh', 'Báo cáo dịch vụ', 'Báo cáo phụ tùng', 'Báo cáo tổng hợp'],
-    },
-  }[section];
-
-  return (
-    <div className="space-y-5">
-      <div className="rounded-2xl border border-line bg-white p-6">
-        <p className="text-[11px] font-bold tracking-[0.16em] text-brand-600 uppercase">GENERAL_MANAGER</p>
-        <h1 className="mt-1 text-2xl font-extrabold text-ink">{sections.title}</h1>
-        <p className="mt-2 text-sm text-muted">{sections.description}</p>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {sections.items.map((item) => (
-          <div key={item} className="rounded-2xl border border-line bg-white p-5">
-            <p className="text-sm font-bold text-ink">{item}</p>
-            <p className="mt-1 text-xs text-muted">Chức năng dành cho Giám đốc Đại lý</p>
-          </div>
-        ))}
       </div>
     </div>
   );
