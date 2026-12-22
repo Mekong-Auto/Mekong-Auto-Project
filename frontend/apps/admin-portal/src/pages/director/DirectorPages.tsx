@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -7,6 +7,8 @@ import {
   CalendarDays,
   CarFront,
   Check,
+  ChevronLeft,
+  ChevronRight,
   CircleDollarSign,
   ClipboardList,
   Clock3,
@@ -21,9 +23,313 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { getRoleLabel, useAuth } from '@mekong/auth';
+import { apiEndpoints } from '@mekong/api-client';
 
 type Tone = 'blue' | 'green' | 'violet' | 'amber' | 'red' | 'cyan';
 type PeriodPreset = 'Tháng 11/2026' | 'Tháng này' | 'Quý này' | 'Năm nay' | 'Tùy chỉnh';
+type ApiMeta = { page: number; pageSize: number; total: number; totalPages: number };
+type ApiEnvelope<T> = { data: T; meta?: ApiMeta | null; message?: string | null };
+type ApiFailure = { message: string; status?: number };
+type ApiResource<T> = { data: ApiEnvelope<T> | null; loading: boolean; error: ApiFailure | null; retry: () => void };
+type PagedApiResource<T> = { data: T[] | null; loading: boolean; error: ApiFailure | null; retry: () => void };
+
+interface ApiSalesStaff {
+  id: string;
+  name: string;
+}
+
+interface ApiContract {
+  id: string;
+  contractNumber: string;
+  customerId: string;
+  customer?: { id: string; fullName: string; phone: string } | null;
+  salesStaffId: string;
+  vin: string | null;
+  totalPrice: number | string;
+  paidAmount: number | string;
+  contractStatus: string;
+  paymentMethodExpected?: string | null;
+  signedAt: string | null;
+  createdAt: string;
+  updatedAt: string | null;
+  items?: ApiContractItem[] | null;
+}
+
+interface ApiContractItem {
+  itemType: string;
+  itemName: string;
+  quantity: number;
+  unitPrice: number | string;
+  discountAmount: number | string;
+  lineTotal: number | string;
+}
+
+interface ApiVehicleDisplay {
+  vin: string;
+  modelName: string | null;
+  variantName: string | null;
+}
+
+interface ApiInventoryVehicle {
+  vin: string;
+  modelId: number;
+  modelName: string;
+  variantId: number;
+  variantName: string;
+  color: string | null;
+  status: string;
+  pdiStatus: string;
+  location: string | null;
+}
+
+interface ApiVinReservationInventory {
+  vin: string;
+  hasActiveReservation: boolean;
+  hasContract: boolean;
+}
+
+interface ApiHandover {
+  id: string;
+  contractId: string;
+  vin: string;
+  salesStaffId: string;
+  status: string;
+  handoverDate: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+interface ApiQuotation {
+  approvalStatus: string;
+  requiresManagerApproval: boolean;
+}
+
+async function requestDirectorApi<T>(
+  url: string,
+  token: string,
+  signal: AbortSignal,
+  method: 'GET' | 'POST' = 'GET',
+  body?: string,
+): Promise<T> {
+  const response = await fetch(url, {
+    method,
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+      ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: method === 'POST' ? body : undefined,
+    signal,
+  });
+  const text = await response.text();
+  let payload: unknown;
+  try {
+    payload = text ? JSON.parse(text) : null;
+  } catch {
+    throw new Error('API trả về dữ liệu không đúng định dạng JSON.');
+  }
+  if (!response.ok) {
+    const details = typeof payload === 'object' && payload !== null ? payload as Record<string, unknown> : {};
+    const failure = new Error(
+      typeof details.message === 'string' ? details.message : `API thất bại (HTTP ${response.status}).`,
+    ) as Error & { status?: number };
+    failure.status = response.status;
+    throw failure;
+  }
+  if (payload === null) throw new Error('API trả về phản hồi rỗng.');
+  return payload as T;
+}
+
+function directorApiError(error: unknown): ApiFailure {
+  const status = error instanceof Error && 'status' in error
+    ? (error as Error & { status?: number }).status
+    : undefined;
+  if (status === 401) return { status, message: 'Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.' };
+  if (status === 403) return { status, message: 'Tài khoản hiện tại không có quyền xem dữ liệu này.' };
+  if (error instanceof TypeError) return { message: 'Không kết nối được API. Kiểm tra API Gateway và cấu hình dịch vụ.' };
+  return { status, message: error instanceof Error ? error.message : 'Không tải được dữ liệu.' };
+}
+
+function useDirectorApi<T>(
+  url: string | null,
+  token: string | undefined,
+  method: 'GET' | 'POST' = 'GET',
+  body?: string,
+): ApiResource<T> {
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<{ data: ApiEnvelope<T> | null; loading: boolean; error: ApiFailure | null }>({
+    data: null,
+    loading: false,
+    error: null,
+  });
+  useEffect(() => {
+    if (!url || !token) {
+      setState({ data: null, loading: false, error: null });
+      return;
+    }
+    const controller = new AbortController();
+    setState({ data: null, loading: true, error: null });
+    void requestDirectorApi<ApiEnvelope<T>>(url, token, controller.signal, method, body)
+      .then((data) => {
+        if (!controller.signal.aborted) setState({ data, loading: false, error: null });
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setState({ data: null, loading: false, error: directorApiError(error) });
+      });
+    return () => controller.abort();
+  }, [attempt, body, method, token, url]);
+  const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  return { ...state, retry };
+}
+
+function useDirectorPagedApi<T>(base: string, path: string, token: string | undefined): PagedApiResource<T> {
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<{ data: T[] | null; loading: boolean; error: ApiFailure | null }>({
+    data: null,
+    loading: false,
+    error: null,
+  });
+  useEffect(() => {
+    if (!token) {
+      setState({ data: null, loading: false, error: null });
+      return;
+    }
+    const controller = new AbortController();
+    setState({ data: null, loading: true, error: null });
+    void (async () => {
+      const rows: T[] = [];
+      let page = 1;
+      let totalPages = 1;
+      do {
+        const params = new URLSearchParams({ page: String(page), pageSize: '100' });
+        const url = `${base.replace(/\/+$/, '')}${path}?${params.toString()}`;
+        const result = await requestDirectorApi<ApiEnvelope<T[]>>(url, token, controller.signal);
+        rows.push(...result.data);
+        totalPages = Math.max(1, result.meta?.totalPages ?? 1);
+        page += 1;
+      } while (page <= totalPages && !controller.signal.aborted);
+      if (!controller.signal.aborted) setState({ data: rows, loading: false, error: null });
+    })().catch((error: unknown) => {
+      if (!controller.signal.aborted) setState({ data: null, loading: false, error: directorApiError(error) });
+    });
+    return () => controller.abort();
+  }, [attempt, base, path, token]);
+  const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  return { ...state, retry };
+}
+
+function useDirectorBatchVehicleLookup(vins: string[], token: string | undefined): {
+  data: Record<string, ApiVehicleDisplay> | null;
+  loading: boolean;
+  error: ApiFailure | null;
+  retry: () => void;
+} {
+  const [attempt, setAttempt] = useState(0);
+  const uniqueVins = useMemo(() => [...new Set(vins.map((vin) => vin.trim().toUpperCase()).filter(Boolean))], [vins]);
+  const [state, setState] = useState<{
+    data: Record<string, ApiVehicleDisplay> | null;
+    loading: boolean;
+    error: ApiFailure | null;
+  }>({ data: null, loading: false, error: null });
+  useEffect(() => {
+    if (!token || uniqueVins.length === 0) {
+      setState({ data: {}, loading: false, error: null });
+      return;
+    }
+    const controller = new AbortController();
+    setState({ data: null, loading: true, error: null });
+    void (async () => {
+      const displayByVin: Record<string, ApiVehicleDisplay> = {};
+      for (let index = 0; index < uniqueVins.length; index += 100) {
+        const chunk = uniqueVins.slice(index, index + 100);
+        const url = `${apiEndpoints.vehicle.replace(/\/+$/, '')}/api/v1/vehicles/batch-lookup`;
+        const response = await requestDirectorApi<ApiEnvelope<Record<string, ApiVehicleDisplay>>>(
+          url,
+          token,
+          controller.signal,
+          'POST',
+          JSON.stringify({ vins: chunk }),
+        );
+        Object.assign(displayByVin, response.data);
+      }
+      if (!controller.signal.aborted) setState({ data: displayByVin, loading: false, error: null });
+    })().catch((error: unknown) => {
+      if (!controller.signal.aborted) setState({ data: null, loading: false, error: directorApiError(error) });
+    });
+    return () => controller.abort();
+  }, [attempt, token, uniqueVins]);
+  const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  return { ...state, retry };
+}
+
+function directorApiUrl(base: string, path: string): string {
+  return `${base.replace(/\/+$/, '')}${path}`;
+}
+
+function formatDirectorApiDate(value: string | null | undefined): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? '—'
+    : new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'medium' }).format(date);
+}
+
+function directorApiDateKey(value: string | null | undefined): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
+function contractVehicleItemName(contract: ApiContract): string | null {
+  return contract.items?.find((item) => item.itemType === 'VEHICLE')?.itemName ?? null;
+}
+
+function formatDirectorApiMoney(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const amount = Number(value);
+  return Number.isFinite(amount)
+    ? new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 }).format(amount)
+    : '—';
+}
+
+function directorContractStatusLabel(status: string): string {
+  return ({
+    DRAFT: 'Bản nháp',
+    DEPOSITED: 'Đã đặt cọc',
+    DISBURSED: 'Đã giải ngân',
+    FULLY_PAID: 'Đã thanh toán đủ',
+    CANCELLED: 'Đã hủy',
+  } as Record<string, string>)[status] ?? status.replace(/_/g, ' ');
+}
+
+function directorInventoryStatusLabel(status: string): string {
+  return ({
+    INCOMING: 'Đang về',
+    IN_WAREHOUSE: 'Trong kho',
+    DISPLAY: 'Trưng bày',
+    TEST_DRIVE: 'Lái thử',
+    HOLD: 'Đang giữ VIN',
+    SOLD: 'Đã bán',
+    DELIVERED: 'Đã bàn giao',
+  } as Record<string, string>)[status] ?? status.replace(/_/g, ' ');
+}
+
+function ApiErrorMessage({ error, retry }: { error: ApiFailure; retry: () => void }) {
+  return (
+    <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
+      {error.message}
+      <button type="button" onClick={retry} className="ml-2 font-bold underline">Thử lại</button>
+    </div>
+  );
+}
 
 const toneClasses: Record<Tone, { icon: string; badge: string; text: string; bar: string }> = {
   blue: { icon: 'bg-blue-50 text-blue-700', badge: 'bg-blue-50 text-blue-700', text: 'text-blue-700', bar: 'bg-blue-600' },
@@ -393,6 +699,9 @@ const businessTabs: { id: BusinessTab; label: string; icon: LucideIcon }[] = [
 ];
 
 export function DirectorBusinessPage() {
+  const { session, user } = useAuth();
+  const isGeneralManager = (user?.roles ?? []).some((role) => role === 'GENERAL_MANAGER' || role === 'ROLE_GENERAL_MANAGER');
+  const accessToken = isGeneralManager ? session?.accessToken : undefined;
   const [tab, setTab] = useState<BusinessTab>('overview');
   return (
     <div className="mx-auto max-w-[1500px] space-y-6">
@@ -431,9 +740,9 @@ export function DirectorBusinessPage() {
 
       {tab === 'overview' && <BusinessOverviewTab />}
       {tab === 'sales' && <SalesEfficiencyTab />}
-      {tab === 'contracts' && <ContractsTab />}
-      {tab === 'inventory' && <VehicleInventoryTab />}
-      {tab === 'pdi' && <VehiclePdiHandoverTab />}
+      {tab === 'contracts' && <ContractsTab token={accessToken} />}
+      {tab === 'inventory' && <VehicleInventoryTab token={accessToken} />}
+      {tab === 'pdi' && <VehiclePdiHandoverTab token={accessToken} />}
     </div>
   );
 }
@@ -662,52 +971,70 @@ function SalesEfficiencyTab() {
   );
 }
 
-type ContractStatus = 'Đã ký' | 'Chờ ký' | 'Chờ duyệt' | 'Đã hủy';
-type Contract = {
-  code: string;
-  date: string;
-  customer: string;
-  phone: string;
-  model: string;
-  variant: string;
-  vin: string;
-  sales: string;
-  value: string;
-  discount: string;
-  status: ContractStatus;
-  payment: string;
-  history: string[];
-};
-
-const contracts: Contract[] = [
-  { code: 'HD-2026-0095', date: '2026-11-28', customer: 'Nguyễn Văn Minh', phone: '09** *** 218', model: 'Mekong X5', variant: 'Premium 2.0', vin: 'VNMX5A26000095001', sales: 'Sale 01 · Nguyễn Minh Khang', value: '1,245 tỷ', discount: '25 triệu', status: 'Đã ký', payment: 'Đã nhận cọc 100 triệu · thanh toán đợt 2 chờ xác nhận', history: ['28/11/2026 · Hợp đồng được ký hợp lệ', '27/11/2026 · Quản lý duyệt chiết khấu', '26/11/2026 · Tạo hợp đồng'] },
-  { code: 'HD-2026-0094', date: '2026-11-27', customer: 'Trần Thị Hương', phone: '08** *** 704', model: 'Mekong S3', variant: 'Standard 1.5', vin: 'VNMS3B26000094002', sales: 'Sale 02 · Trần Thảo Vy', value: '865 triệu', discount: '10 triệu', status: 'Chờ ký', payment: 'Chưa phát sinh thanh toán', history: ['27/11/2026 · Gửi khách hàng ký', '26/11/2026 · Tạo hợp đồng'] },
-  { code: 'HD-2026-0093', date: '2026-11-26', customer: 'Lê Quốc Bảo', phone: '09** *** 391', model: 'Mekong E2', variant: 'Premium EV', vin: 'VNME2A26000093003', sales: 'Sale 03 · Lê Hoàng Phúc', value: '728 triệu', discount: '18 triệu', status: 'Chờ duyệt', payment: 'Chưa phát sinh thanh toán', history: ['26/11/2026 · Chờ duyệt chiết khấu', '25/11/2026 · Tạo hợp đồng'] },
-  { code: 'HD-2026-0092', date: '2026-11-25', customer: 'Phạm Ngọc Lan', phone: '07** *** 055', model: 'Mekong X5', variant: 'Luxury 2.0', vin: 'VNMX5B26000092004', sales: 'Sale 04 · Phạm Ngọc Anh', value: '1,568 tỷ', discount: '30 triệu', status: 'Đã hủy', payment: 'Đã hoàn tất đối soát hoàn cọc', history: ['25/11/2026 · Hợp đồng hủy theo yêu cầu khách', '22/11/2026 · Tạo hợp đồng'] },
-  { code: 'HD-2026-0091', date: '2026-11-22', customer: 'Đỗ Thanh Tâm', phone: '09** *** 672', model: 'Mekong S3', variant: 'Luxury 1.5', vin: 'VNMS3A26000091005', sales: 'Sale 01 · Nguyễn Minh Khang', value: '695 triệu', discount: '8 triệu', status: 'Đã ký', payment: 'Đã nhận cọc 80 triệu', history: ['22/11/2026 · Hợp đồng được ký hợp lệ', '21/11/2026 · Tạo hợp đồng'] },
-];
-
-function ContractsTab() {
+function ContractsTab({ token }: { token: string | undefined }) {
   const [search, setSearch] = useState('');
-  const [staff, setStaff] = useState('Tất cả nhân viên');
-  const [model, setModel] = useState('Tất cả dòng xe');
-  const [status, setStatus] = useState('Tất cả trạng thái');
+  const [staff, setStaff] = useState('');
+  const [model, setModel] = useState('');
+  const [status, setStatus] = useState('');
   const [createdDate, setCreatedDate] = useState('');
-  const [selected, setSelected] = useState<Contract | null>(null);
-  const filtered = contracts.filter((contract) =>
-    (status === 'Tất cả trạng thái' || contract.status === status) &&
-    (staff === 'Tất cả nhân viên' || contract.sales.startsWith(staff)) &&
-    (model === 'Tất cả dòng xe' || contract.model === model) &&
-    (!createdDate || contract.date === createdDate) &&
-    `${contract.code} ${contract.customer} ${contract.vin}`.toLowerCase().includes(search.toLowerCase()),
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<ApiContract | null>(null);
+  const contractsResource = useDirectorPagedApi<ApiContract>(apiEndpoints.sales, '/api/v1/sales/contracts', token);
+  const quotationsResource = useDirectorPagedApi<ApiQuotation>(apiEndpoints.sales, '/api/v1/sales/quotations', token);
+  const staffResource = useDirectorApi<ApiSalesStaff[]>(
+    token ? directorApiUrl(apiEndpoints.auth, '/api/v1/auth/internal/sales-staff') : null,
+    token,
   );
+  const contracts = useMemo(() => contractsResource.data ?? [], [contractsResource.data]);
+  const staffById = useMemo(
+    () => new Map((staffResource.data?.data ?? []).map((employee) => [employee.id, employee.name])),
+    [staffResource.data],
+  );
+  const vins = useMemo(
+    () => contracts.map((contract) => contract.vin?.trim().toUpperCase()).filter((vin): vin is string => Boolean(vin)),
+    [contracts],
+  );
+  const vehicleNames = useDirectorBatchVehicleLookup(vins, token);
+  const vehicleByVin = vehicleNames.data ?? {};
+  const modelOptions = [...new Set(contracts.map((contract) => {
+    const vin = contract.vin?.trim().toUpperCase();
+    return (vin ? vehicleByVin[vin]?.modelName : null) ?? contractVehicleItemName(contract) ?? '';
+  }).filter(Boolean))].sort();
+  const filtered = contracts.filter((contract) => {
+    const vin = contract.vin?.trim().toUpperCase() ?? '';
+    const vehicle = vehicleByVin[vin];
+    const modelName = vehicle?.modelName ?? contractVehicleItemName(contract) ?? '';
+    const customerName = contract.customer?.fullName ?? '';
+    const salesName = staffById.get(contract.salesStaffId) ?? '';
+    return (!status || contract.contractStatus === status)
+      && (!staff || contract.salesStaffId === staff)
+      && (!model || modelName === model)
+      && (!createdDate || directorApiDateKey(contract.createdAt) === createdDate)
+      && `${contract.contractNumber} ${customerName} ${contract.customer?.phone ?? ''} ${vin} ${salesName}`.toLowerCase().includes(search.trim().toLowerCase());
+  });
+  const pageSize = 10;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const visibleContracts = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  useEffect(() => {
+    setPage(1);
+  }, [createdDate, model, search, staff, status]);
+  const signedContracts = contracts.filter((contract) => ['DEPOSITED', 'DISBURSED', 'FULLY_PAID'].includes(contract.contractStatus)).length;
+  const waitingApproval = (quotationsResource.data ?? []).filter((quotation) => quotation.approvalStatus === 'PENDING' && quotation.requiresManagerApproval).length;
   const contractKpis = [
-    ['Tổng hợp đồng', '95', 'blue'],
-    ['Đã ký hợp lệ', '80', 'green'],
-    ['Chờ ký', '8', 'amber'],
-    ['Chờ duyệt', '5', 'violet'],
-    ['Đã hủy', '2', 'red'],
+    ['Tổng hợp đồng', contractsResource.data ? String(contracts.length) : '—', 'blue'],
+    ['Đã ký hợp lệ', contractsResource.data ? String(signedContracts) : '—', 'green'],
+    ['Chờ ký', contractsResource.data ? String(contracts.filter((contract) => contract.contractStatus === 'DRAFT').length) : '—', 'amber'],
+    ['Chờ duyệt', quotationsResource.data ? String(waitingApproval) : '—', 'violet'],
+    ['Đã hủy', contractsResource.data ? String(contracts.filter((contract) => contract.contractStatus === 'CANCELLED').length) : '—', 'red'],
   ] as const;
+  const lookupStatusLabels: Record<string, string> = {
+    DRAFT: 'Bản nháp',
+    DEPOSITED: 'Đã đặt cọc',
+    DISBURSED: 'Đã giải ngân',
+    FULLY_PAID: 'Đã thanh toán đủ',
+    CANCELLED: 'Đã hủy',
+  };
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
@@ -720,7 +1047,7 @@ function ContractsTab() {
       <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm shadow-slate-200/50">
         <div className="flex flex-col gap-4 border-b border-line p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div><h2 className="text-base font-extrabold text-ink">Danh sách hợp đồng</h2><p className="mt-1 text-xs text-muted">{filtered.length} kết quả mẫu · bấm một dòng để xem chi tiết</p></div>
+            <div><h2 className="text-base font-extrabold text-ink">Danh sách hợp đồng</h2><p className="mt-1 text-xs text-muted">{contractsResource.loading ? 'Đang tải dữ liệu...' : `${filtered.length} kết quả · bấm một dòng để xem chi tiết`}</p></div>
             <span className="flex items-center gap-1.5 rounded-lg bg-mist px-2.5 py-1.5 text-[10px] font-bold text-muted"><Eye size={13} /> Quyền Giám đốc: xem và giám sát</span>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -732,40 +1059,109 @@ function ContractsTab() {
               <span className="text-[10px] font-semibold text-muted">Ngày tạo</span>
               <input aria-label="Lọc hợp đồng theo ngày tạo" type="date" value={createdDate} onChange={(event) => setCreatedDate(event.target.value)} className="text-xs font-semibold text-ink outline-none" />
             </label>
-            <FilterSelect value={staff} onChange={setStaff} options={['Tất cả nhân viên', 'Sale 01', 'Sale 02', 'Sale 03', 'Sale 04']} />
-            <FilterSelect value={model} onChange={setModel} options={['Tất cả dòng xe', 'Mekong X5', 'Mekong S3', 'Mekong E2']} />
-            <FilterSelect value={status} onChange={setStatus} options={['Tất cả trạng thái', 'Đã ký', 'Chờ ký', 'Chờ duyệt', 'Đã hủy']} />
+            <label className="relative">
+              <span className="sr-only">Lọc nhân viên Sale</span>
+              <select value={staff} onChange={(event) => setStaff(event.target.value)} className="rounded-xl border border-line bg-white py-2.5 pr-8 pl-3 text-xs font-semibold text-ink outline-none focus:border-brand-600">
+                <option value="">Tất cả nhân viên</option>
+                {(staffResource.data?.data ?? []).map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}
+              </select>
+            </label>
+            <FilterSelect value={model || 'Tất cả dòng xe'} onChange={(value) => setModel(value === 'Tất cả dòng xe' ? '' : value)} options={['Tất cả dòng xe', ...modelOptions]} />
+            <label className="relative">
+              <span className="sr-only">Lọc trạng thái hợp đồng</span>
+              <select value={status} onChange={(event) => setStatus(event.target.value)} className="rounded-xl border border-line bg-white py-2.5 pr-8 pl-3 text-xs font-semibold text-ink outline-none focus:border-brand-600">
+                <option value="">Tất cả trạng thái</option>
+                {Object.entries(lookupStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
           </div>
         </div>
+        {contractsResource.error && <div className="p-4"><ApiErrorMessage error={contractsResource.error} retry={contractsResource.retry} /></div>}
+        {staffResource.error && <div className="px-4 pb-3 text-xs text-amber-700">Không tải được danh bạ Sale: {staffResource.error.message}</div>}
+        {quotationsResource.error && <div className="px-4 pb-3 text-xs text-amber-700">Không tải được số báo giá chờ duyệt: {quotationsResource.error.message}</div>}
+        {vehicleNames.error && <div className="px-4 pb-3 text-xs text-amber-700">Không tải được tên dòng xe/phiên bản: {vehicleNames.error.message}</div>}
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1000px] text-left text-xs">
             <thead className="bg-mist text-[10px] font-extrabold uppercase tracking-wide text-muted">
               <tr>{['Mã HĐ / ngày tạo', 'Khách hàng', 'Dòng xe', 'VIN', 'Sale', 'Giá trị', 'Trạng thái', ''].map((head, index) => <th key={`${head}-${index}`} className="px-4 py-3">{head}</th>)}</tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {filtered.map((contract) => (
-                <tr key={contract.code} className="cursor-pointer hover:bg-blue-50/40" onClick={() => setSelected(contract)}>
-                  <td className="whitespace-nowrap px-4 py-3.5"><span className="font-extrabold text-brand-700">{contract.code}</span><span className="mt-1 block text-[10px] text-muted">{contract.date}</span></td>
-                  <td className="whitespace-nowrap px-4 py-3.5"><span className="font-bold text-ink">{contract.customer}</span><span className="mt-1 block text-[10px] text-muted">{contract.phone}</span></td>
-                  <td className="px-4 py-3.5"><span className="font-semibold text-ink">{contract.model}</span><span className="mt-1 block text-[10px] text-muted">{contract.variant}</span></td>
-                  <td className="whitespace-nowrap px-4 py-3.5 font-mono text-[10px] text-muted">{contract.vin}</td>
-                  <td className="whitespace-nowrap px-4 py-3.5 text-ink">{contract.sales.split(' · ')[0]}</td>
-                  <td className="whitespace-nowrap px-4 py-3.5 font-extrabold text-ink">{contract.value}</td>
-                  <td className="px-4 py-3.5"><StatusBadge value={contract.status} /></td>
-                  <td className="px-4 py-3.5"><button type="button" aria-label={`Xem ${contract.code}`} onClick={(event) => { event.stopPropagation(); setSelected(contract); }} className="grid size-8 place-items-center rounded-lg text-muted hover:bg-white hover:text-brand-700"><Eye size={15} /></button></td>
+              {contractsResource.loading && <tr><td colSpan={8} className="px-4 py-12 text-center text-sm text-muted">Đang tải hợp đồng từ hệ thống...</td></tr>}
+              {!contractsResource.loading && visibleContracts.map((contract) => {
+                const vin = contract.vin?.trim().toUpperCase() ?? '';
+                const vehicle = vehicleByVin[vin];
+                return (
+                <tr key={contract.id} className="cursor-pointer hover:bg-blue-50/40" onClick={() => setSelected(contract)}>
+                  <td className="whitespace-nowrap px-4 py-3.5"><span className="font-extrabold text-brand-700">{contract.contractNumber}</span><span className="mt-1 block text-[10px] text-muted">{formatDirectorApiDate(contract.createdAt)}</span></td>
+                  <td className="whitespace-nowrap px-4 py-3.5"><span className="font-bold text-ink">{contract.customer?.fullName ?? '—'}</span><span className="mt-1 block text-[10px] text-muted">{contract.customer?.phone ?? '—'}</span></td>
+                  <td className="px-4 py-3.5"><span className="font-semibold text-ink">{vehicle?.modelName ?? contractVehicleItemName(contract) ?? '—'}</span><span className="mt-1 block text-[10px] text-muted">{vehicle?.variantName ?? '—'}</span></td>
+                  <td className="whitespace-nowrap px-4 py-3.5 font-mono text-[10px] text-muted">{contract.vin ?? '—'}</td>
+                  <td className="whitespace-nowrap px-4 py-3.5 text-ink">{staffById.get(contract.salesStaffId) ?? '—'}</td>
+                  <td className="whitespace-nowrap px-4 py-3.5 font-extrabold text-ink">{formatDirectorApiMoney(contract.totalPrice)}</td>
+                  <td className="px-4 py-3.5"><StatusBadge value={directorContractStatusLabel(contract.contractStatus)} /></td>
+                  <td className="px-4 py-3.5"><button type="button" aria-label={`Xem ${contract.contractNumber}`} onClick={(event) => { event.stopPropagation(); setSelected(contract); }} className="grid size-8 place-items-center rounded-lg text-muted hover:bg-white hover:text-brand-700"><Eye size={15} /></button></td>
                 </tr>
-              ))}
-              {filtered.length === 0 && <tr><td colSpan={8} className="px-4 py-12 text-center text-sm text-muted">Không có hợp đồng phù hợp bộ lọc.</td></tr>}
+              );})}
+              {!contractsResource.loading && !contractsResource.error && filtered.length === 0 && <tr><td colSpan={8} className="px-4 py-12 text-center text-sm text-muted">Không có hợp đồng phù hợp bộ lọc.</td></tr>}
             </tbody>
           </table>
         </div>
+        {!contractsResource.loading && !contractsResource.error && filtered.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
+            <p className="text-xs text-muted">
+              Hiển thị {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filtered.length)} trong {filtered.length} hợp đồng
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setPage(currentPage - 1)}
+                className="inline-flex items-center gap-1 rounded-lg border border-line px-3 py-2 text-xs font-semibold text-ink enabled:hover:bg-mist disabled:opacity-40"
+                aria-label="Trang trước"
+              >
+                <ChevronLeft size={14} /> Trước
+              </button>
+              <span className="text-xs text-muted">Trang {currentPage} / {totalPages}</span>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage(currentPage + 1)}
+                className="inline-flex items-center gap-1 rounded-lg border border-line px-3 py-2 text-xs font-semibold text-ink enabled:hover:bg-mist disabled:opacity-40"
+                aria-label="Trang tiếp"
+              >
+                Tiếp <ChevronRight size={14} />
+              </button>
+            </div>
+          </div>
+        )}
       </section>
-      {selected && <ContractDrawer contract={selected} onClose={() => setSelected(null)} />}
+      {selected && <ContractDrawer contract={selected} token={token} vehicle={vehicleByVin[selected.vin?.trim().toUpperCase() ?? '']} salesName={staffById.get(selected.salesStaffId) ?? '—'} onClose={() => setSelected(null)} />}
     </>
   );
 }
 
-function ContractDrawer({ contract, onClose }: { contract: Contract; onClose: () => void }) {
+function ContractDrawer({
+  contract,
+  token,
+  vehicle,
+  salesName,
+  onClose,
+}: {
+  contract: ApiContract;
+  token: string | undefined;
+  vehicle?: ApiVehicleDisplay;
+  salesName: string;
+  onClose: () => void;
+}) {
+  const detailUrl = token ? directorApiUrl(apiEndpoints.sales, `/api/v1/sales/contracts/${encodeURIComponent(contract.id)}`) : null;
+  const details = useDirectorApi<ApiContract>(detailUrl, token);
+  const actual = details.data?.data ?? contract;
+  const discount = actual.items?.reduce((total, item) => total + Number(item.discountAmount || 0), 0);
+  const history = [
+    actual.createdAt ? `Tạo hợp đồng · ${formatDirectorApiDate(actual.createdAt)}` : null,
+    actual.signedAt ? `Đã ký · ${formatDirectorApiDate(actual.signedAt)}` : null,
+    actual.updatedAt && actual.updatedAt !== actual.createdAt ? `Cập nhật · ${formatDirectorApiDate(actual.updatedAt)}` : null,
+  ].filter((item): item is string => Boolean(item));
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40" onMouseDown={onClose}>
       <aside
@@ -776,24 +1172,27 @@ function ContractDrawer({ contract, onClose }: { contract: Contract; onClose: ()
         onMouseDown={(event) => event.stopPropagation()}
       >
         <header className="flex items-start justify-between border-b border-line p-5">
-          <div><p className="text-[10px] font-extrabold tracking-widest text-brand-600 uppercase">Chi tiết hợp đồng · chỉ xem</p><h2 id="contract-drawer-title" className="mt-1 text-xl font-extrabold text-ink">{contract.code}</h2><p className="mt-1 text-xs text-muted">Ngày tạo {contract.date}</p></div>
+          <div><p className="text-[10px] font-extrabold tracking-widest text-brand-600 uppercase">Chi tiết hợp đồng · chỉ xem</p><h2 id="contract-drawer-title" className="mt-1 text-xl font-extrabold text-ink">{actual.contractNumber}</h2><p className="mt-1 text-xs text-muted">Ngày tạo {formatDirectorApiDate(actual.createdAt)}</p></div>
           <button type="button" aria-label="Đóng chi tiết hợp đồng" onClick={onClose} className="grid size-9 place-items-center rounded-xl bg-mist text-muted hover:text-ink"><X size={17} /></button>
         </header>
         <div className="flex-1 space-y-5 overflow-y-auto p-5">
           <section className="rounded-2xl bg-mist p-4">
-            <div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-extrabold text-ink">Trạng thái</h3><StatusBadge value={contract.status} /></div>
+            <div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-extrabold text-ink">Trạng thái</h3><StatusBadge value={directorContractStatusLabel(actual.contractStatus)} /></div>
             <p className="text-xs leading-5 text-muted">Giám đốc xem thông tin và lịch sử. Chỉ xử lý/phê duyệt khi được phân quyền; không sửa hoặc xóa hợp đồng đã ký.</p>
           </section>
-          <DetailSection title="Khách hàng" icon={Users} rows={[['Họ tên', contract.customer], ['Điện thoại', contract.phone], ['Nhân viên phụ trách', contract.sales]]} />
-          <DetailSection title="Thông tin xe" icon={CarFront} rows={[['Dòng xe', contract.model], ['Phiên bản', contract.variant], ['VIN', contract.vin]]} />
-          <DetailSection title="Giá trị & thanh toán" icon={CircleDollarSign} rows={[['Giá trị hợp đồng', contract.value], ['Chiết khấu', contract.discount], ['Tình trạng thanh toán', contract.payment]]} />
+          <DetailSection title="Khách hàng" icon={Users} rows={[['Họ tên', actual.customer?.fullName ?? '—'], ['Điện thoại', actual.customer?.phone ?? '—'], ['Nhân viên phụ trách', salesName]]} />
+          <DetailSection title="Thông tin xe" icon={CarFront} rows={[          ['Dòng xe', vehicle?.modelName ?? contractVehicleItemName(actual) ?? '—'], ['Phiên bản', vehicle?.variantName ?? '—'], ['VIN', actual.vin ?? '—']]} />
+                <DetailSection title="Giá trị & thanh toán" icon={CircleDollarSign} rows={ [['Giá trị hợp đồng', formatDirectorApiMoney(actual.totalPrice)], ['Đã thanh toán', formatDirectorApiMoney(actual.paidAmount)], ['Chiết khấu', discount === undefined ? '—' : formatDirectorApiMoney(discount)], ['Phương thức dự kiến', actual.paymentMethodExpected?.replace(/_/g, ' ') ?? '—']]} />
+          {details.loading && <p className="text-xs text-muted">Đang tải chi tiết hợp đồng...</p>}
+          {details.error && <ApiErrorMessage error={details.error} retry={details.retry} />}
           <section className="rounded-2xl border border-line p-4">
             <h3 className="flex items-center gap-2 text-sm font-extrabold text-ink"><Clock3 size={15} /> Lịch sử hợp đồng</h3>
             <ol className="mt-4 space-y-3 border-l border-blue-100 pl-4">
-              {contract.history.map((item) => <li key={item} className="relative text-xs leading-5 text-muted"><span className="absolute top-1.5 -left-[21px] size-2 rounded-full bg-blue-600 ring-4 ring-white" />{item}</li>)}
+              {history.map((item) => <li key={item} className="relative text-xs leading-5 text-muted"><span className="absolute top-1.5 -left-[21px] size-2 rounded-full bg-blue-600 ring-4 ring-white" />{item}</li>)}
+              {history.length === 0 && <li className="text-xs text-muted">BE chưa có lịch sử trạng thái chi tiết cho hợp đồng này.</li>}
             </ol>
           </section>
-          <div className="rounded-xl border border-dashed border-line p-3 text-xs text-muted"><FileText size={14} className="mr-2 inline" />Tệp hợp đồng và chữ ký: chưa có dữ liệu mẫu đính kèm.</div>
+          <div className="rounded-xl border border-dashed border-line p-3 text-xs text-muted"><FileText size={14} className="mr-2 inline" />Tài liệu và chữ ký số: BE hiện chưa trả dữ liệu tệp.</div>
         </div>
         <footer className="border-t border-line p-4"><button type="button" onClick={onClose} className="w-full rounded-xl bg-ink px-4 py-3 text-xs font-extrabold text-white hover:bg-slate-800">Đóng chi tiết</button></footer>
       </aside>
@@ -810,20 +1209,58 @@ function DetailSection({ title, icon: Icon, rows }: { title: string; icon: Lucid
   );
 }
 
-function VehicleInventoryTab() {
+function VehicleInventoryTab({ token }: { token: string | undefined }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('Tất cả trạng thái');
   const [model, setModel] = useState('Tất cả dòng xe');
   const [variant, setVariant] = useState('Tất cả phiên bản');
   const [color, setColor] = useState('Tất cả màu sắc');
-  const vehicles = [
-    { vin: 'VNMX5A26002110001', engine: 'ENG-X5-88201', model: 'Mekong X5', variant: 'Premium 2.0', color: 'Trắng ngọc trai', received: '18/11/2026', source: 'Mekong Factory', status: 'Sẵn sàng bán', pdi: 'Đạt', handover: 'Chưa giao', heldBy: '—' },
-    { vin: 'VNMS3B26002080002', engine: 'ENG-S3-77190', model: 'Mekong S3', variant: 'Standard 1.5', color: 'Đen ánh kim', received: '16/11/2026', source: 'Mekong Factory', status: 'Đang giữ VIN', pdi: 'Đạt', handover: 'Chờ giao', heldBy: 'Khách N.V.M.' },
-    { vin: 'VNMX7C26002020003', engine: 'ENG-X7-66302', model: 'Mekong X7', variant: 'Premium 2.5', color: 'Xám bạc', received: '12/11/2026', source: 'Mekong Factory', status: 'Trưng bày', pdi: 'Đạt', handover: '—', heldBy: '—' },
-    { vin: 'VNME2A26001970004', engine: 'ENG-E2-55197', model: 'Mekong E2', variant: 'Premium EV', color: 'Xanh đại dương', received: '—', source: 'Mekong Factory', status: 'Đang về', pdi: 'Chờ kiểm tra', handover: '—', heldBy: '—' },
-    { vin: 'VNMX5B26001920005', engine: 'ENG-X5-88182', model: 'Mekong X5', variant: 'Luxury 2.0', color: 'Đỏ đô', received: '10/11/2026', source: 'Mekong Factory', status: 'Lái thử', pdi: 'Đạt', handover: '—', heldBy: '—' },
-    { vin: 'VNMS3A26001890006', engine: 'ENG-S3-77171', model: 'Mekong S3', variant: 'Luxury 1.5', color: 'Bạc ánh kim', received: '09/11/2026', source: 'Mekong Factory', status: 'PDI không đạt', pdi: 'Không đạt', handover: 'Chưa giao', heldBy: '—' },
-  ];
+  const inventoryResource = useDirectorApi<ApiInventoryVehicle[]>(
+    token ? directorApiUrl(apiEndpoints.vehicle, '/api/v1/vehicles/inventory') : null,
+    token,
+  );
+  const reservationResource = useDirectorApi<ApiVinReservationInventory[]>(
+    token ? directorApiUrl(apiEndpoints.sales, '/api/v1/sales/vin-reservations/inventory') : null,
+    token,
+  );
+  const handoverResource = useDirectorPagedApi<ApiHandover>(apiEndpoints.sales, '/api/v1/sales/vehicle-handovers', token);
+  const reservationsByVin = useMemo(
+    () => new Map((reservationResource.data?.data ?? []).map((item) => [item.vin, item])),
+    [reservationResource.data],
+  );
+  const handoversByVin = useMemo(() => {
+    const result = new Map<string, ApiHandover>();
+    for (const handover of handoverResource.data ?? []) {
+      const current = result.get(handover.vin);
+      if (!current || (handover.updatedAt ?? handover.createdAt ?? '') > (current.updatedAt ?? current.createdAt ?? '')) {
+        result.set(handover.vin, handover);
+      }
+    }
+    return result;
+  }, [handoverResource.data]);
+  const vehicles = (inventoryResource.data?.data ?? []).map((item) => {
+    const vin = item.vin.trim().toUpperCase();
+    const reservation = reservationsByVin.get(vin);
+    const handover = handoversByVin.get(vin);
+    const pdi = ({ PENDING: 'Chờ kiểm tra', PASSED: 'Đạt', FAILED: 'Không đạt' } as Record<string, string>)[item.pdiStatus] ?? item.pdiStatus;
+    return {
+      vin,
+      engine: '—',
+      model: item.modelName,
+      variant: item.variantName,
+      color: item.color ?? '—',
+      received: '—',
+      source: '—',
+      rawStatus: item.status,
+      status: directorInventoryStatusLabel(item.status),
+      rawPdi: item.pdiStatus,
+      pdi,
+      heldBy: reservationResource.data ? (reservation?.hasActiveReservation ? 'Đang giữ VIN' : '—') : '—',
+      handoverStatus: handoverResource.data
+        ? (handover?.status === 'COMPLETED' ? 'Đã bàn giao' : handover?.status === 'DRAFT' ? 'Chờ giao' : 'Chưa giao')
+        : '—',
+    };
+  });
   const filtered = vehicles.filter((vehicle) =>
     (status === 'Tất cả trạng thái' || vehicle.status === status) &&
     (model === 'Tất cả dòng xe' || vehicle.model === model) &&
@@ -832,13 +1269,17 @@ function VehicleInventoryTab() {
     vehicle.vin.toLowerCase().includes(search.trim().toLowerCase()),
   );
   const inventoryKpis = [
-    ['Tổng xe tồn', '120', 'blue'],
-    ['Sẵn sàng bán', '75', 'green'],
-    ['Đang giữ VIN', '20', 'violet'],
-    ['Xe trưng bày', '10', 'cyan'],
-    ['Xe lái thử', '5', 'amber'],
-    ['Đang về từ hãng', '10', 'blue'],
+    ['Tổng xe tồn', inventoryResource.data ? String(vehicles.length) : '—', 'blue'],
+    ['Sẵn sàng bán', inventoryResource.data ? String(vehicles.filter((vehicle) => vehicle.rawStatus === 'IN_WAREHOUSE' && vehicle.rawPdi === 'PASSED' && !reservationsByVin.get(vehicle.vin)?.hasActiveReservation).length) : '—', 'green'],
+    ['Đang giữ VIN', reservationResource.data ? String([...reservationsByVin.values()].filter((item) => item.hasActiveReservation).length) : '—', 'violet'],
+    ['Xe trưng bày', inventoryResource.data ? String(vehicles.filter((vehicle) => vehicle.rawStatus === 'DISPLAY').length) : '—', 'cyan'],
+    ['Xe lái thử', inventoryResource.data ? String(vehicles.filter((vehicle) => vehicle.rawStatus === 'TEST_DRIVE').length) : '—', 'amber'],
+    ['Đang về từ hãng', inventoryResource.data ? String(vehicles.filter((vehicle) => vehicle.rawStatus === 'INCOMING').length) : '—', 'blue'],
   ] as const;
+  const modelOptions = [...new Set(vehicles.map((vehicle) => vehicle.model))].sort();
+  const variantOptions = [...new Set(vehicles.map((vehicle) => vehicle.variant))].sort();
+  const colorOptions = [...new Set(vehicles.map((vehicle) => vehicle.color).filter((value) => value !== '—'))].sort();
+  const statusOptions = [...new Set(vehicles.map((vehicle) => vehicle.status))].sort();
   return (
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -852,36 +1293,40 @@ function VehicleInventoryTab() {
         <div className="flex flex-col gap-4 border-b border-line p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><h2 className="text-base font-extrabold text-ink">Kho xe theo VIN</h2><p className="mt-1 text-xs text-muted">VIN · dòng xe · phiên bản · màu sắc · trạng thái</p></div>
-            <span className="rounded-lg bg-mist px-2.5 py-1.5 text-[10px] font-bold text-muted">Đang xem {filtered.length} VIN mẫu</span>
+            <span className="rounded-lg bg-mist px-2.5 py-1.5 text-[10px] font-bold text-muted">Đang xem {filtered.length} / {vehicles.length} VIN</span>
           </div>
           <div className="flex flex-wrap gap-2">
             <label className="relative">
               <Search size={14} className="absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
               <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm theo VIN (17 ký tự)" className="w-60 rounded-xl border border-line py-2.5 pr-3 pl-9 text-xs outline-none focus:border-brand-600" />
             </label>
-            <FilterSelect value={model} onChange={setModel} options={['Tất cả dòng xe', 'Mekong X5', 'Mekong S3', 'Mekong X7', 'Mekong E2']} />
-            <FilterSelect value={variant} onChange={setVariant} options={['Tất cả phiên bản', 'Premium 2.0', 'Standard 1.5', 'Premium 2.5', 'Premium EV', 'Luxury 2.0', 'Luxury 1.5']} />
-            <FilterSelect value={color} onChange={setColor} options={['Tất cả màu sắc', 'Trắng ngọc trai', 'Đen ánh kim', 'Xám bạc', 'Xanh đại dương', 'Đỏ đô', 'Bạc ánh kim']} />
-            <FilterSelect value={status} onChange={setStatus} options={['Tất cả trạng thái', 'Sẵn sàng bán', 'Đang giữ VIN', 'Trưng bày', 'Lái thử', 'Đang về', 'PDI không đạt']} />
+            <FilterSelect value={model} onChange={setModel} options={['Tất cả dòng xe', ...modelOptions]} />
+            <FilterSelect value={variant} onChange={setVariant} options={['Tất cả phiên bản', ...variantOptions]} />
+            <FilterSelect value={color} onChange={setColor} options={['Tất cả màu sắc', ...colorOptions]} />
+            <FilterSelect value={status} onChange={setStatus} options={['Tất cả trạng thái', ...statusOptions]} />
           </div>
         </div>
+        {inventoryResource.error && <div className="p-4"><ApiErrorMessage error={inventoryResource.error} retry={inventoryResource.retry} /></div>}
+        {reservationResource.error && <div className="p-4"><ApiErrorMessage error={reservationResource.error} retry={reservationResource.retry} /></div>}
+        {handoverResource.error && <div className="px-4 pb-3"><ApiErrorMessage error={handoverResource.error} retry={handoverResource.retry} /></div>}
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1300px] text-left text-xs">
             <thead className="bg-mist text-[10px] font-extrabold uppercase tracking-wide text-muted">
               <tr>{['VIN / Số máy', 'Dòng xe / Phiên bản', 'Màu', 'Ngày nhập', 'Nguồn nhập', 'Trạng thái', 'PDI', 'Bàn giao', 'Đang giữ'].map((head) => <th key={head} className="px-3 py-3">{head}</th>)}</tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {filtered.map((vehicle) => (
+              {inventoryResource.loading && <tr><td colSpan={9} className="px-4 py-12 text-center text-sm text-muted">Đang tải kho xe từ hệ thống...</td></tr>}
+              {!inventoryResource.loading && filtered.map((vehicle) => (
                 <tr key={vehicle.vin} className="hover:bg-slate-50">
                   <td className="whitespace-nowrap px-3 py-3.5"><span className="font-mono font-extrabold text-brand-700">{vehicle.vin}</span><span className="mt-1 block font-mono text-[10px] text-muted">{vehicle.engine}</span></td>
                   <td className="px-3 py-3.5"><span className="font-bold text-ink">{vehicle.model}</span><span className="mt-1 block text-[10px] text-muted">{vehicle.variant}</span></td>
                   <td className="px-3 py-3.5 text-ink">{vehicle.color}</td><td className="whitespace-nowrap px-3 py-3.5 text-muted">{vehicle.received}</td>
                   <td className="px-3 py-3.5 text-muted">{vehicle.source}</td><td className="px-3 py-3.5"><StatusBadge value={vehicle.status} /></td>
-                  <td className="px-3 py-3.5"><StatusBadge value={vehicle.pdi} /></td><td className="px-3 py-3.5"><StatusBadge value={vehicle.handover} /></td>
+                  <td className="px-3 py-3.5"><StatusBadge value={vehicle.pdi} /></td><td className="px-3 py-3.5"><StatusBadge value={vehicle.handoverStatus} /></td>
                   <td className="px-3 py-3.5 text-muted">{vehicle.heldBy}</td>
                 </tr>
               ))}
-              {filtered.length === 0 && <tr><td colSpan={9} className="px-4 py-12 text-center text-sm text-muted">Không tìm thấy xe phù hợp bộ lọc.</td></tr>}
+              {!inventoryResource.loading && !inventoryResource.error && filtered.length === 0 && <tr><td colSpan={9} className="px-4 py-12 text-center text-sm text-muted">Không tìm thấy xe phù hợp bộ lọc.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -890,30 +1335,62 @@ function VehicleInventoryTab() {
   );
 }
 
-function VehiclePdiHandoverTab() {
+function VehiclePdiHandoverTab({ token }: { token: string | undefined }) {
   const [search, setSearch] = useState('');
   const [pdiStatus, setPdiStatus] = useState('Tất cả trạng thái PDI');
   const [handoverStatus, setHandoverStatus] = useState('Tất cả trạng thái bàn giao');
-  const vehicles = [
-    { vin: 'VNMS3A26001890006', model: 'Mekong S3', variant: 'Luxury 1.5', pdi: 'Không đạt', handover: 'Chưa giao', customer: '—', plannedHandover: '—' },
-    { vin: 'VNMS3B26002080002', model: 'Mekong S3', variant: 'Standard 1.5', pdi: 'Đạt', handover: 'Chờ giao', customer: 'Trần Văn B', plannedHandover: '23/12/2026' },
-    { vin: 'VNMX5A26002110001', model: 'Mekong X5', variant: 'Premium 2.0', pdi: 'Đạt', handover: 'Chờ giao', customer: 'Nguyễn Văn A', plannedHandover: '24/12/2026' },
-    { vin: 'VNME2A26001970004', model: 'Mekong E2', variant: 'Premium EV', pdi: 'Chờ kiểm tra', handover: '—', customer: '—', plannedHandover: '—' },
-    { vin: 'VNMX5B26001920005', model: 'Mekong X5', variant: 'Luxury 2.0', pdi: 'Đang kiểm tra', handover: '—', customer: '—', plannedHandover: '—' },
-    { vin: 'VNMS3A26001870007', model: 'Mekong S3', variant: 'Luxury 1.5', pdi: 'Đạt', handover: 'Đã bàn giao', customer: 'Phạm Thị C', plannedHandover: '20/12/2026' },
-  ];
+  const inventoryResource = useDirectorApi<ApiInventoryVehicle[]>(
+    token ? directorApiUrl(apiEndpoints.vehicle, '/api/v1/vehicles/inventory') : null,
+    token,
+  );
+  const handoverResource = useDirectorPagedApi<ApiHandover>(apiEndpoints.sales, '/api/v1/sales/vehicle-handovers', token);
+  const contractsResource = useDirectorPagedApi<ApiContract>(apiEndpoints.sales, '/api/v1/sales/contracts', token);
+  const contractsById = useMemo(
+    () => new Map((contractsResource.data ?? []).map((contract) => [contract.id, contract])),
+    [contractsResource.data],
+  );
+  const handoversByVin = useMemo(() => {
+    const result = new Map<string, ApiHandover>();
+    for (const handover of handoverResource.data ?? []) {
+      const current = result.get(handover.vin);
+      if (!current || (handover.updatedAt ?? handover.createdAt ?? '') > (current.updatedAt ?? current.createdAt ?? '')) {
+        result.set(handover.vin, handover);
+      }
+    }
+    return result;
+  }, [handoverResource.data]);
+  const vehicles = (inventoryResource.data?.data ?? []).map((vehicle) => {
+    const handover = handoversByVin.get(vehicle.vin);
+    const contract = handover ? contractsById.get(handover.contractId) : undefined;
+    return {
+      vin: vehicle.vin,
+      model: vehicle.modelName,
+      variant: vehicle.variantName,
+      rawPdi: vehicle.pdiStatus,
+      pdi: ({ PENDING: 'Chờ kiểm tra', PASSED: 'Đạt', FAILED: 'Không đạt' } as Record<string, string>)[vehicle.pdiStatus] ?? vehicle.pdiStatus,
+      rawHandover: handoverResource.data ? handover?.status ?? 'NONE' : 'UNKNOWN',
+      handover: handoverResource.data
+        ? (handover?.status === 'COMPLETED' ? 'Đã bàn giao' : handover?.status === 'DRAFT' ? 'Chờ giao' : 'Chưa giao')
+        : '—',
+      customer: contract?.customer?.fullName ?? '—',
+      plannedHandover: formatDirectorApiDate(handover?.handoverDate),
+    };
+  });
   const filtered = vehicles.filter((vehicle) =>
     (pdiStatus === 'Tất cả trạng thái PDI' || vehicle.pdi === pdiStatus) &&
     (handoverStatus === 'Tất cả trạng thái bàn giao' || vehicle.handover === handoverStatus) &&
     vehicle.vin.toLowerCase().includes(search.trim().toLowerCase()),
   );
   const pdiKpis = [
-    ['Chờ kiểm tra PDI', '8', 'amber'],
-    ['Đang kiểm tra PDI', '4', 'blue'],
-    ['PDI không đạt', '2', 'red'],
-    ['Đạt PDI, chờ bàn giao', '6', 'violet'],
-    ['Đã bàn giao', '80', 'green'],
+    ['Chờ kiểm tra PDI', inventoryResource.data ? String(vehicles.filter((vehicle) => vehicle.rawPdi === 'PENDING').length) : '—', 'amber'],
+    ['Đang kiểm tra PDI', '—', 'blue'],
+    ['PDI không đạt', inventoryResource.data ? String(vehicles.filter((vehicle) => vehicle.rawPdi === 'FAILED').length) : '—', 'red'],
+    ['Đạt PDI, chờ bàn giao', inventoryResource.data && handoverResource.data
+      ? String(vehicles.filter((vehicle) => vehicle.rawPdi === 'PASSED' && vehicle.rawHandover !== 'COMPLETED').length)
+      : '—', 'violet'],
+    ['Đã bàn giao', handoverResource.data ? String(vehicles.filter((vehicle) => vehicle.rawHandover === 'COMPLETED').length) : '—', 'green'],
   ] as const;
+  const isLoading = inventoryResource.loading || handoverResource.loading || contractsResource.loading;
 
   return (
     <div className="space-y-5">
@@ -932,24 +1409,28 @@ function VehiclePdiHandoverTab() {
               <h2 className="text-base font-extrabold text-ink">Danh sách xe PDI & bàn giao</h2>
               <p className="mt-1 text-xs text-muted">Theo dõi trạng thái kiểm tra và lịch giao xe cho khách hàng</p>
             </div>
-            <span className="rounded-lg bg-mist px-2.5 py-1.5 text-[10px] font-bold text-muted">Đang xem {filtered.length} VIN mẫu</span>
+            <span className="rounded-lg bg-mist px-2.5 py-1.5 text-[10px] font-bold text-muted">Đang xem {filtered.length} VIN</span>
           </div>
           <div className="flex flex-wrap gap-2">
             <label className="relative">
               <Search size={14} className="absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
               <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm theo VIN (17 ký tự)" className="w-60 rounded-xl border border-line py-2.5 pr-3 pl-9 text-xs outline-none focus:border-brand-600" />
             </label>
-            <FilterSelect value={pdiStatus} onChange={setPdiStatus} options={['Tất cả trạng thái PDI', 'Chờ kiểm tra', 'Đang kiểm tra', 'Không đạt', 'Đạt']} />
+            <FilterSelect value={pdiStatus} onChange={setPdiStatus} options={['Tất cả trạng thái PDI', 'Chờ kiểm tra', 'Không đạt', 'Đạt']} />
             <FilterSelect value={handoverStatus} onChange={setHandoverStatus} options={['Tất cả trạng thái bàn giao', 'Chờ giao', 'Chưa giao', 'Đã bàn giao', '—']} />
           </div>
         </div>
+        {inventoryResource.error && <div className="p-4"><ApiErrorMessage error={inventoryResource.error} retry={inventoryResource.retry} /></div>}
+        {handoverResource.error && <div className="px-4 pb-3"><ApiErrorMessage error={handoverResource.error} retry={handoverResource.retry} /></div>}
+        {contractsResource.error && <div className="px-4 pb-3"><ApiErrorMessage error={contractsResource.error} retry={contractsResource.retry} /></div>}
         <div className="overflow-x-auto">
           <table className="w-full min-w-[950px] text-left text-xs">
             <thead className="bg-mist text-[10px] font-extrabold uppercase tracking-wide text-muted">
               <tr>{['VIN', 'Dòng xe / Phiên bản', 'Trạng thái PDI', 'Bàn giao', 'Khách hàng', 'Dự kiến giao'].map((head) => <th key={head} className="px-3 py-3">{head}</th>)}</tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {filtered.map((vehicle) => (
+              {isLoading && <tr><td colSpan={6} className="px-4 py-12 text-center text-sm text-muted">Đang tải PDI và bàn giao từ hệ thống...</td></tr>}
+              {!isLoading && filtered.map((vehicle) => (
                 <tr key={vehicle.vin} className="hover:bg-slate-50">
                   <td className="whitespace-nowrap px-3 py-3.5 font-mono font-extrabold text-brand-700">{vehicle.vin}</td>
                   <td className="px-3 py-3.5"><span className="font-bold text-ink">{vehicle.model}</span><span className="mt-1 block text-[10px] text-muted">{vehicle.variant}</span></td>
@@ -959,7 +1440,7 @@ function VehiclePdiHandoverTab() {
                   <td className="whitespace-nowrap px-3 py-3.5 text-muted">{vehicle.plannedHandover}</td>
                 </tr>
               ))}
-              {filtered.length === 0 && <tr><td colSpan={6} className="px-4 py-12 text-center text-sm text-muted">Không tìm thấy xe phù hợp bộ lọc.</td></tr>}
+              {!isLoading && !inventoryResource.error && filtered.length === 0 && <tr><td colSpan={6} className="px-4 py-12 text-center text-sm text-muted">Không tìm thấy xe phù hợp bộ lọc.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -970,8 +1451,8 @@ function VehiclePdiHandoverTab() {
 
 function StatusBadge({ value }: { value: string }) {
   let tone: Tone = 'blue';
-  if (['Đã ký', 'Đạt', 'Sẵn sàng bán', 'Đã giao', 'Đã bàn giao'].includes(value)) tone = 'green';
-  else if (['Chờ ký', 'Chờ duyệt', 'Chờ PDI', 'Chờ kiểm tra', 'Đang về', 'Chờ giao', 'Chưa giao'].includes(value)) tone = 'amber';
+  if (['Đã ký', 'Đã đặt cọc', 'Đã giải ngân', 'Đã thanh toán đủ', 'Đạt', 'Sẵn sàng bán', 'Đã bán', 'Đã giao', 'Đã bàn giao'].includes(value)) tone = 'green';
+  else if (['Bản nháp', 'Chờ ký', 'Chờ duyệt', 'Chờ PDI', 'Chờ kiểm tra', 'Đang về', 'Chờ giao', 'Chưa giao'].includes(value)) tone = 'amber';
   else if (['Đã hủy', 'Không đạt', 'PDI không đạt'].includes(value)) tone = 'red';
   else if (['Trưng bày', 'Đang giữ VIN', 'Đang kiểm tra', 'Lái thử'].includes(value)) tone = 'violet';
   else if (value === '—') tone = 'blue';
