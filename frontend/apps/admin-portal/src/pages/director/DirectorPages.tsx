@@ -7,7 +7,6 @@ import {
   CalendarDays,
   CarFront,
   Check,
-  ChevronDown,
   CircleDollarSign,
   ClipboardList,
   Clock3,
@@ -83,7 +82,6 @@ function PeriodFilter({ idPrefix, value, onChange }: { idPrefix: string; value: 
           <option value="Năm nay">Năm nay</option>
           <option value="Tùy chỉnh">Tùy chỉnh khoảng ngày</option>
         </select>
-        <ChevronDown size={13} className="text-muted" />
       </div>
       {value === 'Tùy chỉnh' && (
         <div className="flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-2">
@@ -419,7 +417,7 @@ export function DirectorBusinessPage() {
         sửa/xóa hợp đồng, nhập kho, giữ VIN hoặc thực hiện PDI.
       </MockDataNotice>
 
-      <div className="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label="Các màn quản lý kinh doanh">
+      <div className="inline-flex w-fit max-w-full gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label="Các màn quản lý kinh doanh">
         {businessTabs.map((item) => {
           const Icon = item.icon;
           return (
@@ -476,7 +474,7 @@ function BusinessOverviewTab() {
         <article className="rounded-2xl border border-line bg-white p-5 shadow-sm shadow-slate-200/50">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><h2 className="text-base font-extrabold text-ink">Doanh số bán xe theo tháng</h2><p className="mt-1 text-xs text-muted">Số xe · minh họa</p></div>
-            <PeriodFilter idPrefix="sales-chart" value={period} onChange={setPeriod} />
+            <span className="rounded-lg bg-mist px-2.5 py-1.5 text-[10px] font-bold text-muted">{period}</span>
           </div>
           <SalesChart />
         </article>
@@ -494,18 +492,30 @@ function FilterSelect({ value, onChange, options }: { value: string; onChange: (
   return (
     <label className="relative">
       <span className="sr-only">Lọc dữ liệu</span>
-      <select value={value} onChange={(event) => onChange(event.target.value)} className="appearance-none rounded-xl border border-line bg-white py-2.5 pr-8 pl-3 text-xs font-semibold text-ink outline-none focus:border-brand-600">
+      <select value={value} onChange={(event) => onChange(event.target.value)} className="rounded-xl border border-line bg-white py-2.5 pr-8 pl-3 text-xs font-semibold text-ink outline-none focus:border-brand-600">
         {options.map((option) => <option key={option}>{option}</option>)}
       </select>
-      <ChevronDown size={13} className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted" />
     </label>
   );
 }
 
 function SalesChart() {
-  const values = [48, 62, 55, 71, 66, 82, 74, 91, 78, 88, 80];
+  const monthlySales = [
+    { month: 'T1', cars: 48 },
+    { month: 'T2', cars: 62 },
+    { month: 'T3', cars: 55 },
+    { month: 'T4', cars: 71 },
+    { month: 'T5', cars: 66 },
+    { month: 'T6', cars: 82 },
+    { month: 'T7', cars: 74 },
+    { month: 'T8', cars: 91 },
+    { month: 'T9', cars: 78 },
+    { month: 'T10', cars: 88 },
+    { month: 'T11', cars: 80 },
+    { month: 'T12', cars: 96 },
+  ];
   return (
-    <div className="mt-5 flex h-[250px]">
+    <div className="mt-5 flex h-[250px]" aria-label="Biểu đồ cột doanh số bán xe theo tháng">
       <div className="flex h-[210px] flex-col justify-between pr-3 text-[10px] text-muted">
         <span>100 xe</span><span>75 xe</span><span>50 xe</span><span>25 xe</span><span>0</span>
       </div>
@@ -513,13 +523,17 @@ function SalesChart() {
         <div className="pointer-events-none absolute inset-x-0 top-0 flex h-[210px] flex-col justify-between">
           {[0, 1, 2, 3, 4].map((line) => <div key={line} className="border-t border-dashed border-slate-200" />)}
         </div>
-        <div className="relative grid h-full grid-cols-11 items-end gap-1 sm:gap-2">
-          {values.map((value, index) => (
-            <div key={index} className="flex h-full flex-col items-center justify-end">
+        <div className="relative grid h-full grid-cols-12 items-end gap-1 sm:gap-2">
+          {monthlySales.map(({ month, cars }) => (
+            <div key={month} className="flex h-full flex-col items-center justify-end">
               <div className="flex h-[210px] w-full items-end">
-                <div className="w-full rounded-t-md bg-gradient-to-t from-blue-700 to-cyan-400 shadow-sm" style={{ height: `${value}%` }} title={`${value} xe`} />
+                <div
+                  className="w-full rounded-t-md bg-gradient-to-t from-blue-700 to-cyan-400 shadow-sm transition-[height] duration-300 hover:from-blue-500 hover:to-cyan-300"
+                  style={{ height: `${cars}%` }}
+                  title={`${month}: ${cars} xe`}
+                />
               </div>
-              <span className="mt-2 text-[9px] font-semibold text-muted sm:text-[10px]">T{index + 1}</span>
+              <span className="mt-2 text-[9px] font-semibold text-muted sm:text-[10px]">{month}</span>
             </div>
           ))}
         </div>
