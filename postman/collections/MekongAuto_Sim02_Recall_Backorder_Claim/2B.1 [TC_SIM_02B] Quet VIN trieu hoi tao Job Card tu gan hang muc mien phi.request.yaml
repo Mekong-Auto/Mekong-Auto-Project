@@ -1,7 +1,7 @@
 $kind: http-request
-name: 2B.1 [TC_SIM_02B] Tiếp nhận VIN triệu hồi RL4BZ3CDX00000001 -> Tạo Job Card (8084)
-description: Khi tạo Job Card cho VIN nằm trong chiến dịch triệu hồi ACTIVE, hệ thống tự động gắn thêm JobTask triệu hồi 0 VNĐ.
-url: '{{workshop_base_url}}/api/v1/services/job-cards'
+name: 2B.1 [TC_SIM_02B] Tiếp nhận VIN triệu hồi RL4BZ3CDX00000047 -> Tạo Job Card từ lịch hẹn (8084)
+description: Tạo lịch hẹn RECALL, đánh dấu ARRIVED rồi tiếp nhận tạo Job Card ở trạng thái INTAKE để hệ thống tự động gắn hạng mục triệu hồi 0 VNĐ.
+url: '{{workshop_base_url}}/api/v1/services/job-cards/from-appointment/{{sim_appointment_id}}'
 method: POST
 headers:
   Accept: application/json
@@ -11,14 +11,10 @@ body:
   type: json
   content: |-
     {
-      "vin": "{{sim_vin}}",
-      "customerId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-      "serviceAdvisorId": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-      "foremanId": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+      "foremanId": "11111111-1111-4111-8111-111111111107",
       "intakeOdometer": 15500,
       "fuelLevel": "HALF",
-      "initialSymptoms": "Xe vao xuong kiem tra chien dich trieu hoi (TC_SIM_02B)",
-      "serviceType": "RECALL_SERVICE"
+      "initialSymptoms": "Xe vao xuong kiem tra chien dich trieu hoi (TC_SIM_02B)"
     }
 scripts:
 - type: beforeRequest
@@ -36,8 +32,70 @@ scripts:
         _isFresh = Boolean(_pl && _pl.exp && (_pl.exp * 1000 > Date.now() + 60000));
       } catch (_e) { _isFresh = false; }
     }
+    function freshFutureMorningSlot() {
+      var d = new Date('2028-08-01T00:00:00Z');
+      d.setUTCDate(d.getUTCDate() + Math.floor(Math.random() * 120));
+      if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() + 1);
+      var y = d.getUTCFullYear();
+      var m = String(d.getUTCMonth() + 1).padStart(2, '0');
+      var day = String(d.getUTCDate()).padStart(2, '0');
+      var hrs = ['08', '09', '10'];
+      return y + '-' + m + '-' + day + 'T' + hrs[Math.floor(Math.random() * hrs.length)] + ':00:00';
+    }
+    function prepareRecallAppointment(tok) {
+      var auth = 'Bearer ' + tok;
+      pm.request.headers.upsert({ key: 'Authorization', value: auth });
+      var vin = pm.collectionVariables.get('sim_vin') || 'RL4BZ3CDX00000047';
+      var wsBase = pm.collectionVariables.get('workshop_base_url') || 'http://localhost:8084';
+      var createAndArrive = function () {
+        pm.sendRequest({
+          url: wsBase + '/api/v1/services/appointments',
+          method: 'POST',
+          header: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: auth },
+          body: {
+            mode: 'raw',
+            raw: JSON.stringify({
+              vin: vin,
+              customerId: '11111111-1111-4111-8111-111111111201',
+              appointmentDate: freshFutureMorningSlot(),
+              serviceType: 'RECALL',
+              note: 'TC_SIM_02B recall intake appointment'
+            })
+          }
+        }, function (aErr, aRes) {
+          if (aErr || !aRes || (aRes.code !== 200 && aRes.code !== 201)) return;
+          var aptId = aRes.json().id;
+          pm.collectionVariables.set('sim_appointment_id', aptId);
+          pm.sendRequest({
+            url: wsBase + '/api/v1/services/appointments/' + aptId + '/arrived',
+            method: 'PATCH',
+            header: { Accept: 'application/json', Authorization: auth }
+          }, function () {});
+        });
+      };
+      pm.sendRequest({
+        url: wsBase + '/api/v1/services/job-cards?vin=' + vin,
+        method: 'GET',
+        header: { Accept: 'application/json', Authorization: auth }
+      }, function (e, r) {
+        var openCards = (!e && r && r.code === 200)
+          ? (r.json() || []).filter(function (jc) { return jc.status !== 'COMPLETED' && jc.status !== 'CANCELLED'; })
+          : [];
+        if (openCards.length === 0) { createAndArrive(); return; }
+        var idx = 0;
+        var cancelNext = function () {
+          if (idx >= openCards.length) { createAndArrive(); return; }
+          pm.sendRequest({
+            url: wsBase + '/api/v1/services/job-cards/' + openCards[idx++].id + '/cancel?reason=sim02_preclean',
+            method: 'PATCH',
+            header: { Accept: 'application/json', Authorization: auth }
+          }, cancelNext);
+        };
+        cancelNext();
+      });
+    }
     if (_isFresh) {
-      pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + _cached });
+      prepareRecallAppointment(_cached);
     } else {
       pm.sendRequest({
         url: 'http://localhost:8080/api/v1/auth/internal/login',
@@ -49,7 +107,7 @@ scripts:
           var tok = res.json().data.accessToken;
           pm.collectionVariables.set(_cacheKey, tok);
           pm.collectionVariables.set(_tsKey, String(Date.now()));
-          pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + tok });
+          prepareRecallAppointment(tok);
         }
       });
     }

@@ -1,0 +1,26 @@
+$kind: http-request
+name: '18 Finance - [RBAC NEGATIVE] GM bi chan ghi nhan thu tien hop dong (403)'
+description: 'Kiểm tra nguyên tắc tách bạch nhiệm vụ (SoD): GENERAL_MANAGER không có quyền ghi thu tiền hợp đồng (chỉ FINANCE_CASHIER được phép).'
+url: '{{gateway_base_url}}/api/v1/finance/sales/contracts/00000000-0000-0000-0000-000000000001/payments'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Idempotency-Key: qa-gm-sod-check-001
+  Authorization: 'Bearer {{jwt_gm}}'
+body:
+  type: json
+  content: |-
+    {
+      "amount": 50000000,
+      "currency": "VND",
+      "paymentMethod": "BANK_TRANSFER"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-18 - GENERAL_MANAGER bị chặn ghi thu tiền hợp đồng (HTTP 403 SoD)', function () {
+          pm.response.to.have.status(403);
+      });
+    language: text/javascript
+order: 18000

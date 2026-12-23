@@ -88,7 +88,8 @@ public class SecurityConfig {
                                 "/api/v1/services/pre-delivery-accessories/*/request-revision",
                                 "/api/v1/services/pre-delivery-accessories/*/reject",
                                 "/api/v1/services/pre-delivery-accessories/*/sync-execution",
-                                "/api/v1/services/pre-delivery-accessories/*/reconcile-cancellation")
+                                "/api/v1/services/pre-delivery-accessories/*/reconcile-cancellation",
+                                "/api/v1/services/pre-delivery-accessories/*/schedule-or-shortage")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "ADMIN", "SYSTEM_ADMIN",
                                         "GENERAL_MANAGER", "MANAGER", "GM", "SERVICE_MANAGER")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/admin/service-bays/*/active")
@@ -167,6 +168,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/*")
                                 .hasAnyRole("ADMIN", "SYSTEM_ADMIN", "CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC",
                                         "TECHNICIAN", "WARRANTY_SPECIALIST", "GENERAL_MANAGER", "SERVICE_MANAGER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/*/lifecycle")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC",
+                                        "WARRANTY_SPECIALIST", "SERVICE_MANAGER", "GENERAL_MANAGER",
+                                        "ADMIN", "SYSTEM_ADMIN", "MANAGER", "GM")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/*/warranty-policy")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC",
                                         "WARRANTY_SPECIALIST", "MANAGER", "GM", "ADMIN", "SYSTEM_ADMIN",
@@ -220,6 +225,15 @@ public class SecurityConfig {
                                 .hasAnyRole("ADMIN", "SYSTEM_ADMIN", "SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/dashboard/summary")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/v1/services/reports/kpi",
+                                "/api/v1/services/reports/kpi/export",
+                                "/api/v1/services/reports/sla-alerts",
+                                "/api/v1/services/reports/vehicle-history",
+                                "/api/v1/services/reports/vehicle-history/export")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST",
+                                        "SERVICE_MANAGER", "GENERAL_MANAGER", "ADMIN",
+                                        "SYSTEM_ADMIN", "MANAGER", "GM")
 
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/quotations/*/send").hasRole("SERVICE_ADVISOR")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/quotations/*/approve", "/api/v1/services/quotations/*/reject").hasAnyRole("CUSTOMER", "SERVICE_ADVISOR")

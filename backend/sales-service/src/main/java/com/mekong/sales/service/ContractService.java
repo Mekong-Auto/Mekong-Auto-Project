@@ -33,6 +33,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class ContractService {
+    private static final String HAS_PENDING_SIGNED_DOCUMENT = """
+            SELECT EXISTS (
+                SELECT 1 FROM public.sales_contract_signed_documents
+                WHERE contract_id = ? AND document_status = 'PENDING'
+            )
+            """;
+
     private final ContractRepository contracts;
     private final ContractItemRepository items;
     private final QuotationRepository quotations;
@@ -148,6 +155,11 @@ public class ContractService {
         List<SalesContractItem> snapshot = ContractItemSnapshotPolicy.createSnapshot(
                 contract.getId(), quotation, contract.getTotalPrice());
         items.saveAllAndFlush(snapshot);
+        jdbc.update("""
+                INSERT INTO public.sales_contract_workflow_events
+                    (contract_id, action, previous_status, next_status, actor_id, note)
+                VALUES (?, 'CONTRACT_CREATED', 'DRAFT', 'DRAFT', ?, 'Lưu hợp đồng nháp')
+                """, contract.getId(), actor.userId());
         entityManager.refresh(contract);
         return detail(contract);
     }
@@ -191,7 +203,11 @@ public class ContractService {
     @Transactional
     public ContractResponse patch(UUID id, PatchContractRequest request) {
         var contract = find(id, true);
-        if (contract.getContractStatus() != ContractStatus.DRAFT) throw new ContractException(422, "CONTRACT_NOT_EDITABLE");
+        if (contract.getContractStatus() != ContractStatus.DRAFT
+                || (contract.getWorkflowStatus() != ContractWorkflowStatus.DRAFT
+                        && contract.getWorkflowStatus() != ContractWorkflowStatus.CHANGES_REQUESTED)) {
+            throw new ContractException(422, "CONTRACT_NOT_EDITABLE");
+        }
         var method = request.getPaymentMethodExpected();
         if (method != null && method != contract.getPaymentMethodExpected()) {
             if (contract.getSignedAt() != null) {
@@ -211,8 +227,8 @@ public class ContractService {
 
     public ContractResponse sign(UUID id) {
         var actor = actors.current();
-        if (!actor.roles().contains("CAR_SALES_STAFF") && !actor.roles().contains("SALES_MANAGER")) {
-            throw new AccessDeniedException("Contract signing permission required");
+        if (!actor.roles().contains("SALES_MANAGER")) {
+            throw new AccessDeniedException("Contract verification requires SALES_MANAGER");
         }
         try {
             return signWrites.execute(status -> signLocked(id, actor));
@@ -228,9 +244,17 @@ public class ContractService {
         if (contract.getContractStatus() == ContractStatus.CANCELLED) {
             throw new ContractException(422, "CONTRACT_CANCELLED");
         }
+        if (contract.getWorkflowStatus() != ContractWorkflowStatus.PENDING_SIGNATURE_VERIFICATION) {
+            throw new ContractException(422, "CONTRACT_NOT_AWAITING_SIGNATURE_VERIFICATION");
+        }
         if (contract.getSignedAt() != null) {
             markLeadWon(contract, true);
             return detail(contract);
+        }
+        Boolean hasPendingDocument = jdbc.queryForObject(
+                HAS_PENDING_SIGNED_DOCUMENT, Boolean.class, contract.getId());
+        if (!Boolean.TRUE.equals(hasPendingDocument)) {
+            throw new ContractException(422, "CONTRACT_SIGNED_DOCUMENT_REQUIRED");
         }
         var handover = handovers.lockByContractId(contract.getId());
         if (handover.filter(row -> row.getStatus() == HandoverStatus.COMPLETED).isPresent()) {

@@ -1,0 +1,21 @@
+$kind: http-request
+name: '20 Sales Analytics - [V2] Manager xem phan loai Lead AI bao gom unscoredLeads (200)'
+description: 'Xác minh nâng cấp Sales Analytics v2 (PR #217): SALES_MANAGER truy cập được phân loại Lead AI có trường unscoredLeads và danh sách classifications.'
+url: '{{gateway_base_url}}/api/v1/sales/analytics/lead-classification?from=2026-01-01T00:00:00Z&to=2026-12-31T23:59:59Z'
+method: GET
+headers:
+  Accept: application/json
+  Authorization: 'Bearer {{jwt_sales_manager}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-20 - Sales Manager đọc Sales Analytics v2 có unscoredLeads (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var data = pm.response.json().data;
+          pm.expect(data).to.be.an('object');
+          pm.expect(Number(data.totalLeads)).to.be.at.least(0);
+          pm.expect(Number(data.unscoredLeads)).to.be.at.least(0);
+          pm.expect(data.classifications).to.be.an('array');
+      });
+    language: text/javascript
+order: 20000

@@ -1,0 +1,21 @@
+$kind: http-request
+name: '05 Vehicle - Health Check cong 8083 qua Gateway (Bearer JWT)'
+description: 'Kiểm tra vehicle-service kết nối ổn định với mekong_vehicle qua API Gateway kèm xác thực JWT hợp lệ.'
+url: '{{gateway_base_url}}/api/v1/vehicles/health'
+method: GET
+headers:
+  Accept: application/json
+  Authorization: 'Bearer {{jwt_sales_staff}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-05 - Vehicle Service UP và database UP qua Gateway (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var body = pm.response.json();
+          var data = body.data || body;
+          pm.expect(data.service).to.eql('vehicle-service');
+          pm.expect(data.status).to.eql('UP');
+          pm.expect(data.database).to.eql('UP');
+      });
+    language: text/javascript
+order: 5000

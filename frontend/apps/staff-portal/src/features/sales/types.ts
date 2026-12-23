@@ -103,6 +103,7 @@ export interface PatchCustomerRequest {
   fullName: string;
   phone: string;
   email?: string | null;
+  identityNumber?: string | null;
   address?: string | null;
 }
 
@@ -243,6 +244,9 @@ export interface QuotationResponse {
   approvedByManagerId: string | null;
   approvedAt: string | null;
   rejectionReason: string | null;
+  promotionCodeSnapshot?: string | null;
+  promotionDiscountAmount?: number | string | null;
+  promotionAppliedAt?: string | null;
 }
 
 export interface CreateQuotationRequest {

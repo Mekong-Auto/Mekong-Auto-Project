@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -34,7 +35,21 @@ public record WorkshopSummarySnapshot(
             OffsetDateTime estimatedStartAt,
             OffsetDateTime estimatedCompletionAt,
             String reason,
-            String advisorNotes) {
+            String advisorNotes,
+            String scheduleChangeReason,
+            OffsetDateTime partsEta,
+            List<ShortageItemSnapshot> shortageItems) {
+        public ConfirmationSummary {
+            shortageItems = shortageItems == null ? List.of() : List.copyOf(shortageItems);
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record ShortageItemSnapshot(
+            String partNumber,
+            String partName,
+            Integer missingQuantity,
+            OffsetDateTime eta) {
     }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)

@@ -1,6 +1,9 @@
 import { Navigate, type RouteObject } from 'react-router-dom';
 import { RequirePermission, RequireRole } from '../app/guards';
 import { ApprovalsPage } from '../pages/management/ApprovalsPage';
+import { ContractDetailPage } from '../pages/sales/ContractDetailPage';
+import { ContractsPage } from '../pages/sales/ContractsPage';
+import { CreateContractPage } from '../pages/sales/CreateContractPage';
 import { SalesCustomersRoute } from '../pages/sales/SalesCustomersRoute';
 import { SalesLeadsRoute } from '../pages/sales/SalesLeadsRoute';
 import { SalesReportRoute } from '../pages/sales/SalesReportRoute';
@@ -30,6 +33,30 @@ export const salesRoutes: RouteObject[] = [
   {
     path: 'sales/reports',
     element: <SalesReportRoute />,
+  },
+  {
+    path: 'sales/contracts',
+    element: (
+      <RequireRole roles={['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER', 'FINANCE_CASHIER']}>
+        <ContractsPage />
+      </RequireRole>
+    ),
+  },
+  {
+    path: 'sales/contracts/new',
+    element: (
+      <RequireRole roles={['CAR_SALES_STAFF', 'SALES_MANAGER']}>
+        <CreateContractPage />
+      </RequireRole>
+    ),
+  },
+  {
+    path: 'sales/contracts/:contractId',
+    element: (
+      <RequireRole roles={['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER', 'FINANCE_CASHIER']}>
+        <ContractDetailPage />
+      </RequireRole>
+    ),
   },
   {
     path: 'sales/test-drives',

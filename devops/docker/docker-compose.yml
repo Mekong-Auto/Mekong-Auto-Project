@@ -260,7 +260,7 @@ services:
     image: mockoon/cli:latest@sha256:1d40ef410f57e5698f9c6e42f790648d270a61fdb2b5f9d29f1aac1b3688888f
     container_name: mekong-mockoon-oem
     restart: unless-stopped
-    mem_limit: 160m
+    mem_limit: 256m
     security_opt:
       - no-new-privileges:true
     command: ["--data", "/mockoon/oem-factory-mock.json", "--port", "3001", "--hostname", "0.0.0.0"]
@@ -352,6 +352,8 @@ services:
       - SALES_LICENSE_STORAGE_ACCESS_KEY=${SALES_LICENSE_STORAGE_ACCESS_KEY:-}
       - SALES_LICENSE_STORAGE_SECRET_KEY=${SALES_LICENSE_STORAGE_SECRET_KEY:-}
       - SALES_LICENSE_STORAGE_PUBLIC_ORIGIN=${SALES_LICENSE_STORAGE_PUBLIC_ORIGIN:-}
+      # Tài liệu hợp đồng dùng prefix riêng; chỉ bật sau khi cấp quyền MinIO sales/contracts/*.
+      - SALES_CONTRACT_DOCUMENT_STORAGE_ENABLED=${SALES_CONTRACT_DOCUMENT_STORAGE_ENABLED:-false}
     depends_on:
       postgres:
         condition: service_healthy
@@ -411,6 +413,7 @@ services:
       context: ../../backend
       dockerfile: workshop-service/Dockerfile
     container_name: mekong-workshop-service
+    mem_limit: 640m
     ports:
       - "8084:8084"
     environment:

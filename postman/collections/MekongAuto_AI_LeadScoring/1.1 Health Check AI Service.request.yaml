@@ -1,6 +1,6 @@
 $kind: http-request
 name: 1.1 Health Check AI Service (GET /)
-description: Kiểm tra ai-service (cổng 8000) đang hoạt động, nạp đúng mô hình rf-balanced-v1 và scikit-learn 1.7.2.
+description: Kiểm tra ai-service (cổng 8000) đang hoạt động, nạp đúng mô hình rf-clean-v2 và scikit-learn 1.7.2.
 url: '{{ai_base_url}}/'
 method: GET
 headers:

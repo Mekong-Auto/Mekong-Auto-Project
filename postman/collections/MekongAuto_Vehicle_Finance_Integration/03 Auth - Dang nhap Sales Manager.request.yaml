@@ -1,0 +1,27 @@
+$kind: http-request
+name: '03 Auth - Dang nhap Sales Manager (sales.manager)'
+description: 'Đăng nhập tài khoản Trưởng phòng Kinh doanh (SALES_MANAGER) để kiểm thử báo cáo phân loại Lead AI v2.'
+url: '{{gateway_base_url}}/api/v1/auth/internal/login'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "identifier": "sales.manager",
+      "password": "{{seed_password}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-03 - Đăng nhập SALES_MANAGER thành công (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var json = pm.response.json();
+          pm.expect(json.data).to.be.an('object');
+          pm.expect(json.data.accessToken).to.be.a('string').and.not.empty;
+          pm.collectionVariables.set('jwt_sales_manager', json.data.accessToken);
+      });
+    language: text/javascript
+order: 3000

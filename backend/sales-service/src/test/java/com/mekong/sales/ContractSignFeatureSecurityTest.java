@@ -47,6 +47,7 @@ class ContractSignFeatureSecurityTest {
     @MockitoBean VinReservationService reservations;
     @MockitoBean TestDriveService testDrives;
     @MockitoBean ContractService contracts;
+    @MockitoBean ContractWorkflowService contractWorkflows;
     @MockitoBean FinanceConfirmationService financeConfirmations;
     @MockitoBean SalesAnalyticsService analytics;
     @MockitoBean CustomerProgressService customerProgress;

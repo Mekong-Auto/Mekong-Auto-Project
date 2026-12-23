@@ -1,0 +1,18 @@
+import { describe, expect, it } from 'vitest';
+import { NAV } from './nav';
+
+describe('staff navigation', () => {
+  it('only links to implemented sales and delivery pages', () => {
+    const items = NAV.flatMap((group) => group.items);
+    const paths = items.map((item) => item.path);
+
+    expect(paths).not.toContain('/staff/sales/payments');
+    expect(paths).not.toContain('/staff/sales/financing');
+    expect(paths).not.toContain('/staff/sales/vehicle-registration');
+    expect(paths).not.toContain('/staff/vehicle/pdi');
+    expect(items.filter((item) => item.id === 'handover')).toHaveLength(1);
+    expect(items.filter((item) => item.path === '/staff/service/handover')).toHaveLength(1);
+    expect(items.find((item) => item.path === '/staff/sales/contracts')?.roles)
+      .toContain('FINANCE_CASHIER');
+  });
+});

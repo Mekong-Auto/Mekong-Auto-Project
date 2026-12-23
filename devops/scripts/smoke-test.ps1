@@ -127,8 +127,9 @@ Test-HttpEndpoint -Name "Adminer Web" -Url "http://localhost:8087/" -ExpectedCod
 # 5. Mockoon OEM Factory API (verify 50th VIN exists)
 Test-HttpEndpoint -Name "Mockoon OEM" -Url "http://localhost:3001/api/v1/oem/recalls" -ExpectedCodes @(200) -ContainText "RL4BZ3CDX00000050"
 
-# 6. AI Service (FastAPI)
+# 6. AI Service (FastAPI) + Model v2 Readiness
 Test-HttpEndpoint -Name "AI Service" -Url "http://localhost:8000/" -ExpectedCodes @(200) -ContainText "UP"
+Test-HttpEndpoint -Name "AI Service Ready v2" -Url "http://localhost:8000/health/ready" -ExpectedCodes @(200) -ContainText "rf-clean-v2"
 
 # 7. Identity Service (Spring Boot) + JWKS RS256
 Test-HttpEndpoint -Name "Identity Service" -Url "http://localhost:8081/api/v1/auth/health" -ExpectedCodes @(200) -ContainText "UP"
@@ -141,10 +142,16 @@ Test-HttpEndpoint -Name "Gateway Auth Guard" -Url "http://localhost:8080/api/v1/
 # 9. Sales Service (Spring Boot)
 Test-HttpEndpoint -Name "Sales Service" -Url "http://localhost:8082/health" -ExpectedCodes @(200) -ContainText "UP"
 
-# 10. Parts Service (Spring Boot)
+# 10. Vehicle Service (Spring Boot)
+Test-HttpEndpoint -Name "Vehicle Service" -Url "http://localhost:8083/health" -ExpectedCodes @(200) -ContainText "UP"
+
+# 11. Parts Service (Spring Boot)
 Test-HttpEndpoint -Name "Parts Service" -Url "http://localhost:8085/api/v1/parts/health" -ExpectedCodes @(200) -ContainText "UP"
 
-# 11. Workshop Service (Spring Boot - 200 or 401 when Basic Auth is active)
+# 12. Finance Service (Spring Boot)
+Test-HttpEndpoint -Name "Finance Service" -Url "http://localhost:8086/health" -ExpectedCodes @(200) -ContainText "UP"
+
+# 13. Workshop Service (Spring Boot - 200 or 401 when Basic Auth is active)
 Test-HttpEndpoint -Name "Workshop Service" -Url "http://localhost:8084/" -ExpectedCodes @(200, 401)
 Test-HttpEndpoint -Name "Workshop Recall API" -Url "http://localhost:8084/api/v1/services/public/recalls/check/RL4BZ3CDX00000001" -ExpectedCodes @(200) -ContainText "recallFound"
 
