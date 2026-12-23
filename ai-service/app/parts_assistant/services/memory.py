@@ -12,6 +12,8 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Literal
 
+from app.parts_assistant._normalization import strip_bearer_token
+
 DEFAULT_TTL_SECONDS = 1800
 DEFAULT_MAX_MESSAGES = 20
 DEFAULT_MAX_CONVERSATIONS = 1000
@@ -46,15 +48,10 @@ def derive_owner_key(*, user_id: str | None = None, access_token: str | None = N
             digest = hashlib.sha256(normalized_user.encode("utf-8")).hexdigest()
             return f"user:{digest}"
 
-    if isinstance(access_token, str):
-        token = access_token.strip()
-        if token[:7].lower() == "bearer ":
-            token = token[7:].strip()
-        elif token.lower() == "bearer":
-            token = ""
-        if token:
-            digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
-            return f"token:{digest}"
+    token = strip_bearer_token(access_token)
+    if token:
+        digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        return f"token:{digest}"
 
     return ANONYMOUS_OWNER_KEY
 

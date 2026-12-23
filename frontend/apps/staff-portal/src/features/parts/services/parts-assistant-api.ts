@@ -54,7 +54,7 @@ export function resolvePartsAssistantBaseUrl(): string {
   return `${root}/api/v1/ai/parts-assistant`;
 }
 
-function isAbortError(err: unknown): boolean {
+export function isAbortError(err: unknown): boolean {
   return (err instanceof DOMException || err instanceof Error) && err.name === 'AbortError';
 }
 
@@ -65,41 +65,20 @@ function buildAuthHeaders(accessToken?: string | null): Record<string, string> {
   return { Authorization: value };
 }
 
+const HTTP_ERROR_MAP: Readonly<Record<number, readonly [PartsAssistantErrorCode, string]>> = {
+  400: ['INVALID_REQUEST', 'Nội dung câu hỏi không hợp lệ hoặc vượt quá giới hạn ký tự cho phép.'],
+  401: ['UNAUTHORIZED', 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.'],
+  403: ['FORBIDDEN', 'Tài khoản hiện tại không có quyền sử dụng trợ lý tra cứu phụ tùng.'],
+  422: ['INVALID_REQUEST', 'Nội dung câu hỏi không hợp lệ hoặc vượt quá giới hạn ký tự cho phép.'],
+  429: ['RATE_LIMITED', 'Bạn gửi yêu cầu quá nhanh. Vui lòng chờ một lát rồi thử lại.'],
+  503: ['DISABLED', 'Trợ lý AI phụ tùng hiện đang tắt hoặc tạm thời không khả dụng.'],
+};
+
 function mapHttpError(status: number): PartsAssistantApiError {
-  if (status === 503) {
-    return new PartsAssistantApiError(
-      'Trợ lý AI phụ tùng hiện đang tắt hoặc tạm thời không khả dụng.',
-      status,
-      'DISABLED',
-    );
-  }
-  if (status === 429) {
-    return new PartsAssistantApiError(
-      'Bạn gửi yêu cầu quá nhanh. Vui lòng chờ một lát rồi thử lại.',
-      status,
-      'RATE_LIMITED',
-    );
-  }
-  if (status === 401) {
-    return new PartsAssistantApiError(
-      'Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.',
-      status,
-      'UNAUTHORIZED',
-    );
-  }
-  if (status === 403) {
-    return new PartsAssistantApiError(
-      'Tài khoản hiện tại không có quyền sử dụng trợ lý tra cứu phụ tùng.',
-      status,
-      'FORBIDDEN',
-    );
-  }
-  if (status === 400 || status === 422) {
-    return new PartsAssistantApiError(
-      'Nội dung câu hỏi không hợp lệ hoặc vượt quá giới hạn ký tự cho phép.',
-      status,
-      'INVALID_REQUEST',
-    );
+  const mapped = HTTP_ERROR_MAP[status];
+  if (mapped) {
+    const [code, message] = mapped;
+    return new PartsAssistantApiError(message, status, code);
   }
   return new PartsAssistantApiError(
     'Dịch vụ trợ lý AI đang gặp sự cố. Vui lòng thử lại sau.',

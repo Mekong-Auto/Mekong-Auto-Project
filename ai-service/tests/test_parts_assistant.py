@@ -22,6 +22,7 @@ from app.parts_assistant.config import (
 )
 from app.parts_assistant.llm.provider import (
     LLMConnectionError,
+    LLMNotConfiguredError,
     LLMProviderError,
     LLMRateLimitError,
     LLMReply,
@@ -356,6 +357,7 @@ def test_get_orchestrator_wires_five_schemas_and_closes_client() -> None:
         )
         raw_http = parts_client._client
         assert raw_http is not None
+        assert raw_http.follow_redirects is False
         assert not raw_http.is_closed
 
         with pytest.raises(StopAsyncIteration):
@@ -710,6 +712,7 @@ def test_tool_calling_loop_stops_at_max_iterations_without_saving_failed_turn() 
 @pytest.mark.parametrize(
     ("exc", "expected_status"),
     [
+        (LLMNotConfiguredError("bad key"), "llm_not_configured"),
         (LLMTimeoutError("timeout"), "llm_timeout"),
         (LLMRateLimitError("429", status_code=429), "llm_rate_limited"),
         (LLMConnectionError("offline"), "llm_unavailable"),
@@ -752,6 +755,7 @@ def test_get_orchestrator_opens_and_closes_openai_provider_when_configured() -> 
         assert orchestrator._llm_provider.is_configured is True
         raw_llm_http = orchestrator._llm_provider._client
         assert raw_llm_http is not None
+        assert raw_llm_http.follow_redirects is False
         assert not raw_llm_http.is_closed
 
         with pytest.raises(StopAsyncIteration):

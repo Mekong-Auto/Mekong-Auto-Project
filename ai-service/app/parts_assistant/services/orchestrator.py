@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -12,6 +13,7 @@ from app.parts_assistant.api.schemas import ChatResponse
 from app.parts_assistant.config import PartsAssistantSettings
 from app.parts_assistant.llm.provider import (
     LLMConnectionError,
+    LLMNotConfiguredError,
     LLMProvider,
     LLMProviderError,
     LLMRateLimitError,
@@ -45,11 +47,14 @@ SYSTEM_PROMPT = (
     "5. Trả lời ngắn gọn, rõ ràng bằng tiếng Việt."
 )
 
+DEFAULT_LLM_ERROR_ANSWER = "Dịch vụ AI tạm thời gặp lỗi. Vui lòng thử lại sau."
+
 _LLM_ERROR_RESPONSES: tuple[tuple[type[LLMProviderError], str, str], ...] = (
+    (LLMNotConfiguredError, "llm_not_configured", "Dịch vụ AI chưa được cấu hình hợp lệ. Vui lòng liên hệ quản trị hệ thống."),
     (LLMTimeoutError, "llm_timeout", "Trợ lý AI phản hồi quá thời gian cho phép. Vui lòng thử lại sau."),
     (LLMRateLimitError, "llm_rate_limited", "Hệ thống AI đang quá tải yêu cầu. Vui lòng thử lại sau ít phút."),
     (LLMConnectionError, "llm_unavailable", "Không thể kết nối tới dịch vụ AI. Vui lòng thử lại sau."),
-    (LLMProviderError, "llm_error", "Dịch vụ AI tạm thời gặp lỗi. Vui lòng thử lại sau."),
+    (LLMProviderError, "llm_error", DEFAULT_LLM_ERROR_ANSWER),
 )
 MAX_ITERATIONS_ANSWER = "Yêu cầu cần quá nhiều bước tra cứu. Vui lòng nêu rõ hơn mã hoặc tên phụ tùng cần kiểm tra."
 
@@ -93,7 +98,7 @@ def _map_llm_error(exc: LLMProviderError) -> tuple[str, str]:
     for error_type, status, message in _LLM_ERROR_RESPONSES:
         if isinstance(exc, error_type):
             return status, message
-    return "llm_error", "Dịch vụ AI tạm thời gặp lỗi. Vui lòng thử lại sau."
+    return "llm_error", DEFAULT_LLM_ERROR_ANSWER
 
 
 class PartsAssistantOrchestrator:
@@ -117,6 +122,35 @@ class PartsAssistantOrchestrator:
             return []
         return self._tool_registry.export_tool_schemas()
 
+    def _load_history(self, owner_key: str, conversation_id: str) -> list[dict[str, str]]:
+        if self._memory is None:
+            return []
+        messages = self._memory.get_messages(
+            owner_key,
+            conversation_id,
+            ttl_seconds=self._settings.conversation_ttl_seconds,
+        )
+        return [message.to_llm_dict() for message in messages]
+
+    def _save_turn(
+        self,
+        owner_key: str,
+        conversation_id: str,
+        *,
+        user_message: str,
+        assistant_message: str,
+    ) -> None:
+        if self._memory is None:
+            return
+        self._memory.append_turn(
+            owner_key,
+            conversation_id,
+            user_message=user_message,
+            assistant_message=assistant_message,
+            ttl_seconds=self._settings.conversation_ttl_seconds,
+            max_messages=self._settings.max_conversation_messages,
+        )
+
     def get_conversation_history(
         self,
         conversation_id: str,
@@ -124,15 +158,8 @@ class PartsAssistantOrchestrator:
         access_token: str | None = None,
         user_id: str | None = None,
     ) -> list[dict[str, str]]:
-        if self._memory is None:
-            return []
         owner_key = derive_owner_key(user_id=user_id, access_token=access_token)
-        messages = self._memory.get_messages(
-            owner_key,
-            conversation_id,
-            ttl_seconds=self._settings.conversation_ttl_seconds,
-        )
-        return [message.to_llm_dict() for message in messages]
+        return self._load_history(owner_key, conversation_id)
 
     async def execute_tool(
         self,
@@ -193,6 +220,53 @@ class PartsAssistantOrchestrator:
             _elapsed_ms(started),
         )
 
+    def _finish_chat(
+        self,
+        *,
+        owner_tag: str,
+        conversation_id: str,
+        answer: str,
+        status: str,
+        tool_call_count: int,
+        started: float,
+    ) -> ChatResponse:
+        self._audit_chat_end(
+            owner_tag=owner_tag,
+            conversation_id=conversation_id,
+            status=status,
+            tool_call_count=tool_call_count,
+            started=started,
+        )
+        return ChatResponse(conversation_id=conversation_id, answer=answer, status=status)
+
+    async def _execute_tool_batch(
+        self,
+        tool_calls: tuple[LLMToolCall, ...],
+        *,
+        access_token: str | None,
+        owner_tag: str,
+        conversation_id: str,
+    ) -> list[dict[str, Any]]:
+        results = await asyncio.gather(
+            *(
+                self._invoke_tool_call(
+                    call,
+                    access_token=access_token,
+                    owner_tag=owner_tag,
+                    conversation_id=conversation_id,
+                )
+                for call in tool_calls
+            )
+        )
+        return [
+            {
+                "role": "tool",
+                "tool_call_id": call.id,
+                "content": json.dumps(result, ensure_ascii=False),
+            }
+            for call, result in zip(tool_calls, results)
+        ]
+
     async def chat(
         self,
         message: str,
@@ -207,36 +281,22 @@ class PartsAssistantOrchestrator:
         owner_tag = _audit_owner_tag(owner_key)
         tool_call_count = 0
 
-        prior_messages: list[dict[str, Any]] = []
-        if self._memory is not None:
-            stored = self._memory.get_messages(
-                owner_key,
-                resolved_conversation_id,
-                ttl_seconds=self._settings.conversation_ttl_seconds,
-            )
-            prior_messages = [entry.to_llm_dict() for entry in stored]
+        prior_messages = self._load_history(owner_key, resolved_conversation_id)
 
         if self._llm_provider is None or not self._llm_provider.is_configured:
-            if self._memory is not None:
-                self._memory.append_turn(
-                    owner_key,
-                    resolved_conversation_id,
-                    user_message=message,
-                    assistant_message=PLACEHOLDER_ANSWER,
-                    ttl_seconds=self._settings.conversation_ttl_seconds,
-                    max_messages=self._settings.max_conversation_messages,
-                )
-            self._audit_chat_end(
-                owner_tag=owner_tag,
-                conversation_id=resolved_conversation_id,
-                status=PLACEHOLDER_STATUS,
-                tool_call_count=0,
-                started=started,
+            self._save_turn(
+                owner_key,
+                resolved_conversation_id,
+                user_message=message,
+                assistant_message=PLACEHOLDER_ANSWER,
             )
-            return ChatResponse(
+            return self._finish_chat(
+                owner_tag=owner_tag,
                 conversation_id=resolved_conversation_id,
                 answer=PLACEHOLDER_ANSWER,
                 status=PLACEHOLDER_STATUS,
+                tool_call_count=0,
+                started=started,
             )
 
         llm_messages: list[dict[str, Any]] = [
@@ -257,86 +317,61 @@ class PartsAssistantOrchestrator:
                     exc.status_code,
                     exc.error_code,
                 )
-                self._audit_chat_end(
+                return self._finish_chat(
                     owner_tag=owner_tag,
-                    conversation_id=resolved_conversation_id,
-                    status=status,
-                    tool_call_count=tool_call_count,
-                    started=started,
-                )
-                return ChatResponse(
                     conversation_id=resolved_conversation_id,
                     answer=fallback_answer,
                     status=status,
+                    tool_call_count=tool_call_count,
+                    started=started,
                 )
 
             if not reply.tool_calls:
                 answer = (reply.content or "").strip()
                 if not answer:
-                    self._audit_chat_end(
+                    return self._finish_chat(
                         owner_tag=owner_tag,
                         conversation_id=resolved_conversation_id,
+                        answer=DEFAULT_LLM_ERROR_ANSWER,
                         status="llm_error",
                         tool_call_count=tool_call_count,
                         started=started,
                     )
-                    return ChatResponse(
-                        conversation_id=resolved_conversation_id,
-                        answer="Dịch vụ AI tạm thời gặp lỗi. Vui lòng thử lại sau.",
-                        status="llm_error",
-                    )
-                if self._memory is not None:
-                    self._memory.append_turn(
-                        owner_key,
-                        resolved_conversation_id,
-                        user_message=message,
-                        assistant_message=answer,
-                        ttl_seconds=self._settings.conversation_ttl_seconds,
-                        max_messages=self._settings.max_conversation_messages,
-                    )
-                self._audit_chat_end(
-                    owner_tag=owner_tag,
-                    conversation_id=resolved_conversation_id,
-                    status=OK_STATUS,
-                    tool_call_count=tool_call_count,
-                    started=started,
+                self._save_turn(
+                    owner_key,
+                    resolved_conversation_id,
+                    user_message=message,
+                    assistant_message=answer,
                 )
-                return ChatResponse(
+                return self._finish_chat(
+                    owner_tag=owner_tag,
                     conversation_id=resolved_conversation_id,
                     answer=answer,
                     status=OK_STATUS,
+                    tool_call_count=tool_call_count,
+                    started=started,
                 )
 
             if iteration == self._settings.max_tool_iterations - 1:
                 break
 
             bounded_calls = reply.tool_calls[:MAX_TOOL_CALLS_PER_TURN]
+            tool_call_count += len(bounded_calls)
             llm_messages.append(_assistant_tool_call_message(reply.content, bounded_calls))
-            for call in bounded_calls:
-                tool_call_count += 1
-                result = await self._invoke_tool_call(
-                    call,
+            llm_messages.extend(
+                await self._execute_tool_batch(
+                    bounded_calls,
                     access_token=access_token,
                     owner_tag=owner_tag,
                     conversation_id=resolved_conversation_id,
                 )
-                llm_messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": call.id,
-                        "content": json.dumps(result, ensure_ascii=False),
-                    }
-                )
+            )
 
-        self._audit_chat_end(
+        return self._finish_chat(
             owner_tag=owner_tag,
-            conversation_id=resolved_conversation_id,
-            status=MAX_TOOL_CALLS_REACHED_STATUS,
-            tool_call_count=tool_call_count,
-            started=started,
-        )
-        return ChatResponse(
             conversation_id=resolved_conversation_id,
             answer=MAX_ITERATIONS_ANSWER,
             status=MAX_TOOL_CALLS_REACHED_STATUS,
+            tool_call_count=tool_call_count,
+            started=started,
         )

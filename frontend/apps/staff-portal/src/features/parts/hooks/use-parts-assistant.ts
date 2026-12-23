@@ -5,6 +5,7 @@ import {
   PARTS_ASSISTANT_MAX_MESSAGE_LENGTH,
   PartsAssistantApiError,
   checkPartsAssistantHealth,
+  isAbortError,
   sendPartsAssistantMessage,
   type PartsAssistantChatStatus,
 } from '../services/parts-assistant-api';
@@ -121,17 +122,21 @@ export function usePartsAssistant() {
     refetchOnWindowFocus: false,
   });
 
+  const resetConversation = useCallback(() => {
+    inFlightControllerRef.current?.abort();
+    inFlightControllerRef.current = null;
+    setIsSending(false);
+    setMessages([]);
+    setConversationId(null);
+    setInputError(null);
+  }, []);
+
   useEffect(() => {
     if (previousUserIdRef.current !== userId) {
       previousUserIdRef.current = userId;
-      inFlightControllerRef.current?.abort();
-      inFlightControllerRef.current = null;
-      setIsSending(false);
-      setMessages([]);
-      setConversationId(null);
-      setInputError(null);
+      resetConversation();
     }
-  }, [userId]);
+  }, [resetConversation, userId]);
 
   useEffect(() => {
     return () => {
@@ -192,7 +197,7 @@ export function usePartsAssistant() {
         ]);
         return true;
       } catch (err: unknown) {
-        if ((err instanceof DOMException || err instanceof Error) && err.name === 'AbortError') {
+        if (isAbortError(err)) {
           return false;
         }
 
@@ -229,15 +234,6 @@ export function usePartsAssistant() {
     },
     [accessToken, conversationId, hasAccessToken, isSending, queryClient],
   );
-
-  const resetConversation = useCallback(() => {
-    inFlightControllerRef.current?.abort();
-    inFlightControllerRef.current = null;
-    setIsSending(false);
-    setMessages([]);
-    setConversationId(null);
-    setInputError(null);
-  }, []);
 
   const clearInputError = useCallback(() => {
     setInputError(null);

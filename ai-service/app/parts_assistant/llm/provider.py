@@ -168,7 +168,10 @@ class OpenAIProvider:
 
     async def __aenter__(self) -> "OpenAIProvider":
         if self._client is None:
-            self._client = httpx.AsyncClient(headers={"Accept": "application/json"})
+            self._client = httpx.AsyncClient(
+                headers={"Accept": "application/json"},
+                follow_redirects=False,
+            )
         return self
 
     async def __aexit__(self, *exc_info: object) -> None:

@@ -15,6 +15,12 @@ const TECHNICIAN_QUICK_PROMPTS = [
   'Xem thông tin bảo hành và giá bán của mã phụ tùng lọc dầu',
 ] as const;
 
+const WAREHOUSE_WELCOME_DESCRIPTION =
+  'Hỏi nhanh mã phụ tùng, giá bán lẻ, tồn kho thực tế, vị trí kệ, danh sách sắp hết hàng hoặc mã thay thế tương đương. Trợ lý hoạt động ở chế độ chỉ đọc và không thay đổi dữ liệu kho.';
+
+const TECHNICIAN_WELCOME_DESCRIPTION =
+  'Hỏi nhanh mã phụ tùng, giá bán lẻ, thời hạn bảo hành, tồn khả dụng, vị trí kệ hoặc mã thay thế còn hàng. Trợ lý hoạt động ở chế độ chỉ đọc và không thay đổi dữ liệu kho.';
+
 interface PartsAssistantMessageListProps {
   messages: AssistantChatMessage[];
   isSending: boolean;
@@ -30,6 +36,9 @@ export function PartsAssistantMessageList({
 }: PartsAssistantMessageListProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const quickPrompts = canViewInventorySummary ? WAREHOUSE_QUICK_PROMPTS : TECHNICIAN_QUICK_PROMPTS;
+  const welcomeDescription = canViewInventorySummary
+    ? WAREHOUSE_WELCOME_DESCRIPTION
+    : TECHNICIAN_WELCOME_DESCRIPTION;
 
   useEffect(() => {
     if (typeof bottomRef.current?.scrollIntoView === 'function') {
@@ -46,7 +55,7 @@ export function PartsAssistantMessageList({
             <span>Sẵn sàng tra cứu dữ liệu kho phụ tùng</span>
           </div>
           <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted">
-            Hỏi nhanh mã phụ tùng, giá bán lẻ, tồn kho thực tế, vị trí kệ, danh sách sắp hết hàng hoặc mã thay thế tương đương. Trợ lý hoạt động ở chế độ chỉ đọc và không thay đổi dữ liệu kho.
+            {welcomeDescription}
           </p>
         </div>
 

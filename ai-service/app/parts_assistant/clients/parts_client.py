@@ -11,6 +11,7 @@ from uuid import UUID
 import httpx
 from pydantic import TypeAdapter, ValidationError
 
+from app.parts_assistant._normalization import normalize_part_number, strip_bearer_token
 from app.parts_assistant.clients.exceptions import (
     MissingAccessTokenError,
     PartsApiAuthenticationError,
@@ -75,23 +76,14 @@ _PART_SUBSTITUTES: TypeAdapter[list[PartSubstituteItem]] = TypeAdapter(list[Part
 
 
 def _authorization_header(access_token: str) -> str:
-    if not isinstance(access_token, str):
-        raise MissingAccessTokenError("access_token must be a non-empty JWT string")
-    token = access_token.strip()
-    if token.lower() == "bearer":
-        token = ""
-    elif token[:7].lower() == "bearer ":
-        token = token[7:].strip()
+    token = strip_bearer_token(access_token)
     if not token or not all(33 <= ord(char) <= 126 for char in token):
         raise MissingAccessTokenError("access_token must be a non-empty JWT string")
     return f"Bearer {token}"
 
 
 def _part_number_segment(part_number: str) -> str:
-    normalized = part_number.strip() if isinstance(part_number, str) else ""
-    if not normalized or normalized in {".", ".."} or any(ord(char) < 32 or ord(char) == 127 for char in normalized):
-        raise ValueError("part_number must be a valid non-empty identifier")
-    return quote(normalized, safe="")
+    return quote(normalize_part_number(part_number), safe="")
 
 
 def _part_id_segment(part_id: str | UUID) -> str:
@@ -204,7 +196,10 @@ class PartsApiClient:
 
     async def __aenter__(self) -> "PartsApiClient":
         if self._client is None:
-            self._client = httpx.AsyncClient(headers={"Accept": "application/json"})
+            self._client = httpx.AsyncClient(
+                headers={"Accept": "application/json"},
+                follow_redirects=False,
+            )
         return self
 
     async def __aexit__(self, *exc_info: object) -> None:
@@ -288,19 +283,18 @@ class PartsApiClient:
         self, *, part_id: str | UUID, access_token: str, in_stock_only: bool | None = None
     ) -> list[PartSubstituteItem]:
         path = f"{PARTS_BASE_PATH}/{_part_id_segment(part_id)}/substitutes"
-        params: dict[str, Any] = {}
-        if in_stock_only is not None:
-            params["inStockOnly"] = "true" if in_stock_only else "false"
-        data = await self._get(path, access_token=access_token, params=params)
-        return _parse(_PART_SUBSTITUTES, data, path)
+        return await self._get_substitutes(path, access_token=access_token, in_stock_only=in_stock_only)
 
     async def get_substitutes(
         self, *, part_number: str, access_token: str, in_stock_only: bool | None = None
     ) -> list[PartSubstituteItem]:
         path = f"{PARTS_BASE_PATH}/code/{_part_number_segment(part_number)}/substitutes"
-        params: dict[str, Any] = {}
-        if in_stock_only is not None:
-            params["inStockOnly"] = "true" if in_stock_only else "false"
+        return await self._get_substitutes(path, access_token=access_token, in_stock_only=in_stock_only)
+
+    async def _get_substitutes(
+        self, path: str, *, access_token: str, in_stock_only: bool | None
+    ) -> list[PartSubstituteItem]:
+        params = {"inStockOnly": "true" if in_stock_only else "false"} if in_stock_only is not None else None
         data = await self._get(path, access_token=access_token, params=params)
         return _parse(_PART_SUBSTITUTES, data, path)
 

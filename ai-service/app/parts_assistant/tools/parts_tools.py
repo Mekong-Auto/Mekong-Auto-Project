@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from functools import partial
-from typing import Any
+from typing import Any, Awaitable, Callable
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.parts_assistant._normalization import normalize_part_number
 from app.parts_assistant.clients.models import CommercialStatus, InventoryStatus
 from app.parts_assistant.clients.parts_client import PartsApiClient
 from app.parts_assistant.tools.base import (
@@ -83,10 +84,7 @@ class _PartNumberArguments(_ToolArguments):
     @field_validator("part_number")
     @classmethod
     def reject_invalid_part_number(cls, value: str) -> str:
-        normalized = value.strip()
-        if not normalized or normalized in {".", ".."} or any(ord(char) < 32 or ord(char) == 127 for char in normalized):
-            raise ValueError("part_number must be a valid non-empty identifier")
-        return normalized
+        return normalize_part_number(value)
 
 
 class SearchPartsArguments(_ToolArguments):
@@ -200,44 +198,26 @@ async def _get_substitutes(
     return sanitize_items(items, sanitize_substitute, MAX_TOOL_PAGE_SIZE)
 
 
+_TOOL_BINDINGS: tuple[tuple[str, type[BaseModel], Callable[..., Awaitable[dict[str, Any]]]], ...] = (
+    ("search_parts", SearchPartsArguments, _search_parts),
+    ("get_part_by_code", GetPartByCodeArguments, _get_part_by_code),
+    ("get_part_by_id", GetPartByIdArguments, _get_part_by_id),
+    ("check_inventory", CheckInventoryArguments, _check_inventory),
+    ("list_low_stock_parts", ListLowStockPartsArguments, _list_low_stock_parts),
+    ("list_substitutes_by_id", ListSubstitutesByIdArguments, _list_substitutes_by_id),
+    ("get_substitutes", GetSubstitutesArguments, _get_substitutes),
+)
+
+
 def register_parts_tools(registry: ToolRegistry, client: PartsApiClient) -> None:
     """Bind all read-only Parts tools to a registry; the JWT never reaches the registry."""
 
-    registry.bind(
-        "search_parts",
-        make_tool_handler(SearchPartsArguments, partial(_search_parts, client)),
-        parameters_model=SearchPartsArguments,
-    )
-    registry.bind(
-        "get_part_by_code",
-        make_tool_handler(GetPartByCodeArguments, partial(_get_part_by_code, client)),
-        parameters_model=GetPartByCodeArguments,
-    )
-    registry.bind(
-        "get_part_by_id",
-        make_tool_handler(GetPartByIdArguments, partial(_get_part_by_id, client)),
-        parameters_model=GetPartByIdArguments,
-    )
-    registry.bind(
-        "check_inventory",
-        make_tool_handler(CheckInventoryArguments, partial(_check_inventory, client)),
-        parameters_model=CheckInventoryArguments,
-    )
-    registry.bind(
-        "list_low_stock_parts",
-        make_tool_handler(ListLowStockPartsArguments, partial(_list_low_stock_parts, client)),
-        parameters_model=ListLowStockPartsArguments,
-    )
-    registry.bind(
-        "list_substitutes_by_id",
-        make_tool_handler(ListSubstitutesByIdArguments, partial(_list_substitutes_by_id, client)),
-        parameters_model=ListSubstitutesByIdArguments,
-    )
-    registry.bind(
-        "get_substitutes",
-        make_tool_handler(GetSubstitutesArguments, partial(_get_substitutes, client)),
-        parameters_model=GetSubstitutesArguments,
-    )
+    for tool_name, arguments_model, fn in _TOOL_BINDINGS:
+        registry.bind(
+            tool_name,
+            make_tool_handler(arguments_model, partial(fn, client)),
+            parameters_model=arguments_model,
+        )
 
 
 def build_parts_tool_registry(client: PartsApiClient) -> ToolRegistry:
