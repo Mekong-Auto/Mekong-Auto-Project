@@ -3,6 +3,7 @@ package com.mekong.sales.repository;
 import com.mekong.sales.entity.ContractStatus;
 import com.mekong.sales.entity.SalesContract;
 import jakarta.persistence.LockModeType;
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -55,4 +56,26 @@ public interface ContractRepository extends JpaRepository<SalesContract, UUID>, 
     List<Object[]> summarizeSignedContractRevenue(
             @Param("from") OffsetDateTime from,
             @Param("to") OffsetDateTime to);
+
+    @Query(value = """
+            select count(*) as "signedContractCount",
+                   count(f.contract_id) as "confirmedVehicleCount",
+                   sum(f.sale_before_vat) as "vehicleSaleBeforeVat",
+                   sum(f.vat_amount) as "vehicleVatAmount",
+                   sum(f.acquisition_cost_before_vat) as "acquisitionCostBeforeVat",
+                   sum(f.sale_before_vat - f.acquisition_cost_before_vat) as "vehicleGrossProfit"
+            from public.sales_contracts c
+            left join public.sales_vehicle_financials f on f.contract_id = c.contract_id and f.vin = c.vin
+            where c.signed_at >= :from and c.signed_at < :to and c.contract_status <> 'CANCELLED'
+            """, nativeQuery = true)
+    VehicleMarginRow summarizeSignedVehicleMargin(@Param("from") OffsetDateTime from, @Param("to") OffsetDateTime to);
+
+    interface VehicleMarginRow {
+        long getSignedContractCount();
+        long getConfirmedVehicleCount();
+        BigDecimal getVehicleSaleBeforeVat();
+        BigDecimal getVehicleVatAmount();
+        BigDecimal getAcquisitionCostBeforeVat();
+        BigDecimal getVehicleGrossProfit();
+    }
 }

@@ -71,6 +71,38 @@ class SalesReportServiceTest {
         assertThat(response.signedContractValue()).isEqualByComparingTo("0.00");
     }
 
+    @Test
+    void vehicleMarginDistinguishesMissingFinancialsFromConfirmedNegativeMargin() {
+        when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(), Set.of("GENERAL_MANAGER")));
+        var covered = mock(ContractRepository.VehicleMarginRow.class);
+        when(covered.getSignedContractCount()).thenReturn(3L);
+        when(covered.getConfirmedVehicleCount()).thenReturn(1L);
+        when(covered.getVehicleSaleBeforeVat()).thenReturn(new BigDecimal("800000000.00"));
+        when(covered.getVehicleVatAmount()).thenReturn(new BigDecimal("80000000.00"));
+        when(covered.getAcquisitionCostBeforeVat()).thenReturn(new BigDecimal("820000000.00"));
+        when(covered.getVehicleGrossProfit()).thenReturn(new BigDecimal("-20000000.00"));
+        var uncovered = mock(ContractRepository.VehicleMarginRow.class);
+        when(uncovered.getSignedContractCount()).thenReturn(2L);
+        when(contracts.summarizeSignedVehicleMargin(any(), any())).thenReturn(covered, uncovered);
+
+        var request = new AnalyticsRangeRequest();
+        request.setFrom("2026-10-01T07:00:00+07:00");
+        request.setTo("2026-10-02T07:00:00+07:00");
+
+        var confirmed = service.getVehicleMargin(request);
+        assertThat(confirmed.confirmedVehicleCount()).isEqualTo(1);
+        assertThat(confirmed.missingFinancialsCount()).isEqualTo(2);
+        assertThat(confirmed.vehicleVatAmount()).isEqualByComparingTo("80000000.00");
+        assertThat(confirmed.acquisitionCostBeforeVat()).isEqualByComparingTo("820000000.00");
+        assertThat(confirmed.vehicleGrossProfit()).isEqualByComparingTo("-20000000.00");
+
+        var missing = service.getVehicleMargin(request);
+        assertThat(missing.confirmedVehicleCount()).isZero();
+        assertThat(missing.missingFinancialsCount()).isEqualTo(2);
+        assertThat(missing.vehicleVatAmount()).isNull();
+        assertThat(missing.vehicleGrossProfit()).isNull();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"CAR_SALES_STAFF", "FINANCE_CASHIER", "CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC"})
     void disallowedRolesFailBeforeQueryingRepository(String role) {

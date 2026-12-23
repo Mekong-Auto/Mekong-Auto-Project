@@ -3,6 +3,7 @@ package com.mekong.sales.controller;
 import com.mekong.sales.dto.request.AnalyticsRangeRequest;
 import com.mekong.sales.dto.response.ApiResponse;
 import com.mekong.sales.dto.response.ContractRevenueReportResponse;
+import com.mekong.sales.dto.response.VehicleMarginReportResponse;
 import com.mekong.sales.service.SalesReportService;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -28,5 +29,11 @@ public class SalesReportController {
     public ApiResponse<ContractRevenueReportResponse> contractRevenue(
             @Valid @ModelAttribute AnalyticsRangeRequest request) {
         return ApiResponse.of(service.getContractRevenue(request));
+    }
+
+    @GetMapping("/vehicle-margin")
+    @PreAuthorize(REPORT_READ_ROLES)
+    public ApiResponse<VehicleMarginReportResponse> vehicleMargin(@Valid @ModelAttribute AnalyticsRangeRequest request) {
+        return ApiResponse.of(service.getVehicleMargin(request));
     }
 }

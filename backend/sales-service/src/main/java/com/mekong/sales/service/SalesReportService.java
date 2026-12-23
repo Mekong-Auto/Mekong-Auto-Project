@@ -2,6 +2,7 @@ package com.mekong.sales.service;
 
 import com.mekong.sales.dto.request.AnalyticsRangeRequest;
 import com.mekong.sales.dto.response.ContractRevenueReportResponse;
+import com.mekong.sales.dto.response.VehicleMarginReportResponse;
 import com.mekong.sales.repository.ContractRepository;
 import com.mekong.sales.security.CurrentActor;
 import com.mekong.sales.security.CurrentActorProvider;
@@ -30,10 +31,7 @@ public class SalesReportService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ContractRevenueReportResponse getContractRevenue(AnalyticsRangeRequest request) {
         requireReportReadAccess();
-        if (request == null || request.getFrom() == null || request.getTo() == null
-                || !request.getFrom().isBefore(request.getTo())) {
-            throw new IllegalArgumentException("from must be before to");
-        }
+        validateRange(request);
         OffsetDateTime from = request.getFrom().withOffsetSameInstant(ZoneOffset.UTC);
         OffsetDateTime to = request.getTo().withOffsetSameInstant(ZoneOffset.UTC);
 
@@ -54,6 +52,27 @@ public class SalesReportService {
         }
 
         return new ContractRevenueReportResponse(from, to, CURRENCY, count, value);
+    }
+
+    @Transactional(readOnly = true)
+    public VehicleMarginReportResponse getVehicleMargin(AnalyticsRangeRequest request) {
+        requireReportReadAccess();
+        validateRange(request);
+        OffsetDateTime from = request.getFrom().withOffsetSameInstant(ZoneOffset.UTC);
+        OffsetDateTime to = request.getTo().withOffsetSameInstant(ZoneOffset.UTC);
+        var row = contracts.summarizeSignedVehicleMargin(from, to);
+        long signed = row.getSignedContractCount();
+        long confirmed = row.getConfirmedVehicleCount();
+        return new VehicleMarginReportResponse(from, to, CURRENCY, signed, confirmed, signed - confirmed,
+                row.getVehicleSaleBeforeVat(), row.getVehicleVatAmount(), row.getAcquisitionCostBeforeVat(),
+                row.getVehicleGrossProfit());
+    }
+
+    private static void validateRange(AnalyticsRangeRequest request) {
+        if (request == null || request.getFrom() == null || request.getTo() == null
+                || !request.getFrom().isBefore(request.getTo())) {
+            throw new IllegalArgumentException("from must be before to");
+        }
     }
 
     private void requireReportReadAccess() {
