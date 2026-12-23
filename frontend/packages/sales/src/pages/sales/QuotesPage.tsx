@@ -1,3 +1,4 @@
+import { useSalesBasePath } from './sales-navigation';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
@@ -547,6 +548,7 @@ function RejectDialog({
 }
 
 export function QuotesPage() {
+  const salesBasePath = useSalesBasePath();
   const { session, user } = useAuth();
   const queryClient = useQueryClient();
   const accessToken = session?.accessToken ?? '';
@@ -731,7 +733,7 @@ export function QuotesPage() {
         actions={
           canCreate ? (
             <Link
-              to="/staff/sales/quotes/new"
+              to={`${salesBasePath}/quotes/new`}
               className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-brand-700 px-4 text-[12px] font-bold text-white shadow-sm transition hover:bg-brand-800"
             >
               <FilePlus2 size={15} /> Tạo báo giá

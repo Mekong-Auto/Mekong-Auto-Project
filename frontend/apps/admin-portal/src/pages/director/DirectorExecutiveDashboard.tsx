@@ -8,7 +8,7 @@ import {
   Search,
 } from 'lucide-react';
 import { apiEndpoints } from '@mekong/api-client';
-import { useAuth } from '@mekong/auth';
+import { useDirectorDataAccess } from './use-director-data-access';
 
 type PeriodPreset = 'Tháng 11/2026' | 'Tháng này' | 'Quý này' | 'Năm nay' | 'Tùy chỉnh';
 type ApiEnvelope<T> = { data: T; message?: string | null; meta?: PaginationMeta | null };
@@ -545,9 +545,7 @@ function StatusCountGroup({
 }
 
 export function DirectorDashboardPage() {
-  const { session, user } = useAuth();
-  const accessToken = session?.accessToken;
-  const isGeneralManager = (user?.roles ?? []).some((role) => role === 'GENERAL_MANAGER' || role === 'ROLE_GENERAL_MANAGER');
+  const { accessToken, notice } = useDirectorDataAccess();
   const [period, setPeriod] = useState<PeriodPreset>('Tháng này');
   const [customFrom, setCustomFrom] = useState(() => {
     const today = vietnamToday();
@@ -563,24 +561,24 @@ export function DirectorDashboardPage() {
   }, [range.from, range.to]);
 
   const conversionUrl = useMemo(() => {
-    if (!isGeneralManager || !rangeQuery) return null;
+    if (!rangeQuery) return null;
     const params = new URLSearchParams(rangeQuery);
     params.set('page', String(staffPage));
     params.set('pageSize', '20');
     params.set('sort', 'conversionRate,desc');
     return buildUrl(apiEndpoints.sales, '/api/v1/sales/analytics/staff-conversion', params.toString());
-  }, [isGeneralManager, rangeQuery, staffPage]);
+  }, [rangeQuery, staffPage]);
   const classificationUrl = useMemo(
-    () => isGeneralManager && rangeQuery
+    () => rangeQuery
       ? buildUrl(apiEndpoints.sales, '/api/v1/sales/analytics/lead-classification', rangeQuery)
       : null,
-    [isGeneralManager, rangeQuery],
+    [rangeQuery],
   );
   const financeUrl = useMemo(
-    () => isGeneralManager && rangeQuery
+    () => rangeQuery
       ? buildUrl(apiEndpoints.finance, '/api/v1/finance/reports/collections', rangeQuery)
       : null,
-    [isGeneralManager, rangeQuery],
+    [rangeQuery],
   );
 
   const staffConversion = useApiResource<ApiEnvelope<StaffConversionRow[]>>(conversionUrl, accessToken);
@@ -595,19 +593,21 @@ export function DirectorDashboardPage() {
           <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-ink">Tổng quan điều hành</h1>
           <p className="mt-1 text-sm text-muted">Báo cáo Sales, thực thu Finance, kho xe/PDI và tra cứu VIN.</p>
         </div>
-        <PeriodFilter
-          value={period}
-          onChange={setPeriod}
-          fromDate={customFrom}
-          toDate={customTo}
-          onFromDateChange={setCustomFrom}
-          onToDateChange={setCustomTo}
-        />
+        {accessToken && (
+          <PeriodFilter
+            value={period}
+            onChange={setPeriod}
+            fromDate={customFrom}
+            toDate={customTo}
+            onFromDateChange={setCustomFrom}
+            onToDateChange={setCustomTo}
+          />
+        )}
       </header>
 
-      {!isGeneralManager ? (
+      {!accessToken ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
-          Các báo cáo này chỉ dành cho tài khoản Giám đốc đại lý. Không gửi request GM-only cho tài khoản hiện tại.
+          {notice}
         </div>
       ) : (
         <>
@@ -809,15 +809,13 @@ function PaymentBreakdown({
   );
 }
 
-function InventorySummaryPanel({ accessToken }: { accessToken?: string }) {
-  const { user } = useAuth();
-  const isGeneralManager = (user?.roles ?? []).some((role) => role === 'GENERAL_MANAGER' || role === 'ROLE_GENERAL_MANAGER');
+function InventorySummaryPanel({ accessToken }: { accessToken: string }) {
   const [modelId, setModelId] = useState('');
   const [variantId, setVariantId] = useState('');
-  const modelsUrl = isGeneralManager ? buildUrl(apiEndpoints.vehicle, '/api/v1/vehicles/catalog/models') : null;
+  const modelsUrl = buildUrl(apiEndpoints.vehicle, '/api/v1/vehicles/catalog/models');
   const modelsResource = useApiResource<ApiEnvelope<VehicleModelOption[]>>(modelsUrl, accessToken);
   const models = modelsResource.data?.data ?? [];
-  const variantsUrl = isGeneralManager && modelId
+  const variantsUrl = modelId
     ? buildUrl(apiEndpoints.vehicle, `/api/v1/vehicles/catalog/models/${encodeURIComponent(modelId)}/variants`)
     : null;
   const variantsResource = useApiResource<ApiEnvelope<VehicleVariantOption[]>>(variantsUrl, accessToken);
@@ -828,9 +826,7 @@ function InventorySummaryPanel({ accessToken }: { accessToken?: string }) {
     if (variantId) params.set('variantId', variantId);
     return params.toString();
   }, [modelId, variantId]);
-  const summaryUrl = isGeneralManager
-    ? buildUrl(apiEndpoints.vehicle, '/api/v1/vehicles/inventory/summary', summaryQuery)
-    : null;
+  const summaryUrl = buildUrl(apiEndpoints.vehicle, '/api/v1/vehicles/inventory/summary', summaryQuery);
   const summaryResource = useApiResource<ApiEnvelope<InventorySummary>>(summaryUrl, accessToken);
 
   return (
@@ -884,14 +880,12 @@ function InventorySummaryPanel({ accessToken }: { accessToken?: string }) {
   );
 }
 
-function VinLookupPanel({ accessToken }: { accessToken?: string }) {
-  const { user } = useAuth();
-  const isGeneralManager = (user?.roles ?? []).some((role) => role === 'GENERAL_MANAGER' || role === 'ROLE_GENERAL_MANAGER');
+function VinLookupPanel({ accessToken }: { accessToken: string }) {
   const [vinInput, setVinInput] = useState('');
   const [lookupVin, setLookupVin] = useState('');
   const [validationError, setValidationError] = useState('');
   const [requestVersion, setRequestVersion] = useState(0);
-  const vehicleUrl = isGeneralManager && lookupVin
+  const vehicleUrl = lookupVin
     ? buildUrl(apiEndpoints.vehicle, `/api/v1/vehicles/${encodeURIComponent(lookupVin)}`)
     : null;
   const vehicleResource = useApiResource<ApiEnvelope<VehicleDetail>>(vehicleUrl, accessToken, requestVersion);

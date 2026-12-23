@@ -1,3 +1,4 @@
+import { useSalesBasePath } from './sales-navigation';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
@@ -298,6 +299,7 @@ function PreviewDialog({
 }
 
 export function CreateContractPage() {
+  const salesBasePath = useSalesBasePath();
   const { session, user } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -475,7 +477,7 @@ export function CreateContractPage() {
     },
     onSuccess: async (contract) => {
       await queryClient.invalidateQueries({ queryKey: ['sales', 'contracts'] });
-      navigate(`/staff/sales/contracts/${contract.id}`);
+      navigate(`${salesBasePath}/contracts/${contract.id}`);
     },
   });
   const updateCustomerMutation = useMutation({
@@ -512,7 +514,7 @@ export function CreateContractPage() {
         title="Tạo hợp đồng mua bán"
         sub="Thông tin khách, xe và giá trị được lấy từ báo giá đã duyệt và VIN đang giữ hợp lệ."
         actions={
-          <Link to="/staff/sales/contracts" className={buttonClass('outline')}>
+          <Link to={`${salesBasePath}/contracts`} className={buttonClass('outline')}>
             <ArrowLeft size={15} /> Danh sách
           </Link>
         }
@@ -574,7 +576,7 @@ export function CreateContractPage() {
                 <p className="mt-1.5 text-[11px] leading-5 text-amber-900/80">
                   Cần báo giá đã duyệt, chưa hết hạn, gắn với VIN đang giữ và chưa được dùng cho hợp đồng khác.
                 </p>
-                <Link to="/staff/sales/vin-holds" className="mt-3 inline-flex text-[11px] font-bold text-brand-700 hover:underline">
+                <Link to={`${salesBasePath}/vin-holds`} className="mt-3 inline-flex text-[11px] font-bold text-brand-700 hover:underline">
                   Kiểm tra danh sách giữ VIN
                 </Link>
               </div>

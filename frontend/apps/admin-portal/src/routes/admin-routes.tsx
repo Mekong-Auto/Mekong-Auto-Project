@@ -6,9 +6,10 @@ import { AdminOverviewPage, AdminWarrantyPage, AdminWorkshopCatalogPage } from '
 import {
   AdminDirectorSectionPage,
   DirectorBusinessPage,
-  DirectorSalesManagerPage,
 } from '../pages/director/DirectorPages';
 import { DirectorDashboardPage } from '../pages/director/DirectorExecutiveDashboard';
+import { ManagerOverviewPage } from '../pages/manager/ManagerOverviewPage';
+import { managerRoutes, ManagerSalesLayout } from '../pages/manager/manager-routes';
 import { ChangePasswordPage } from '../pages/ChangePasswordPage';
 import { LoginPage } from '../pages/LoginPage';
 
@@ -118,11 +119,24 @@ const routes: RouteObject[] = [
       },
       {
         path: 'sales-manager',
-        element: (
-          <RequireAdminRole roles={['SALES_MANAGER', 'GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
-            <DirectorSalesManagerPage />
-          </RequireAdminRole>
-        ),
+        children: [
+          {
+            index: true,
+            element: (
+              <RequireAdminRole roles={['SALES_MANAGER', 'GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
+                <ManagerOverviewPage />
+              </RequireAdminRole>
+            ),
+          },
+          {
+            element: (
+              <RequireAdminRole roles={['SALES_MANAGER']}>
+                <ManagerSalesLayout />
+              </RequireAdminRole>
+            ),
+            children: managerRoutes,
+          },
+        ],
       },
       {
         path: 'warranty',

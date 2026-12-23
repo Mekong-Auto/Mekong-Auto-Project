@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 
 @source '../../../packages/ui/src';
+@source '../../../packages/sales/src';
 
 @theme {
   --font-sans:
@@ -9,10 +10,18 @@
 
   --color-brand-50: #eef4ff;
   --color-brand-100: #dbe7fe;
+  --color-brand-200: #bde7fe;
+  --color-brand-300: #93b7fd;
+  --color-brand-500: #3b6df6;
   --color-brand-600: #2455eb;
+  --color-brand-700: #1c43d8;
+  --color-brand-800: #1d39ae;
+  --color-brand-900: #1d3589;
   --color-ink: #0a0c10;
   --color-ink-2: #14171d;
+  --color-ink-3: #1f242c;
   --color-mist: #f6f7f9;
+  --color-mist-2: #eceef2;
   --color-line: #e4e7ec;
   --color-muted: #667085;
 }

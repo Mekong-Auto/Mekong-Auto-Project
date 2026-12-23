@@ -1,4 +1,5 @@
-import { DropdownSelect } from '../../shared/components/dropdown-select';
+import { useSalesBasePath } from './sales-navigation';
+import { DropdownSelect } from '@mekong/ui';
 import { LeadAssignmentHistory } from './LeadAssignmentHistory';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { Badge, Button, Card, PageHeader, SearchInput, StatCard } from '@mekong/ui';
-import { DatePicker } from '../../shared/components/date-picker';
+import { DatePicker } from '@mekong/ui';
 import { demoLeadActivities } from '../../features/sales/data/demo-lead-activities';
 import { demoLeads } from '../../features/sales/data/demo-leads';
 import { leadAssigneeLabel } from '../../features/sales/lead-assignee-label';
@@ -334,13 +335,14 @@ function AssignmentDialog({
   );
 }
 
-export function LeadManagementPage({
+export function LeadManagementView({
   demoOnly = false,
   readOnly = false,
 }: {
   demoOnly?: boolean;
   readOnly?: boolean;
 }) {
+  const salesBasePath = useSalesBasePath();
   const [searchParams, setSearchParams] = useSearchParams();
   const customerIdFilter = searchParams.get('customerId');
   const { session, user } = useAuth();
@@ -1116,7 +1118,7 @@ export function LeadManagementPage({
                   {canAssign && !demoOnly ? (
                     selectedLead.customerId && selectedLead.customerConvertedAt ? (
                       <Link
-                        to={`/staff/sales/customers/${encodeURIComponent(selectedLead.customerId)}`}
+                        to={`${salesBasePath}/customers/${encodeURIComponent(selectedLead.customerId)}`}
                         className="inline-flex h-9 w-full items-center justify-center rounded-xl border border-brand-200 bg-brand-50 px-3 text-[11px] font-bold text-brand-800"
                       >
                         Mở hồ sơ Customer

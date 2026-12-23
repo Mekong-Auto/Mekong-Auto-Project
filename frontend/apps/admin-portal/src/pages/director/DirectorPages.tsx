@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
-  AlertTriangle,
   ArrowUpRight,
   BarChart3,
   CalendarDays,
@@ -14,16 +12,13 @@ import {
   Clock3,
   Eye,
   FileText,
-  Gauge,
-  Package,
   Search,
   Users,
-  Wrench,
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { getRoleLabel, useAuth } from '@mekong/auth';
 import { apiEndpoints } from '@mekong/api-client';
+import { useDirectorDataAccess } from './use-director-data-access';
 
 type Tone = 'blue' | 'green' | 'violet' | 'amber' | 'red' | 'cyan';
 type PeriodPreset = 'Tháng 11/2026' | 'Tháng này' | 'Quý này' | 'Năm nay' | 'Tùy chỉnh';
@@ -331,44 +326,20 @@ function ApiErrorMessage({ error, retry }: { error: ApiFailure; retry: () => voi
   );
 }
 
-const toneClasses: Record<Tone, { icon: string; badge: string; text: string; bar: string }> = {
-  blue: { icon: 'bg-blue-50 text-blue-700', badge: 'bg-blue-50 text-blue-700', text: 'text-blue-700', bar: 'bg-blue-600' },
-  green: { icon: 'bg-emerald-50 text-emerald-700', badge: 'bg-emerald-50 text-emerald-700', text: 'text-emerald-700', bar: 'bg-emerald-500' },
-  violet: { icon: 'bg-violet-50 text-violet-700', badge: 'bg-violet-50 text-violet-700', text: 'text-violet-700', bar: 'bg-violet-500' },
-  amber: { icon: 'bg-amber-50 text-amber-700', badge: 'bg-amber-50 text-amber-700', text: 'text-amber-700', bar: 'bg-amber-500' },
-  red: { icon: 'bg-red-50 text-red-700', badge: 'bg-red-50 text-red-700', text: 'text-red-700', bar: 'bg-red-500' },
-  cyan: { icon: 'bg-cyan-50 text-cyan-700', badge: 'bg-cyan-50 text-cyan-700', text: 'text-cyan-700', bar: 'bg-cyan-500' },
+const toneClasses: Record<Tone, { icon: string; badge: string; text: string }> = {
+  blue: { icon: 'bg-blue-50 text-blue-700', badge: 'bg-blue-50 text-blue-700', text: 'text-blue-700' },
+  green: { icon: 'bg-emerald-50 text-emerald-700', badge: 'bg-emerald-50 text-emerald-700', text: 'text-emerald-700' },
+  violet: { icon: 'bg-violet-50 text-violet-700', badge: 'bg-violet-50 text-violet-700', text: 'text-violet-700' },
+  amber: { icon: 'bg-amber-50 text-amber-700', badge: 'bg-amber-50 text-amber-700', text: 'text-amber-700' },
+  red: { icon: 'bg-red-50 text-red-700', badge: 'bg-red-50 text-red-700', text: 'text-red-700' },
+  cyan: { icon: 'bg-cyan-50 text-cyan-700', badge: 'bg-cyan-50 text-cyan-700', text: 'text-cyan-700' },
 };
-
-const revenueByMonth = [
-  { month: 'T1', cars: 2.8, service: 0.19, parts: 0.07 },
-  { month: 'T2', cars: 3.1, service: 0.21, parts: 0.08 },
-  { month: 'T3', cars: 3.4, service: 0.23, parts: 0.09 },
-  { month: 'T4', cars: 3.2, service: 0.24, parts: 0.09 },
-  { month: 'T5', cars: 3.8, service: 0.25, parts: 0.1 },
-  { month: 'T6', cars: 3.5, service: 0.26, parts: 0.1 },
-  { month: 'T7', cars: 4.1, service: 0.27, parts: 0.11 },
-  { month: 'T8', cars: 3.9, service: 0.28, parts: 0.11 },
-  { month: 'T9', cars: 4.2, service: 0.28, parts: 0.12 },
-  { month: 'T10', cars: 3.9, service: 0.29, parts: 0.12 },
-  { month: 'T11', cars: 4.5, service: 0.31, parts: 0.12 },
-  { month: 'T12', cars: 4.4, service: 0.31, parts: 0.14 },
-];
 
 const modelSales = [
   { model: 'Mekong X5', sold: 38, share: '47,5%', width: '47.5%' },
   { model: 'Mekong S3', sold: 31, share: '38,75%', width: '38.75%' },
   { model: 'Mekong E2', sold: 11, share: '13,75%', width: '13.75%' },
 ];
-
-function MockDataNotice({ children = 'Dữ liệu minh họa — chưa kết nối API.' }: { children?: string }) {
-  return (
-    <div className="flex items-start gap-2 rounded-xl border border-blue-100 bg-blue-50/80 px-3.5 py-3 text-xs leading-5 text-blue-900">
-      <Eye size={15} className="mt-0.5 shrink-0" />
-      <span>{children}</span>
-    </div>
-  );
-}
 
 function PeriodFilter({ idPrefix, value, onChange }: { idPrefix: string; value: PeriodPreset; onChange: (value: PeriodPreset) => void }) {
   return (
@@ -438,256 +409,6 @@ function KpiCard({
   );
 }
 
-export function DirectorDashboardPage() {
-  const [period, setPeriod] = useState<PeriodPreset>('Tháng 11/2026');
-  const kpis = [
-    { label: 'Doanh thu bán xe', value: '42,8 tỷ', change: '+12,4%', icon: CarFront, tone: 'blue' as const },
-    { label: 'Doanh thu dịch vụ', value: '3,12 tỷ', change: '+8,1%', icon: Wrench, tone: 'violet' as const },
-    { label: 'Doanh thu phụ tùng', value: '1,25 tỷ', change: '+5,2%', icon: Package, tone: 'amber' as const },
-    { label: 'Xe đã bán', value: '80 xe', icon: Check, tone: 'green' as const },
-    { label: 'Lượt xe vào xưởng', value: '1.200', icon: Gauge, tone: 'cyan' as const },
-    { label: 'Tỷ lệ khách quay lại', value: '64%', icon: Users, tone: 'blue' as const },
-  ];
-  const alerts = [
-    { level: 'Cao', title: 'Phụ tùng hết hàng', detail: '12 mã phụ tùng đang hết hàng', to: '/admin/parts', tone: 'red' as const },
-    { level: 'Cao', title: 'Hồ sơ bảo hành chờ hãng duyệt', detail: '5 hồ sơ chưa có phản hồi', to: '/admin/service', tone: 'red' as const },
-    { level: 'Trung bình', title: 'Xe tồn kho lâu', detail: '8 xe tồn kho quá thời hạn theo dõi', to: '/admin/business', tone: 'amber' as const },
-    { level: 'Trung bình', title: 'Yêu cầu chờ phê duyệt', detail: '6 yêu cầu đang chờ xử lý', to: '/admin/approvals', tone: 'amber' as const },
-    { level: 'Thông tin', title: 'Chiến dịch triệu hồi', detail: '10 VIN chưa hoàn tất chiến dịch', to: '/admin/service', tone: 'blue' as const },
-  ];
-  const totalRevenue = useMemo(
-    () => revenueByMonth.reduce((sum, item) => sum + item.cars + item.service + item.parts, 0),
-    [],
-  );
-
-  return (
-    <div className="mx-auto max-w-[1500px] space-y-6">
-      <header className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
-        <div>
-          <p className="flex items-center gap-2 text-[11px] font-extrabold tracking-[0.16em] text-brand-600 uppercase">
-            <span className="size-2 rounded-full bg-emerald-500" /> MEKONG AUTO 3S · ĐỒNG NAI
-          </p>
-          <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-ink">Tổng quan điều hành</h1>
-          <p className="mt-1 text-sm text-muted">Toàn đại lý · Theo dõi kinh doanh, dịch vụ và phụ tùng.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <PeriodFilter idPrefix="dashboard" value={period} onChange={setPeriod} />
-        </div>
-      </header>
-
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="KPI toàn đại lý">
-        {kpis.map((kpi) => <KpiCard key={kpi.label} {...kpi} />)}
-      </section>
-
-      <section className="grid gap-5 2xl:grid-cols-[minmax(0,1.55fr)_minmax(360px,0.8fr)]">
-        <article className="rounded-2xl border border-line bg-white p-5 shadow-sm shadow-slate-200/50">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="text-base font-extrabold text-ink">Doanh thu theo tháng</h2>
-              <p className="mt-1 text-xs text-muted">Đơn vị: tỷ đồng · số liệu minh họa</p>
-            </div>
-            <span className="rounded-xl bg-ink px-3 py-2 text-xs font-bold text-white">
-              Tổng kỳ: {totalRevenue.toFixed(1).replace('.', ',')} tỷ
-            </span>
-          </div>
-          <div className="mt-5 flex flex-wrap gap-4 text-[11px] font-semibold text-muted">
-            <Legend color="bg-blue-600" label="Bán xe" />
-            <Legend color="bg-violet-500" label="Dịch vụ" />
-            <Legend color="bg-amber-400" label="Phụ tùng" />
-            <span className="ml-auto flex items-center gap-1 font-bold text-emerald-700"><ArrowUpRight size={14} /> +8,7% kỳ trước</span>
-          </div>
-          <RevenueChart />
-          <p className="mt-3 text-[10px] text-muted">
-            Doanh thu bán xe không gồm khoản thu hộ/chi hộ; cần đối soát với quy tắc kế toán trước khi dùng số liệu thật.
-          </p>
-        </article>
-
-        <article className="rounded-2xl border border-line bg-white p-5 shadow-sm shadow-slate-200/50">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="text-base font-extrabold text-ink">Doanh số theo dòng xe</h2>
-              <p className="mt-1 text-xs text-muted">80 xe · phân bổ minh họa</p>
-            </div>
-            <span className="grid size-9 place-items-center rounded-xl bg-blue-50 text-blue-700"><CarFront size={17} /></span>
-          </div>
-          <div className="mt-5 space-y-5">
-            {modelSales.map((model, index) => (
-              <div key={model.model}>
-                <div className="mb-2 flex items-center justify-between text-xs">
-                  <span className="font-bold text-ink">{model.model}</span>
-                  <span className="font-semibold text-muted">{model.sold} xe <span className="ml-1 text-ink">{model.share}</span></span>
-                </div>
-                <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-                  <div className={`h-full rounded-full ${index === 0 ? 'bg-blue-600' : index === 1 ? 'bg-violet-500' : 'bg-cyan-500'}`} style={{ width: model.width }} />
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="mt-6 rounded-xl bg-mist p-3">
-            <p className="text-[11px] font-semibold text-muted">Dòng xe dẫn đầu</p>
-            <p className="mt-1 text-sm font-extrabold text-ink">Mekong X5 <span className="font-semibold text-blue-700">· 47,5%</span></p>
-          </div>
-        </article>
-      </section>
-
-      <section>
-        <div className="mb-3 flex items-end justify-between gap-2">
-          <div>
-            <h2 className="text-lg font-extrabold text-ink">Tình hình hoạt động 3S</h2>
-            <p className="mt-1 text-xs text-muted">Tổng hợp nhanh theo từng bộ phận</p>
-          </div>
-          <span className="text-[10px] font-bold uppercase tracking-wide text-muted">Chỉ xem · dữ liệu mẫu</span>
-        </div>
-        <div className="grid gap-4 xl:grid-cols-3">
-          <DepartmentCard
-            title="Kinh doanh xe"
-            icon={CarFront}
-            tone="blue"
-            status="Đang hoạt động"
-            metrics={[['Chỉ tiêu tháng', '100 xe'], ['Đã bán', '80 xe']]}
-            progress={80}
-            progressLabel="Đạt 80% chỉ tiêu"
-            footer="Lead chuyển đổi: 25%"
-            to="/admin/business"
-          />
-          <DepartmentCard
-            title="Dịch vụ xưởng"
-            icon={Wrench}
-            tone="violet"
-            status="Đang hoạt động"
-            metrics={[['Lượt xe trong tháng', '1.200 lượt'], ['Số khoang', '25 khoang']]}
-            progress={72}
-            progressLabel="18 lệnh đang sửa"
-            footer="6 chờ phụ tùng · 24 đã hoàn thành"
-            to="/admin/service"
-          />
-          <DepartmentCard
-            title="Kho phụ tùng"
-            icon={Package}
-            tone="amber"
-            status="Có cảnh báo"
-            metrics={[['Mã phụ tùng', '6.000 mã'], ['Sắp hết hàng', '28 mã']]}
-            progress={18}
-            progressLabel="12 mã hết hàng"
-            footer="35 đơn chờ hãng giao"
-            to="/admin/parts"
-          />
-        </div>
-      </section>
-
-      <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm shadow-slate-200/50">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-5">
-          <div>
-            <h2 className="text-base font-extrabold text-ink">Cảnh báo điều hành</h2>
-          </div>
-          <span className="rounded-full bg-red-50 px-3 py-1 text-xs font-bold text-red-700">{alerts.length} cảnh báo mẫu</span>
-        </div>
-        <div className="divide-y divide-line">
-          {alerts.map((alert) => (
-            <div key={alert.title} className="grid gap-3 px-5 py-4 sm:grid-cols-[110px_minmax(0,1fr)_auto] sm:items-center">
-              <span className={`inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-extrabold ${toneClasses[alert.tone].badge}`}>
-                <AlertTriangle size={12} /> {alert.level}
-              </span>
-              <div>
-                <p className="text-sm font-bold text-ink">{alert.title}</p>
-                <p className="mt-0.5 text-xs text-muted">{alert.detail}</p>
-              </div>
-              <Link to={alert.to} className="inline-flex items-center gap-1 text-xs font-bold text-brand-600 hover:text-brand-700">
-                Xem chi tiết <ArrowUpRight size={14} />
-              </Link>
-            </div>
-          ))}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function Legend({ color, label }: { color: string; label: string }) {
-  return <span className="flex items-center gap-2"><i className={`size-2.5 rounded-full ${color}`} />{label}</span>;
-}
-
-function RevenueChart() {
-  return (
-    <div className="mt-5 flex h-[250px]">
-      <div className="flex h-[210px] flex-col justify-between pb-1 pr-3 text-[10px] text-muted">
-        <span>5,0</span><span>3,75</span><span>2,5</span><span>1,25</span><span>0</span>
-      </div>
-      <div className="relative min-w-0 flex-1">
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex h-[210px] flex-col justify-between">
-          {[0, 1, 2, 3, 4].map((line) => <div key={line} className="border-t border-dashed border-slate-200" />)}
-        </div>
-        <div className="relative grid h-full grid-cols-12 gap-1 sm:gap-2">
-          {revenueByMonth.map((month) => (
-            <div key={month.month} className="flex h-full flex-col items-center justify-end">
-              <div className="flex h-[210px] w-full items-end justify-center gap-[2px] sm:gap-1" title={`${month.month}: bán xe ${month.cars} tỷ, dịch vụ ${month.service} tỷ, phụ tùng ${month.parts} tỷ`}>
-                <span className="w-1/3 rounded-t-sm bg-blue-600" style={{ height: `${(month.cars / 5) * 100}%` }} />
-                <span className="w-1/3 rounded-t-sm bg-violet-500" style={{ height: `${(month.service / 5) * 100}%` }} />
-                <span className="w-1/3 rounded-t-sm bg-amber-400" style={{ height: `${(month.parts / 5) * 100}%` }} />
-              </div>
-              <span className="mt-2 text-[9px] font-semibold text-muted sm:text-[10px]">{month.month}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function DepartmentCard({
-  title,
-  icon: Icon,
-  tone,
-  status,
-  metrics,
-  progress,
-  progressLabel,
-  footer,
-  to,
-}: {
-  title: string;
-  icon: LucideIcon;
-  tone: Tone;
-  status: string;
-  metrics: [string, string][];
-  progress: number;
-  progressLabel: string;
-  footer: string;
-  to: string;
-}) {
-  return (
-    <article className="rounded-2xl border border-line bg-white p-5 shadow-sm shadow-slate-200/50">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className={`grid size-10 place-items-center rounded-xl ${toneClasses[tone].icon}`}><Icon size={19} /></span>
-          <h3 className="text-sm font-extrabold text-ink">{title}</h3>
-        </div>
-        <span className={`rounded-full px-2.5 py-1 text-[9px] font-extrabold ${toneClasses[tone].badge}`}>{status}</span>
-      </div>
-      <div className="mt-5 grid grid-cols-2 gap-3">
-        {metrics.map(([label, value]) => (
-          <div key={label} className="rounded-xl bg-mist p-3">
-            <p className="text-[10px] text-muted">{label}</p>
-            <p className="mt-1 text-sm font-extrabold text-ink">{value}</p>
-          </div>
-        ))}
-      </div>
-      <div className="mt-4">
-        <div className="mb-2 flex items-center justify-between text-[10px]">
-          <span className="font-semibold text-muted">{progressLabel}</span><span className="font-extrabold text-ink">{progress}%</span>
-        </div>
-        <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-          <div className={`h-full rounded-full ${toneClasses[tone].bar}`} style={{ width: `${progress}%` }} />
-        </div>
-      </div>
-      <div className="mt-4 flex items-center justify-between gap-2 border-t border-line pt-3">
-        <span className="text-[10px] text-muted">{footer}</span>
-        <Link to={to} className="shrink-0 text-[11px] font-bold text-brand-600 hover:underline">Mở trang</Link>
-      </div>
-    </article>
-  );
-}
-
 type BusinessTab = 'overview' | 'sales' | 'contracts' | 'inventory' | 'pdi';
 
 const businessTabs: { id: BusinessTab; label: string; icon: LucideIcon }[] = [
@@ -699,10 +420,7 @@ const businessTabs: { id: BusinessTab; label: string; icon: LucideIcon }[] = [
 ];
 
 export function DirectorBusinessPage() {
-  const { session, user } = useAuth();
-  const isGeneralManager = (user?.roles ?? []).some((role) => role === 'GENERAL_MANAGER' || role === 'ROLE_GENERAL_MANAGER');
-  const accessToken = isGeneralManager ? session?.accessToken : undefined;
-  const [tab, setTab] = useState<BusinessTab>('overview');
+  const { accessToken, notice } = useDirectorDataAccess();
   return (
     <div className="mx-auto max-w-[1500px] space-y-6">
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
@@ -711,9 +429,22 @@ export function DirectorBusinessPage() {
           <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-ink">Quản lý kinh doanh</h1>
           <p className="mt-1 text-sm text-muted">Theo dõi doanh số, hiệu suất Sale, hợp đồng, kho xe và tiến độ PDI/bàn giao.</p>
         </div>
-
       </header>
+      {accessToken ? (
+        <DirectorBusinessTabs accessToken={accessToken} />
+      ) : (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
+          {notice}
+        </div>
+      )}
+    </div>
+  );
+}
 
+function DirectorBusinessTabs({ accessToken }: { accessToken: string }) {
+  const [tab, setTab] = useState<BusinessTab>('overview');
+  return (
+    <>
       <div
         className="flex w-fit max-w-full gap-1 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         role="tablist"
@@ -743,7 +474,7 @@ export function DirectorBusinessPage() {
       {tab === 'contracts' && <ContractsTab token={accessToken} />}
       {tab === 'inventory' && <VehicleInventoryTab token={accessToken} />}
       {tab === 'pdi' && <VehiclePdiHandoverTab token={accessToken} />}
-    </div>
+    </>
   );
 }
 
@@ -1579,17 +1310,3 @@ function AdminDirectorSectionPage({
 }
 
 export { AdminDirectorSectionPage };
-
-export function DirectorSalesManagerPage() {
-  const { user } = useAuth();
-  return (
-    <div className="mx-auto max-w-[1500px] space-y-5">
-      <header className="rounded-2xl border border-line bg-white p-6">
-        <p className="text-[11px] font-extrabold tracking-[0.16em] text-brand-600 uppercase">ADMIN · KINH DOANH</p>
-        <h1 className="mt-2 text-2xl font-extrabold text-ink">Quản lý Kinh doanh & Phê duyệt</h1>
-        <p className="mt-2 text-sm text-muted">Tài khoản {user?.username} · {getRoleLabel(user?.roles ?? [])}</p>
-      </header>
-      <MockDataNotice>Trang quản lý chung đang được giữ tương thích với quyền của Trưởng phòng kinh doanh và Admin hệ thống.</MockDataNotice>
-    </div>
-  );
-}

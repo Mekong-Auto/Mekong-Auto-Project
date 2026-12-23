@@ -2,6 +2,7 @@
 
 /* Quét class dùng trong thư viện UI dùng chung */
 @source '../../../packages/ui/src';
+@source '../../../packages/sales/src';
 
 @theme {
   --font-sans:
