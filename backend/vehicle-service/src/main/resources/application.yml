@@ -42,3 +42,8 @@ vehicle:
     jwk-set-uri: ${VEHICLE_JWT_JWK_SET_URI:}
     audience: ${VEHICLE_JWT_AUDIENCE:}
     roles-claim: ${VEHICLE_JWT_ROLES_CLAIM:roles}
+  sales:
+    enabled: ${VEHICLE_SALES_STATUS_ENABLED:false}
+    base-url: ${SALES_SERVICE_BASE_URL:}
+    connect-timeout-ms: ${VEHICLE_SALES_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${VEHICLE_SALES_READ_TIMEOUT_MS:3000}
