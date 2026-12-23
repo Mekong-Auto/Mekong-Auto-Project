@@ -3,6 +3,7 @@ package com.mekong.sales.repository;
 import com.mekong.sales.entity.ContractStatus;
 import com.mekong.sales.entity.SalesContract;
 import jakarta.persistence.LockModeType;
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -42,4 +43,16 @@ public interface ContractRepository extends JpaRepository<SalesContract, UUID>, 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from SalesContract c where c.id = :id and c.salesStaffId = :staff")
     Optional<SalesContract> lockByIdAndOwner(@Param("id") UUID id, @Param("staff") UUID staff);
+
+    @Query("""
+            select count(c), coalesce(sum(c.totalPrice), 0)
+            from SalesContract c
+            where c.signedAt is not null
+              and c.signedAt >= :from
+              and c.signedAt < :to
+              and c.contractStatus <> com.mekong.sales.entity.ContractStatus.CANCELLED
+            """)
+    List<Object[]> summarizeSignedContractRevenue(
+            @Param("from") OffsetDateTime from,
+            @Param("to") OffsetDateTime to);
 }
