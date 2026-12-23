@@ -177,6 +177,12 @@ services:
               "Effect": "Allow",
               "Action": ["s3:PutObject", "s3:GetObject"],
               "Resource": ["arn:aws:s3:::$$SALES_BUCKET/sales/license-images/*"]
+            },
+            {
+              "Sid": "SalesContractDocumentsReadWriteDeleteOnly",
+              "Effect": "Allow",
+              "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+              "Resource": ["arn:aws:s3:::$$SALES_BUCKET/sales/contracts/*"]
             }
           ]
         }
@@ -345,6 +351,9 @@ services:
       - SALES_VEHICLE_DEV_JDBC_ENABLED=${SALES_VEHICLE_DEV_JDBC_ENABLED:-false}
       - SALES_VEHICLE_HTTP_ENABLED=${SALES_VEHICLE_HTTP_ENABLED:-true}
       - VEHICLE_SERVICE_BASE_URL=${VEHICLE_SERVICE_BASE_URL:-http://vehicle-service:8083}
+      # Tích hợp phụ kiện trước bàn giao với workshop-service (S-02) — mặc định tắt
+      - SALES_WORKSHOP_PRE_DELIVERY_ENABLED=${SALES_WORKSHOP_PRE_DELIVERY_ENABLED:-false}
+      - WORKSHOP_SERVICE_BASE_URL=${WORKSHOP_SERVICE_BASE_URL:-http://workshop-service:8084}
       # Lưu trữ ảnh GPLX riêng tư (P21) — mặc định tắt cho tới khi cấu hình đủ credential riêng & HTTPS origin trong devops/docker/.env
       - SALES_LICENSE_IMAGE_STORAGE_ENABLED=${SALES_LICENSE_IMAGE_STORAGE_ENABLED:-false}
       - SALES_LICENSE_STORAGE_ENDPOINT=${SALES_LICENSE_STORAGE_ENDPOINT:-http://minio:9000}
@@ -426,6 +435,10 @@ services:
       - PARTS_SERVICE_URL=${PARTS_SERVICE_URL:-http://parts-service:8085}
       - WORKSHOP_FINANCE_ENABLED=${WORKSHOP_FINANCE_ENABLED:-true}
       - FINANCE_SERVICE_URL=${FINANCE_SERVICE_URL:-http://finance-service:8086}
+      # Đồng bộ dữ liệu bàn giao từ sales-service (S-02) — mặc định tắt; ca nghiệm thu dùng đồng bộ thủ công với JWT của người gọi, giữ scheduler tắt
+      - WORKSHOP_SALES_SYNC_ENABLED=${WORKSHOP_SALES_SYNC_ENABLED:-false}
+      - WORKSHOP_SALES_SYNC_SCHEDULED_ENABLED=${WORKSHOP_SALES_SYNC_SCHEDULED_ENABLED:-false}
+      - SALES_SERVICE_URL=${SALES_SERVICE_URL:-http://sales-service:8082}
       - MINIO_ENDPOINT=http://minio:9000
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-minioadmin}
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
