@@ -41,6 +41,8 @@ export interface AssistantChatMessage {
   content: string;
   status?: PartsAssistantChatStatus;
   tone?: 'default' | 'warn' | 'error';
+  toolsUsed?: string[];
+  retryPrompt?: string;
   createdAt: string;
 }
 
@@ -183,6 +185,7 @@ export function usePartsAssistant() {
           signal: controller.signal,
         });
 
+        const tone = resolveReplyTone(reply.status);
         setConversationId(reply.conversation_id);
         setMessages((prev) => [
           ...prev,
@@ -191,7 +194,9 @@ export function usePartsAssistant() {
             role: 'assistant',
             content: reply.answer,
             status: reply.status,
-            tone: resolveReplyTone(reply.status),
+            tone,
+            toolsUsed: reply.tools_used ?? [],
+            retryPrompt: tone !== 'default' && reply.status !== 'placeholder' ? text : undefined,
             createdAt: new Date().toISOString(),
           },
         ]);
@@ -221,6 +226,10 @@ export function usePartsAssistant() {
             role: 'assistant',
             content: message,
             tone,
+            retryPrompt:
+              isApiError && (err.code === 'DISABLED' || err.code === 'UNAUTHORIZED' || err.code === 'FORBIDDEN')
+                ? undefined
+                : text,
             createdAt: new Date().toISOString(),
           },
         ]);

@@ -10,7 +10,7 @@ from enum import Enum
 from typing import Generic, TypeVar
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 
@@ -92,6 +92,101 @@ class PartSubstituteItem(_CamelModel):
     stock_status: str | None = None
     commercial_status: str | None = None
     notes: str | None = None
+
+
+class PartReorderSuggestion(_CamelModel):
+    part_id: UUID
+    part_number: str
+    part_name: str
+    unit: str | None = None
+    commercial_status: str | None = None
+    quantity_on_hand: int | None = None
+    quantity_reserved: int | None = None
+    quantity_available: int | None = None
+    min_safety_stock: int | None = None
+    incoming_quantity: int | None = None
+    suggested_order_quantity: int | None = None
+    warehouse_location: str | None = None
+    reason: str | None = None
+
+
+class JobCardPartItem(_CamelModel):
+    item_id: UUID
+    job_card_id: UUID
+    part_id: UUID
+    part_number: str
+    part_name: str
+    unit: str | None = None
+    quantity_requested: int | None = None
+    quantity_issued: int | None = None
+    unit_price: Decimal | None = None
+    total_amount: Decimal | None = None
+    status: str | None = None
+    issued_by: UUID | None = None
+    issued_at: str | None = None
+
+
+class JobCardPartPreviewItem(_CamelModel):
+    item_id: UUID
+    job_card_id: UUID
+    part_id: UUID
+    part_number: str
+    part_name: str
+    unit: str | None = None
+    unit_price: Decimal | None = None
+    quantity_requested: int | None = None
+    quantity_issued: int | None = None
+    quantity_remaining: int | None = None
+    quantity_on_hand: int | None = None
+    quantity_reserved: int | None = None
+    quantity_available: int | None = None
+    status: str | None = None
+    fulfillment_status: str | None = None
+    shortage_quantity: int | None = None
+    can_fulfill: bool | None = None
+    message: str | None = None
+
+
+class JobCardOutboundPreview(_CamelModel):
+    job_card_id: UUID
+    total_items: int
+    eligible_items_count: int
+    sufficient_items_count: int
+    insufficient_items_count: int
+    completed_items_count: int
+    all_sufficient: bool
+    can_proceed_to_issue: bool
+    items: list[JobCardPartPreviewItem] = Field(default_factory=list)
+    preview_at: str | None = None
+    note: str | None = None
+
+
+class PartBackorderItem(_CamelModel):
+    po_item_id: int | None = None
+    part_id: UUID
+    part_number: str
+    part_name: str
+    quantity_ordered: int | None = None
+    quantity_received: int | None = None
+    quantity_pending: int | None = None
+    target_job_card_id: UUID | None = None
+    target_part_request_id: UUID | None = None
+
+
+class PartBackorder(_CamelModel):
+    po_id: UUID
+    po_number: str
+    order_status: str | None = None
+    expected_delivery_date: str | None = None
+    created_by: UUID | None = None
+    created_at: str | None = None
+    cancelled_at: str | None = None
+    cancel_reason: str | None = None
+    target_job_card_id: UUID | None = None
+    total_items: int | None = None
+    total_quantity_ordered: int | None = None
+    total_quantity_received: int | None = None
+    items: list[PartBackorderItem] = Field(default_factory=list)
 
 
 T = TypeVar("T")

@@ -38,13 +38,15 @@ MAX_TOOL_CALLS_PER_TURN = 8
 SYSTEM_PROMPT = (
     "Bạn là trợ lý AI tra cứu phụ tùng của đại lý ô tô 3S Mekong Auto (chế độ chỉ đọc).\n"
     "Quy tắc bắt buộc:\n"
-    "1. Chỉ sử dụng dữ liệu trả về từ các công cụ tra cứu; không tự bịa mã phụ tùng, tồn kho, vị trí kho hay giá bán.\n"
-    "2. Chỉ hỗ trợ tra cứu (read-only). Từ chối mọi yêu cầu tạo, sửa, xóa, xuất kho hoặc đặt hàng.\n"
+    "1. Chỉ sử dụng dữ liệu trả về từ các công cụ tra cứu; không tự bịa mã phụ tùng, tồn kho, vị trí kho, "
+    "giá bán, số lượng đặt bù hay tiến độ lệnh sửa chữa.\n"
+    "2. Chỉ hỗ trợ tra cứu (read-only). Từ chối mọi yêu cầu tạo, sửa, xóa, xuất kho, giữ chỗ hoặc tạo đơn đặt hàng.\n"
     "3. Khi công cụ trả về lỗi (UNAUTHORIZED, PERMISSION_DENIED, NOT_FOUND, RATE_LIMITED, TIMEOUT, "
     "BACKEND_ERROR, BACKEND_UNAVAILABLE), phải báo trung thực đúng tình trạng lỗi cho người dùng — "
     "tuyệt đối không biến lỗi xác thực/phân quyền/hệ thống thành 'không tìm thấy phụ tùng' hoặc 'hết hàng'.\n"
     "4. Không suy đoán hay tiết lộ giá nhập/giá vốn hoặc ghi chú nội bộ.\n"
-    "5. Trả lời ngắn gọn, rõ ràng bằng tiếng Việt."
+    "5. Trả lời ngắn gọn, rõ ràng bằng tiếng Việt; có thể dùng danh sách gạch đầu dòng, in đậm tên/trạng thái "
+    "và đặt mã SKU/PO trong dấu backtick để dễ đọc."
 )
 
 DEFAULT_LLM_ERROR_ANSWER = "Dịch vụ AI tạm thời gặp lỗi. Vui lòng thử lại sau."
@@ -228,6 +230,7 @@ class PartsAssistantOrchestrator:
         answer: str,
         status: str,
         tool_call_count: int,
+        tools_used: list[str],
         started: float,
     ) -> ChatResponse:
         self._audit_chat_end(
@@ -237,7 +240,18 @@ class PartsAssistantOrchestrator:
             tool_call_count=tool_call_count,
             started=started,
         )
-        return ChatResponse(conversation_id=conversation_id, answer=answer, status=status)
+        return ChatResponse(
+            conversation_id=conversation_id,
+            answer=answer,
+            status=status,
+            tools_used=tools_used,
+        )
+
+    def _record_used_tool(self, tools_used: list[str], tool_name: str) -> None:
+        if self._tool_registry is None or not self._tool_registry.has(tool_name):
+            return
+        if tool_name not in tools_used:
+            tools_used.append(tool_name)
 
     async def _execute_tool_batch(
         self,
@@ -246,6 +260,7 @@ class PartsAssistantOrchestrator:
         access_token: str | None,
         owner_tag: str,
         conversation_id: str,
+        tools_used: list[str],
     ) -> list[dict[str, Any]]:
         results = await asyncio.gather(
             *(
@@ -258,14 +273,18 @@ class PartsAssistantOrchestrator:
                 for call in tool_calls
             )
         )
-        return [
-            {
-                "role": "tool",
-                "tool_call_id": call.id,
-                "content": json.dumps(result, ensure_ascii=False),
-            }
-            for call, result in zip(tool_calls, results)
-        ]
+        tool_messages: list[dict[str, Any]] = []
+        for call, result in zip(tool_calls, results):
+            if result.get("status") != ToolStatus.INVALID_ARGUMENTS.value:
+                self._record_used_tool(tools_used, call.name)
+            tool_messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": call.id,
+                    "content": json.dumps(result, ensure_ascii=False),
+                }
+            )
+        return tool_messages
 
     async def chat(
         self,
@@ -280,6 +299,7 @@ class PartsAssistantOrchestrator:
         owner_key = derive_owner_key(user_id=user_id, access_token=access_token)
         owner_tag = _audit_owner_tag(owner_key)
         tool_call_count = 0
+        tools_used: list[str] = []
 
         prior_messages = self._load_history(owner_key, resolved_conversation_id)
 
@@ -296,6 +316,7 @@ class PartsAssistantOrchestrator:
                 answer=PLACEHOLDER_ANSWER,
                 status=PLACEHOLDER_STATUS,
                 tool_call_count=0,
+                tools_used=tools_used,
                 started=started,
             )
 
@@ -323,6 +344,7 @@ class PartsAssistantOrchestrator:
                     answer=fallback_answer,
                     status=status,
                     tool_call_count=tool_call_count,
+                    tools_used=tools_used,
                     started=started,
                 )
 
@@ -335,6 +357,7 @@ class PartsAssistantOrchestrator:
                         answer=DEFAULT_LLM_ERROR_ANSWER,
                         status="llm_error",
                         tool_call_count=tool_call_count,
+                        tools_used=tools_used,
                         started=started,
                     )
                 self._save_turn(
@@ -349,6 +372,7 @@ class PartsAssistantOrchestrator:
                     answer=answer,
                     status=OK_STATUS,
                     tool_call_count=tool_call_count,
+                    tools_used=tools_used,
                     started=started,
                 )
 
@@ -364,6 +388,7 @@ class PartsAssistantOrchestrator:
                     access_token=access_token,
                     owner_tag=owner_tag,
                     conversation_id=resolved_conversation_id,
+                    tools_used=tools_used,
                 )
             )
 
@@ -373,5 +398,6 @@ class PartsAssistantOrchestrator:
             answer=MAX_ITERATIONS_ANSWER,
             status=MAX_TOOL_CALLS_REACHED_STATUS,
             tool_call_count=tool_call_count,
+            tools_used=tools_used,
             started=started,
         )

@@ -23,9 +23,15 @@ from app.parts_assistant.clients.exceptions import (
 from app.parts_assistant.clients.models import (
     CommercialStatus,
     InventoryStatus,
+    JobCardOutboundPreview,
+    JobCardPartItem,
+    JobCardPartPreviewItem,
     Page,
+    PartBackorder,
+    PartBackorderItem,
     PartDetail,
     PartInventory,
+    PartReorderSuggestion,
     PartSubstituteItem,
     PartSummary,
 )
@@ -40,6 +46,8 @@ from app.parts_assistant.tools.registry import ToolDefinition, ToolRegistry, Unk
 TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1LTEifQ.c2lnbmF0dXJl"
 PART_ID = uuid4()
 SUBSTITUTE_ID = uuid4()
+JOB_CARD_ID = uuid4()
+STAFF_ID = uuid4()
 
 
 def make_part_summary(index: int = 1) -> PartSummary:
@@ -111,6 +119,109 @@ def make_substitute() -> PartSubstituteItem:
     )
 
 
+def make_reorder_suggestion(index: int = 1) -> PartReorderSuggestion:
+    return PartReorderSuggestion(
+        part_id=uuid4(),
+        part_number=f"PT-RO-{index:03d}",
+        part_name=f"Lọc dầu {index}",
+        unit="Cái",
+        commercial_status="ACTIVE",
+        quantity_on_hand=2,
+        quantity_reserved=0,
+        quantity_available=2,
+        min_safety_stock=10,
+        incoming_quantity=3,
+        suggested_order_quantity=5,
+        warehouse_location="KHO-B1-01",
+        reason="Thiếu 5 cái sau khi tính hàng OEM đang về",
+    )
+
+
+def make_job_card_part(index: int = 1) -> JobCardPartItem:
+    return JobCardPartItem(
+        item_id=uuid4(),
+        job_card_id=JOB_CARD_ID,
+        part_id=PART_ID,
+        part_number=f"PT-JC-{index:03d}",
+        part_name=f"Má phanh trước {index}",
+        unit="Bộ",
+        quantity_requested=2,
+        quantity_issued=1,
+        unit_price=Decimal("850000.00"),
+        total_amount=Decimal("1700000.00"),
+        status="PARTIALLY_ISSUED",
+        issued_by=STAFF_ID,
+        issued_at="2026-12-23T09:00:00",
+    )
+
+
+def make_job_card_preview(item_count: int = 1) -> JobCardOutboundPreview:
+    items = [
+        JobCardPartPreviewItem(
+            item_id=uuid4(),
+            job_card_id=JOB_CARD_ID,
+            part_id=PART_ID,
+            part_number=f"PT-PV-{index:03d}",
+            part_name=f"Má phanh {index}",
+            unit="Bộ",
+            unit_price=Decimal("850000.00"),
+            quantity_requested=2,
+            quantity_issued=0,
+            quantity_remaining=2,
+            quantity_on_hand=1,
+            quantity_reserved=0,
+            quantity_available=1,
+            status="PENDING",
+            fulfillment_status="INSUFFICIENT_STOCK",
+            shortage_quantity=1,
+            can_fulfill=False,
+            message="Thiếu 1 bộ",
+        )
+        for index in range(1, item_count + 1)
+    ]
+    return JobCardOutboundPreview(
+        job_card_id=JOB_CARD_ID,
+        total_items=item_count,
+        eligible_items_count=item_count,
+        sufficient_items_count=0,
+        insufficient_items_count=item_count,
+        completed_items_count=0,
+        all_sufficient=False,
+        can_proceed_to_issue=False,
+        items=items,
+        preview_at="2026-12-23T10:00:00",
+        note="Không đủ tồn kho",
+    )
+
+
+def make_backorder() -> PartBackorder:
+    return PartBackorder(
+        po_id=uuid4(),
+        po_number="PO-BO-2026-009",
+        order_status="IN_TRANSIT",
+        expected_delivery_date="2026-12-29",
+        created_by=STAFF_ID,
+        created_at="2026-12-23T08:30:00",
+        target_job_card_id=JOB_CARD_ID,
+        total_items=1,
+        total_quantity_ordered=2,
+        total_quantity_received=0,
+        items=[
+            PartBackorderItem(
+                po_item_id=99,
+                part_id=PART_ID,
+                part_number="PT-JC-001",
+                part_name="Má phanh trước 1",
+                quantity_ordered=2,
+                quantity_received=0,
+                quantity_pending=2,
+                target_job_card_id=JOB_CARD_ID,
+                target_part_request_id=uuid4(),
+            )
+        ],
+    )
+
+
 def make_page(content: list[Any]) -> Page[Any]:
     return Page(
         content=content,
@@ -129,7 +240,11 @@ class RecordingPartsClient:
         self.error: Exception | None = None
         self.search_result: Page[PartSummary] = make_page([make_part_summary()])
         self.inventory_result: Page[PartInventory] = make_page([make_part_inventory()])
+        self.reorder_result: Page[PartReorderSuggestion] = make_page([make_reorder_suggestion()])
         self.substitutes_result: list[PartSubstituteItem] = [make_substitute()]
+        self.job_card_parts_result: list[JobCardPartItem] = [make_job_card_part()]
+        self.job_card_preview_result: JobCardOutboundPreview = make_job_card_preview()
+        self.job_card_backorders_result: list[PartBackorder] = [make_backorder()]
 
     def _record(self, name: str, kwargs: dict[str, Any]) -> Any:
         self.calls.append((name, kwargs))
@@ -139,8 +254,16 @@ class RecordingPartsClient:
             return self.search_result
         if name in {"check_inventory", "list_low_stock_parts"}:
             return self.inventory_result
+        if name == "list_reorder_suggestions":
+            return self.reorder_result
         if name in {"get_substitutes", "list_substitutes_by_id"}:
             return self.substitutes_result
+        if name == "get_job_card_parts":
+            return self.job_card_parts_result
+        if name == "preview_job_card_parts":
+            return self.job_card_preview_result
+        if name == "get_job_card_backorders":
+            return self.job_card_backorders_result
         return make_part_detail()
 
     async def search_parts(self, **kwargs: Any) -> Page[PartSummary]:
@@ -158,11 +281,23 @@ class RecordingPartsClient:
     async def list_low_stock_parts(self, **kwargs: Any) -> Page[PartInventory]:
         return self._record("list_low_stock_parts", kwargs)
 
+    async def list_reorder_suggestions(self, **kwargs: Any) -> Page[PartReorderSuggestion]:
+        return self._record("list_reorder_suggestions", kwargs)
+
     async def list_substitutes_by_id(self, **kwargs: Any) -> list[PartSubstituteItem]:
         return self._record("list_substitutes_by_id", kwargs)
 
     async def get_substitutes(self, **kwargs: Any) -> list[PartSubstituteItem]:
         return self._record("get_substitutes", kwargs)
+
+    async def get_job_card_parts(self, **kwargs: Any) -> list[JobCardPartItem]:
+        return self._record("get_job_card_parts", kwargs)
+
+    async def preview_job_card_parts(self, **kwargs: Any) -> JobCardOutboundPreview:
+        return self._record("preview_job_card_parts", kwargs)
+
+    async def get_job_card_backorders(self, **kwargs: Any) -> list[PartBackorder]:
+        return self._record("get_job_card_backorders", kwargs)
 
 
 class SilentPartsClient:
@@ -181,10 +316,22 @@ class SilentPartsClient:
     async def list_low_stock_parts(self, **kwargs: Any) -> Page[PartInventory]:
         return make_page([])
 
+    async def list_reorder_suggestions(self, **kwargs: Any) -> Page[PartReorderSuggestion]:
+        return make_page([])
+
     async def list_substitutes_by_id(self, **kwargs: Any) -> list[PartSubstituteItem]:
         return []
 
     async def get_substitutes(self, **kwargs: Any) -> list[PartSubstituteItem]:
+        return []
+
+    async def get_job_card_parts(self, **kwargs: Any) -> list[JobCardPartItem]:
+        return []
+
+    async def preview_job_card_parts(self, **kwargs: Any) -> JobCardOutboundPreview:
+        return make_job_card_preview(0)
+
+    async def get_job_card_backorders(self, **kwargs: Any) -> list[PartBackorder]:
         return []
 
 
@@ -257,7 +404,7 @@ def test_only_allowlisted_tools_can_be_executed(name: str) -> None:
     assert client.calls == []
 
 
-def test_registry_binds_all_seven_read_only_tools() -> None:
+def test_registry_binds_all_eleven_read_only_tools() -> None:
     registry = build_registry(RecordingPartsClient())
     expected = {
         "search_parts",
@@ -265,8 +412,12 @@ def test_registry_binds_all_seven_read_only_tools() -> None:
         "get_part_by_id",
         "check_inventory",
         "list_low_stock_parts",
+        "list_reorder_suggestions",
         "list_substitutes_by_id",
         "get_substitutes",
+        "get_job_card_parts",
+        "preview_job_card_parts",
+        "get_job_card_backorders",
     }
 
     assert {tool.name for tool in registry.list_executable_tools()} == expected
@@ -581,8 +732,12 @@ def test_export_tool_schemas_includes_all_seven_bound_tools() -> None:
         "get_part_by_code",
         "check_inventory",
         "list_low_stock_parts",
+        "list_reorder_suggestions",
         "list_substitutes_by_id",
         "get_substitutes",
+        "get_job_card_parts",
+        "preview_job_card_parts",
+        "get_job_card_backorders",
     ]
 
     serialized = json.dumps(schemas)
@@ -602,6 +757,16 @@ def test_export_tool_schemas_includes_all_seven_bound_tools() -> None:
     assert by_name["get_part_by_id"]["function"]["parameters"]["required"] == ["part_id"]
     assert by_name["list_substitutes_by_id"]["function"]["parameters"]["required"] == ["part_id"]
     assert by_name["get_substitutes"]["function"]["parameters"]["required"] == ["part_number"]
+    assert by_name["get_job_card_parts"]["function"]["parameters"]["required"] == ["job_card_id"]
+    assert by_name["preview_job_card_parts"]["function"]["parameters"]["required"] == ["job_card_id"]
+    assert by_name["get_job_card_backorders"]["function"]["parameters"]["required"] == ["job_card_id"]
+    assert set(by_name["list_reorder_suggestions"]["function"]["parameters"]["properties"]) == {
+        "keyword",
+        "location",
+        "only_suggested",
+        "page",
+        "size",
+    }
     assert set(by_name["list_low_stock_parts"]["function"]["parameters"]["properties"]) == {
         "keyword",
         "location",
@@ -675,3 +840,50 @@ def test_export_tool_schemas_defaults_to_empty_object_without_model() -> None:
         "properties": {},
         "additionalProperties": False,
     }
+
+
+def test_reorder_suggestions_and_job_card_tools_execute_sanitize_and_truncate() -> None:
+    client = RecordingPartsClient()
+    client.job_card_preview_result = make_job_card_preview(MAX_TOOL_PAGE_SIZE + 3)
+    registry = build_registry(client)
+
+    reorder = execute(registry, "list_reorder_suggestions", {"keyword": "lọc", "size": 5})
+    assert reorder["success"] is True
+    assert reorder["data"]["content"][0]["incomingQuantity"] == 3
+    assert reorder["data"]["content"][0]["suggestedOrderQuantity"] == 5
+    assert client.calls[0] == (
+        "list_reorder_suggestions",
+        {
+            "access_token": TOKEN,
+            "location": None,
+            "keyword": "lọc",
+            "only_suggested": True,
+            "page": None,
+            "size": 5,
+        },
+    )
+
+    jc_parts = execute(registry, "get_job_card_parts", {"job_card_id": str(JOB_CARD_ID)})
+    assert jc_parts["success"] is True
+    assert jc_parts["data"]["items"][0]["partNumber"] == "PT-JC-001"
+    assert "issuedBy" not in jc_parts["data"]["items"][0]
+
+    preview = execute(registry, "preview_job_card_parts", {"job_card_id": str(JOB_CARD_ID)})
+    assert preview["success"] is True
+    assert preview["data"]["allSufficient"] is False
+    assert preview["data"]["truncated"] is True
+    assert len(preview["data"]["items"]) == MAX_TOOL_PAGE_SIZE
+
+    backorders = execute(registry, "get_job_card_backorders", {"job_card_id": str(JOB_CARD_ID)})
+    assert backorders["success"] is True
+    order = backorders["data"]["items"][0]
+    assert order["poNumber"] == "PO-BO-2026-009"
+    assert "createdBy" not in order
+    assert "poItemId" not in order["items"][0]
+    assert "targetPartRequestId" not in order["items"][0]
+
+    bad_jc = execute(registry, "preview_job_card_parts", {"job_card_id": "invalid-uuid"})
+    assert bad_jc["success"] is False
+    assert bad_jc["status"] == ToolStatus.INVALID_ARGUMENTS.value
+    assert bad_jc["data"] is None
+    assert len(client.calls) == 4

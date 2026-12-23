@@ -122,10 +122,11 @@ def test_chat_returns_placeholder_when_enabled(monkeypatch: pytest.MonkeyPatch) 
 
     assert response.status_code == 200, response.text
     data = response.json()
-    assert set(data) == {"conversation_id", "answer", "status"}
+    assert set(data) == {"conversation_id", "answer", "status", "tools_used"}
     assert data["status"] == "placeholder"
     assert data["answer"]
     assert data["conversation_id"]
+    assert data["tools_used"] == []
 
 
 def test_chat_keeps_provided_conversation_id(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -342,8 +343,12 @@ def test_get_orchestrator_wires_five_schemas_and_closes_client() -> None:
             "get_part_by_code",
             "check_inventory",
             "list_low_stock_parts",
+            "list_reorder_suggestions",
             "list_substitutes_by_id",
             "get_substitutes",
+            "get_job_card_parts",
+            "preview_job_card_parts",
+            "get_job_card_backorders",
         ]
         assert "access_token" not in json.dumps(schemas)
 
@@ -598,6 +603,7 @@ def test_tool_calling_loop_executes_read_only_tool_sanitizes_and_saves_memory() 
             )
             assert turn1.status == OK_STATUS
             assert turn1.conversation_id == "conv-loop-1"
+            assert turn1.tools_used == ["get_part_by_code"]
             assert "180.000" in turn1.answer
             assert len(backend_requests) == 1
             assert backend_requests[0].headers["authorization"] == f"Bearer {token}"
@@ -605,7 +611,7 @@ def test_tool_calling_loop_executes_read_only_tool_sanitizes_and_saves_memory() 
             # Verify round 2 LLM messages received sanitized data, never unitCost or JWT.
             assert len(llm.calls) == 2
             round2_messages, round2_tools = llm.calls[1]
-            assert round2_tools is not None and len(round2_tools) == 7
+            assert round2_tools is not None and len(round2_tools) == 11
             serialized_llm_input = json.dumps(round2_messages, ensure_ascii=False)
             assert "PT-000001" in serialized_llm_input
             assert "unitCost" not in serialized_llm_input
@@ -620,6 +626,7 @@ def test_tool_calling_loop_executes_read_only_tool_sanitizes_and_saves_memory() 
                 user_id="staff-99",
             )
             assert turn2.status == OK_STATUS
+            assert turn2.tools_used == []
             round3_messages, _ = llm.calls[2]
             roles = [m["role"] for m in round3_messages]
             assert roles == ["system", "user", "assistant", "user"]
@@ -655,6 +662,7 @@ def test_tool_calling_loop_preserves_permission_denied_and_handles_invalid_tool_
 
             reply = await orchestrator.chat("Xem PT-000001", access_token=token)
             assert reply.status == OK_STATUS
+            assert reply.tools_used == ["get_part_by_code"]
             # Only the valid read-only tool hit the backend; bad JSON and write tool never did.
             assert len(backend_requests) == 1
 

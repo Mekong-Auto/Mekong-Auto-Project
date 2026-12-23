@@ -7,11 +7,11 @@
 1. **Backend AI (`ai-service/app/parts_assistant/`):**
    - Tách độc lập hoàn toàn với Lead Scoring (`rf-clean-v2`), chỉ gắn 2 dòng `include_router` vào `ai-service/app/main.py`.
    - Không kết nối trực tiếp PostgreSQL, không cài thêm thư viện ngoài `ai-service/requirements.txt` (dùng trực tiếp `httpx.AsyncClient` cho cả `parts-service` và LLM API chuẩn OpenAI Chat Completions).
-   - Cung cấp 7 tool `GET` chỉ đọc, bộ lọc `sanitizer` loại bỏ `unitCost` và `notes`, bộ nhớ hội thoại đa lượt có sliding TTL, rate limiter theo từng người dùng và audit log an toàn.
+   - Cung cấp **11 tool `GET` chỉ đọc** (danh mục, chi tiết, tồn kho, cảnh báo tồn thấp, **đề xuất đặt hàng OEM**, phụ tùng thay thế, và **tra cứu phụ tùng / kiểm tra đủ hàng / backorder theo Job Card**), bộ lọc `sanitizer` loại bỏ `unitCost`, `notes`, `issuedBy`, `createdBy`, chạy song song nhiều tool call cùng lượt qua `asyncio.gather`, bộ nhớ hội thoại đa lượt có sliding TTL, rate limiter theo từng người dùng và audit log an toàn.
    - Hỗ trợ cả **OpenAI** (tự bỏ `temperature` với model reasoning `o1`/`o3`/`o4`/`gpt-5`) lẫn provider tương thích OpenAI Chat Completions như **Groq** (`llama-3.3-70b-versatile`), tự xử lý `arguments` rỗng thành `{}` cho tool không có tham số bắt buộc và log `http_status` + `error_code` an toàn khi LLM trả lỗi.
 
 2. **Giao diện Staff Portal (`frontend/apps/staff-portal/`):**
-   - Thêm API client `parts-assistant-api.ts`, hook `use-parts-assistant.ts` và UI `PartsAssistantDrawer.tsx` + `PartsAssistantMessageList.tsx` (dùng lại `@mekong/ui` `Drawer`, đồng bộ theme Navy/Sáng của portal).
+   - Thêm API client `parts-assistant-api.ts`, hook `use-parts-assistant.ts` và UI `PartsAssistantDrawer.tsx` + `PartsAssistantMessageList.tsx` + `PartsAssistantMarkdown.tsx` (dùng lại `@mekong/ui` `Drawer`, render Markdown an toàn không dùng `dangerouslySetInnerHTML`, hiển thị badge nguồn dữ liệu tra cứu tiếng Việt, nút **Sao chép** và nút **Thử lại** khi lỗi tạm thời).
    - Gắn gọn 2 dòng `<PartsAssistantDrawer />` vào `src/layouts/StaffLayout.tsx` (không sửa `parts-routes.tsx` hay 10 trang `pages/parts/*`) để giữ nguyên phiên hội thoại khi nhân viên chuyển trang.
    - Chỉ hiển thị cho **4 role tác nghiệp**: `WAREHOUSE_STAFF`, `TECHNICIAN`, `SERVICE_ADVISOR`, `WARRANTY_SPECIALIST` (và tự ẩn nếu `PARTS_ASSISTANT_ENABLED=false` hoặc nhận `503`).
    - Cập nhật `frontend/apps/staff-portal/vite.config.ts` (`createStaffProxy`): giữ nguyên toàn bộ proxy `/api/staff-workshop` (`attachBasicAuth`) của team Workshop và thêm key `/api/v1/ai` song song cho môi trường dev cục bộ, kèm test tích hợp trên Vite server thật (`frontend/apps/staff-portal/vite-proxy.test.ts`).
@@ -42,12 +42,12 @@ sequenceDiagram
     AI->>AI: 1. require_enabled (503 nếu tắt)<br/>2. enforce_rate_limit (429 nếu >20 req/phút/user)<br/>3. Nạp lịch sử từ ConversationMemoryStore theo (owner_key, conversation_id)
 
     loop Tối đa max_tool_iterations=5 vòng, tối đa 8 tool/lượt
-        AI->>LLM: POST /chat/completions (system prompt + lịch sử + 7 tool schema GET)
+        AI->>LLM: POST /chat/completions (system prompt + lịch sử + 11 tool schema GET)
         alt LLM yêu cầu gọi tool
             LLM-->>AI: tool_calls (chỉ cho phép tên đã register & bind)
-            AI->>Parts: GET /api/v1/parts/... + Bearer JWT gốc của user (timeout 10s, không retry)
+            AI->>Parts: GET /api/v1/parts/... + Bearer JWT gốc của user (timeout 10s, song song trong cùng lượt, không retry)
             Parts-->>AI: ApiResponse / PageResponse hoặc 401/403/404/429/5xx
-            AI->>AI: Sanitizer lọc allowlist (bỏ unitCost, notes; cắt tối đa 20 mục)<br/>Lỗi → data=None + status chuẩn (không thành list rỗng)
+            AI->>AI: Sanitizer lọc allowlist (bỏ unitCost, notes, issuedBy, createdBy; cắt tối đa 20 mục)<br/>Lỗi → data=None + status chuẩn (không thành list rỗng)
             AI->>AI: Ghi audit log parts_assistant_tool_call (chỉ metadata, không PII/token)
         else LLM trả câu trả lời cuối
             LLM-->>AI: answer tiếng Việt
@@ -55,8 +55,8 @@ sequenceDiagram
     end
 
     AI->>AI: Chỉ lưu lượt user+assistant vào RAM khi status="ok"<br/>Ghi audit log parts_assistant_chat
-    AI-->>UI: 200 { conversation_id, answer, status }
-    UI-->>User: Hiển thị câu trả lời & giữ conversation_id cho lượt hỏi nối tiếp
+    AI-->>UI: 200 { conversation_id, answer, status, tools_used }
+    UI-->>User: Render Markdown an toàn + badge nguồn tra cứu + giữ conversation_id cho lượt sau
 ```
 
 ### Chi tiết các chặng quan trọng trong luồng
@@ -130,11 +130,13 @@ Response (`200 OK`):
 ```json
 {
   "conversation_id": "550e8400-e29b-41d4-a716-446655440000",
-  "answer": "Hiện kho có lọc gió động cơ (PT-AF-001)...",
-  "status": "ok"
+  "answer": "Hiện kho có lọc gió động cơ (`PT-AF-001`)...",
+  "status": "ok",
+  "tools_used": ["search_parts", "check_inventory"]
 }
 ```
-Giá trị `status`: `ok`, `placeholder`, `llm_timeout`, `llm_rate_limited`, `llm_unavailable`, `llm_error`, `max_tool_calls_reached`.
+Giá trị `status`: `ok`, `placeholder`, `llm_not_configured`, `llm_timeout`, `llm_rate_limited`, `llm_unavailable`, `llm_error`, `max_tool_calls_reached`.
+Trường `tools_used` liệt kê theo thứ tự (đã khử trùng lặp) các tool đọc hợp lệ đã thực thi trong lượt đó để UI hiển thị badge nguồn dữ liệu.
 
 Mã lỗi HTTP:
 - `503`: `PARTS_ASSISTANT_ENABLED=false` (UI nhận `503` sẽ tự cập nhật cache health thành `enabled: false` và ẩn Drawer).
@@ -143,7 +145,7 @@ Mã lỗi HTTP:
 
 ---
 
-## 5. 7 Tool đọc & Ma trận phân quyền thực tế (RBAC)
+## 5. 11 Tool đọc & Ma trận phân quyền thực tế (RBAC)
 
 | Tool | Endpoint `parts-service` | Dữ liệu nhạy cảm bị lọc |
 | :--- | :--- | :--- |
@@ -152,17 +154,21 @@ Mã lỗi HTTP:
 | `get_part_by_code` | `GET /api/v1/parts/code/{partNumber}` | Bỏ `unitCost` |
 | `check_inventory` | `GET /api/v1/parts/inventory` | — (`size <= 20`) |
 | `list_low_stock_parts` | `GET /api/v1/parts/inventory/low-stock` | — (`size <= 20`) |
+| `list_reorder_suggestions` | `GET /api/v1/parts/inventory/reorder-suggestions` | — (`size <= 20`, không có `unitCost`) |
 | `list_substitutes_by_id` | `GET /api/v1/parts/{partId}/substitutes` | Bỏ `notes` |
 | `get_substitutes` | `GET /api/v1/parts/code/{partNumber}/substitutes` | Bỏ `notes` |
+| `get_job_card_parts` | `GET /api/v1/parts/job-cards/{jobCardId}` | Bỏ `issuedBy` (cắt tối đa 20 mục) |
+| `preview_job_card_parts` | `GET /api/v1/parts/job-cards/{jobCardId}/preview` | Thuần đọc, không sửa tồn kho (cắt tối đa 20 mục) |
+| `get_job_card_backorders` | `GET /api/v1/parts/job-cards/{jobCardId}/backorders` | Bỏ `createdBy`, `poItemId`, `targetPartRequestId` |
 
 ### Đối chiếu phân quyền giữa Staff Portal UI và `backend/parts-service/SecurityConfig.java`
 
 | Role trên Staff Portal | Thấy nút UI? | Gợi ý nhanh hiển thị | Khi `parts.security.enabled=true` trên `parts-service` |
 | :--- | :---: | :--- | :--- |
-| `WAREHOUSE_STAFF` (Thủ kho phụ tùng) | Có | Đủ 3 gợi ý (gồm tồn thấp) | Dùng đủ **7/7 tool** |
-| `SERVICE_ADVISOR` (Cố vấn dịch vụ) | Có | Đủ 3 gợi ý (gồm tồn thấp) | Dùng đủ **7/7 tool** |
-| `TECHNICIAN` (Kỹ thuật viên) | Có | Nhóm danh mục, mã thay thế, bảo hành (không hiện gợi ý tồn thấp) | Dùng được **5/7 tool** (danh mục + mã thay thế); 2 tool `/inventory/**` trả `403 PERMISSION_DENIED` |
-| `WARRANTY_SPECIALIST` (Chuyên viên bảo hành) | Có | Nhóm danh mục, bảo hành & giá bán | Dùng được **3/7 tool** danh mục (`GET /api/v1/parts/**`, đã có `retailPrice`, `quantityAvailable`, `warehouseLocation`, `warrantyMonths`); `/inventory/**` và `/substitutes` trả `403` cho tới khi team Parts thêm `WARRANTY_SPECIALIST` vào `SecurityConfig.java` |
+| `WAREHOUSE_STAFF` (Thủ kho phụ tùng) | Có | Đủ 4 gợi ý (gồm tồn thấp & đề xuất đặt hàng OEM) | Dùng đủ **11/11 tool** |
+| `SERVICE_ADVISOR` (Cố vấn dịch vụ) | Có | Đủ 4 gợi ý (gồm tồn thấp & đề xuất đặt hàng OEM) | Dùng đủ **11/11 tool** |
+| `TECHNICIAN` (Kỹ thuật viên) | Có | Nhóm danh mục, mã thay thế, bảo hành (không hiện gợi ý tồn thấp/đặt hàng) | Dùng được **8/11 tool** (3 danh mục + 2 mã thay thế + **3 tool Job Card**); 3 tool `/inventory/**` trả `403 PERMISSION_DENIED` |
+| `WARRANTY_SPECIALIST` (Chuyên viên bảo hành) | Có | Nhóm danh mục, bảo hành & giá bán | Dùng được **3/11 tool** danh mục (`GET /api/v1/parts/**`, đã có `retailPrice`, `quantityAvailable`, `warehouseLocation`, `warrantyMonths`); `/inventory/**`, `/substitutes` và `/job-cards/**` trả `403` cho tới khi team Parts thêm `WARRANTY_SPECIALIST` vào `SecurityConfig.java` |
 | Các role khác (`CAR_SALES_STAFF`, `FINANCE_CASHIER`, `GENERAL_MANAGER`, `VEHICLE_WAREHOUSE`, ...) | Không | — | UI ẩn hoàn toàn và không gọi `/health` |
 
 ---
@@ -196,7 +202,7 @@ cd ai-service
 .\.venv312\Scripts\python.exe -m compileall -q app/parts_assistant tests
 .\.venv312\Scripts\pytest.exe tests/ -v
 ```
-*(Kết quả đã xác minh sau khi merge `origin/develop`: **207/207 passed** — gồm cả Lead Scoring v2 `rf-clean-v2` và toàn bộ AI Parts Assistant.)*
+*(Kết quả đã xác minh: **211/211 passed** — gồm cả Lead Scoring v2 `rf-clean-v2` và 11 tool AI Parts Assistant.)*
 
 ### Chạy kiểm thử & build Frontend (`frontend`)
 ```powershell
@@ -232,3 +238,5 @@ npm run dev:staff
 - **2026-12-20 (`7bf1f7be`):** Bước 6 — Vá tương thích LLM (tự bỏ `temperature` với model reasoning `o1`/`o3`/`o4`/`gpt-5`, coi `arguments_raw` rỗng là `{}`, trích `error_code` an toàn trên log `WARNING`), kiểm chứng smoke TCP + live Groq (`llama-3.3-70b-versatile`).
 - **2026-12-20 (`a7e38ef0`):** Bước 7 — Thêm UI `PartsAssistantDrawer` trên Staff Portal gắn qua `StaffLayout.tsx` cho 4 role (`WAREHOUSE_STAFF`, `TECHNICIAN`, `SERVICE_ADVISOR`, `WARRANTY_SPECIALIST`), dev proxy `/api/v1/ai` và 25 unit test FE.
 - **2026-12-20 (`f4abb711`):** Bước 8 — Đồng bộ `origin/develop` (`1b0e6a8a`, chứa Lead Scoring v2 `rf-clean-v2` và proxy Workshop), giữ nguyên `/api/staff-workshop` song song `/api/v1/ai` trong `createStaffProxy` và bổ sung 5 test TDD trên Vite dev server thật (`vite-proxy.test.ts`).
+- **2026-12-23 (`1fc1cda2`):** Bước 9 (Refactor) — Clean code BE + FE: tách helper `_normalization.py`, rút gọn `orchestrator.chat()` với thực thi song song `asyncio.gather`, khóa `follow_redirects=False`, map `llm_not_configured`, gom bảng lỗi HTTP và bỏ lặp reset/abort trên FE.
+- **2026-12-23 (Mở rộng A + B + D):** Thêm 4 tool `GET` chỉ đọc (`list_reorder_suggestions`, `get_job_card_parts`, `preview_job_card_parts`, `get_job_card_backorders`), metadata `tools_used` trong `ChatResponse`, cùng nâng cấp Drawer UI (`PartsAssistantMarkdown.tsx` an toàn không XSS, badge nguồn tra cứu tiếng Việt, nút **Sao chép** và nút **Thử lại**).

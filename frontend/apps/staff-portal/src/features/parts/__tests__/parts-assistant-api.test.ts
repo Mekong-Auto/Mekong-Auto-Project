@@ -154,4 +154,18 @@ describe('parts-assistant-api', () => {
       status: 0,
     });
   });
+
+  it('normalizes optional tools_used metadata from chat responses', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      mockJsonResponse({
+        conversation_id: 'conv-tools-1',
+        answer: 'Đủ hàng.',
+        status: 'ok',
+        tools_used: ['preview_job_card_parts', ' ', 123, 'get_job_card_backorders'],
+      }),
+    ) as unknown as typeof fetch;
+
+    const reply = await sendPartsAssistantMessage({ message: 'Kiểm tra Job Card' });
+    expect(reply.tools_used).toEqual(['preview_job_card_parts', 'get_job_card_backorders']);
+  });
 });

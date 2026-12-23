@@ -278,4 +278,77 @@ describe('PartsAssistantDrawer', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(document.activeElement).toBe(launcher);
   });
+
+  it('renders safe markdown, deduplicated tool-source badges, and copy action without XSS', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    vi.spyOn(assistantApi, 'checkPartsAssistantHealth').mockResolvedValue({
+      status: 'UP',
+      enabled: true,
+    });
+    vi.spyOn(assistantApi, 'sendPartsAssistantMessage').mockResolvedValueOnce({
+      conversation_id: 'conv-md-1',
+      answer: [
+        'Kết quả cho **Lọc gió**:',
+        '- Mã `PT-001` còn **10 cái**',
+        '- <script>alert("xss")</script>',
+      ].join('\n'),
+      status: 'ok',
+      tools_used: ['get_part_by_code', 'get_part_by_id', 'list_reorder_suggestions', 'preview_job_card_parts'],
+    });
+
+    renderDrawer();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Mở trợ lý AI phụ tùng/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Xem đề xuất đặt hàng bổ sung/i }));
+
+    expect(await screen.findByText('PT-001')).toBeTruthy();
+    expect(document.querySelector('code')?.textContent).toBe('PT-001');
+    expect(document.querySelectorAll('strong').length).toBeGreaterThanOrEqual(2);
+    expect(document.querySelectorAll('li').length).toBe(2);
+    expect(document.querySelector('script')).toBeNull();
+    expect(screen.getByText(/<script>alert\("xss"\)<\/script>/)).toBeTruthy();
+
+    expect(screen.getAllByText('Chi tiết phụ tùng')).toHaveLength(1);
+    expect(screen.getByText('Đề xuất đặt hàng')).toBeTruthy();
+    expect(screen.getByText('Kiểm tra đủ hàng Job Card')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Sao chép/i }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Đã sao chép')).toBeTruthy();
+  });
+
+  it('retries the failed prompt when clicking "Thử lại" after a transient error', async () => {
+    vi.spyOn(assistantApi, 'checkPartsAssistantHealth').mockResolvedValue({
+      status: 'UP',
+      enabled: true,
+    });
+    const sendSpy = vi
+      .spyOn(assistantApi, 'sendPartsAssistantMessage')
+      .mockRejectedValueOnce(new assistantApi.PartsAssistantApiError('Mất kết nối', 0, 'NETWORK'))
+      .mockResolvedValueOnce({
+        conversation_id: 'conv-retry-1',
+        answer: 'Đã tra cứu thành công.',
+        status: 'ok',
+        tools_used: ['check_inventory'],
+      });
+
+    renderDrawer();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Mở trợ lý AI phụ tùng/i }));
+    const input = screen.getByLabelText(/Nhập câu hỏi tra cứu phụ tùng/i);
+    fireEvent.change(input, { target: { value: 'Kiểm tra lọc dầu' } });
+    fireEvent.click(screen.getByRole('button', { name: /Gửi câu hỏi/i }));
+
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Thử lại/i }));
+
+    expect(await screen.findByText('Đã tra cứu thành công.')).toBeTruthy();
+    expect(sendSpy).toHaveBeenCalledTimes(2);
+    expect(sendSpy).toHaveBeenNthCalledWith(2, expect.objectContaining({ message: 'Kiểm tra lọc dầu' }));
+  });
 });

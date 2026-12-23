@@ -186,6 +186,7 @@ export function PartsAssistantDrawer() {
           isSending={isSending}
           canViewInventorySummary={canViewInventorySummary}
           onSelectPrompt={handleSelectPrompt}
+          onRetryPrompt={handleSelectPrompt}
         />
       </Drawer>
     </>

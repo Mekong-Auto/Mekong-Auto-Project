@@ -19,11 +19,15 @@ from app.parts_assistant.tools.base import (
 )
 from app.parts_assistant.tools.registry import ToolDefinition, ToolRegistry
 from app.parts_assistant.tools.sanitizer import (
+    sanitize_backorder,
     sanitize_items,
+    sanitize_job_card_part,
+    sanitize_job_card_preview,
     sanitize_page,
     sanitize_part_detail,
     sanitize_part_inventory,
     sanitize_part_summary,
+    sanitize_reorder_suggestion,
     sanitize_substitute,
 )
 
@@ -61,6 +65,15 @@ READ_ONLY_PARTS_TOOLS: tuple[ToolDefinition, ...] = (
         path_template="/api/v1/parts/inventory/low-stock",
     ),
     ToolDefinition(
+        name="list_reorder_suggestions",
+        description=(
+            "List read-only OEM reorder suggestions including incoming OEM quantity, "
+            "suggested order quantity, and reorder reason."
+        ),
+        http_method="GET",
+        path_template="/api/v1/parts/inventory/reorder-suggestions",
+    ),
+    ToolDefinition(
         name="list_substitutes_by_id",
         description="List substitute parts by part UUID.",
         http_method="GET",
@@ -71,6 +84,27 @@ READ_ONLY_PARTS_TOOLS: tuple[ToolDefinition, ...] = (
         description="Get substitute parts by part number.",
         http_method="GET",
         path_template="/api/v1/parts/code/{partNumber}/substitutes",
+    ),
+    ToolDefinition(
+        name="get_job_card_parts",
+        description="List parts requested and issued for a workshop job card UUID.",
+        http_method="GET",
+        path_template="/api/v1/parts/job-cards/{jobCardId}",
+    ),
+    ToolDefinition(
+        name="preview_job_card_parts",
+        description=(
+            "Preview read-only stock sufficiency and shortages for a workshop job card UUID "
+            "without modifying inventory."
+        ),
+        http_method="GET",
+        path_template="/api/v1/parts/job-cards/{jobCardId}/preview",
+    ),
+    ToolDefinition(
+        name="get_job_card_backorders",
+        description="List OEM backorders and expected delivery dates linked to a workshop job card UUID.",
+        http_method="GET",
+        path_template="/api/v1/parts/job-cards/{jobCardId}/backorders",
     ),
 )
 
@@ -117,6 +151,14 @@ class ListLowStockPartsArguments(_ToolArguments):
     size: int = Field(default=DEFAULT_TOOL_PAGE_SIZE, ge=1, le=MAX_TOOL_PAGE_SIZE)
 
 
+class ListReorderSuggestionsArguments(_ToolArguments):
+    keyword: str | None = Field(default=None, max_length=MAX_TEXT_ARGUMENT_LENGTH)
+    location: str | None = Field(default=None, max_length=MAX_TEXT_ARGUMENT_LENGTH)
+    only_suggested: bool = True
+    page: int | None = Field(default=None, ge=0)
+    size: int = Field(default=DEFAULT_TOOL_PAGE_SIZE, ge=1, le=MAX_TOOL_PAGE_SIZE)
+
+
 class ListSubstitutesByIdArguments(_ToolArguments):
     part_id: UUID
     in_stock_only: bool | None = None
@@ -124,6 +166,10 @@ class ListSubstitutesByIdArguments(_ToolArguments):
 
 class GetSubstitutesArguments(_PartNumberArguments):
     in_stock_only: bool | None = None
+
+
+class JobCardIdArguments(_ToolArguments):
+    job_card_id: UUID
 
 
 async def _search_parts(client: PartsApiClient, arguments: SearchPartsArguments, access_token: str) -> dict[str, Any]:
@@ -176,6 +222,20 @@ async def _list_low_stock_parts(
     return sanitize_page(page, sanitize_part_inventory, MAX_TOOL_PAGE_SIZE)
 
 
+async def _list_reorder_suggestions(
+    client: PartsApiClient, arguments: ListReorderSuggestionsArguments, access_token: str
+) -> dict[str, Any]:
+    page = await client.list_reorder_suggestions(
+        access_token=access_token,
+        location=arguments.location,
+        keyword=arguments.keyword,
+        only_suggested=arguments.only_suggested,
+        page=arguments.page,
+        size=arguments.size,
+    )
+    return sanitize_page(page, sanitize_reorder_suggestion, MAX_TOOL_PAGE_SIZE)
+
+
 async def _list_substitutes_by_id(
     client: PartsApiClient, arguments: ListSubstitutesByIdArguments, access_token: str
 ) -> dict[str, Any]:
@@ -198,14 +258,39 @@ async def _get_substitutes(
     return sanitize_items(items, sanitize_substitute, MAX_TOOL_PAGE_SIZE)
 
 
+async def _get_job_card_parts(
+    client: PartsApiClient, arguments: JobCardIdArguments, access_token: str
+) -> dict[str, Any]:
+    items = await client.get_job_card_parts(job_card_id=arguments.job_card_id, access_token=access_token)
+    return sanitize_items(items, sanitize_job_card_part, MAX_TOOL_PAGE_SIZE)
+
+
+async def _preview_job_card_parts(
+    client: PartsApiClient, arguments: JobCardIdArguments, access_token: str
+) -> dict[str, Any]:
+    preview = await client.preview_job_card_parts(job_card_id=arguments.job_card_id, access_token=access_token)
+    return sanitize_job_card_preview(preview, MAX_TOOL_PAGE_SIZE)
+
+
+async def _get_job_card_backorders(
+    client: PartsApiClient, arguments: JobCardIdArguments, access_token: str
+) -> dict[str, Any]:
+    orders = await client.get_job_card_backorders(job_card_id=arguments.job_card_id, access_token=access_token)
+    return sanitize_items(orders, lambda order: sanitize_backorder(order, MAX_TOOL_PAGE_SIZE), MAX_TOOL_PAGE_SIZE)
+
+
 _TOOL_BINDINGS: tuple[tuple[str, type[BaseModel], Callable[..., Awaitable[dict[str, Any]]]], ...] = (
     ("search_parts", SearchPartsArguments, _search_parts),
     ("get_part_by_code", GetPartByCodeArguments, _get_part_by_code),
     ("get_part_by_id", GetPartByIdArguments, _get_part_by_id),
     ("check_inventory", CheckInventoryArguments, _check_inventory),
     ("list_low_stock_parts", ListLowStockPartsArguments, _list_low_stock_parts),
+    ("list_reorder_suggestions", ListReorderSuggestionsArguments, _list_reorder_suggestions),
     ("list_substitutes_by_id", ListSubstitutesByIdArguments, _list_substitutes_by_id),
     ("get_substitutes", GetSubstitutesArguments, _get_substitutes),
+    ("get_job_card_parts", JobCardIdArguments, _get_job_card_parts),
+    ("preview_job_card_parts", JobCardIdArguments, _preview_job_card_parts),
+    ("get_job_card_backorders", JobCardIdArguments, _get_job_card_backorders),
 )
 
 
@@ -221,7 +306,7 @@ def register_parts_tools(registry: ToolRegistry, client: PartsApiClient) -> None
 
 
 def build_parts_tool_registry(client: PartsApiClient) -> ToolRegistry:
-    """Create a read-only ToolRegistry with all 7 executable Parts tools bound."""
+    """Create a read-only ToolRegistry with all 11 executable Parts tools bound."""
 
     registry = ToolRegistry(READ_ONLY_PARTS_TOOLS)
     register_parts_tools(registry, client)

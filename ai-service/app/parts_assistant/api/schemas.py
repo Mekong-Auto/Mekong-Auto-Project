@@ -37,6 +37,7 @@ class ChatResponse(BaseModel):
     conversation_id: str
     answer: str
     status: str
+    tools_used: list[str] = Field(default_factory=list)
 
 
 class HealthResponse(BaseModel):

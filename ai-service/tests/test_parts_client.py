@@ -24,9 +24,13 @@ from app.parts_assistant.clients.exceptions import (
 )
 from app.parts_assistant.clients.models import (
     CommercialStatus,
+    JobCardOutboundPreview,
+    JobCardPartItem,
     Page,
+    PartBackorder,
     PartDetail,
     PartInventory,
+    PartReorderSuggestion,
     PartSubstituteItem,
     PartSummary,
 )
@@ -533,3 +537,179 @@ def test_from_settings_uses_configured_url_and_timeout() -> None:
 
     assert client.base_url == "http://parts-service:8085"
     assert client._timeout.read == 2.5
+
+
+def test_list_reorder_suggestions_parses_page_and_params() -> None:
+    payload = page_payload(
+        [
+            {
+                "partId": PART_ID,
+                "partNumber": "PT-000001",
+                "partName": "Lọc gió điều hòa",
+                "unit": "Cái",
+                "commercialStatus": "ACTIVE",
+                "quantityOnHand": 3,
+                "quantityReserved": 1,
+                "quantityAvailable": 2,
+                "minSafetyStock": 10,
+                "incomingQuantity": 4,
+                "suggestedOrderQuantity": 4,
+                "warehouseLocation": "KHO-A1-02",
+                "reason": "Tồn khả dụng dưới mức an toàn",
+            }
+        ]
+    )
+    harness = _Harness(json_responder(envelope(payload)))
+
+    page = harness.run(
+        lambda client: client.list_reorder_suggestions(
+            access_token=TOKEN,
+            location="KHO-A",
+            keyword="lọc",
+            only_suggested=True,
+            page=0,
+            size=10,
+        )
+    )
+
+    assert isinstance(page, Page)
+    assert len(page.content) == 1
+    item = page.content[0]
+    assert isinstance(item, PartReorderSuggestion)
+    assert item.incoming_quantity == 4
+    assert item.suggested_order_quantity == 4
+    req = harness.requests[0]
+    assert req.url.path == "/api/v1/parts/inventory/reorder-suggestions"
+    assert req.url.params["onlySuggested"] == "true"
+    assert req.url.params["location"] == "KHO-A"
+    assert req.url.params["keyword"] == "lọc"
+    assert req.headers["authorization"] == f"Bearer {TOKEN}"
+
+
+def test_job_card_read_methods_parse_and_validate_uuid() -> None:
+    job_card_id = "11111111-2222-3333-4444-555555555555"
+    item_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    po_id = "99999999-8888-7777-6666-555555555555"
+
+    def responder(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/preview"):
+            return httpx.Response(
+                200,
+                json=envelope(
+                    {
+                        "jobCardId": job_card_id,
+                        "totalItems": 1,
+                        "eligibleItemsCount": 1,
+                        "sufficientItemsCount": 0,
+                        "insufficientItemsCount": 1,
+                        "completedItemsCount": 0,
+                        "allSufficient": False,
+                        "canProceedToIssue": False,
+                        "items": [
+                            {
+                                "itemId": item_id,
+                                "jobCardId": job_card_id,
+                                "partId": PART_ID,
+                                "partNumber": "PT-000001",
+                                "partName": "Lọc gió điều hòa",
+                                "unit": "Cái",
+                                "unitPrice": 180000.00,
+                                "quantityRequested": 3,
+                                "quantityIssued": 0,
+                                "quantityRemaining": 3,
+                                "quantityOnHand": 1,
+                                "quantityReserved": 0,
+                                "quantityAvailable": 1,
+                                "status": "PENDING",
+                                "fulfillmentStatus": "INSUFFICIENT_STOCK",
+                                "shortageQuantity": 2,
+                                "canFulfill": False,
+                                "message": "Thiếu 2 cái",
+                            }
+                        ],
+                        "previewAt": "2026-12-23T10:00:00",
+                        "note": "Thiếu tồn kho cho 1 phụ tùng",
+                    }
+                ),
+            )
+        if request.url.path.endswith("/backorders"):
+            return httpx.Response(
+                200,
+                json=envelope(
+                    [
+                        {
+                            "poId": po_id,
+                            "poNumber": "PO-BO-2026-001",
+                            "orderStatus": "ORDERED_FACTORY",
+                            "expectedDeliveryDate": "2026-12-28",
+                            "createdBy": item_id,
+                            "createdAt": "2026-12-23T09:00:00",
+                            "targetJobCardId": job_card_id,
+                            "totalItems": 1,
+                            "totalQuantityOrdered": 2,
+                            "totalQuantityReceived": 0,
+                            "items": [
+                                {
+                                    "poItemId": 10,
+                                    "partId": PART_ID,
+                                    "partNumber": "PT-000001",
+                                    "partName": "Lọc gió điều hòa",
+                                    "quantityOrdered": 2,
+                                    "quantityReceived": 0,
+                                    "quantityPending": 2,
+                                    "targetJobCardId": job_card_id,
+                                    "targetPartRequestId": item_id,
+                                }
+                            ],
+                        }
+                    ]
+                ),
+            )
+        return httpx.Response(
+            200,
+            json=envelope(
+                [
+                    {
+                        "itemId": item_id,
+                        "jobCardId": job_card_id,
+                        "partId": PART_ID,
+                        "partNumber": "PT-000001",
+                        "partName": "Lọc gió điều hòa",
+                        "unit": "Cái",
+                        "quantityRequested": 3,
+                        "quantityIssued": 1,
+                        "unitPrice": 180000.00,
+                        "totalAmount": 540000.00,
+                        "status": "PARTIALLY_ISSUED",
+                        "issuedBy": item_id,
+                        "issuedAt": "2026-12-23T09:30:00",
+                    }
+                ]
+            ),
+        )
+
+    harness = _Harness(responder)
+    parts = harness.run(lambda client: client.get_job_card_parts(job_card_id=job_card_id, access_token=TOKEN))
+    preview = harness.run(lambda client: client.preview_job_card_parts(job_card_id=job_card_id, access_token=TOKEN))
+    backorders = harness.run(lambda client: client.get_job_card_backorders(job_card_id=job_card_id, access_token=TOKEN))
+
+    assert len(parts) == 1 and isinstance(parts[0], JobCardPartItem)
+    assert parts[0].quantity_requested == 3
+    assert isinstance(preview, JobCardOutboundPreview)
+    assert preview.insufficient_items_count == 1
+    assert preview.items[0].shortage_quantity == 2
+    assert len(backorders) == 1 and isinstance(backorders[0], PartBackorder)
+    assert backorders[0].po_number == "PO-BO-2026-001"
+    assert [req.url.path for req in harness.requests] == [
+        f"/api/v1/parts/job-cards/{job_card_id}",
+        f"/api/v1/parts/job-cards/{job_card_id}/preview",
+        f"/api/v1/parts/job-cards/{job_card_id}/backorders",
+    ]
+
+    with pytest.raises(ValueError):
+        harness.run(lambda client: client.get_job_card_parts(job_card_id="bad-uuid", access_token=TOKEN))
+    with pytest.raises(ValueError):
+        harness.run(lambda client: client.preview_job_card_parts(job_card_id="bad-uuid", access_token=TOKEN))
+    with pytest.raises(ValueError):
+        harness.run(lambda client: client.get_job_card_backorders(job_card_id="bad-uuid", access_token=TOKEN))
+    assert len(harness.requests) == 3

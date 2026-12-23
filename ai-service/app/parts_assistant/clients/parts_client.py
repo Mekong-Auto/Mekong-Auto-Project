@@ -28,9 +28,13 @@ from app.parts_assistant.clients.exceptions import (
 from app.parts_assistant.clients.models import (
     CommercialStatus,
     InventoryStatus,
+    JobCardOutboundPreview,
+    JobCardPartItem,
     Page,
+    PartBackorder,
     PartDetail,
     PartInventory,
+    PartReorderSuggestion,
     PartSubstituteItem,
     PartSummary,
 )
@@ -72,7 +76,11 @@ _T = TypeVar("_T")
 _PART_SUMMARY_PAGE: TypeAdapter[Page[PartSummary]] = TypeAdapter(Page[PartSummary])
 _PART_DETAIL: TypeAdapter[PartDetail] = TypeAdapter(PartDetail)
 _PART_INVENTORY_PAGE: TypeAdapter[Page[PartInventory]] = TypeAdapter(Page[PartInventory])
+_PART_REORDER_PAGE: TypeAdapter[Page[PartReorderSuggestion]] = TypeAdapter(Page[PartReorderSuggestion])
 _PART_SUBSTITUTES: TypeAdapter[list[PartSubstituteItem]] = TypeAdapter(list[PartSubstituteItem])
+_JOB_CARD_PARTS: TypeAdapter[list[JobCardPartItem]] = TypeAdapter(list[JobCardPartItem])
+_JOB_CARD_PREVIEW: TypeAdapter[JobCardOutboundPreview] = TypeAdapter(JobCardOutboundPreview)
+_PART_BACKORDERS: TypeAdapter[list[PartBackorder]] = TypeAdapter(list[PartBackorder])
 
 
 def _authorization_header(access_token: str) -> str:
@@ -86,11 +94,15 @@ def _part_number_segment(part_number: str) -> str:
     return quote(normalize_part_number(part_number), safe="")
 
 
-def _part_id_segment(part_id: str | UUID) -> str:
+def _uuid_segment(value: str | UUID, field_name: str) -> str:
     try:
-        return str(UUID(str(part_id)))
+        return str(UUID(str(value)))
     except (AttributeError, TypeError, ValueError) as exc:
-        raise ValueError("part_id must be a valid UUID") from exc
+        raise ValueError(f"{field_name} must be a valid UUID") from exc
+
+
+def _part_id_segment(part_id: str | UUID) -> str:
+    return _uuid_segment(part_id, "part_id")
 
 
 def _normalize_sort(sort: str, allowed_properties: frozenset[str]) -> str:
@@ -278,6 +290,58 @@ class PartsApiClient:
             params["keyword"] = keyword
         data = await self._get(path, access_token=access_token, params=params)
         return _parse(_PART_INVENTORY_PAGE, data, path)
+
+    async def list_reorder_suggestions(
+        self,
+        *,
+        access_token: str,
+        location: str | None = None,
+        keyword: str | None = None,
+        only_suggested: bool | None = None,
+        page: int | None = None,
+        size: int | None = None,
+        sort: str | None = None,
+    ) -> Page[PartReorderSuggestion]:
+        path = f"{PARTS_BASE_PATH}/inventory/reorder-suggestions"
+        params = _paging_params(page=page, size=size, sort=sort, allowed_sort=INVENTORY_SORT_PROPERTIES)
+        if location is not None:
+            params["location"] = location
+        if keyword is not None:
+            params["keyword"] = keyword
+        if only_suggested is not None:
+            params["onlySuggested"] = "true" if only_suggested else "false"
+        data = await self._get(path, access_token=access_token, params=params)
+        return _parse(_PART_REORDER_PAGE, data, path)
+
+    async def get_job_card_parts(
+        self,
+        *,
+        job_card_id: str | UUID,
+        access_token: str,
+    ) -> list[JobCardPartItem]:
+        path = f"{PARTS_BASE_PATH}/job-cards/{_uuid_segment(job_card_id, 'job_card_id')}"
+        data = await self._get(path, access_token=access_token)
+        return _parse(_JOB_CARD_PARTS, data, path)
+
+    async def preview_job_card_parts(
+        self,
+        *,
+        job_card_id: str | UUID,
+        access_token: str,
+    ) -> JobCardOutboundPreview:
+        path = f"{PARTS_BASE_PATH}/job-cards/{_uuid_segment(job_card_id, 'job_card_id')}/preview"
+        data = await self._get(path, access_token=access_token)
+        return _parse(_JOB_CARD_PREVIEW, data, path)
+
+    async def get_job_card_backorders(
+        self,
+        *,
+        job_card_id: str | UUID,
+        access_token: str,
+    ) -> list[PartBackorder]:
+        path = f"{PARTS_BASE_PATH}/job-cards/{_uuid_segment(job_card_id, 'job_card_id')}/backorders"
+        data = await self._get(path, access_token=access_token)
+        return _parse(_PART_BACKORDERS, data, path)
 
     async def list_substitutes_by_id(
         self, *, part_id: str | UUID, access_token: str, in_stock_only: bool | None = None

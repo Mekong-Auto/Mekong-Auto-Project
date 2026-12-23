@@ -24,6 +24,7 @@ export interface PartsAssistantChatResponseDTO {
   conversation_id: string;
   answer: string;
   status: PartsAssistantChatStatus;
+  tools_used?: string[];
 }
 
 export type PartsAssistantErrorCode =
@@ -243,5 +244,12 @@ export async function sendPartsAssistantMessage(params: {
     );
   }
 
-  return data;
+  const toolsUsed = Array.isArray(data.tools_used)
+    ? data.tools_used.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    : [];
+
+  return {
+    ...data,
+    tools_used: toolsUsed,
+  };
 }
