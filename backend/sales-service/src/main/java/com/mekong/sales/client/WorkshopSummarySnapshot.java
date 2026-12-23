@@ -1,7 +1,9 @@
 package com.mekong.sales.client;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -35,8 +37,24 @@ public record WorkshopSummarySnapshot(
             OffsetDateTime estimatedStartAt,
             OffsetDateTime estimatedCompletionAt,
             String reason,
-            String advisorNotes
+            String advisorNotes,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String scheduleChangeReason,
+            @JsonInclude(JsonInclude.Include.NON_NULL) OffsetDateTime partsEta,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<ShortageItem> shortageItems
     ) {
+        public ConfirmationSummary {
+            shortageItems = shortageItems == null ? List.of() : List.copyOf(shortageItems);
+        }
+
+        public ConfirmationSummary(String status, UUID confirmedBy, OffsetDateTime confirmedAt,
+                OffsetDateTime estimatedStartAt, OffsetDateTime estimatedCompletionAt,
+                String reason, String advisorNotes) {
+            this(status, confirmedBy, confirmedAt, estimatedStartAt, estimatedCompletionAt,
+                    reason, advisorNotes, null, null, List.of());
+        }
+    }
+
+    public record ShortageItem(String partNumber, String partName, int missingQuantity, OffsetDateTime eta) {
     }
 
     public record SourcedPricingSummary(

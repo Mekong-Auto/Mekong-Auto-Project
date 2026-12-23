@@ -8,10 +8,12 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.mekong.vehicle.controller.VehicleController;
+import com.mekong.vehicle.controller.VehicleAcquisitionCostController;
 import com.mekong.vehicle.entity.PdiResult;
 import com.mekong.vehicle.entity.PdiStatus;
 import com.mekong.vehicle.entity.VehicleInventoryStatus;
@@ -27,6 +29,8 @@ import com.mekong.vehicle.service.PdiInspectionService.RecordPdiCommand;
 import com.mekong.vehicle.service.VehicleCatalogQueryService;
 import com.mekong.vehicle.service.VehicleInventoryService;
 import com.mekong.vehicle.service.VehicleInventoryService.InventoryDetail;
+import com.mekong.vehicle.service.VehicleAcquisitionCostService;
+import com.mekong.vehicle.service.VehicleAcquisitionCostService.AcquisitionCost;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -61,7 +65,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-@WebMvcTest(VehicleController.class)
+@WebMvcTest({VehicleController.class, VehicleAcquisitionCostController.class})
 @Import({
         SecurityConfig.class,
         ApiAccessDeniedHandler.class,
@@ -124,6 +128,33 @@ class VehicleControllerTest {
 
     @MockitoBean
     private VehicleCatalogQueryService catalogQueryService;
+
+    @MockitoBean
+    private VehicleAcquisitionCostService acquisitionCosts;
+
+    @Test
+    void onlyFinanceCashierCanReadOrRecordActualAcquisitionCost() throws Exception {
+        String url = BASE + "/inventory/" + VIN + "/acquisition-cost";
+        String body = """
+                {"costBeforeVat":740000000.00,"purchaseReference":"BUY-1"}
+                """;
+        String staffToken = sign(OTHER_USER, List.of("ROLE_CAR_SALES_STAFF"));
+        mvc.perform(get(url).header("Authorization", "Bearer " + staffToken)).andExpect(status().isForbidden());
+        mvc.perform(put(url).header("Authorization", "Bearer " + staffToken)
+                        .contentType("application/json").content(body)).andExpect(status().isForbidden());
+        verifyNoInteractions(acquisitionCosts);
+
+        var amount = new BigDecimal("740000000.00");
+        var cost = new AcquisitionCost(VIN, amount, "BUY-1", OTHER_USER, OffsetDateTime.now(ZoneOffset.UTC));
+        when(acquisitionCosts.record(VIN, amount, "BUY-1", OTHER_USER)).thenReturn(cost);
+        when(acquisitionCosts.find(VIN)).thenReturn(cost);
+        String cashier = sign(OTHER_USER, List.of("ROLE_FINANCE_CASHIER"));
+        mvc.perform(put(url).header("Authorization", "Bearer " + cashier)
+                        .contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.costBeforeVat").value(740000000));
+        mvc.perform(get(url).header("Authorization", "Bearer " + cashier))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.purchaseReference").value("BUY-1"));
+    }
 
     @Test
     void rejectsMissingTokenAndWrongRoleAndSelfAssignedInspector() throws Exception {

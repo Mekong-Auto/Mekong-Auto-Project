@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.mekong.sales.dto.response.VehicleCatalogModelResponse;
 import com.mekong.sales.dto.response.VehicleCatalogVariantResponse;
+import com.mekong.sales.exception.ContractException;
 import com.mekong.sales.exception.QuotationException;
 import com.mekong.sales.exception.TestDriveException;
 import com.mekong.sales.exception.VinReservationException;
@@ -74,6 +75,34 @@ public final class RestVehicleClient implements VehicleClient {
             throw TestDriveException.vehicleUnavailable();
         } catch (RestClientException ex) {
             throw TestDriveException.vehicleUnavailable();
+        }
+    }
+
+    @Override
+    public Optional<AcquisitionCost> findAcquisitionCost(String vin) {
+        Supplier<RuntimeException> unavailable = () -> new ContractException(503, "VEHICLE_SERVICE_UNAVAILABLE");
+        String bearer = requireBearerToken(unavailable);
+        try {
+            ResponseEntity<byte[]> entity = http.get()
+                    .uri("/api/v1/vehicles/inventory/{vin}/acquisition-cost", vin)
+                    .header("Authorization", "Bearer " + bearer)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .retrieve()
+                    .toEntity(byte[].class);
+            AcquisitionCost cost = parseData(entity, AcquisitionCost.class, unavailable);
+            if (cost == null || !vin.equals(cost.vin()) || cost.costBeforeVat() == null
+                    || cost.costBeforeVat().signum() <= 0 || cost.purchaseReference() == null
+                    || cost.purchaseReference().isBlank()) {
+                throw unavailable.get();
+            }
+            return Optional.of(cost);
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == 404) {
+                return Optional.empty();
+            }
+            throw unavailable.get();
+        } catch (RestClientException ex) {
+            throw unavailable.get();
         }
     }
 

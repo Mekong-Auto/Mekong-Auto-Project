@@ -2,9 +2,12 @@ package com.mekong.sales.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.mekong.sales.config.WorkshopPreDeliveryClientConfig;
 import com.mekong.sales.config.WorkshopPreDeliveryProperties;
@@ -14,6 +17,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -21,10 +25,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 class RestWorkshopPreDeliveryClientTest {
@@ -138,6 +144,35 @@ class RestWorkshopPreDeliveryClientTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    void readsPartsShortageAndRescheduledDatesFromWorkshopGet() throws Exception {
+        String baseUrl = "http://workshop.test";
+        var builder = RestClient.builder().baseUrl(baseUrl);
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var client = new RestWorkshopPreDeliveryClient(builder.build(), mapper);
+        setJwtAuth();
+
+        String eta = "2026-12-23T08:00:00Z";
+        var body = mapper.readTree(summaryJson("CONFIRMED", "WAITING_PARTS", false, "PENDING", null));
+        var confirmation = (ObjectNode) body.path("confirmation");
+        confirmation.put("estimatedStartAt", "2026-12-24T01:00:00Z");
+        confirmation.put("estimatedCompletionAt", "2026-12-24T08:00:00Z");
+        confirmation.put("scheduleChangeReason", "Awaiting stock");
+        confirmation.put("partsEta", eta);
+        confirmation.putArray("shortageItems").addObject()
+                .put("partNumber", "ACC-CAM-001").put("partName", "Camera").put("missingQuantity", 2).put("eta", eta);
+        server.expect(requestTo(baseUrl + "/api/v1/services/pre-delivery-accessories/" + REQUEST_ID))
+                .andRespond(withSuccess(body.toString(), MediaType.APPLICATION_JSON));
+
+        var snapshot = client.getSummary(REQUEST_ID);
+        assertThat(snapshot.executionStatus()).isEqualTo("WAITING_PARTS");
+        assertThat(snapshot.confirmation().scheduleChangeReason()).isEqualTo("Awaiting stock");
+        assertThat(snapshot.confirmation().partsEta()).isEqualTo(OffsetDateTime.parse(eta));
+        assertThat(snapshot.confirmation().shortageItems()).containsExactly(
+                new WorkshopSummarySnapshot.ShortageItem("ACC-CAM-001", "Camera", 2, OffsetDateTime.parse(eta)));
+        server.verify();
     }
 
     @Test
