@@ -56,13 +56,16 @@ interface PartsRevenueSummary {
   customerOrderRevenue: number;
   customerOrderCount: number;
   totalRevenue: number;
-}
-
-interface PartsCustomerOrder {
-  status: string;
-  updatedAt: string;
-  totalAmount: number;
-  orderType: string;
+  completedPickupRevenue?: number;
+  completedPickupCount?: number;
+  completedServiceRevenue?: number;
+  completedServiceCount?: number;
+  realPartsRevenue?: number;
+  realPartsCount?: number;
+  realPartsCost?: number | null;
+  realPartsPreVat?: number | null;
+  realPartsVatAmount?: number | null;
+  realPartsGrossProfit?: number | null;
 }
 
 interface PartsSyncedSummary {
@@ -77,60 +80,32 @@ interface PartsSyncedSummary {
   realGrossProfit: number | null;
 }
 
-interface PartsCounterSaleSummary {
-  saleId: string;
-  totalAmount: number;
-}
-
-interface PartsCounterSaleDetail {
-  saleId: string;
-  items?: Array<{ partId: string; quantity: number }>;
-}
-
-function toVietnamDateString(stamp: string): string {
-  const normalized = /[zZ]|[+-]\d\d:\d\d$/.test(stamp) ? stamp : `${stamp}Z`;
-  const ms = new Date(normalized).getTime();
-  if (!Number.isFinite(ms)) return '';
-  return new Date(ms + 7 * 3600_000).toISOString().slice(0, 10);
-}
-
-function summarizePartsLikeStaffPortal(
-  summary: PartsRevenueSummary,
-  orders: PartsCustomerOrder[],
-  from: string,
-  to: string,
-): PartsSyncedSummary {
-  const counterAmount = Math.round(num(summary.counterSaleRevenue) * 100);
+function mapPartsAnalyticsSummary(summary: PartsRevenueSummary): PartsSyncedSummary {
+  const counterAmount = num(summary.counterSaleRevenue);
   const counterCount = num(summary.counterSaleCount);
-  let pickupAmount = 0;
-  let pickupCount = 0;
-  let serviceAmount = 0;
-  let serviceCount = 0;
+  const pickupAmount = num(summary.completedPickupRevenue);
+  const pickupCount = num(summary.completedPickupCount);
+  const serviceAmount = num(summary.completedServiceRevenue);
+  const serviceCount = num(summary.completedServiceCount);
 
-  for (const order of orders) {
-    if (order.status !== 'COMPLETED') continue;
-    const day = toVietnamDateString(order.updatedAt);
-    if (!day || (from && day < from) || (to && day > to)) continue;
-    const amt = Math.round(num(order.totalAmount) * 100);
-    if (order.orderType === 'PICKUP') {
-      pickupAmount += amt;
-      pickupCount += 1;
-    } else if (order.orderType === 'SERVICE') {
-      serviceAmount += amt;
-      serviceCount += 1;
-    }
-  }
+  const hasBackendReal = summary.realPartsRevenue !== undefined;
+  const total = hasBackendReal
+    ? num(summary.realPartsRevenue)
+    : counterAmount + pickupAmount + serviceAmount;
+  const count = hasBackendReal
+    ? num(summary.realPartsCount)
+    : counterCount + pickupCount + serviceCount;
 
   return {
-    total: (counterAmount + pickupAmount + serviceAmount) / 100,
-    count: counterCount + pickupCount + serviceCount,
-    counter: { count: counterCount, amount: counterAmount / 100 },
-    pickup: { count: pickupCount, amount: pickupAmount / 100 },
-    service: { count: serviceCount, amount: serviceAmount / 100 },
-    realCostAmount: null,
-    realVatAmount: null,
-    realPreVat: null,
-    realGrossProfit: null,
+    total,
+    count,
+    counter: { count: counterCount, amount: counterAmount },
+    pickup: { count: pickupCount, amount: pickupAmount },
+    service: { count: serviceCount, amount: serviceAmount },
+    realCostAmount: summary.realPartsCost != null ? num(summary.realPartsCost) : null,
+    realVatAmount: summary.realPartsVatAmount != null ? num(summary.realPartsVatAmount) : null,
+    realPreVat: summary.realPartsPreVat != null ? num(summary.realPartsPreVat) : null,
+    realGrossProfit: summary.realPartsGrossProfit != null ? num(summary.realPartsGrossProfit) : null,
   };
 }
 
@@ -357,30 +332,24 @@ export function Revenue3SDashboard() {
     const partsTo = `${toDate}T23:59:59.999999`;
 
     const gatewayUrl = apiEndpoints.auth;
-    const [salesRes, marginRes, workshopRes, partsRes, partsOrdersRes, partsCounterListRes] =
-      await Promise.allSettled([
-        fetch(
-          `${gatewayUrl}/api/v1/sales/analytics/revenue-summary?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`,
-          { headers },
-        ),
-        fetch(
-          `${gatewayUrl}/api/v1/sales/reports/vehicle-margin?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`,
-          { headers },
-        ),
-        fetch(
-          `${gatewayUrl}/api/v1/services/dashboard/summary?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`,
-          { headers },
-        ),
-        fetch(
-          `${gatewayUrl}/api/v1/parts/analytics/revenue-summary?from=${encodeURIComponent(partsFrom)}&to=${encodeURIComponent(partsTo)}`,
-          { headers },
-        ),
-        fetch(`${gatewayUrl}/api/v1/parts/customer-orders?status=COMPLETED`, { headers }),
-        fetch(
-          `${gatewayUrl}/api/v1/parts/counter-sales?startDate=${encodeURIComponent(partsFrom)}&endDate=${encodeURIComponent(partsTo)}&size=100`,
-          { headers },
-        ),
-      ]);
+    const [salesRes, marginRes, workshopRes, partsRes] = await Promise.allSettled([
+      fetch(
+        `${gatewayUrl}/api/v1/sales/analytics/revenue-summary?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`,
+        { headers },
+      ),
+      fetch(
+        `${gatewayUrl}/api/v1/sales/reports/vehicle-margin?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`,
+        { headers },
+      ),
+      fetch(
+        `${gatewayUrl}/api/v1/services/dashboard/summary?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`,
+        { headers },
+      ),
+      fetch(
+        `${gatewayUrl}/api/v1/parts/analytics/revenue-summary?from=${encodeURIComponent(partsFrom)}&to=${encodeURIComponent(partsTo)}`,
+        { headers },
+      ),
+    ]);
 
     const nextErrors: { sales?: string; workshop?: string; parts?: string } = {};
 
@@ -407,124 +376,10 @@ export function Revenue3SDashboard() {
       nextErrors.workshop = `Không thể tải dữ liệu Workshop (${status})`;
     }
 
-    if (
-      partsRes.status === 'fulfilled' &&
-      partsRes.value.ok &&
-      partsOrdersRes.status === 'fulfilled' &&
-      partsOrdersRes.value.ok
-    ) {
-      const summaryJson = await partsRes.value.json();
-      const ordersJson = await partsOrdersRes.value.json();
-      const summary = (summaryJson?.data ?? summaryJson) as PartsRevenueSummary;
-      const ordersRaw = ordersJson?.data ?? ordersJson;
-      const orders = Array.isArray(ordersRaw) ? (ordersRaw as PartsCustomerOrder[]) : [];
-      const synced = summarizePartsLikeStaffPortal(summary, orders, fromDate, toDate);
-
-      // Tính giá vốn WAC & lãi gộp thực tế (VAT 8%) giống logic bên Phụ tùng
-      try {
-        const filteredOrders = orders.filter((o) => {
-          if (o.status !== 'COMPLETED') return false;
-          const day = toVietnamDateString(o.updatedAt);
-          return Boolean(day) && (!fromDate || day >= fromDate) && (!toDate || day <= toDate);
-        });
-
-        const partQuantities = new Map<string, number>();
-        for (const o of filteredOrders as Array<PartsCustomerOrder & { partId?: string; quantity?: number }>) {
-          if (o.partId && num(o.quantity) > 0) {
-            partQuantities.set(o.partId, (partQuantities.get(o.partId) ?? 0) + num(o.quantity));
-          }
-        }
-
-        let counterCovered = synced.counter.count === 0;
-        if (partsCounterListRes.status === 'fulfilled' && partsCounterListRes.value.ok) {
-          const csJson = await partsCounterListRes.value.json();
-          const csPage = csJson?.data ?? csJson;
-          const csList: PartsCounterSaleSummary[] = Array.isArray(csPage?.content) ? csPage.content : [];
-          if (csList.length >= synced.counter.count) {
-            counterCovered = true;
-            const csDetails = await Promise.allSettled(
-              csList.map((s) =>
-                fetch(`${gatewayUrl}/api/v1/parts/counter-sales/${encodeURIComponent(s.saleId)}`, { headers }),
-              ),
-            );
-            for (const res of csDetails) {
-              if (res.status === 'fulfilled' && res.value.ok) {
-                const dJson = await res.value.json();
-                const detail = (dJson?.data ?? dJson) as PartsCounterSaleDetail;
-                for (const item of detail.items ?? []) {
-                  if (item.partId && num(item.quantity) > 0) {
-                    partQuantities.set(
-                      item.partId,
-                      (partQuantities.get(item.partId) ?? 0) + num(item.quantity),
-                    );
-                  }
-                }
-              } else {
-                counterCovered = false;
-              }
-            }
-          }
-        }
-
-        if (counterCovered && partQuantities.size > 0) {
-          const partIds = Array.from(partQuantities.keys());
-          const partDetails = await Promise.allSettled(
-            partIds.map((pid) =>
-              fetch(`${gatewayUrl}/api/v1/parts/${encodeURIComponent(pid)}`, { headers }),
-            ),
-          );
-          let totalCost = 0;
-          let allHaveCost = true;
-          partDetails.forEach((res, idx) => {
-            if (res.status === 'fulfilled' && res.value.ok) {
-              // async json parsed below
-            } else {
-              allHaveCost = false;
-            }
-          });
-          if (allHaveCost) {
-            const parsedCosts = await Promise.all(
-              partDetails.map(async (res) => {
-                if (res.status !== 'fulfilled' || !res.value.ok) return null;
-                const pJson = await res.value.json();
-                const pData = pJson?.data ?? pJson;
-                return pData?.unitCost != null ? num(pData.unitCost) : null;
-              }),
-            );
-            parsedCosts.forEach((unitCost, idx) => {
-              if (unitCost == null) {
-                allHaveCost = false;
-              } else {
-                totalCost += unitCost * (partQuantities.get(partIds[idx]) ?? 0);
-              }
-            });
-            if (allHaveCost) {
-              const preVat = synced.total / 1.08;
-              const vatAmount = synced.total - preVat;
-              synced.realCostAmount = totalCost;
-              synced.realPreVat = preVat;
-              synced.realVatAmount = vatAmount;
-              synced.realGrossProfit = Math.max(0, preVat - totalCost);
-            }
-          }
-        } else if (counterCovered && synced.total === 0) {
-          synced.realCostAmount = 0;
-          synced.realPreVat = 0;
-          synced.realVatAmount = 0;
-          synced.realGrossProfit = 0;
-        }
-      } catch {
-        // Fallback to estimated cost percentage if detail lookup fails
-      }
-
-      setPartsData(synced);
-    } else if (partsRes.status === 'fulfilled' && partsRes.value.ok) {
+    if (partsRes.status === 'fulfilled' && partsRes.value.ok) {
       const summaryJson = await partsRes.value.json();
       const summary = (summaryJson?.data ?? summaryJson) as PartsRevenueSummary;
-      setPartsData(summarizePartsLikeStaffPortal(summary, [], fromDate, toDate));
-      const orderStatus =
-        partsOrdersRes.status === 'fulfilled' ? partsOrdersRes.value.status : 'ERR';
-      nextErrors.parts = `Không thể tải đơn khách hàng Parts (${orderStatus})`;
+      setPartsData(mapPartsAnalyticsSummary(summary));
     } else {
       const status = partsRes.status === 'fulfilled' ? partsRes.value.status : 'ERR';
       nextErrors.parts = `Không thể tải dữ liệu Parts (${status})`;
@@ -678,9 +533,9 @@ export function Revenue3SDashboard() {
       const preVat = gross / vatFactor;
       const vatAmount = gross - preVat;
       const costAmount = preVat * (Math.min(100, Math.max(0, costPct)) / 100);
-      const grossProfit = Math.max(0, preVat - costAmount);
+      const grossProfit = preVat - costAmount;
       const staffCommission =
-        grossProfit * (Math.min(100, Math.max(0, assumptions.staffCommissionPercent)) / 100);
+        Math.max(0, grossProfit) * (Math.min(100, Math.max(0, assumptions.staffCommissionPercent)) / 100);
       const directNetProfit = grossProfit - staffCommission;
       return { gross, vatAmount, preVat, costAmount, grossProfit, staffCommission, directNetProfit };
     };
@@ -692,9 +547,9 @@ export function Revenue3SDashboard() {
             const vatAmount = num(salesMargin.vehicleVatAmount);
             const gross = preVat + vatAmount;
             const costAmount = num(salesMargin.acquisitionCostBeforeVat);
-            const grossProfit = Math.max(0, num(salesMargin.vehicleGrossProfit));
+            const grossProfit = num(salesMargin.vehicleGrossProfit);
             const staffCommission =
-              grossProfit * (Math.min(100, Math.max(0, assumptions.staffCommissionPercent)) / 100);
+              Math.max(0, grossProfit) * (Math.min(100, Math.max(0, assumptions.staffCommissionPercent)) / 100);
             const directNetProfit = grossProfit - staffCommission;
             return { gross, vatAmount, preVat, costAmount, grossProfit, staffCommission, directNetProfit };
           })()
@@ -708,9 +563,9 @@ export function Revenue3SDashboard() {
             const vatAmount = num(partsData.realVatAmount);
             const gross = partsRevenue;
             const costAmount = num(partsData.realCostAmount);
-            const grossProfit = Math.max(0, num(partsData.realGrossProfit));
+            const grossProfit = num(partsData.realGrossProfit);
             const staffCommission =
-              grossProfit * (Math.min(100, Math.max(0, assumptions.staffCommissionPercent)) / 100);
+              Math.max(0, grossProfit) * (Math.min(100, Math.max(0, assumptions.staffCommissionPercent)) / 100);
             const directNetProfit = grossProfit - staffCommission;
             return { gross, vatAmount, preVat, costAmount, grossProfit, staffCommission, directNetProfit };
           })()
