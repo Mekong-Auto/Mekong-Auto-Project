@@ -45,4 +45,14 @@ public interface PartCounterSaleRepository extends JpaRepository<PartCounterSale
               AND created_at <= :toTs
             """, nativeQuery = true)
     List<Object[]> summarizeRevenue(@Param("fromTs") LocalDateTime fromTs, @Param("toTs") LocalDateTime toTs);
+
+    @Query(value = """
+            SELECT COALESCE(SUM(i.quantity * p.unit_cost), 0)
+            FROM public.part_counter_sale_items i
+            JOIN public.part_counter_sales s ON s.sale_id = i.sale_id
+            JOIN public.parts p ON p.part_id = i.part_id
+            WHERE s.created_at >= :fromTs
+              AND s.created_at <= :toTs
+            """, nativeQuery = true)
+    java.math.BigDecimal summarizeCounterSaleCost(@Param("fromTs") LocalDateTime fromTs, @Param("toTs") LocalDateTime toTs);
 }
