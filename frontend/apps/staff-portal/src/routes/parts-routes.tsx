@@ -1,5 +1,6 @@
 import { Navigate, type RouteObject } from 'react-router-dom';
-import { RequirePermission } from '../app/guards';
+import { PartsRevenuePage } from '../pages/parts/PartsRevenuePage';
+import { RequirePermission, RequireRole } from '../app/guards';
 import { BackordersPage } from '../pages/parts/BackordersPage';
 import { CatalogPage } from '../pages/parts/CatalogPage';
 import { CounterSalesPage } from '../pages/parts/CounterSalesPage';
@@ -83,6 +84,16 @@ export const partsRoutes: RouteObject[] = [
       <RequirePermission permission="PARTS_ISSUE">
         <CounterSalesPage />
       </RequirePermission>
+    ),
+  },
+  {
+    path: 'parts/revenue',
+    element: (
+      <RequireRole roles={['WAREHOUSE_STAFF']}>
+        <RequirePermission permission="PARTS_VIEW">
+          <PartsRevenuePage />
+        </RequirePermission>
+      </RequireRole>
     ),
   },
   {
