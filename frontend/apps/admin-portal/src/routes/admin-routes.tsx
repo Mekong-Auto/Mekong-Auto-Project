@@ -3,6 +3,13 @@ import { BrowserRouter, Navigate, useRoutes, type RouteObject } from 'react-rout
 import { getDefaultRouteForRoles, getPortalForRoles, useAuth } from '@mekong/auth';
 import { AdminLayout } from '../layouts/AdminLayout';
 import { AdminOverviewPage, AdminWarrantyPage, AdminWorkshopCatalogPage } from '../pages/AdminPages';
+import {
+  AdminDirectorSectionPage,
+  DirectorBusinessPage,
+} from '../pages/director/DirectorPages';
+import { DirectorDashboardPage } from '../pages/director/DirectorExecutiveDashboard';
+import { ManagerOverviewPage } from '../pages/manager/ManagerOverviewPage';
+import { managerRoutes, ManagerSalesLayout } from '../pages/manager/manager-routes';
 import { ChangePasswordPage } from '../pages/ChangePasswordPage';
 import { LoginPage } from '../pages/LoginPage';
 
@@ -66,17 +73,70 @@ const routes: RouteObject[] = [
         path: 'executive',
         element: (
           <RequireAdminRole roles={['GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
-            <AdminOverviewPage section="executive" />
+            <DirectorDashboardPage />
+          </RequireAdminRole>
+        ),
+      },
+      {
+        path: 'business',
+        element: (
+          <RequireAdminRole roles={['GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
+            <DirectorBusinessPage />
+          </RequireAdminRole>
+        ),
+      },
+      {
+        path: 'service',
+        element: (
+          <RequireAdminRole roles={['GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
+            <AdminDirectorSectionPage section="service" />
+          </RequireAdminRole>
+        ),
+      },
+      {
+        path: 'parts',
+        element: (
+          <RequireAdminRole roles={['GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
+            <AdminDirectorSectionPage section="parts" />
+          </RequireAdminRole>
+        ),
+      },
+      {
+        path: 'approvals',
+        element: (
+          <RequireAdminRole roles={['GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
+            <AdminDirectorSectionPage section="approvals" />
+          </RequireAdminRole>
+        ),
+      },
+      {
+        path: 'reports',
+        element: (
+          <RequireAdminRole roles={['GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
+            <AdminDirectorSectionPage section="reports" />
           </RequireAdminRole>
         ),
       },
       {
         path: 'sales-manager',
-        element: (
-          <RequireAdminRole roles={['SALES_MANAGER', 'GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
-            <AdminOverviewPage section="sales-manager" />
-          </RequireAdminRole>
-        ),
+        children: [
+          {
+            index: true,
+            element: (
+              <RequireAdminRole roles={['SALES_MANAGER', 'GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
+                <ManagerOverviewPage />
+              </RequireAdminRole>
+            ),
+          },
+          {
+            element: (
+              <RequireAdminRole roles={['SALES_MANAGER']}>
+                <ManagerSalesLayout />
+              </RequireAdminRole>
+            ),
+            children: managerRoutes,
+          },
+        ],
       },
       {
         path: 'warranty',

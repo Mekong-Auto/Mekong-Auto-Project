@@ -1,4 +1,5 @@
-import { DropdownSelect } from '../../shared/components/dropdown-select';
+import { useSalesBasePath } from './sales-navigation';
+import { DropdownSelect } from '@mekong/ui';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
@@ -135,6 +136,7 @@ export function CustomersPage({
   managerView?: boolean;
   canManage?: boolean;
 }) {
+  const salesBasePath = useSalesBasePath();
   const { session, user } = useAuth();
   const [filters, setFilters] = useState(INITIAL_FILTERS);
   const [demoMode, setDemoMode] = useState(demoOnly);
@@ -240,7 +242,7 @@ export function CustomersPage({
             <span className="font-bold text-ink">{customer.fullName}</span>
           ) : (
             <Link
-              to={`/staff/sales/customers/${encodeURIComponent(customer.id)}`}
+              to={`${salesBasePath}/customers/${encodeURIComponent(customer.id)}`}
               className="font-bold text-ink hover:text-brand-700"
             >
               {customer.fullName}
@@ -337,7 +339,7 @@ export function CustomersPage({
           <span className="text-[11.5px] text-muted">Dữ liệu minh họa</span>
         ) : (
           <Link
-            to={`/staff/sales/customers/${encodeURIComponent(customer.id)}`}
+            to={`${salesBasePath}/customers/${encodeURIComponent(customer.id)}`}
             className="text-[11.5px] font-bold text-brand-700 hover:text-brand-900"
           >
             Xem hồ sơ
@@ -397,7 +399,7 @@ export function CustomersPage({
             ) : null}
             {managerView ? (
               <Link
-                to="/staff/sales/leads"
+                to={`${salesBasePath}/leads`}
                 className="inline-flex h-9 items-center gap-2 rounded-full bg-brand-700 px-3 text-[11.5px] font-bold text-white hover:bg-brand-800"
               >
                 <Users size={14} /> {canManage ? 'Phân công qua Lead' : 'Xem danh sách Lead'}

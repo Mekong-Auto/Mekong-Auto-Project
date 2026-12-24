@@ -1,3 +1,4 @@
+import { useSalesBasePath } from './sales-navigation';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
@@ -25,7 +26,7 @@ import {
 } from '../../features/sales/hooks/use-lead-workflows';
 import { useLead, useLeads } from '../../features/sales/hooks/use-leads';
 import { getVehicleModels, getVehicleVariants } from '../../features/sales/services/vehicle-models';
-import { fetchParts } from '../../features/parts/services/parts-api';
+import { fetchParts } from '@mekong/api-client';
 import type {
   CreateQuotationRequest,
   LeadListFilters,
@@ -235,6 +236,7 @@ function QuotePreview({
 }
 
 export function CreateQuotePage() {
+  const salesBasePath = useSalesBasePath();
   const { session } = useAuth();
   const [searchParams] = useSearchParams();
   const apiReady = Boolean(session?.accessToken && !session.accessToken.startsWith('demo.'));
@@ -508,7 +510,7 @@ export function CreateQuotePage() {
         actions={
           <>
             <Link
-              to="/staff/sales/quotes"
+              to={`${salesBasePath}/quotes`}
               className="inline-flex h-9 items-center gap-2 rounded-xl border border-line bg-white px-3.5 text-[11.5px] font-bold text-ink transition hover:bg-slate-50"
             >
               <ArrowLeft size={14} /> Quay lại

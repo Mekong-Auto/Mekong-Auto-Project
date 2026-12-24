@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { ContractsPage } from './ContractsPage';
+import { ContractsPage } from '@mekong/sales/pages/ContractsPage';
 
 const mocks = vi.hoisted(() => ({
   useAuth: vi.fn(),
@@ -16,7 +16,7 @@ vi.mock('@mekong/auth', () => ({
   useAuth: () => mocks.useAuth(),
 }));
 
-vi.mock('../../features/sales/services/contracts', () => ({
+vi.mock('@mekong/sales/features/services/contracts', () => ({
   listAllContracts: mocks.listAllContracts,
 }));
 

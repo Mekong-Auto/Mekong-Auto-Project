@@ -1,3 +1,4 @@
+import { useSalesBasePath } from './sales-navigation';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
@@ -104,6 +105,7 @@ function workflowActionLabel(action: ContractWorkflowAction): string {
 }
 
 export function ContractDetailPage() {
+  const salesBasePath = useSalesBasePath();
   const { contractId } = useParams();
   const { session, user } = useAuth();
   const queryClient = useQueryClient();
@@ -234,7 +236,7 @@ export function ContractDetailPage() {
   if (contractQuery.isError || !contract) {
     return (
       <div className="space-y-4">
-        <Link to="/staff/sales/contracts" className={buttonClass('outline', 'sm')}><ArrowLeft size={14} /> Danh sách hợp đồng</Link>
+        <Link to={`${salesBasePath}/contracts`} className={buttonClass('outline', 'sm')}><ArrowLeft size={14} /> Danh sách hợp đồng</Link>
         <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
           {contractQuery.error ? contractErrorMessage(contractQuery.error) : 'Không tìm thấy hợp đồng.'}
         </div>
@@ -303,7 +305,7 @@ export function ContractDetailPage() {
         sub="Thông tin hợp đồng, ký kết và thanh toán được theo dõi thành các trạng thái riêng."
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
-            <Link to="/staff/sales/contracts" className={buttonClass('outline', 'sm')}><ArrowLeft size={14} /> Danh sách</Link>
+            <Link to={`${salesBasePath}/contracts`} className={buttonClass('outline', 'sm')}><ArrowLeft size={14} /> Danh sách</Link>
             <Button variant="outline" size="sm" onClick={printDocument}><Printer size={14} /> In tóm tắt</Button>
             <Button variant="outline" size="sm" onClick={printDocument}><Download size={14} /> Tải tóm tắt PDF</Button>
             <Button variant="outline" size="sm" disabled title="Chưa có API gửi ký điện tử hoặc email khách hàng.">

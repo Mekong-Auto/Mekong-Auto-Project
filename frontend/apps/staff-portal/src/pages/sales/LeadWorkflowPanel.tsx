@@ -1,4 +1,4 @@
-import { LeadAssignmentHistory } from './LeadAssignmentHistory';
+import { LeadAssignmentHistory } from '@mekong/sales/pages/LeadAssignmentHistory';
 import { useEffect, useState } from 'react';
 import { CalendarPlus, Car, FilePlus2, Phone, RefreshCw, Users } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
@@ -7,13 +7,13 @@ import { Badge, Button, Card } from '@mekong/ui';
 import {
   AI_SCORING_SNAPSHOT_NOTE,
   resolveLeadAiDisplay,
-} from '../../features/sales/lib/ai-scoring';
+} from '@mekong/sales/features/lib/ai-scoring';
 import {
   useLeadQuotations,
   useLeadTestDrives,
-} from '../../features/sales/hooks/use-lead-workflows';
-import type { LeadActivityType, LeadResponse } from '../../features/sales/types';
-import { LeadCustomerConversionDialog } from './LeadCustomerConversionDialog';
+} from '@mekong/sales/features/hooks/use-lead-workflows';
+import type { LeadActivityType, LeadResponse } from '@mekong/sales/features/types';
+import { LeadCustomerConversionDialog } from '@mekong/sales/pages/LeadCustomerConversionDialog';
 
 function formatDateTime(value: string): string {
   const date = new Date(value);

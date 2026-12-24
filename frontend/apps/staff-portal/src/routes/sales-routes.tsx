@@ -1,16 +1,16 @@
 import { Navigate, type RouteObject } from 'react-router-dom';
 import { RequirePermission, RequireRole } from '../app/guards';
-import { ApprovalsPage } from '../pages/management/ApprovalsPage';
-import { ContractDetailPage } from '../pages/sales/ContractDetailPage';
-import { ContractsPage } from '../pages/sales/ContractsPage';
-import { CreateContractPage } from '../pages/sales/CreateContractPage';
+import { SalesApprovalsView } from '@mekong/sales/pages/SalesApprovalsView';
+import { ContractDetailPage } from '@mekong/sales/pages/ContractDetailPage';
+import { ContractsPage } from '@mekong/sales/pages/ContractsPage';
+import { CreateContractPage } from '@mekong/sales/pages/CreateContractPage';
 import { SalesCustomersRoute } from '../pages/sales/SalesCustomersRoute';
 import { SalesLeadsRoute } from '../pages/sales/SalesLeadsRoute';
 import { SalesReportRoute } from '../pages/sales/SalesReportRoute';
-import { CreateQuotePage } from '../pages/sales/CreateQuotePage';
-import { QuotesPage } from '../pages/sales/QuotesPage';
-import { TestDrivesPage } from '../pages/sales/TestDrivesPage';
-import { VinHoldsPage } from '../pages/sales/VinHoldsPage';
+import { CreateQuotePage } from '@mekong/sales/pages/CreateQuotePage';
+import { QuotesPage } from '@mekong/sales/pages/QuotesPage';
+import { TestDrivesPage } from '@mekong/sales/pages/TestDrivesPage';
+import { VinHoldsPage } from '@mekong/sales/pages/VinHoldsPage';
 
 /** Route module Sales/CRM — ownership của FE 1. */
 export const salesRoutes: RouteObject[] = [
@@ -86,7 +86,7 @@ export const salesRoutes: RouteObject[] = [
     path: 'sales/approvals',
     element: (
       <RequirePermission permission="QUOTE_APPROVE">
-        <ApprovalsPage />
+        <SalesApprovalsView />
       </RequirePermission>
     ),
   },

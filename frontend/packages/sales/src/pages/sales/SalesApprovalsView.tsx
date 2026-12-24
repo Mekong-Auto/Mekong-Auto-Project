@@ -57,7 +57,7 @@ function activeHold(reservation: VinReservation): boolean {
   return reservation.status === 'PENDING_DEPOSIT' || reservation.status === 'LOCKED';
 }
 
-export function ApprovalsPage() {
+export function SalesApprovalsView() {
   const { session, user } = useAuth();
   const queryClient = useQueryClient();
   const accessToken = session?.accessToken ?? '';

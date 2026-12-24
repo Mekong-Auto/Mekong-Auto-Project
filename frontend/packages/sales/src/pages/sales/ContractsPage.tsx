@@ -1,3 +1,4 @@
+import { useSalesBasePath } from './sales-navigation';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -42,6 +43,7 @@ function dateOnly(value: string): string {
 }
 
 export function ContractsPage() {
+  const salesBasePath = useSalesBasePath();
   const { session, user } = useAuth();
   const accessToken = session?.accessToken;
   const canCreate = user?.roles.some((role) => ['CAR_SALES_STAFF', 'SALES_MANAGER'].includes(role)) ?? false;
@@ -106,7 +108,7 @@ export function ContractsPage() {
         sub="Theo dõi hợp đồng, tình trạng ký và giá trị thanh toán trên cùng một màn hình."
         actions={
           canCreate ? (
-            <Link to="/staff/sales/contracts/new" className={buttonClass('primary')}>
+            <Link to={`${salesBasePath}/contracts/new`} className={buttonClass('primary')}>
               <FilePlus2 size={15} /> Tạo hợp đồng
             </Link>
           ) : null
@@ -240,7 +242,7 @@ export function ContractsPage() {
                     return (
                       <tr key={contract.id} className="transition hover:bg-slate-50/80">
                         <td className="px-4 py-3">
-                          <Link to={`/staff/sales/contracts/${contract.id}`} className="font-mono text-[12px] font-extrabold text-brand-700 hover:underline">
+                          <Link to={`${salesBasePath}/contracts/${contract.id}`} className="font-mono text-[12px] font-extrabold text-brand-700 hover:underline">
                             {contract.contractNumber}
                           </Link>
                           <p className="mt-1 text-[10px] text-muted">#{contract.id.slice(0, 8)}</p>
@@ -265,7 +267,7 @@ export function ContractsPage() {
                         </td>
                         <td className="px-4 py-3 text-[11px] text-muted">{contractDate(contract)}</td>
                         <td className="px-4 py-3 text-right">
-                          <Link to={`/staff/sales/contracts/${contract.id}`} className={buttonClass('outline', 'sm')}>
+                          <Link to={`${salesBasePath}/contracts/${contract.id}`} className={buttonClass('outline', 'sm')}>
                             Xem chi tiết
                           </Link>
                         </td>

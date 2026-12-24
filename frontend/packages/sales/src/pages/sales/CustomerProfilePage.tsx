@@ -1,11 +1,12 @@
-import { DropdownSelect } from '../../shared/components/dropdown-select';
+import { useSalesBasePath } from './sales-navigation';
+import { DropdownSelect } from '@mekong/ui';
 import { useState, type FormEvent } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { AlertCircle, ArrowLeft, Database, RefreshCw } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { Link } from 'react-router-dom';
 import { Badge, Button, Card, CardHead, PageHeader } from '@mekong/ui';
-import { DatePicker } from '../../shared/components/date-picker';
+import { DatePicker } from '@mekong/ui';
 import { demoCustomers } from '../../features/sales/data/demo-customers';
 import { demoLeadActivities } from '../../features/sales/data/demo-lead-activities';
 import { demoLeads } from '../../features/sales/data/demo-leads';
@@ -340,6 +341,7 @@ export function CustomerProfilePage({
   demoOnly?: boolean;
   managerView?: boolean;
 }) {
+  const salesBasePath = useSalesBasePath();
   const { session, user } = useAuth();
   const [activeTab, setActiveTab] = useState<
     | 'overview'
@@ -490,7 +492,7 @@ export function CustomerProfilePage({
               </Button>
             ) : null}
             <Link
-              to="/staff/sales/customers"
+              to={`${salesBasePath}/customers`}
               className="inline-flex h-9 items-center gap-2 rounded-full border border-line bg-white px-3 text-[11.5px] font-bold text-ink hover:bg-mist-1"
             >
               <ArrowLeft size={14} /> Danh sách khách hàng
@@ -676,7 +678,7 @@ export function CustomerProfilePage({
               {customerLeads.length ? (
                 <div className="border-t border-line p-4">
                   <Link
-                    to={`/staff/sales/leads?customerId=${encodeURIComponent(customerId)}`}
+                    to={`${salesBasePath}/leads?customerId=${encodeURIComponent(customerId)}`}
                     className="text-[11.5px] font-bold text-brand-700 hover:underline"
                   >
                     Mở Lead để cập nhật nhu cầu, hoạt động và lịch bán hàng
@@ -800,8 +802,8 @@ export function CustomerProfilePage({
                   <Link
                     to={
                       testDriveLead
-                        ? `/staff/sales/test-drives?leadId=${encodeURIComponent(testDriveLead.id)}&new=1`
-                        : '/staff/sales/test-drives?new=1'
+                        ? `${salesBasePath}/test-drives?leadId=${encodeURIComponent(testDriveLead.id)}&new=1`
+                        : `${salesBasePath}/test-drives?new=1`
                     }
                     className="text-[11.5px] font-bold text-brand-700 hover:underline"
                   >
@@ -860,7 +862,7 @@ export function CustomerProfilePage({
               )}
               <div className="border-t border-line p-4">
                 <Link
-                  to={`/staff/sales/leads?customerId=${encodeURIComponent(customerId)}`}
+                  to={`${salesBasePath}/leads?customerId=${encodeURIComponent(customerId)}`}
                   className="text-[11.5px] font-bold text-brand-700 hover:underline"
                 >
                   Mở Lead để tạo báo giá
@@ -1086,7 +1088,7 @@ export function CustomerProfilePage({
           <div className="p-8 text-center">
             <p className="text-[13px] font-bold text-ink">Không tìm thấy hồ sơ minh họa</p>
             <Link
-              to="/staff/sales/customers"
+              to={`${salesBasePath}/customers`}
               className="mt-2 inline-block text-[12px] font-bold text-brand-700"
             >
               Quay lại danh sách khách hàng
