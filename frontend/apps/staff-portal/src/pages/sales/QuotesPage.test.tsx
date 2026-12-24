@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { QuotesPage } from './QuotesPage';
+import { QuotesPage } from '@mekong/sales/pages/QuotesPage';
 
 const authMock = vi.hoisted(() => ({ roles: ['CAR_SALES_STAFF'] as string[] }));
 

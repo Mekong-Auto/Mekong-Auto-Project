@@ -1,5 +1,7 @@
 package com.mekong.vehicle;
 
+import com.mekong.vehicle.client.SalesCommercialStatusClient;
+import com.mekong.vehicle.client.VehicleSalesStatus;
 import com.mekong.vehicle.entity.PdiStatus;
 import com.mekong.vehicle.entity.ShipmentStatus;
 import com.mekong.vehicle.entity.VehicleInventory;
@@ -157,5 +159,25 @@ class VehicleInventoryServiceTest {
             assertThat(ex.getStatus()).isEqualTo(status);
             assertThat(ex.getCode()).isEqualTo(code);
         });
+    }
+
+    @Test
+    void getByVinEnrichesSalesStatusWithoutModifyingInventoryStatus() throws Exception {
+        SalesCommercialStatusClient salesClient = mock(SalesCommercialStatusClient.class);
+        var invService = new VehicleInventoryService(models, variants, shipments, inventory, CLOCK, salesClient);
+        var row = new VehicleInventory(VIN, 13, null, "ENG-1", "White",
+                VehicleInventoryStatus.IN_WAREHOUSE, "Kho A", LocalDate.of(2026, 12, 18), null);
+        when(inventory.findById(VIN)).thenReturn(Optional.of(row));
+        when(variants.findById(13)).thenReturn(Optional.of(variant));
+        when(models.findById(4)).thenReturn(Optional.of(model));
+        when(salesClient.lookupBatch(java.util.List.of(VIN)))
+                .thenReturn(java.util.Map.of(VIN, VehicleSalesStatus.CONTRACTED));
+
+        var detail = invService.getByVin(VIN);
+
+        assertThat(detail.status()).isEqualTo(VehicleInventoryStatus.IN_WAREHOUSE);
+        assertThat(detail.salesStatus()).isEqualTo(VehicleSalesStatus.CONTRACTED);
+        verify(inventory, never()).save(any());
+        verify(inventory, never()).saveAndFlush(any());
     }
 }

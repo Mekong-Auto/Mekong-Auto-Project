@@ -3,6 +3,8 @@ package com.mekong.sales.repository;
 import com.mekong.sales.entity.ContractStatus;
 import com.mekong.sales.entity.SalesContract;
 import jakarta.persistence.LockModeType;
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -42,4 +44,49 @@ public interface ContractRepository extends JpaRepository<SalesContract, UUID>, 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from SalesContract c where c.id = :id and c.salesStaffId = :staff")
     Optional<SalesContract> lockByIdAndOwner(@Param("id") UUID id, @Param("staff") UUID staff);
+
+    @Query(value = """
+            SELECT contract_status AS status,
+                   COUNT(*) AS cnt,
+                   COALESCE(SUM(total_price), 0) AS total_val,
+                   COALESCE(SUM(paid_amount), 0) AS paid_val
+            FROM public.sales_contracts
+            WHERE created_at >= :fromTs AND created_at <= :toTs
+            GROUP BY contract_status
+            """, nativeQuery = true)
+    List<Object[]> aggregateRevenueByStatus(@Param("fromTs") OffsetDateTime fromTs, @Param("toTs") OffsetDateTime toTs);
+
+    @Query("""
+            select count(c), coalesce(sum(c.totalPrice), 0)
+            from SalesContract c
+            where c.signedAt is not null
+              and c.signedAt >= :from
+              and c.signedAt < :to
+              and c.contractStatus <> com.mekong.sales.entity.ContractStatus.CANCELLED
+            """)
+    List<Object[]> summarizeSignedContractRevenue(
+            @Param("from") OffsetDateTime from,
+            @Param("to") OffsetDateTime to);
+
+    @Query(value = """
+            select count(*) as "signedContractCount",
+                   count(f.contract_id) as "confirmedVehicleCount",
+                   sum(f.sale_before_vat) as "vehicleSaleBeforeVat",
+                   sum(f.vat_amount) as "vehicleVatAmount",
+                   sum(f.acquisition_cost_before_vat) as "acquisitionCostBeforeVat",
+                   sum(f.sale_before_vat - f.acquisition_cost_before_vat) as "vehicleGrossProfit"
+            from public.sales_contracts c
+            left join public.sales_vehicle_financials f on f.contract_id = c.contract_id and f.vin = c.vin
+            where c.signed_at >= :from and c.signed_at < :to and c.contract_status <> 'CANCELLED'
+            """, nativeQuery = true)
+    VehicleMarginRow summarizeSignedVehicleMargin(@Param("from") OffsetDateTime from, @Param("to") OffsetDateTime to);
+
+    interface VehicleMarginRow {
+        long getSignedContractCount();
+        long getConfirmedVehicleCount();
+        BigDecimal getVehicleSaleBeforeVat();
+        BigDecimal getVehicleVatAmount();
+        BigDecimal getAcquisitionCostBeforeVat();
+        BigDecimal getVehicleGrossProfit();
+    }
 }

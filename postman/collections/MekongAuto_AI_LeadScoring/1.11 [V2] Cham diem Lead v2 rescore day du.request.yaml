@@ -1,0 +1,36 @@
+$kind: http-request
+name: '1.11 [V2] Cham diem Lead v2 rescore day du (Model 5, lai thu + bao gia)'
+description: 'Kiểm thử luồng rescore Lead v2 khi đã có lịch sử liên hệ gần, lái thử hoàn tất và báo giá trên dòng xe 5.'
+url: '{{ai_base_url}}/api/ai/lead-score'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "lead_id": "LEAD-QA-V2-RESCORE-M5",
+      "source": "SHOWROOM",
+      "interested_model_id": "5",
+      "budget_min": 800000000,
+      "budget_max": 1200000000,
+      "days_since_last_contact": 1,
+      "lead_age_days": 4,
+      "days_to_next_follow_up": 2,
+      "has_test_drive": 1,
+      "has_quotation": 1
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_AI_01.11 - Payload v2 rescore đầy đủ trả xác suất hợp lệ (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var json = pm.response.json();
+          pm.expect(json.lead_id).to.eql('LEAD-QA-V2-RESCORE-M5');
+          pm.expect(json.probability).to.be.within(0, 1);
+          pm.expect(json.level).to.be.oneOf(['HOT', 'WARM', 'COLD']);
+          pm.expect(json.model_version).to.eql('rf-clean-v2');
+      });
+    language: text/javascript
+order: 11000

@@ -5,7 +5,6 @@ import com.mekong.workshop.dto.RecallAffectedVehicleDTO;
 import com.mekong.workshop.dto.RecallInviteRequest;
 import com.mekong.workshop.dto.RecallCampaignSyncResponse;
 import com.mekong.workshop.entity.RecallCampaignEntity;
-import com.mekong.workshop.entity.RecallCampaignVin;
 import com.mekong.workshop.service.RecallCampaignService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;

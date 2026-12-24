@@ -684,7 +684,7 @@ public class JobCardService {
             throw openJobCardExists(existing);
         }
 
-        CustomerVehicle vehicle = customerVehicleRepository.findByVinForUpdate(reception.getVin())
+        customerVehicleRepository.findByVinForUpdate(reception.getVin())
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "VEHICLE_NOT_FOUND",
                         "Không tìm thấy xe của phiếu tiếp nhận."));
         JobCard openByVin = jobCardRepository

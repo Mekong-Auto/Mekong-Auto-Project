@@ -2,7 +2,6 @@ package com.mekong.workshop.controller;
 
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobCardChangeLog;
-import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.dto.JobCardChangeLogDTO;
 import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.dto.JobCardResponse;
@@ -24,7 +23,6 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.util.List;
 import java.util.UUID;
-import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertEquals;

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { LeadWorkflowPanel } from './LeadWorkflowPanel';
-import type { LeadResponse } from '../../features/sales/types';
+import type { LeadResponse } from '@mekong/sales/features/types';
 
 const mockHooks = vi.hoisted(() => ({
   auth: {
@@ -46,12 +46,12 @@ const mockHooks = vi.hoisted(() => ({
 }));
 
 vi.mock('@mekong/auth', () => ({ useAuth: () => mockHooks.auth }));
-vi.mock('../../features/sales/hooks/use-lead-workflows', () => ({
+vi.mock('@mekong/sales/features/hooks/use-lead-workflows', () => ({
   useLeadQuotations: () => mockHooks.quotations,
   useLeadTestDrives: () => mockHooks.testDrives,
 }));
-vi.mock('./LeadAssignmentHistory', () => ({ LeadAssignmentHistory: () => null }));
-vi.mock('./LeadCustomerConversionDialog', () => ({ LeadCustomerConversionDialog: () => null }));
+vi.mock('@mekong/sales/pages/LeadAssignmentHistory', () => ({ LeadAssignmentHistory: () => null }));
+vi.mock('@mekong/sales/pages/LeadCustomerConversionDialog', () => ({ LeadCustomerConversionDialog: () => null }));
 
 function CurrentRoute() {
   const location = useLocation();

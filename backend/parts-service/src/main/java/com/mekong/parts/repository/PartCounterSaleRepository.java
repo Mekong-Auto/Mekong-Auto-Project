@@ -3,8 +3,12 @@ package com.mekong.parts.repository;
 import com.mekong.parts.entity.PartCounterSale;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -33,4 +37,12 @@ public interface PartCounterSaleRepository extends JpaRepository<PartCounterSale
      * Kiểm tra sự tồn tại của request_id.
      */
     boolean existsByRequestId(String requestId);
+
+    @Query(value = """
+            SELECT COUNT(*), COALESCE(SUM(total_amount), 0)
+            FROM public.part_counter_sales
+            WHERE created_at >= :fromTs
+              AND created_at <= :toTs
+            """, nativeQuery = true)
+    List<Object[]> summarizeRevenue(@Param("fromTs") LocalDateTime fromTs, @Param("toTs") LocalDateTime toTs);
 }

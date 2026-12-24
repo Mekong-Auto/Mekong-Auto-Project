@@ -1,0 +1,29 @@
+$kind: http-request
+name: '15 Finance - [NEGATIVE] Chan truong la trong tax-preview (JsonAnySetter 400)'
+description: 'Kiểm tra cơ chế chống giả mạo dữ liệu (@JsonAnySetter) của finance-service từ chối HTTP 400 khi gửi thêm trường lạ không nằm trong contract.'
+url: '{{gateway_base_url}}/api/v1/finance/tax-preview'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: 'Bearer {{jwt_sales_staff}}'
+body:
+  type: json
+  content: |-
+    {
+      "vehiclePrice": 820000000,
+      "priceBasis": "INCLUDING_VAT",
+      "paymentMethod": "CASH",
+      "includeInspection": true,
+      "roadMaintenanceMonths": 12,
+      "includeCompulsoryInsurance": true,
+      "hackedDiscount": 500000000
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-15 - Từ chối trường lạ không hợp lệ trong tax-preview (HTTP 400)', function () {
+          pm.response.to.have.status(400);
+      });
+    language: text/javascript
+order: 15000

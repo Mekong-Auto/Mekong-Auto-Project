@@ -13,8 +13,8 @@ spring:
     log-request-details: false
   servlet:
     multipart:
-      max-file-size: 5MB
-      max-request-size: 6MB
+      max-file-size: 10MB
+      max-request-size: 11MB
   datasource:
     url: ${SALES_DB_URL}
     username: ${SALES_DB_USERNAME}
@@ -61,6 +61,7 @@ sales:
     analytics-enabled: false
     customer-progress-enabled: false
     license-image-storage-enabled: ${SALES_LICENSE_IMAGE_STORAGE_ENABLED:false}
+    contract-document-storage-enabled: ${SALES_CONTRACT_DOCUMENT_STORAGE_ENABLED:false}
     promotions-enabled: false
   license-storage:
     endpoint: ${SALES_LICENSE_STORAGE_ENDPOINT:}

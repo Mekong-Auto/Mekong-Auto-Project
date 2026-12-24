@@ -5,11 +5,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { LeadCustomerConversion } from './LeadCustomerConversion';
-import { LeadAssignmentHistory } from './LeadAssignmentHistory';
-import { LeadCreateDialog } from './LeadCreateDialog';
+import { LeadAssignmentHistory } from '@mekong/sales/pages/LeadAssignmentHistory';
+import { LeadCreateDialog } from '@mekong/sales/pages/LeadCreateDialog';
 import { LeadsPage } from './LeadsPage';
-import { demoLeads } from '../../features/sales/data/demo-leads';
-import { useLeadAssignees } from '../../features/sales/hooks/use-leads';
+import { demoLeads } from '@mekong/sales/features/data/demo-leads';
+import { useLeadAssignees } from '@mekong/sales/features/hooks/use-leads';
 
 vi.mock('@mekong/api-client', () => ({
   apiEndpoints: { sales: 'http://localhost:8082', vehicle: 'http://localhost:8083' },
@@ -54,6 +54,45 @@ afterEach(() => {
 });
 
 describe('Lead UI integration with Sales APIs', () => {
+  it('requests and displays ten leads per page across the board', async () => {
+    const leads = Array.from({ length: 11 }, (_, index) => ({
+      ...lead,
+      id: `paged-lead-${index + 1}`,
+      contactFullName: `Khách phân trang ${index + 1}`,
+    }));
+    const fetchMock = vi.fn(async (input: unknown) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/leads')) {
+        const page = Number(url.searchParams.get('page'));
+        const pageSize = Number(url.searchParams.get('pageSize'));
+        const start = (page - 1) * pageSize;
+        return response(leads.slice(start, start + pageSize), 200, {
+          page,
+          pageSize,
+          total: leads.length,
+          totalPages: Math.ceil(leads.length / pageSize),
+        });
+      }
+      return response(leads.find((entry) => url.pathname.endsWith(`/${entry.id}`)) ?? []);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    mount(<LeadsPage />, '/staff/sales/leads');
+
+    await screen.findByText('1–10 / 11');
+    expect(screen.getAllByRole('button', { name: /Khách phân trang/ })).toHaveLength(10);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sau' }));
+    await screen.findByText('11–11 / 11');
+    expect(screen.getAllByRole('button', { name: /Khách phân trang/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Sau' }).hasAttribute('disabled')).toBe(true);
+    expect(fetchMock.mock.calls.some(([input]) => {
+      const url = new URL(String(input));
+      return url.pathname.endsWith('/leads') &&
+        url.searchParams.get('page') === '2' && url.searchParams.get('pageSize') === '10';
+    })).toBe(true);
+  });
+
   it('creates a Lead from the Staff page without writing Customer and clears the Customer filter', async () => {
     let saved = false;
     const existingLead = { ...lead, status: 'NEGOTIATING', assignedSalesStaffId: 'staff-1' };

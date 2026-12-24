@@ -28,6 +28,8 @@ public class SecurityConfig {
                                 "/error",
                                 "/.well-known/jwks.json",
                                 "/api/v1/auth/**",
+                                "/api/v1/identity/admin/**",
+                                "/api/admin/**",
                                 "/api/v1/internal/customers/**"
                         ).permitAll()
                         .anyRequest().authenticated()

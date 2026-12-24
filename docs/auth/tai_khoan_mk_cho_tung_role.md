@@ -3,8 +3,8 @@
 Tài liệu này tổng hợp toàn bộ **12 vai trò (Role)** và **14 tài khoản mẫu** có sẵn trong cơ sở dữ liệu `mekong_identity` (`Data Mekong-Auto/postgresql/01_identity.sql`).
 
 - **Mật khẩu mặc định chung cho tất cả tài khoản mẫu:** `MekongAuto@2026`
-- **Cổng Quản trị (`ADMIN`: System Admin, GM, Sales Manager):** `http://localhost:5175/login` (`POST /api/v1/auth/internal/login`)
-- **Cổng Nhân sự vận hành (`STAFF`):** `http://localhost:5174/login` (`POST /api/v1/auth/internal/login`)
+- **Cổng Quản trị local (`ADMIN`: System Admin, GM, Sales Manager):** `http://localhost:5175/login` (`POST /api/v1/auth/internal/login`)
+- **Cổng Nhân sự vận hành (`STAFF`):** `http://localhost:5174/login` (`POST /api/v1/auth/internal/login`). Cổng này vẫn giữ route quản trị tương thích cho môi trường server chưa triển khai Admin Portal.
 - **Cổng Khách hàng (`CUSTOMER`):** `http://localhost:5173/login` (`POST /api/v1/auth/customer/login`)
 
 > **Lưu ý:** Khách hàng cũng có thể tự đăng ký tài khoản mới tại `http://localhost:5173/register` và xác thực OTP, hoặc dùng Email / SĐT / Username để đăng nhập.

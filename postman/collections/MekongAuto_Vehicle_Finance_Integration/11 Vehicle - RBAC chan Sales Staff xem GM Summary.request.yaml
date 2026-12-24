@@ -1,0 +1,16 @@
+$kind: http-request
+name: '11 Vehicle - [RBAC NEGATIVE] Sales Staff bi chan xem Inventory Summary (403)'
+description: 'Xác nhận nhân viên bán xe (CAR_SALES_STAFF) không có quyền truy cập báo cáo tổng hợp kho của Giám đốc.'
+url: '{{gateway_base_url}}/api/v1/vehicles/inventory/summary'
+method: GET
+headers:
+  Accept: application/json
+  Authorization: 'Bearer {{jwt_sales_staff}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-11 - CAR_SALES_STAFF bị chặn xem tổng hợp kho GM (HTTP 403)', function () {
+          pm.response.to.have.status(403);
+      });
+    language: text/javascript
+order: 11000

@@ -4,8 +4,8 @@ import { Button } from '@mekong/ui';
 import {
   useConvertLeadToCustomer,
   useLeadCustomerMatches,
-} from '../../features/sales/hooks/use-leads';
-import type { LeadResponse } from '../../features/sales/types';
+} from '@mekong/sales/features/hooks/use-leads';
+import type { LeadResponse } from '@mekong/sales/features/types';
 
 export function LeadCustomerConversion({
   lead,
