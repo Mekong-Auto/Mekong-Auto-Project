@@ -142,6 +142,7 @@ export const NAV: NavGroup[] = [
       { id: 'backorders', label: 'Backorder & Auto-Hold', path: '/staff/parts/backorders', icon: Layers, permission: 'BACKORDER_CREATE' },
       { id: 'substitutes', label: 'Mã phụ tùng thay thế', path: '/staff/parts/substitutes', icon: ArrowLeftRight, permission: 'PARTS_VIEW' },
       { id: 'counter-sales', label: 'Bán phụ tùng tại quầy', path: '/staff/parts/counter-sales', icon: ShoppingCart, permission: 'PARTS_ISSUE' },
+      { id: 'parts-revenue', label: 'Tổng doanh thu phụ tùng', path: '/staff/parts/revenue', icon: BarChart3, permission: 'PARTS_VIEW', roles: ['WAREHOUSE_STAFF'] },
       { id: 'parts-appointments', label: 'Lịch hẹn lắp đặt', path: '/staff/parts/appointments', icon: CalendarCheck, permission: 'PARTS_VIEW' },
       { id: 'reorder-suggestions', label: 'Đề xuất đặt hàng', path: '/staff/parts/reorder-suggestions', icon: PackageSearch, permission: 'PARTS_VIEW' },
     ],
