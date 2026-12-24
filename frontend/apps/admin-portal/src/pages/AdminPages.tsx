@@ -38,9 +38,9 @@ export function AdminOverviewPage({ section }: { section: 'system' | 'executive'
         </div>
         <div className="rounded-2xl border border-line bg-white p-5">
           <BarChart3 size={20} className="text-ink" />
-          <p className="mt-3 text-sm font-bold text-ink">Cổng tách biệt (:5175)</p>
+          <p className="mt-3 text-sm font-bold text-ink">Cổng quản trị tách biệt</p>
           <p className="mt-1 text-xs text-muted">
-            Hoạt động độc lập với Staff Portal (:5174) và Customer Portal (:5173) qua API Gateway (:8080).
+            Hoạt động độc lập với Staff Portal và Customer Portal qua API Gateway tập trung.
           </p>
         </div>
         <div className="rounded-2xl border border-line bg-white p-5">
@@ -72,13 +72,21 @@ export function AdminWarrantyPage() {
         fetch(`${apiEndpoints.workshop}/api/v1/services/recalls/campaigns`, { headers }),
         fetch(`${apiEndpoints.workshop}/api/v1/services/warranty-claims`, { headers }),
       ]);
+      const errs: string[] = [];
       if (cRes.ok) {
         const d = await cRes.json();
         setCampaigns(Array.isArray(d) ? d : (d.data ?? []));
+      } else {
+        errs.push(`Recall Campaigns (HTTP ${cRes.status})`);
       }
       if (wRes.ok) {
         const w = await wRes.json();
         setClaims(Array.isArray(w) ? w : (w.data ?? []));
+      } else {
+        errs.push(`Warranty Claims (HTTP ${wRes.status})`);
+      }
+      if (errs.length > 0) {
+        setError(`Không thể tải đầy đủ dữ liệu: ${errs.join(', ')}.`);
       }
     } catch {
       setError('Không thể tải dữ liệu bảo hành và chiến dịch triệu hồi.');

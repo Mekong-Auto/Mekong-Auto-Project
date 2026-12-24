@@ -138,9 +138,9 @@ export function AdminUsersPage() {
       if (statusFilter) q.set('status', statusFilter);
 
       const [uRes, rRes, sRes] = await Promise.all([
-        api<{ data: AdminUser[]; meta: { totalPages: number } }>(`/api/admin/users?${q}`),
-        api<{ data: AdminRole[] }>('/api/admin/roles'),
-        api<{ data: Record<string, number> }>('/api/admin/user-statistics'),
+        api<{ data: AdminUser[]; meta: { totalPages: number } }>(`/api/v1/identity/admin/users?${q}`),
+        api<{ data: AdminRole[] }>('/api/v1/identity/admin/roles'),
+        api<{ data: Record<string, number> }>('/api/v1/identity/admin/user-statistics'),
       ]);
       setUsers(uRes.data ?? []);
       setTotalPages(Math.max(1, uRes.meta?.totalPages ?? 1));
@@ -157,7 +157,7 @@ export function AdminUsersPage() {
     setLoading(true);
     setError('');
     try {
-      const res = await api<{ data: AuditLog[] }>('/api/admin/audit-logs?page=1&size=30');
+      const res = await api<{ data: AuditLog[] }>('/api/v1/identity/admin/audit-logs?page=1&size=30');
       setLogs(res.data ?? []);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Không tải được Audit Log.');
@@ -170,7 +170,7 @@ export function AdminUsersPage() {
     setLoading(true);
     setError('');
     try {
-      const res = await api<{ data: LoginRow[] }>('/api/admin/login-history?page=1&size=30');
+      const res = await api<{ data: LoginRow[] }>('/api/v1/identity/admin/login-history?page=1&size=30');
       setLogins(res.data ?? []);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Không tải được lịch sử đăng nhập.');
@@ -190,7 +190,7 @@ export function AdminUsersPage() {
     setError('');
     setNotice('');
     try {
-      const res = await api<{ data: { user: AdminUser; temporaryPassword: string } }>('/api/admin/users', {
+      const res = await api<{ data: { user: AdminUser; temporaryPassword: string } }>('/api/v1/identity/admin/users', {
         method: 'POST',
         body: JSON.stringify(form),
       });
@@ -214,7 +214,7 @@ export function AdminUsersPage() {
       department: u.department ?? '',
     });
     try {
-      const res = await api<{ data: { history: AuditLog[] } }>(`/api/admin/users/${u.userId}`);
+      const res = await api<{ data: { history: AuditLog[] } }>(`/api/v1/identity/admin/users/${u.userId}`);
       setDetailLogs(res.data.history ?? []);
     } catch {
       setDetailLogs([]);
@@ -227,7 +227,7 @@ export function AdminUsersPage() {
     setError('');
     setNotice('');
     try {
-      await api(`/api/admin/users/${editing.userId}`, {
+      await api(`/api/v1/identity/admin/users/${editing.userId}`, {
         method: 'PUT',
         body: JSON.stringify({
           fullName: form.fullName,
@@ -384,7 +384,7 @@ export function AdminUsersPage() {
                           type="button"
                           title="Reset mật khẩu"
                           onClick={() => void runAction(`Reset mật khẩu cho ${u.username}?`, async () => {
-                            const r = await api<{ data: { temporaryPassword: string } }>(`/api/admin/users/${u.userId}/reset-password`, { method: 'POST', body: '{}' });
+                            const r = await api<{ data: { temporaryPassword: string } }>(`/api/v1/identity/admin/users/${u.userId}/reset-password`, { method: 'POST', body: '{}' });
                             setNotice(`Mật khẩu tạm mới của ${u.username}: ${r.data.temporaryPassword}`);
                           })}
                           className="rounded-lg border border-line px-2 py-1 hover:bg-mist"
@@ -396,7 +396,7 @@ export function AdminUsersPage() {
                             type="button"
                             title="Khóa tài khoản"
                             onClick={() => void runAction(`Khóa tài khoản ${u.username}?`, async () => {
-                              await api(`/api/admin/users/${u.userId}/status`, { method: 'PATCH', body: JSON.stringify({ status: 'LOCKED', reason: 'Admin lock' }) });
+                              await api(`/api/v1/identity/admin/users/${u.userId}/status`, { method: 'PATCH', body: JSON.stringify({ status: 'LOCKED', reason: 'Admin lock' }) });
                               setNotice(`Đã khóa ${u.username}.`);
                             })}
                             className="rounded-lg border border-line px-2 py-1 text-amber-700 hover:bg-amber-50"
@@ -408,7 +408,7 @@ export function AdminUsersPage() {
                             type="button"
                             title="Kích hoạt lại"
                             onClick={() => void runAction(`Kích hoạt lại ${u.username}?`, async () => {
-                              await api(`/api/admin/users/${u.userId}/status`, { method: 'PATCH', body: JSON.stringify({ status: 'ACTIVE', reason: 'Admin restore' }) });
+                              await api(`/api/v1/identity/admin/users/${u.userId}/status`, { method: 'PATCH', body: JSON.stringify({ status: 'ACTIVE', reason: 'Admin restore' }) });
                               setNotice(`Đã kích hoạt lại ${u.username}.`);
                             })}
                             className="rounded-lg border border-line px-2 py-1 text-emerald-700 hover:bg-emerald-50"
@@ -421,7 +421,7 @@ export function AdminUsersPage() {
                             type="button"
                             title="Offboarding nghỉ việc"
                             onClick={() => void runAction(`Vô hiệu hóa nhân sự nghỉ việc ${u.username}?`, async () => {
-                              await api(`/api/admin/users/${u.userId}/offboarding`, { method: 'POST', body: JSON.stringify({ reason: 'Offboarding' }) });
+                              await api(`/api/v1/identity/admin/users/${u.userId}/offboarding`, { method: 'POST', body: JSON.stringify({ reason: 'Offboarding' }) });
                               setNotice(`Đã offboarding ${u.username}.`);
                             })}
                             className="rounded-lg border border-line px-2 py-1 text-red-700 hover:bg-red-50"

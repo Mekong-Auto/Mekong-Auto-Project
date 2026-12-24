@@ -37,7 +37,14 @@ function RequireAdminRole({ roles, children }: { roles: Role[]; children: ReactN
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
   if (!hasAnyRole(user.roles, roles)) {
-    return <Navigate to={user.defaultRoute ?? getDefaultRouteForRoles(user.roles)} replace />;
+    return (
+      <div className="rounded-2xl border border-red-200 bg-white p-8 text-center">
+        <p className="text-xs font-bold tracking-wider text-red-600 uppercase">403 · Không có quyền truy cập</p>
+        <p className="mt-2 text-sm text-muted">
+          Tài khoản của bạn không được cấp quyền truy cập phân hệ này ({roles.join(', ')}).
+        </p>
+      </div>
+    );
   }
   return <>{children}</>;
 }

@@ -21,14 +21,19 @@ export function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  const hasDedicatedAdminPortal = Boolean(portalUrls.admin);
+
   if (isInitializing) return null;
 
-  if (isAuthenticated && user && getPortalForRoles(user.roles) !== 'customer') {
-    const target = user.mustChangePassword
-      ? '/change-password'
-      : (user.defaultRoute ?? getDefaultRouteForRoles(user.roles));
-    if (!target.startsWith('/customer')) {
-      return <Navigate to={target} replace />;
+  if (isAuthenticated && user) {
+    const portal = getPortalForRoles(user.roles);
+    if (portal === 'staff' || (portal === 'admin' && !hasDedicatedAdminPortal)) {
+      const target = user.mustChangePassword
+        ? '/change-password'
+        : (user.defaultRoute ?? getDefaultRouteForRoles(user.roles));
+      if (!target.startsWith('/customer')) {
+        return <Navigate to={target} replace />;
+      }
     }
   }
 
@@ -43,6 +48,11 @@ export function LoginPage() {
       if (portal === 'customer') {
         await logoutIdentitySession(session).catch(() => undefined);
         setError(`Tài khoản khách hàng vui lòng đăng nhập tại Cổng Khách hàng (${portalUrls.customer}/login).`);
+        return;
+      }
+      if (portal === 'admin' && hasDedicatedAdminPortal) {
+        await logoutIdentitySession(session).catch(() => undefined);
+        setError(`Tài khoản Quản trị/Giám đốc vui lòng đăng nhập tại Cổng Quản trị (${portalUrls.admin}/login).`);
         return;
       }
       signIn(session);
