@@ -112,7 +112,7 @@ const routes: RouteObject[] = [
       {
         path: 'approvals',
         element: (
-          <RequireAdminRole roles={['GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
+          <RequireAdminRole roles={['GENERAL_MANAGER']}>
             <AdminDirectorSectionPage section="approvals" />
           </RequireAdminRole>
         ),

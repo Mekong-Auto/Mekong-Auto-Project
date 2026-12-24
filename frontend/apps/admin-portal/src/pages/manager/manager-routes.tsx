@@ -8,6 +8,7 @@ import { CustomersPage } from '@mekong/sales/pages/CustomersPage';
 import { LeadManagementView } from '@mekong/sales/pages/LeadManagementView';
 import { QuotesPage } from '@mekong/sales/pages/QuotesPage';
 import { SalesApprovalsView } from '@mekong/sales/pages/SalesApprovalsView';
+import { SalesStaffReportPage } from '@mekong/sales/pages/SalesStaffReportPage';
 import { TestDrivesPage } from '@mekong/sales/pages/TestDrivesPage';
 import { VinHoldsPage } from '@mekong/sales/pages/VinHoldsPage';
 import { SalesNavigationProvider } from '@mekong/sales/pages/sales-navigation';
@@ -51,4 +52,5 @@ export const managerRoutes: RouteObject[] = [
   { path: 'contracts/new', element: <CreateContractPage /> },
   { path: 'contracts/:contractId', element: <ContractDetailPage /> },
   { path: 'approvals', element: <SalesApprovalsView /> },
+  { path: 'reports', element: <SalesStaffReportPage /> },
 ];

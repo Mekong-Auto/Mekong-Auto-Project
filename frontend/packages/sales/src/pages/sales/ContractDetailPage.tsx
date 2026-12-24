@@ -1,4 +1,5 @@
 import { useSalesBasePath } from './sales-navigation';
+import { ContractRegistrationExpense } from './ContractRegistrationExpense';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 import { getCustomer } from '../../features/sales/services/customers';
 import {
+  contractBalance,
   contractErrorMessage,
   getContract,
   getContractLead,
@@ -111,6 +113,7 @@ export function ContractDetailPage() {
   const queryClient = useQueryClient();
   const accessToken = session?.accessToken;
   const canWrite = user?.roles.some((role) => ['CAR_SALES_STAFF', 'SALES_MANAGER'].includes(role.replace(/^ROLE_/, ''))) ?? false;
+  const cashier = user?.roles.some((role) => role.replace(/^ROLE_/, '') === 'FINANCE_CASHIER') ?? false;
   const [paymentMethod, setPaymentMethod] = useState<SalesContractPaymentMethod | ''>('');
   const [signedFile, setSignedFile] = useState<File | null>(null);
 
@@ -249,7 +252,7 @@ export function ContractDetailPage() {
   const payment = paymentState(contract);
   const total = amount(contract.totalPrice);
   const paid = amount(contract.paidAmount);
-  const remaining = Math.max(0, total - paid);
+  const remaining = contractBalance(contract);
   const progress = total > 0 ? Math.min(100, Math.max(0, (paid / total) * 100)) : 0;
   const canEditPayment = canWrite
     && contract.contractStatus === 'DRAFT'
@@ -541,17 +544,22 @@ export function ContractDetailPage() {
                   </div>
                 ) : null}
               </div>
-              <p className="text-[10.5px] leading-5 text-muted">
-                API hiện lưu tổng đã thanh toán; lịch từng đợt và chứng từ thanh toán chi tiết thuộc phân hệ tài chính, chưa được trả về trang hợp đồng.
-              </p>
+              {cashier && contract.reservationId && contract.contractStatus !== 'CANCELLED' && remaining > 0 && (
+                <Link to={`/staff/finance/sales?kind=payment&source=${encodeURIComponent(contract.id)}`}
+                  className={buttonClass('outline', 'sm')}>Ghi nhận khoản thu</Link>
+              )}
             </div>
           </Card>
+          {accessToken && <ContractRegistrationExpense key={contract.id} id={contract.id} token={accessToken}
+            canEdit={canWrite && contract.contractStatus !== 'CANCELLED'} />}
         </div>
 
         <aside className="space-y-4 xl:sticky xl:top-4 xl:self-start print:hidden">
           <Card className="overflow-hidden">
-            <div className="border-b border-line px-4 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3.5">
               <h2 className="text-[13px] font-extrabold text-ink">Quy trình duyệt & ký</h2>
+              <Button variant="outline" size="sm" disabled={contractQuery.isFetching || workflowQuery.isFetching}
+                onClick={() => void Promise.all([contractQuery.refetch(), workflowQuery.refetch()])}>Tải lại tiến độ</Button>
             </div>
             <div className="space-y-3 p-4">
               <ol className="space-y-3 border-l border-line pl-3">
@@ -669,11 +677,6 @@ export function ContractDetailPage() {
                       ) : null}
                     </div>
                   ) : null}
-                  {workflowStatus === 'VERIFIED' ? (
-                    <p className="rounded-xl bg-emerald-50 p-3 text-[10px] leading-5 text-emerald-900">
-                      Người có thẩm quyền đã xác minh bản ký. Thời điểm ghi nhận: {dateTime(contract.signedAt)}.
-                    </p>
-                  ) : null}
                   {workflowStatus === 'CHANGES_REQUESTED' ? (
                     <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">
                       Quản lý yêu cầu chỉnh sửa. Kiểm tra ghi chú lịch sử, cập nhật hồ sơ cần thiết rồi gửi lại để duyệt.
@@ -681,6 +684,15 @@ export function ContractDetailPage() {
                   ) : null}
                 </>
               ) : null}
+              {workflowStatus === 'VERIFIED' && (
+                <div className="space-y-2 rounded-xl bg-emerald-50 p-3 text-[10px] leading-5 text-emerald-900">
+                  <p>Quản lý đã xác minh bản ký. Thời điểm ghi nhận: {dateTime(contract.signedAt)}.</p>
+                  {workflowQuery.data?.latestSignedDocument && <Button variant="outline" size="sm"
+                    disabled={downloadMutation.isPending} onClick={() => downloadMutation.mutate()}>
+                    <Download size={13} /> Tải bản ký đã xác minh
+                  </Button>}
+                </div>
+              )}
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">
                 Quy trình duyệt và lưu bản ký đã được hỗ trợ. Hệ thống chưa có API gửi email/e-sign hoặc mẫu pháp lý/pháp nhân bên bán đã cấu hình; chức năng in vẫn là bản tóm tắt.
               </div>

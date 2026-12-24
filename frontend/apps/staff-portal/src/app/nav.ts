@@ -163,7 +163,10 @@ export const NAV: NavGroup[] = [
   {
     id: 'finance',
     label: 'Tài chính',
-    items: [{ id: 'cashier', label: 'Thu quỹ & quyết toán', path: '/staff/finance/queue', icon: Wallet, permission: 'PAYMENT_CONFIRM' }],
+    items: [
+      { id: 'sales-cashier', label: 'Thu tiền bán xe', path: '/staff/finance/sales', icon: Wallet, permission: 'PAYMENT_CONFIRM' },
+      { id: 'cashier', label: 'Quyết toán dịch vụ', path: '/staff/finance/service-queue', icon: Wallet, permission: 'PAYMENT_CONFIRM' },
+    ],
   },
   {
     id: 'management',
@@ -171,6 +174,8 @@ export const NAV: NavGroup[] = [
     items: [
       { id: 'approvals', label: 'Hàng chờ duyệt', path: '/staff/sales/approvals', icon: BadgeCheck, permission: 'QUOTE_APPROVE' },
       { id: 'reports', label: 'Báo cáo 3S', path: '/staff/reports', icon: BarChart3, permission: 'REPORT_VIEW' },
+      { id: 'staff-sales-reports', label: 'Báo cáo theo nhân viên', path: '/staff/sales/reports', icon: BarChart3,
+        permission: 'REPORT_VIEW', roles: ['SALES_MANAGER', 'GENERAL_MANAGER'] },
     ],
   },
 ];

@@ -95,6 +95,7 @@ interface ApiHandover {
 }
 
 interface ApiQuotation {
+  id: string;
   approvalStatus: string;
   requiresManagerApproval: boolean;
 }
@@ -1267,6 +1268,7 @@ function AdminDirectorSectionPage({
 }: {
   section: 'service' | 'parts' | 'approvals' | 'reports';
 }) {
+  if (section === 'approvals') return <DirectorSalesApprovals />;
   const sections = {
     service: {
       title: 'Quản lý dịch vụ',
@@ -1277,11 +1279,6 @@ function AdminDirectorSectionPage({
       title: 'Quản lý phụ tùng',
       description: 'Tồn kho, nhập xuất, đặt hàng hãng và hàng chờ.',
       items: ['Tồn kho phụ tùng', 'Nhập xuất', 'Đặt hàng hãng', 'Hàng chờ'],
-    },
-    approvals: {
-      title: 'Phê duyệt',
-      description: 'Báo giá, hợp đồng và đề xuất chờ duyệt theo thẩm quyền.',
-      items: ['Báo giá chờ duyệt', 'Hợp đồng chờ duyệt', 'Đề xuất cần duyệt'],
     },
     reports: {
       title: 'Báo cáo',
@@ -1305,6 +1302,66 @@ function AdminDirectorSectionPage({
           </article>
         ))}
       </div>
+    </div>
+  );
+}
+
+const approvalStages: Record<string, string> = {
+  DRAFT: 'Nháp',
+  PENDING_REVIEW: 'Chờ quản lý duyệt',
+  CHANGES_REQUESTED: 'Chờ nhân viên chỉnh sửa',
+  APPROVED: 'Đã duyệt, chờ nộp bản ký',
+  PENDING_SIGNATURE_VERIFICATION: 'Chờ quản lý xác minh bản ký',
+  VERIFIED: 'Đã xác minh bản ký',
+};
+
+function DirectorSalesApprovals() {
+  const { accessToken, notice } = useDirectorDataAccess();
+  const quotes = useDirectorPagedApi<ApiQuotation>(apiEndpoints.sales, '/api/v1/sales/quotations', accessToken);
+  const contracts = useDirectorPagedApi<ApiContract>(apiEndpoints.sales, '/api/v1/sales/contracts', accessToken);
+  const [contractId, setContractId] = useState('');
+  const workflowUrl = contractId
+    ? `${apiEndpoints.sales.replace(/\/+$/, '')}/api/v1/sales/contracts/${encodeURIComponent(contractId)}/workflow`
+    : null;
+  const workflow = useDirectorApi<{ status: string }>(workflowUrl, accessToken);
+  const pendingQuotes = quotes.data?.filter((quote) => quote.requiresManagerApproval && quote.approvalStatus === 'PENDING');
+  return (
+    <div className="mx-auto max-w-[1500px] space-y-4">
+      <header className="rounded-2xl border border-line bg-white p-5">
+        <h1 className="text-2xl font-extrabold">Theo dõi phê duyệt Sales</h1>
+        <p className="mt-1 text-sm text-muted">Giám đốc theo dõi tiến độ. Quản lý bán hàng xử lý phê duyệt và xác minh bản ký.</p>
+      </header>
+      {notice && <p role="status">{notice}</p>}
+      {accessToken && (
+        <div className="grid gap-4 md:grid-cols-2">
+          <section className="space-y-3 rounded-2xl border border-line bg-white p-5">
+            <h2 className="font-bold">Báo giá chờ quản lý duyệt</h2>
+            {quotes.loading && <p role="status">Đang tải báo giá…</p>}
+            {quotes.error && <p role="alert">{quotes.error.message} <button type="button" className="underline" onClick={quotes.retry}>Tải lại</button></p>}
+            {pendingQuotes?.length === 0 && <p>Không có báo giá chờ duyệt.</p>}
+            {Boolean(pendingQuotes?.length) && <ul className="space-y-1 text-sm">
+              {pendingQuotes?.map((quote) => <li key={quote.id}>Báo giá {quote.id}</li>)}
+            </ul>}
+          </section>
+          <section className="space-y-3 rounded-2xl border border-line bg-white p-5">
+            <h2 className="font-bold">Tiến độ duyệt hợp đồng</h2>
+            {contracts.loading && <p role="status">Đang tải hợp đồng…</p>}
+            {contracts.error && <p role="alert">{contracts.error.message} <button type="button" className="underline" onClick={contracts.retry}>Tải lại</button></p>}
+            <label className="block space-y-1 text-sm">Chọn hợp đồng
+              <select className="w-full rounded-lg border border-line p-2" value={contractId}
+                onChange={(event) => setContractId(event.target.value)}>
+                <option value="">Chọn mã hợp đồng</option>
+                {contracts.data?.filter((contract) => contract.contractStatus !== 'CANCELLED').map((contract) => (
+                  <option key={contract.id} value={contract.id}>{contract.contractNumber} · {contract.vin}</option>
+                ))}
+              </select>
+            </label>
+            {workflow.loading && <p role="status">Đang tải tiến độ…</p>}
+            {workflow.error && <p role="alert">{workflow.error.message} <button type="button" className="underline" onClick={workflow.retry}>Tải lại</button></p>}
+            {workflow.data && <p role="status">{approvalStages[workflow.data.data.status] ?? workflow.data.data.status}</p>}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

@@ -9,6 +9,10 @@ import {
   Wifi,
 } from 'lucide-react';
 import { Badge, Button, Card, CardHead, PageHeader, StatCard } from '@mekong/ui';
+import { formatVND } from '@mekong/ui';
+import { useAuth } from '@mekong/auth';
+import { useQuery } from '@tanstack/react-query';
+import { listAllContracts } from '@mekong/sales/features/services/contracts';
 import { useSalesReport } from '@mekong/sales/features/hooks/use-sales-report';
 import { demoLeads } from '@mekong/sales/features/data/demo-leads';
 import type { LeadResponse, LeadStatus, LeadTemperature } from '@mekong/sales/features/types';
@@ -76,6 +80,17 @@ function DistributionRow({
 
 export function SalesReportPage({ demoOnly = false }: { demoOnly?: boolean }) {
   const reportQuery = useSalesReport(!demoOnly);
+  const { session, user } = useAuth();
+  const contracts = useQuery({
+    queryKey: ['sales', 'contracts', 'personal-report', user?.id],
+    enabled: !demoOnly && Boolean(session?.accessToken && user?.id),
+    queryFn: async () => {
+      if (!session?.accessToken || !user?.id) throw new Error('Thiếu phiên đăng nhập.');
+      const rows = await listAllContracts(session.accessToken);
+      return rows.filter((contract) => contract.salesStaffId === user.id && contract.contractStatus !== 'CANCELLED');
+    },
+  });
+  const signedContracts = contracts.data?.filter((contract) => contract.signedAt);
   const report = demoOnly ? DEMO_REPORT : reportQuery.data;
   const leads = report?.leads ?? [];
   const total = report?.total ?? 0;
@@ -93,7 +108,7 @@ export function SalesReportPage({ demoOnly = false }: { demoOnly?: boolean }) {
       <PageHeader
         eyebrow="Quản lý · Báo cáo cá nhân"
         title="Báo cáo của tôi"
-        sub="Tổng hợp Lead được phân công cho tài khoản tư vấn bán xe hiện tại."
+        sub="Lead được phân công và hợp đồng của tài khoản tư vấn bán xe hiện tại."
         actions={
           <>
             <Badge tone={demoOnly ? 'warn' : reportQuery.isSuccess ? 'success' : 'neutral'}>
@@ -119,10 +134,24 @@ export function SalesReportPage({ demoOnly = false }: { demoOnly?: boolean }) {
         }
       />
 
-      <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-[12px] text-sky-950">
-        Báo cáo chỉ tổng hợp Lead được giao cho nhân viên hiện tại; không phải báo cáo 3S toàn đại lý và không bao gồm
-        doanh thu xe, hợp đồng hoặc dịch vụ. API hiện chưa hỗ trợ lọc báo cáo theo khoảng thời gian.
-      </div>
+      {!demoOnly && (
+        <Card className="space-y-3 p-4">
+          <h2 className="font-bold">Hợp đồng của tôi · toàn thời gian</h2>
+          {contracts.isPending && <p role="status">Đang tải hợp đồng…</p>}
+          {contracts.isError && <p role="alert" className="text-sm text-red-700">{contracts.error.message}{' '}
+            <Button variant="outline" size="sm" onClick={() => void contracts.refetch()}>Tải lại</Button></p>}
+          {contracts.data && signedContracts && (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <StatCard label="Tổng hợp đồng hiệu lực" value={contracts.data.length} />
+              <StatCard label="Hợp đồng đã ký" value={signedContracts.length} />
+              <StatCard label="Giá trị hợp đồng đã ký"
+                value={formatVND(signedContracts.reduce((total, contract) => total + Number(contract.totalPrice), 0))} />
+              <StatCard label="Đã thanh toán trên hợp đồng"
+                value={formatVND(contracts.data.reduce((total, contract) => total + Number(contract.paidAmount), 0))} />
+            </div>
+          )}
+        </Card>
+      )}
 
       {demoOnly ? (
         <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-900">

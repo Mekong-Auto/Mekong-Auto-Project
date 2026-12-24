@@ -80,4 +80,12 @@ describe('Quyền xem dữ liệu điều hành', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Hợp đồng' }));
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/sales/contracts'), requestOptions);
   });
+
+  it('chặn SYSTEM_ADMIN truy cập /admin/approvals vì BE chưa cấp quyền đọc workflow hợp đồng', () => {
+    auth.roles = ['SYSTEM_ADMIN'];
+    openPage('/admin/approvals');
+
+    expect(screen.getByText(/403/)).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
