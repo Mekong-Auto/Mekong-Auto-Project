@@ -141,6 +141,22 @@ export async function patchTestDrive(
   return payload.data;
 }
 
+export async function assignTestDriveStaff(
+  id: string,
+  salesStaffId: string,
+  accessToken: string,
+): Promise<TestDriveResponse> {
+  const payload = await patchSalesApi<TestDriveResponse>(
+    `test-drives/${encodeURIComponent(id)}/assignment`,
+    accessToken,
+    { salesStaffId },
+  );
+  if (!payload.data || typeof payload.data !== 'object' || !('id' in payload.data)) {
+    throw new SalesApiError('Sales API trả về lịch lái thử sau phân công không đúng cấu trúc mong đợi.');
+  }
+  return payload.data;
+}
+
 export async function uploadTestDriveLicenseImage(
   leadId: string,
   file: File,

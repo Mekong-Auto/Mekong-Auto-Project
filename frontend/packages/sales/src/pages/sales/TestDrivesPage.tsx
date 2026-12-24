@@ -40,6 +40,7 @@ import {
 } from '../../features/sales/services/test-drives';
 import { SalesApiError } from '../../features/sales/services/sales-api';
 import {
+  useAssignTestDriveStaff,
   useCreateTestDrive,
   useTestDrives,
   usePatchTestDrive,
@@ -263,6 +264,27 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
+function reassignErrorMessage(error: unknown): string {
+  if (!(error instanceof SalesApiError)) {
+    return errorMessage(error, 'Không thể phân công lại nhân viên phụ trách.');
+  }
+  if (error.code === 'TEST_DRIVE_CONFLICT') {
+    return 'Nhân viên đã có lịch trong khung giờ này. Vui lòng chọn người khác.';
+  }
+  if (error.code === 'TEST_DRIVE_ALREADY_STARTED') {
+    return 'Lịch lái thử đã bắt đầu nên không thể phân công lại.';
+  }
+  if (
+    error.code === 'TEST_DRIVE_CONCURRENT_CHANGE' ||
+    error.code === 'TEST_DRIVE_NOT_EDITABLE' ||
+    error.code === 'TEST_DRIVE_STATUS_INVALID' ||
+    error.status === 422
+  ) {
+    return 'Lịch lái thử vừa đổi trạng thái hoặc không còn hợp lệ để phân công lại. Vui lòng tải lại.';
+  }
+  return testDriveErrorMessage(error, 'Không thể phân công lại nhân viên phụ trách.');
+}
+
 function testDriveErrorMessage(error: unknown, fallback: string): string {
   if (!(error instanceof SalesApiError)) return errorMessage(error, fallback);
 
@@ -305,6 +327,8 @@ export function TestDrivesPage() {
   const resetUploadMutation = uploadMutation.reset;
   const statusMutation = useUpdateTestDriveStatus();
   const feedbackMutation = useUpdateTestDriveFeedback();
+  const assignMutation = useAssignTestDriveStaff();
+  const reassignSubmittingRef = useRef(false);
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
   const [displayMode, setDisplayMode] = useState<DisplayMode>('CALENDAR');
@@ -328,10 +352,15 @@ export function TestDrivesPage() {
   } | null>(null);
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
   const [feedbackText, setFeedbackText] = useState('');
+  const [reassignStaffId, setReassignStaffId] = useState('');
+  const [reassignNotice, setReassignNotice] = useState('');
+  const [reassignClientError, setReassignClientError] = useState('');
   const routeLeadId = searchParams.get('leadId') ?? '';
-  const isManager = user?.roles.some((role) => role === 'SALES_MANAGER' || role === 'GENERAL_MANAGER') ?? false;
+  const isSalesManager = user?.roles.some((role) => role.replace(/^ROLE_/, '') === 'SALES_MANAGER') ?? false;
+  const isManager =
+    user?.roles.some((role) => ['SALES_MANAGER', 'GENERAL_MANAGER'].includes(role.replace(/^ROLE_/, ''))) ?? false;
   const canWriteAppointments =
-    user?.roles.some((role) => role === 'CAR_SALES_STAFF' || role === 'SALES_MANAGER') ?? false;
+    user?.roles.some((role) => ['CAR_SALES_STAFF', 'SALES_MANAGER'].includes(role.replace(/^ROLE_/, ''))) ?? false;
 
   const rows = appointmentsQuery.data?.items ?? EMPTY_TEST_DRIVES;
   const slotDurationMinutes = useMemo(() => configuredTestDriveSlotMinutes(rows), [rows]);
@@ -640,13 +669,67 @@ export function TestDrivesPage() {
   const openDetails = (row: TestDriveResponse) => {
     statusMutation.reset();
     feedbackMutation.reset();
+    assignMutation.reset();
+    reassignSubmittingRef.current = false;
     setFeedbackText(row.feedbackNotes ?? '');
+    setReassignStaffId(row.salesStaffId);
+    setReassignNotice('');
+    setReassignClientError('');
     setSelectedRowId(row.id);
   };
   const closeDetails = () => {
     setSelectedRowId(null);
     statusMutation.reset();
     feedbackMutation.reset();
+    assignMutation.reset();
+    reassignSubmittingRef.current = false;
+    setReassignStaffId('');
+    setReassignNotice('');
+    setReassignClientError('');
+  };
+
+  const canReassignSelectedRow = Boolean(
+    isSalesManager &&
+      selectedRow &&
+      selectedRow.status === 'SCHEDULED' &&
+      Date.parse(selectedRow.appointmentDate) > Date.now(),
+  );
+
+  const saveReassignment = () => {
+    if (!selectedRow || assignMutation.isPending || reassignSubmittingRef.current) return;
+    setReassignNotice('');
+    setReassignClientError('');
+    if (selectedRow.status !== 'SCHEDULED' || Date.parse(selectedRow.appointmentDate) <= Date.now()) {
+      setReassignClientError('Lịch lái thử đã bắt đầu hoặc không còn ở trạng thái Đã lên lịch.');
+      return;
+    }
+    if (!reassignStaffId || reassignStaffId === selectedRow.salesStaffId) {
+      setReassignClientError('Vui lòng chọn nhân viên phụ trách mới.');
+      return;
+    }
+    reassignSubmittingRef.current = true;
+    assignMutation.mutate(
+      { id: selectedRow.id, salesStaffId: reassignStaffId },
+      {
+        onSuccess: (updated) => {
+          setReassignStaffId(updated.salesStaffId);
+          setReassignNotice('Đã phân công lại nhân viên phụ trách.');
+        },
+        onError: (error) => {
+          if (
+            error instanceof SalesApiError &&
+            ['TEST_DRIVE_ALREADY_STARTED', 'TEST_DRIVE_CONCURRENT_CHANGE', 'TEST_DRIVE_NOT_EDITABLE', 'TEST_DRIVE_STATUS_INVALID'].includes(
+              error.code ?? '',
+            )
+          ) {
+            void appointmentsQuery.refetch();
+          }
+        },
+        onSettled: () => {
+          reassignSubmittingRef.current = false;
+        },
+      },
+    );
   };
   const createRequestPending = uploadMutation.isPending || createMutation.isPending;
   const closeCreate = () => {
@@ -1509,6 +1592,52 @@ export function TestDrivesPage() {
                 (selectedRow.salesStaffId === user?.id ? user.displayName : selectedRow.salesStaffId)
               }
             />
+            {canReassignSelectedRow ? (
+              <div className="space-y-2.5 rounded-xl border border-line bg-mist p-3.5">
+                <p className="text-[11px] font-bold text-ink">Phân công lại nhân viên phụ trách</p>
+                <Field label="Chọn nhân viên mới">
+                  <Select
+                    aria-label="Phân công lại nhân viên"
+                    value={reassignStaffId}
+                    disabled={assignMutation.isPending || assigneesQuery.isLoading}
+                    onChange={(event) => {
+                      setReassignStaffId(event.target.value);
+                      setReassignNotice('');
+                      setReassignClientError('');
+                      assignMutation.reset();
+                    }}
+                  >
+                    <option value="">Chọn nhân viên phụ trách</option>
+                    {(assigneesQuery.data ?? []).map((staff) => (
+                      <option key={staff.id} value={staff.id}>
+                        {staff.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                {reassignClientError || assignMutation.isError ? (
+                  <p role="alert" className="text-[12px] font-semibold text-red-700">
+                    {reassignClientError || reassignErrorMessage(assignMutation.error)}
+                  </p>
+                ) : null}
+                {reassignNotice ? (
+                  <p role="status" className="text-[12px] font-semibold text-emerald-700">
+                    {reassignNotice}
+                  </p>
+                ) : null}
+                <Button
+                  size="sm"
+                  disabled={
+                    assignMutation.isPending ||
+                    !reassignStaffId ||
+                    reassignStaffId === selectedRow.salesStaffId
+                  }
+                  onClick={saveReassignment}
+                >
+                  {assignMutation.isPending ? 'Đang lưu phân công…' : 'Phân công lại'}
+                </Button>
+              </div>
+            ) : null}
             {isManager || (
               user?.roles.includes('CAR_SALES_STAFF') &&
               selectedRow.salesStaffId === user.id

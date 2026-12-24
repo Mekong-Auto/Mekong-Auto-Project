@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
 import { createQuotation, listLeadQuotations, submitQuotation } from '../services/quotations';
 import {
+  assignTestDriveStaff,
   createTestDrive,
   listLeadTestDrives,
   listTestDrives,
@@ -127,6 +128,28 @@ export function useUpdateTestDriveFeedback() {
         throw new Error('Cần phiên đăng nhập Sales API để lưu phản hồi lái thử.');
       }
       return updateTestDriveFeedback(id, feedbackNotes, session.accessToken);
+    },
+    onSuccess: async (appointment) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: testDriveListKey(user?.id) }),
+        queryClient.invalidateQueries({
+          queryKey: ['sales', 'lead-test-drives', user?.id, appointment.leadId],
+        }),
+      ]);
+    },
+  });
+}
+
+export function useAssignTestDriveStaff() {
+  const { session, user } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, salesStaffId }: { id: string; salesStaffId: string }) => {
+      if (!session?.accessToken || session.accessToken.startsWith('demo.')) {
+        throw new Error('Cần phiên đăng nhập Sales API để phân công lịch lái thử.');
+      }
+      return assignTestDriveStaff(id, salesStaffId, session.accessToken);
     },
     onSuccess: async (appointment) => {
       await Promise.all([

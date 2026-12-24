@@ -18,6 +18,7 @@ vi.mock('./sales-api', () => ({
 }));
 
 import {
+  assignTestDriveStaff,
   classifyTestDriveLicenseImageUrl,
   listTestDrives,
   getTestDriveLicenseImage,
@@ -170,5 +171,31 @@ describe('test drive API service', () => {
       'token',
       { vin: 'MR2KUAA94N0040869', appointmentDate: '2030-01-01T09:00:00Z' },
     );
+  });
+
+  it('assigns sales staff through PATCH test-drives/{id}/assignment with only salesStaffId and surfaces 409', async () => {
+    salesApi.patch.mockResolvedValueOnce({
+      data: { id: 'appointment-1', leadId: 'lead-1', salesStaffId: 'staff-2', status: 'SCHEDULED' },
+    });
+
+    const assigned = await assignTestDriveStaff('appointment-1', 'staff-2', 'token');
+    expect(assigned).toEqual({
+      id: 'appointment-1',
+      leadId: 'lead-1',
+      salesStaffId: 'staff-2',
+      status: 'SCHEDULED',
+    });
+    expect(salesApi.patch).toHaveBeenCalledWith(
+      'test-drives/appointment-1/assignment',
+      'token',
+      { salesStaffId: 'staff-2' },
+    );
+
+    const conflict = Object.assign(new Error('Xung đột lịch lái thử'), { status: 409, code: 'TEST_DRIVE_ASSIGNMENT_CONFLICT' });
+    salesApi.patch.mockRejectedValueOnce(conflict);
+
+    await expect(assignTestDriveStaff('appointment-1', 'staff-2', 'token')).rejects.toMatchObject({
+      status: 409,
+    });
   });
 });
