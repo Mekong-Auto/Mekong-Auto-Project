@@ -1,5 +1,6 @@
 import { normalizeRole, useAuth } from '@mekong/auth';
 import { PageHeader } from '@mekong/ui';
+import { Revenue3SDashboard } from '../../components/Revenue3SDashboard';
 import { AdminContractReviewQueue } from './AdminContractReviewQueue';
 
 export function ManagerOverviewPage() {
@@ -14,6 +15,7 @@ export function ManagerOverviewPage() {
       ) : (
         <p className="text-sm text-muted">Hàng chờ hợp đồng dành cho Trưởng phòng kinh doanh.</p>
       )}
+      <Revenue3SDashboard />
     </div>
   );
 }

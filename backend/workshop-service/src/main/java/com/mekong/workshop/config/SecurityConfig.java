@@ -158,13 +158,13 @@ public class SecurityConfig {
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/appointments/**").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/recalls/check/**")
-                                .hasAnyRole("ADMIN", "SYSTEM_ADMIN", "CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC",
+                                .hasAnyRole("CUSTOMER", "ADMIN", "SYSTEM_ADMIN", "SERVICE_ADVISOR", "FOREMAN_QC",
                                         "WARRANTY_SPECIALIST")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/mine")
                                 .hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/*/service-history")
-                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN",
-                                        "WARRANTY_SPECIALIST")
+                                .hasAnyRole("CUSTOMER", "ADMIN", "SYSTEM_ADMIN", "SERVICE_ADVISOR", "FOREMAN_QC",
+                                        "TECHNICIAN", "WARRANTY_SPECIALIST")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/vehicles/*")
                                 .hasAnyRole("ADMIN", "SYSTEM_ADMIN", "CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC",
                                         "TECHNICIAN", "WARRANTY_SPECIALIST", "GENERAL_MANAGER", "SERVICE_MANAGER")
@@ -223,9 +223,14 @@ public class SecurityConfig {
                                 .hasAnyRole("ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER", "WARRANTY_SPECIALIST")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/recalls/campaigns/*/invite")
                                 .hasAnyRole("ADMIN", "SYSTEM_ADMIN", "SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST")
+                        .requestMatchers("/api/v1/services/admin/warranty-policies/**",
+                                "/api/v1/services/admin/recall-campaigns/**")
+                                .hasAnyRole("ADMIN", "SYSTEM_ADMIN")
+                        .requestMatchers("/api/v1/services/admin/**")
+                                .hasAnyRole("ADMIN", "SYSTEM_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/dashboard/summary")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "ADMIN",
-                                        "SYSTEM_ADMIN", "GENERAL_MANAGER")
+                                        "SYSTEM_ADMIN", "GENERAL_MANAGER", "SALES_MANAGER")
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/services/reports/kpi",
                                 "/api/v1/services/reports/kpi/export",

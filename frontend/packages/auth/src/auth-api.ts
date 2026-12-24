@@ -64,6 +64,31 @@ export async function refreshWithCookie(portalScope: AuthPortalScope): Promise<A
   };
 }
 
+function portalScopeForSession(session: AuthSession): AuthPortalScope {
+  return session.user.roles.some((role) => role === 'CUSTOMER' || role === 'ROLE_CUSTOMER')
+    ? 'customer'
+    : 'internal';
+}
+
+export async function logoutIdentitySession(
+  session: AuthSession,
+  portalScope: AuthPortalScope = portalScopeForSession(session),
+): Promise<void> {
+  if (!session.accessToken || session.accessToken.startsWith('demo')) return;
+
+  const res = await fetch(`${apiEndpoints.auth}/api/v1/auth/${portalScope}/logout`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${session.accessToken}`,
+    },
+    credentials: 'include',
+    body: JSON.stringify({ refreshToken: session.refreshToken ?? '' }),
+  });
+  await parseJson<{ message?: string }>(res, 'Không thể đăng xuất phiên vừa tạo.');
+}
+
 export async function registerCustomer(input: {
   fullName: string;
   email: string;

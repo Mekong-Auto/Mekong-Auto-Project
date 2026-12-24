@@ -4,6 +4,7 @@ import com.mekong.sales.dto.request.AnalyticsRangeRequest;
 import com.mekong.sales.dto.request.StaffConversionRequest;
 import com.mekong.sales.dto.response.ApiResponse;
 import com.mekong.sales.dto.response.LeadClassificationAnalyticsResponse;
+import com.mekong.sales.dto.response.SalesRevenueSummaryResponse;
 import com.mekong.sales.dto.response.StaffConversionItemResponse;
 import com.mekong.sales.service.SalesAnalyticsService;
 import jakarta.validation.Valid;
@@ -37,5 +38,12 @@ public class SalesAnalyticsController {
     public ApiResponse<LeadClassificationAnalyticsResponse> leadClassification(
             @Valid @ModelAttribute AnalyticsRangeRequest request) {
         return ApiResponse.of(service.getLeadClassification(request));
+    }
+
+    @GetMapping("/revenue-summary")
+    @PreAuthorize("hasAnyRole('SALES_MANAGER','GENERAL_MANAGER','SYSTEM_ADMIN')")
+    public ApiResponse<SalesRevenueSummaryResponse> revenueSummary(
+            @Valid @ModelAttribute AnalyticsRangeRequest request) {
+        return ApiResponse.of(service.getRevenueSummary(request));
     }
 }

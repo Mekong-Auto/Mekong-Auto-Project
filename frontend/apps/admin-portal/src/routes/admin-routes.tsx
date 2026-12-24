@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, useRoutes, type RouteObject } from 'react-router-dom';
-import { getDefaultRouteForRoles, getPortalForRoles, useAuth } from '@mekong/auth';
+import { getDefaultRouteForRoles, getPortalForRoles, hasAnyRole, useAuth, type Role } from '@mekong/auth';
 import { AdminLayout } from '../layouts/AdminLayout';
 import { AdminOverviewPage, AdminWarrantyPage, AdminWorkshopCatalogPage } from '../pages/AdminPages';
+import { AdminUsersPage } from '../pages/AdminUsersPage';
 import {
   AdminDirectorSectionPage,
   DirectorBusinessPage,
@@ -25,11 +26,17 @@ function RequireAdminAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function RequireAdminRole({ roles, children }: { roles: string[]; children: ReactNode }) {
+function AdminHomeRedirect() {
   const { user } = useAuth();
-  const userRoles = user?.roles ?? [];
-  const allowed = roles.some((r) => userRoles.includes(r) || userRoles.includes(`ROLE_${r}`));
-  if (!allowed) {
+  if (!user) return <Navigate to="/login" replace />;
+  const target = user.defaultRoute ?? getDefaultRouteForRoles(user.roles);
+  return <Navigate to={target} replace />;
+}
+
+function RequireAdminRole({ roles, children }: { roles: Role[]; children: ReactNode }) {
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  if (!hasAnyRole(user.roles, roles)) {
     return (
       <div className="rounded-2xl border border-red-200 bg-white p-8 text-center">
         <p className="text-xs font-bold tracking-wider text-red-600 uppercase">403 · Không có quyền truy cập</p>
@@ -40,13 +47,6 @@ function RequireAdminRole({ roles, children }: { roles: string[]; children: Reac
     );
   }
   return <>{children}</>;
-}
-
-function AdminHomeRedirect() {
-  const { user } = useAuth();
-  if (!user) return <Navigate to="/login" replace />;
-  const target = user.defaultRoute ?? getDefaultRouteForRoles(user.roles);
-  return <Navigate to={target} replace />;
 }
 
 const routes: RouteObject[] = [
@@ -66,6 +66,14 @@ const routes: RouteObject[] = [
         element: (
           <RequireAdminRole roles={['SYSTEM_ADMIN']}>
             <AdminOverviewPage section="system" />
+          </RequireAdminRole>
+        ),
+      },
+      {
+        path: 'users',
+        element: (
+          <RequireAdminRole roles={['SYSTEM_ADMIN']}>
+            <AdminUsersPage />
           </RequireAdminRole>
         ),
       },

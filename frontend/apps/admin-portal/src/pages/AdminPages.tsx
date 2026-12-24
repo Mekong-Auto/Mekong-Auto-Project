@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiEndpoints } from '@mekong/api-client';
 import { getRoleLabel, useAuth } from '@mekong/auth';
 import { AlertTriangle, BadgeCheck, BarChart3, ShieldCheck, Wrench } from 'lucide-react';
+import { Revenue3SDashboard } from '../components/Revenue3SDashboard';
 
 export function AdminOverviewPage({ section }: { section: 'system' | 'executive' }) {
   const { user } = useAuth();
@@ -48,6 +49,8 @@ export function AdminOverviewPage({ section }: { section: 'system' | 'executive'
           <p className="mt-1 font-mono text-[11px] text-muted">{(user?.roles ?? []).join(', ')}</p>
         </div>
       </div>
+
+      {section === 'executive' && <Revenue3SDashboard />}
     </div>
   );
 }
@@ -98,10 +101,10 @@ export function AdminWarrantyPage() {
     <div className="space-y-5">
       <div className="flex items-center justify-between rounded-2xl border border-line bg-white p-6">
         <div>
-          <p className="text-[11px] font-bold tracking-[0.16em] text-brand-600 uppercase">Dùng chung Admin & Warranty Specialist</p>
+          <p className="text-[11px] font-bold tracking-[0.16em] text-brand-600 uppercase">Chỉ dành cho SYSTEM_ADMIN</p>
           <h1 className="mt-1 text-2xl font-extrabold text-ink">Chính sách Bảo hành & Chiến dịch Triệu hồi</h1>
           <p className="mt-1 text-sm text-muted">
-            Quản lý tập trung chiến dịch triệu hồi và các yêu cầu bảo hành theo phân quyền hệ thống.
+            Trang này đọc dữ liệu claim và chiến dịch từ API nghiệp vụ. Các API catalog dưới `/api/v1/services/admin/**` vẫn chỉ dành cho ADMIN / SYSTEM_ADMIN.
           </p>
         </div>
         <button
@@ -143,8 +146,8 @@ export function AdminWarrantyPage() {
               <p className="text-muted">Chưa có warranty claim.</p>
             ) : (
               claims.map((cl) => (
-                <div key={String(cl.id)} className="rounded-xl border border-line p-3">
-                  <p className="font-mono font-bold text-ink">{cl.vin ?? `#${String(cl.id)}`}</p>
+                <div key={cl.id} className="rounded-xl border border-line p-3">
+                  <p className="font-mono font-bold text-ink">{cl.vin ?? cl.id}</p>
                   <p className="text-muted">Trạng thái: {cl.status ?? 'PENDING'}</p>
                 </div>
               ))

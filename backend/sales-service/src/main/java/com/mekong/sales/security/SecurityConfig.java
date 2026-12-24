@@ -53,6 +53,9 @@ public class SecurityConfig {
                                 "/api/v1/sales/analytics/lead-classification")
                         .hasAnyRole("SALES_MANAGER", "GENERAL_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/sales/analytics/revenue-summary")
+                        .hasAnyRole("SALES_MANAGER", "GENERAL_MANAGER", "SYSTEM_ADMIN")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 "/api/v1/sales/reports/contract-revenue", "/api/v1/sales/reports/vehicle-margin")
                         .hasAnyRole("SALES_MANAGER", "GENERAL_MANAGER", "SYSTEM_ADMIN")
                         .requestMatchers(org.springframework.http.HttpMethod.PUT,
