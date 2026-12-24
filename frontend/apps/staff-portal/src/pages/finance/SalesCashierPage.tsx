@@ -9,6 +9,17 @@ import {
   listAllVinReservations,
 } from '@mekong/sales/features/services/contracts';
 import {
+  FinanceRegistrationExpenseError,
+  formatRegistrationMoney,
+  getRegistrationExpenseFinanceSummary,
+  listRegistrationExpenses,
+  recordRegistrationExpenseEntry,
+  syncRegistrationExpenseFinance,
+  type RegistrationEntryType,
+  type RegistrationExpenseAttempt,
+  type RegistrationExpenseEntryTransaction,
+} from '@mekong/sales/features/services/registration-expenses';
+import {
   FinanceReceiptError,
   getSalesReceipt,
   recordSalesReceipt,
@@ -58,10 +69,55 @@ export function SalesCashierPage() {
   return <CashierForm key={user.id} userId={user.id} token={token} />;
 }
 
+type CashierTab = ReceiptKind | 'registration-collect' | 'registration-spent';
+
+function resolveTab(raw: string | null): CashierTab {
+  if (raw === 'payment' || raw === 'registration-collect' || raw === 'registration-spent') return raw;
+  return 'deposit';
+}
+
 function CashierForm({ userId, token }: { userId: string; token: string }) {
   const [params, setParams] = useSearchParams();
-  const kind: ReceiptKind = params.get('kind') === 'payment' ? 'payment' : 'deposit';
+  const tab = resolveTab(params.get('kind'));
   const sourceId = params.get('source') ?? '';
+  const onSelectTab = (nextTab: CashierTab, nextSource = '') =>
+    setParams(nextSource ? { kind: nextTab, source: nextSource } : { kind: nextTab }, { replace: true });
+
+  if (tab === 'registration-collect' || tab === 'registration-spent') {
+    return (
+      <RegistrationExpenseCashierPanel
+        userId={userId}
+        token={token}
+        tab={tab}
+        sourceId={sourceId}
+        onSelectTab={onSelectTab}
+      />
+    );
+  }
+  return (
+    <VehicleCashierPanel
+      userId={userId}
+      token={token}
+      kind={tab}
+      sourceId={sourceId}
+      onSelectTab={onSelectTab}
+    />
+  );
+}
+
+function VehicleCashierPanel({
+  userId,
+  token,
+  kind,
+  sourceId,
+  onSelectTab,
+}: {
+  userId: string;
+  token: string;
+  kind: ReceiptKind;
+  sourceId: string;
+  onSelectTab: (nextTab: CashierTab, source?: string) => void;
+}) {
   const storageKey = `sales-cashier:pending:${userId}`;
   const [pending, setPending] = useState<PendingReceipt>(() => readPending(storageKey));
   const [receipt, setReceipt] = useState<SalesReceipt | undefined>(() => pending.receipt);
@@ -205,7 +261,7 @@ function CashierForm({ userId, token }: { userId: string; token: string }) {
     setSyncedBalance(null);
     balanceSync.reset();
     record.reset();
-    setParams(id ? { kind: nextKind, source: id } : { kind: nextKind }, { replace: true });
+    onSelectTab(nextKind, id);
   }
 
   function submit(event: FormEvent) {
@@ -271,6 +327,20 @@ function CashierForm({ userId, token }: { userId: string; token: string }) {
             onClick={() => selectSource('payment')}
           >
             Thu tiền hợp đồng
+          </Button>
+          <Button
+            variant="outline"
+            disabled={busy || unresolved}
+            onClick={() => onSelectTab('registration-collect')}
+          >
+            Thu hộ đăng ký
+          </Button>
+          <Button
+            variant="outline"
+            disabled={busy || unresolved}
+            onClick={() => onSelectTab('registration-spent')}
+          >
+            Chi thực tế đăng ký
           </Button>
         </div>
         {!unresolved && (
@@ -459,6 +529,338 @@ function CashierForm({ userId, token }: { userId: string; token: string }) {
           </form>
         </Card>
       )}
+    </div>
+  );
+}
+
+interface PendingRegEntry {
+  attempt?: RegistrationExpenseAttempt;
+  transaction?: RegistrationExpenseEntryTransaction;
+}
+
+function readPendingReg(key: string): PendingRegEntry {
+  try {
+    return JSON.parse(sessionStorage.getItem(key) ?? '{}') as PendingRegEntry;
+  } catch {
+    return {};
+  }
+}
+
+function RegistrationExpenseCashierPanel({
+  userId,
+  token,
+  tab,
+  sourceId,
+  onSelectTab,
+}: {
+  userId: string;
+  token: string;
+  tab: 'registration-collect' | 'registration-spent';
+  sourceId: string;
+  onSelectTab: (nextTab: CashierTab, source?: string) => void;
+}) {
+  const entryType: RegistrationEntryType =
+    tab === 'registration-collect' ? 'COLLECTION' : 'ACTUAL_SPENT';
+  const storageKey = `sales-cashier:reg-pending:${userId}`;
+  const [pending, setPending] = useState<PendingRegEntry>(() => readPendingReg(storageKey));
+  const [lastTx, setLastTx] = useState<RegistrationExpenseEntryTransaction | undefined>(
+    () => pending.transaction,
+  );
+  const [amount, setAmount] = useState('');
+  const [method, setMethod] = useState<ReceiptMethod>('BANK_TRANSFER');
+  const [referenceDocNo, setReferenceDocNo] = useState('');
+  const [note, setNote] = useState('');
+  const [filter, setFilter] = useState('');
+  const [formError, setFormError] = useState('');
+  const queryClient = useQueryClient();
+
+  function remember(value: PendingRegEntry) {
+    sessionStorage.setItem(storageKey, JSON.stringify(value));
+    setPending(value);
+  }
+
+  const casesQuery = useQuery({
+    queryKey: ['sales', 'registration-expenses', 'cashier', userId],
+    queryFn: () => listRegistrationExpenses(token),
+  });
+  const cases = (casesQuery.data ?? []).filter((row) => row.status !== 'CANCELLED');
+  const selected = cases.find((row) => row.id === sourceId);
+  const visible = cases.filter(
+    (row) =>
+      row === selected ||
+      `${row.caseCode} ${row.contractId}`.toLowerCase().includes(filter.trim().toLowerCase()),
+  );
+
+  const activeId = pending.attempt?.registrationExpenseId ?? pending.transaction?.registrationExpenseId ?? selected?.id ?? '';
+  const summaryQuery = useQuery({
+    queryKey: ['finance', 'registration-expense', activeId],
+    enabled: Boolean(activeId),
+    retry: false,
+    queryFn: () => getRegistrationExpenseFinanceSummary(activeId, token),
+  });
+
+  async function refreshAfterMutation(registrationExpenseId: string, contractId: string) {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['finance', 'registration-expense', registrationExpenseId] }),
+      queryClient.invalidateQueries({ queryKey: ['sales', 'registration-expense', contractId] }),
+      queryClient.invalidateQueries({ queryKey: ['sales', 'registration-expenses'] }),
+    ]);
+  }
+
+  const recordMutation = useMutation({
+    mutationFn: (attempt: RegistrationExpenseAttempt) => recordRegistrationExpenseEntry(attempt, token),
+    onSuccess: async (tx) => {
+      remember(tx.syncStatus === 'PENDING' ? { transaction: tx } : {});
+      setLastTx(tx);
+      if (tx.syncStatus === 'APPLIED') {
+        setAmount('');
+        setReferenceDocNo('');
+        setNote('');
+      }
+      await refreshAfterMutation(tx.registrationExpenseId, tx.contractId);
+    },
+    onError: (err) => {
+      if (err instanceof FinanceRegistrationExpenseError && [400, 422].includes(err.status)) {
+        remember({});
+      }
+    },
+  });
+
+  const syncMutation = useMutation({
+    mutationFn: (id: string) => syncRegistrationExpenseFinance(id, token),
+    onSuccess: async (summary) => {
+      remember({});
+      setLastTx(undefined);
+      await refreshAfterMutation(summary.registrationExpenseId, summary.contractId);
+    },
+  });
+
+  const busy = recordMutation.isPending || syncMutation.isPending;
+  const unresolved = Boolean(pending.attempt || pending.transaction);
+  const failure = recordMutation.error ?? syncMutation.error;
+  const summary = summaryQuery.data;
+  const actualSpent = summary ? summary.totalActualSpent : selected?.totalActualSpent;
+  const differenceAmount =
+    actualSpent === null || actualSpent === undefined
+      ? null
+      : (summary?.differenceAmount ?? selected?.refundOrSupplementAmount ?? null);
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy || pending.transaction) return;
+    setFormError('');
+    const previousAttempt = pending.attempt ?? readPendingReg(storageKey).attempt;
+    if (previousAttempt) {
+      recordMutation.mutate(previousAttempt);
+      return;
+    }
+    const submittedAmount = amount.trim();
+    if (!selected || casesQuery.isError || !/^\d{1,13}(\.\d{1,2})?$/.test(submittedAmount) || Number(submittedAmount) <= 0) {
+      setFormError('Chọn hồ sơ chi phí đăng ký và nhập số tiền dương hợp lệ.');
+      return;
+    }
+    const attempt: RegistrationExpenseAttempt = {
+      registrationExpenseId: selected.id,
+      contractId: selected.contractId,
+      entryType,
+      key: globalThis.crypto.randomUUID(),
+      amount: submittedAmount,
+      paymentMethod: method,
+      referenceDocNo: referenceDocNo.trim() || undefined,
+      note: note.trim() || undefined,
+    };
+    remember({ attempt });
+    setLastTx(undefined);
+    recordMutation.mutate(attempt);
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title="Thu tiền bán xe"
+        sub="Ghi nhận cọc giữ VIN, thanh toán hợp đồng và thu hộ / chi thực tế chi phí đăng ký."
+      />
+      <Card className="space-y-4 p-5">
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" disabled={busy || unresolved} onClick={() => onSelectTab('deposit')}>
+            Thu cọc giữ VIN
+          </Button>
+          <Button variant="outline" disabled={busy || unresolved} onClick={() => onSelectTab('payment')}>
+            Thu tiền hợp đồng
+          </Button>
+          <Button
+            variant={tab === 'registration-collect' ? 'primary' : 'outline'}
+            disabled={busy || unresolved}
+            onClick={() => onSelectTab('registration-collect', sourceId)}
+          >
+            Thu hộ đăng ký
+          </Button>
+          <Button
+            variant={tab === 'registration-spent' ? 'primary' : 'outline'}
+            disabled={busy || unresolved}
+            onClick={() => onSelectTab('registration-spent', sourceId)}
+          >
+            Chi thực tế đăng ký
+          </Button>
+        </div>
+
+        {!unresolved && (
+          <>
+            <label className="block space-y-1 text-sm">
+              Tìm mã hồ sơ đăng ký hoặc hợp đồng
+              <input
+                className={inputClass}
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
+              />
+            </label>
+            {casesQuery.isPending && <p role="status">Đang tải hồ sơ chi phí đăng ký…</p>}
+            {casesQuery.isError && (
+              <p role="alert">
+                Không tải được hồ sơ chi phí đăng ký.{' '}
+                <Button variant="outline" size="sm" onClick={() => void casesQuery.refetch()}>
+                  Thử lại
+                </Button>
+              </p>
+            )}
+          </>
+        )}
+
+        <form className="space-y-4" onSubmit={submit}>
+          {!unresolved && (
+            <label className="block space-y-1 text-sm">
+              Hồ sơ chi phí đăng ký
+              <select
+                className={inputClass}
+                value={selected?.id ?? ''}
+                disabled={busy || casesQuery.isError}
+                onChange={(event) => onSelectTab(tab, event.target.value)}
+              >
+                <option value="">Chọn hồ sơ</option>
+                {visible.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.caseCode} · Hợp đồng {row.contractId}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {(selected || summary) && (
+            <div className="space-y-2 rounded-lg bg-mist-2 p-3 text-sm">
+              {summaryQuery.isPending && <p role="status" className="text-xs text-muted">Đang tải số liệu từ Finance…</p>}
+              {summaryQuery.isError && (
+                <p role="alert" className="text-xs text-amber-800">
+                  Chưa lấy được tóm tắt từ Finance ({summaryQuery.error.message}).
+                </p>
+              )}
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                <p>Dự toán <strong>{formatVND(Number(summary?.estimatedTotal ?? selected?.estimatedTotal ?? 0))}</strong></p>
+                <p>Đã thu hộ <strong>{formatVND(Number(summary?.totalCollected ?? selected?.totalCollected ?? 0))}</strong></p>
+                <p>Chi thực tế <strong>{formatRegistrationMoney(actualSpent)}</strong></p>
+                <p>Chênh lệch <strong>{formatRegistrationMoney(differenceAmount)}</strong></p>
+              </div>
+            </div>
+          )}
+
+          {!unresolved && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block space-y-1 text-sm">
+                Số tiền {entryType === 'COLLECTION' ? 'thu hộ' : 'chi thực tế'} (VND)
+                <input
+                  className={inputClass}
+                  inputMode="decimal"
+                  value={amount}
+                  disabled={busy}
+                  onChange={(event) => setAmount(event.target.value.replace(',', '.'))}
+                />
+              </label>
+              <label className="block space-y-1 text-sm">
+                Phương thức
+                <select
+                  className={inputClass}
+                  value={method}
+                  disabled={busy}
+                  onChange={(event) => setMethod(event.target.value as ReceiptMethod)}
+                >
+                  {Object.entries(METHODS).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block space-y-1 text-sm">
+                Số chứng từ tham chiếu
+                <input
+                  className={inputClass}
+                  value={referenceDocNo}
+                  disabled={busy}
+                  onChange={(event) => setReferenceDocNo(event.target.value)}
+                />
+              </label>
+              <label className="block space-y-1 text-sm">
+                Ghi chú
+                <input
+                  className={inputClass}
+                  value={note}
+                  disabled={busy}
+                  onChange={(event) => setNote(event.target.value)}
+                />
+              </label>
+            </div>
+          )}
+
+          {pending.attempt && (
+            <p role="status">
+              Đang chờ kết quả ghi nhận {formatVND(Number(pending.attempt.amount))}. Gửi lại sẽ sử
+              dụng mã giao dịch đã lưu.
+            </p>
+          )}
+          {!pending.transaction && (
+            <Button
+              type="submit"
+              disabled={busy || (!pending.attempt && (!selected || casesQuery.isError))}
+            >
+              {recordMutation.isPending
+                ? 'Đang ghi nhận…'
+                : pending.attempt
+                  ? 'Kiểm tra lại giao dịch'
+                  : entryType === 'COLLECTION'
+                    ? 'Ghi nhận thu hộ'
+                    : 'Ghi nhận chi thực tế'}
+            </Button>
+          )}
+        </form>
+
+        {(formError || failure) && (
+          <p role="alert" className="text-sm text-red-700">
+            {formError || failure?.message}
+          </p>
+        )}
+
+        {lastTx && (
+          <div role="status" className="space-y-2 rounded-lg bg-mist-2 p-3 text-sm">
+            <p>
+              <strong>{formatVND(Number(lastTx.amount))}</strong> · Giao dịch {lastTx.transactionId}
+            </p>
+            <p>
+              {lastTx.syncStatus === 'APPLIED'
+                ? 'Finance đã ghi nhận và Sales đã cập nhật hồ sơ chi phí đăng ký.'
+                : 'Finance đã ghi nhận. Sales đang chờ đồng bộ.'}
+            </p>
+            {lastTx.syncStatus === 'PENDING' && (
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => syncMutation.mutate(lastTx.registrationExpenseId)}
+              >
+                {syncMutation.isPending ? 'Đang đồng bộ…' : 'Đồng bộ lại chi phí đăng ký'}
+              </Button>
+            )}
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

@@ -30,6 +30,25 @@ public interface SalesGateway {
         throw new UnsupportedOperationException("staffRevenueSources is not implemented");
     }
 
+    default RegistrationExpenseSummary registrationExpense(UUID registrationExpenseId) {
+        throw new UnsupportedOperationException("registrationExpense is not implemented");
+    }
+
+    default RegistrationExpenseSummary syncRegistrationExpenseTotals(UUID registrationExpenseId) {
+        throw new UnsupportedOperationException("syncRegistrationExpenseTotals is not implemented");
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record RegistrationExpenseSummary(
+            UUID id,
+            UUID contractId,
+            String caseCode,
+            BigDecimal estimatedTotal,
+            BigDecimal totalCollected,
+            BigDecimal totalActualSpent,
+            BigDecimal refundOrSupplementAmount,
+            String status) { }
+
     @JsonIgnoreProperties(ignoreUnknown = true)
     record Reservation(UUID id, String vin, UUID leadId, UUID depositId, String status, OffsetDateTime expiresAt) { }
 

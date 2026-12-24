@@ -79,6 +79,24 @@ public class RestSalesGateway implements SalesGateway {
                 new ParameterizedTypeReference<Envelope<StaffRevenueSources>>() { });
     }
 
+    @Override
+    public RegistrationExpenseSummary registrationExpense(UUID registrationExpenseId) {
+        RegistrationExpenseSummary value = call("GET", "/api/v1/sales/registration-expenses/{id}",
+                registrationExpenseId, null,
+                new ParameterizedTypeReference<Envelope<RegistrationExpenseSummary>>() { });
+        if (!registrationExpenseId.equals(value.id())) throw invalid();
+        return value;
+    }
+
+    @Override
+    public RegistrationExpenseSummary syncRegistrationExpenseTotals(UUID registrationExpenseId) {
+        RegistrationExpenseSummary value = call("POST", "/api/v1/sales/registration-expenses/{id}/sync-totals",
+                registrationExpenseId, Map.of(),
+                new ParameterizedTypeReference<Envelope<RegistrationExpenseSummary>>() { });
+        if (!registrationExpenseId.equals(value.id())) throw invalid();
+        return value;
+    }
+
     private <T> T call(String method, String path, UUID id, Object body, ParameterizedTypeReference<Envelope<T>> type) {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("Sales HTTP must run outside Finance database transactions");

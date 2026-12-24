@@ -110,6 +110,11 @@ public class SalesReceiptStore {
                   AND t.currency = 'VND'
                   AND t.transaction_date >= ?
                   AND t.transaction_date < ?
+                  AND t.payment_purpose NOT IN ('REGISTRATION_FEE', 'PLATE_FEE')
+                  AND NOT EXISTS (
+                      SELECT 1 FROM public.registration_expense_transactions r
+                      WHERE r.transaction_id = t.transaction_id
+                  )
                   AND (l.transaction_id IS NOT NULL OR t.reference_type IN ('SALES_CONTRACT', 'SALES_RESERVATION'))
                 ORDER BY t.transaction_date ASC, t.transaction_id ASC
                 """, (r, n) -> mapTxRow(r), fromUtc, toUtc);
@@ -157,6 +162,11 @@ public class SalesReceiptStore {
                 LEFT JOIN public.sales_receipt_links l USING (transaction_id)
                 WHERE t.status = 'CONFIRMED'
                   AND t.currency = 'VND'
+                  AND t.payment_purpose NOT IN ('REGISTRATION_FEE', 'PLATE_FEE')
+                  AND NOT EXISTS (
+                      SELECT 1 FROM public.registration_expense_transactions r
+                      WHERE r.transaction_id = t.transaction_id
+                  )
                   AND (%s)%s
                 ORDER BY t.transaction_date ASC, t.transaction_id ASC
                 """.formatted(String.join(" OR ", predicates), cutoffClause);

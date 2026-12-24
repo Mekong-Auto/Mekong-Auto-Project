@@ -2,7 +2,9 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, formatVND } from '@mekong/ui';
 import {
+  formatRegistrationMoney,
   getRegistrationExpense,
+  getRegistrationExpenseFinanceSummary,
   saveRegistrationEstimate,
   type RegistrationEstimate,
 } from '../../features/sales/services/registration-expenses';
@@ -27,14 +29,27 @@ export function ContractRegistrationExpense({
   const queryKey = ['sales', 'registration-expense', id];
   const query = useQuery({ queryKey, queryFn: () => getRegistrationExpense(id, token) });
   const expense = query.data;
+  const financeQuery = useQuery({
+    queryKey: ['finance', 'registration-expense', expense?.id],
+    enabled: Boolean(expense?.id),
+    retry: false,
+    queryFn: () => getRegistrationExpenseFinanceSummary(expense!.id, token),
+  });
+  const finance = financeQuery.data;
+  const actualSpent = finance ? finance.totalActualSpent : expense?.totalActualSpent;
+  const differenceAmount =
+    actualSpent === null || actualSpent === undefined
+      ? null
+      : (finance?.differenceAmount ?? expense?.refundOrSupplementAmount ?? null);
   const [editing, setEditing] = useState(false);
   const [validation, setValidation] = useState('');
   const save = useMutation({
     mutationFn: (values: RegistrationEstimate) =>
       saveRegistrationEstimate(id, token, values, Boolean(expense)),
-    onSuccess: (updated) => {
+    onSuccess: async (updated) => {
       queryClient.setQueryData(queryKey, updated);
       setEditing(false);
+      await queryClient.invalidateQueries({ queryKey: ['finance', 'registration-expense', updated.id] });
     },
   });
 
@@ -80,17 +95,25 @@ export function ContractRegistrationExpense({
         </p>
       )}
       {expense && (
-        <div className="grid gap-2 text-sm sm:grid-cols-3">
+        <div className="grid gap-2 text-sm sm:grid-cols-2 xl:grid-cols-4">
           <p>
-            Dự toán <strong>{formatVND(Number(expense.estimatedTotal))}</strong>
+            Dự toán <strong>{formatVND(Number(finance?.estimatedTotal ?? expense.estimatedTotal))}</strong>
           </p>
           <p>
-            Đã thu hộ <strong>{formatVND(Number(expense.totalCollected))}</strong>
+            Đã thu hộ <strong>{formatVND(Number(finance?.totalCollected ?? expense.totalCollected))}</strong>
           </p>
           <p>
-            Chi thực tế <strong>{formatVND(Number(expense.totalActualSpent))}</strong>
+            Chi thực tế <strong>{formatRegistrationMoney(actualSpent)}</strong>
+          </p>
+          <p>
+            Chênh lệch <strong>{formatRegistrationMoney(differenceAmount)}</strong>
           </p>
         </div>
+      )}
+      {financeQuery.isError && expense && (
+        <p role="alert" className="text-xs text-amber-800">
+          Chưa lấy được số liệu thu chi hộ từ Finance ({financeQuery.error.message}).
+        </p>
       )}
       {query.isSuccess && !expense && (
         <p className="text-sm text-muted">Chưa lập dự toán riêng cho hợp đồng này.</p>

@@ -296,3 +296,129 @@ it('syncs contract balance, computes remaining without double-subtracting deposi
   const submit = screen.getByRole('button', { name: 'Ghi nhận khoản thu' }) as HTMLButtonElement;
   expect(submit.disabled).toBe(true);
 });
+
+it('switches across Thu cọc -> Thu hộ đăng ký (PENDING -> sync -> APPLIED) -> Chi thực tế đăng ký -> Thu tiền hợp đồng and reuses Idempotency-Key', async () => {
+  let synced = false;
+  const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+    const url = String(input);
+    if (url.includes('/api/v1/sales/registration-expenses')) {
+      return Response.json({
+        data: [
+          {
+            id: 'reg-1',
+            contractId: 'contract-1',
+            caseCode: 'REG-2026-0001',
+            status: 'PREPARING',
+            taxFeeEstimated: 50_000_000,
+            plateFeeEstimated: 2_000_000,
+            inspectionFeeEstimated: 1_000_000,
+            serviceFee: 2_000_000,
+            estimatedTotal: 55_000_000,
+            totalCollected: synced ? 55_000_000 : 0,
+            totalActualSpent: null,
+            refundOrSupplementAmount: null,
+          },
+        ],
+      });
+    }
+    if (url.endsWith('/api/v1/finance/registration-expenses/reg-1/collections')) {
+      return Response.json(
+        {
+          transactionId: 'reg-tx-1',
+          registrationExpenseId: 'reg-1',
+          contractId: 'contract-1',
+          entryType: 'COLLECTION',
+          amount: 55_000_000,
+          currency: 'VND',
+          paymentMethod: 'BANK_TRANSFER',
+          referenceDocNo: null,
+          note: null,
+          syncStatus: 'PENDING',
+          lastErrorCode: 'SALES_UNAVAILABLE',
+          syncedTotalCollected: null,
+          syncedTotalActualSpent: null,
+        },
+        { status: 202 },
+      );
+    }
+    if (url.endsWith('/api/v1/finance/registration-expenses/reg-1/sync')) {
+      synced = true;
+      return Response.json({
+        registrationExpenseId: 'reg-1',
+        contractId: 'contract-1',
+        caseCode: 'REG-2026-0001',
+        status: 'PREPARING',
+        estimatedTotal: 55_000_000,
+        totalCollected: 55_000_000,
+        totalActualSpent: null,
+        differenceAmount: 55_000_000,
+        salesTotalCollected: 55_000_000,
+        salesTotalActualSpent: null,
+        transactions: [],
+      });
+    }
+    return Response.json({
+      registrationExpenseId: 'reg-1',
+      contractId: 'contract-1',
+      caseCode: 'REG-2026-0001',
+      status: 'PREPARING',
+      estimatedTotal: 55_000_000,
+      totalCollected: synced ? 55_000_000 : 0,
+      totalActualSpent: null,
+      differenceAmount: synced ? 55_000_000 : 0,
+      salesTotalCollected: synced ? 55_000_000 : 0,
+      salesTotalActualSpent: null,
+      transactions: [],
+    });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  sessionStorage.setItem(
+    'sales-cashier:reg-pending:cashier-1',
+    JSON.stringify({
+      attempt: {
+        registrationExpenseId: 'reg-1',
+        contractId: 'contract-1',
+        entryType: 'COLLECTION',
+        key: 'kept-reg-key-1',
+        amount: '55000000',
+        paymentMethod: 'BANK_TRANSFER',
+      },
+    }),
+  );
+
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/staff/finance/sales?kind=deposit']}>
+        <SalesCashierPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  await screen.findByRole('option', { name: /MHFAABAA6R0606252/ });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Thu hộ đăng ký' }));
+  const retryButton = await screen.findByRole('button', { name: 'Kiểm tra lại giao dịch' });
+  expect((screen.getByRole('button', { name: 'Chi thực tế đăng ký' }) as HTMLButtonElement).disabled).toBe(true);
+
+  fireEvent.click(retryButton);
+  const syncButton = await screen.findByRole('button', { name: 'Đồng bộ lại chi phí đăng ký' });
+  expect((screen.getByRole('button', { name: 'Chi thực tế đăng ký' }) as HTMLButtonElement).disabled).toBe(true);
+
+  const collectionCall = fetchMock.mock.calls.find(([url]) =>
+    String(url).endsWith('/api/v1/finance/registration-expenses/reg-1/collections'),
+  );
+  expect(collectionCall).toBeDefined();
+  expect(new Headers(collectionCall?.[1]?.headers).get('Idempotency-Key')).toBe('kept-reg-key-1');
+
+  fireEvent.click(syncButton);
+  await vi.waitFor(() => {
+    expect((screen.getByRole('button', { name: 'Chi thực tế đăng ký' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Chi thực tế đăng ký' }));
+  expect(await screen.findByRole('button', { name: 'Ghi nhận chi thực tế' })).toBeDefined();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Thu tiền hợp đồng' }));
+  expect(await screen.findByRole('option', { name: /HD-01/ })).toBeDefined();
+});
