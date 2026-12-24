@@ -222,6 +222,14 @@ public class ContractWorkflowService {
         if (document.status() != ContractSignedDocumentStatus.PENDING) {
             throw new ContractException(422, "CONTRACT_SIGNED_DOCUMENT_REQUIRED");
         }
+        ContractDocumentStorage storage = requireStorage();
+        try (StoredContent content = storage.openRead(contractId, document.id())) {
+            // Confirm the pending signed document object is still readable on MinIO before signing/verifying.
+        } catch (DocumentNotFoundException exception) {
+            throw new ContractException(404, "CONTRACT_SIGNED_DOCUMENT_NOT_FOUND");
+        } catch (StorageUnavailableException exception) {
+            throw new ContractException(503, "CONTRACT_DOCUMENT_STORAGE_UNAVAILABLE");
+        }
 
         contractService.sign(contractId);
         jdbc.update("""

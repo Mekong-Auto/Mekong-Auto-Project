@@ -222,6 +222,28 @@ class ContractControllerTest {
                 .andExpect(jsonPath("$.code").value("CONTRACT_NOT_FOUND"));
     }
 
+    @Test void verifyAndSignBothReturn404And503WhenSignedDocumentMissingOrStorageUnavailable() throws Exception {
+        UUID contractId = UUID.fromString(ID);
+        when(workflowService.verifySignature(contractId))
+                .thenThrow(new ContractException(404, "CONTRACT_SIGNED_DOCUMENT_NOT_FOUND"))
+                .thenThrow(new ContractException(404, "CONTRACT_SIGNED_DOCUMENT_NOT_FOUND"))
+                .thenThrow(new ContractException(503, "CONTRACT_DOCUMENT_STORAGE_UNAVAILABLE"));
+
+        mvc.perform(post(BASE + "/" + ID + "/workflow/verify").headers(headers("SALES_MANAGER")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("CONTRACT_SIGNED_DOCUMENT_NOT_FOUND"));
+
+        mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers("SALES_MANAGER")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("CONTRACT_SIGNED_DOCUMENT_NOT_FOUND"));
+
+        mvc.perform(post(BASE + "/" + ID + "/workflow/verify").headers(headers("SALES_MANAGER")))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("CONTRACT_DOCUMENT_STORAGE_UNAVAILABLE"));
+
+        verify(service, never()).get(contractId);
+    }
+
     private static org.springframework.http.HttpHeaders headers(String role) {
         var headers = new org.springframework.http.HttpHeaders();
         headers.set("X-Dev-Role", role);
