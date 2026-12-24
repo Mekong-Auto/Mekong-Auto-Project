@@ -58,6 +58,82 @@ interface PartsRevenueSummary {
   totalRevenue: number;
 }
 
+interface PartsCustomerOrder {
+  status: string;
+  updatedAt: string;
+  totalAmount: number;
+  orderType: string;
+}
+
+interface PartsSyncedSummary {
+  total: number;
+  count: number;
+  counter: { count: number; amount: number };
+  pickup: { count: number; amount: number };
+  service: { count: number; amount: number };
+  realCostAmount: number | null;
+  realVatAmount: number | null;
+  realPreVat: number | null;
+  realGrossProfit: number | null;
+}
+
+interface PartsCounterSaleSummary {
+  saleId: string;
+  totalAmount: number;
+}
+
+interface PartsCounterSaleDetail {
+  saleId: string;
+  items?: Array<{ partId: string; quantity: number }>;
+}
+
+function toVietnamDateString(stamp: string): string {
+  const normalized = /[zZ]|[+-]\d\d:\d\d$/.test(stamp) ? stamp : `${stamp}Z`;
+  const ms = new Date(normalized).getTime();
+  if (!Number.isFinite(ms)) return '';
+  return new Date(ms + 7 * 3600_000).toISOString().slice(0, 10);
+}
+
+function summarizePartsLikeStaffPortal(
+  summary: PartsRevenueSummary,
+  orders: PartsCustomerOrder[],
+  from: string,
+  to: string,
+): PartsSyncedSummary {
+  const counterAmount = Math.round(num(summary.counterSaleRevenue) * 100);
+  const counterCount = num(summary.counterSaleCount);
+  let pickupAmount = 0;
+  let pickupCount = 0;
+  let serviceAmount = 0;
+  let serviceCount = 0;
+
+  for (const order of orders) {
+    if (order.status !== 'COMPLETED') continue;
+    const day = toVietnamDateString(order.updatedAt);
+    if (!day || (from && day < from) || (to && day > to)) continue;
+    const amt = Math.round(num(order.totalAmount) * 100);
+    if (order.orderType === 'PICKUP') {
+      pickupAmount += amt;
+      pickupCount += 1;
+    } else if (order.orderType === 'SERVICE') {
+      serviceAmount += amt;
+      serviceCount += 1;
+    }
+  }
+
+  return {
+    total: (counterAmount + pickupAmount + serviceAmount) / 100,
+    count: counterCount + pickupCount + serviceCount,
+    counter: { count: counterCount, amount: counterAmount / 100 },
+    pickup: { count: pickupCount, amount: pickupAmount / 100 },
+    service: { count: serviceCount, amount: serviceAmount / 100 },
+    realCostAmount: null,
+    realVatAmount: null,
+    realPreVat: null,
+    realGrossProfit: null,
+  };
+}
+
 type PresetKey = '7d' | '30d' | '90d' | 'ytd';
 type BranchFilter = 'all' | 'sales' | 'workshop' | 'parts';
 
@@ -253,7 +329,7 @@ export function Revenue3SDashboard() {
   const [salesData, setSalesData] = useState<SalesRevenueSummary | null>(null);
   const [salesMargin, setSalesMargin] = useState<SalesVehicleMargin | null>(null);
   const [workshopData, setWorkshopData] = useState<WorkshopDashboardSummary | null>(null);
-  const [partsData, setPartsData] = useState<PartsRevenueSummary | null>(null);
+  const [partsData, setPartsData] = useState<PartsSyncedSummary | null>(null);
   const [assumptions, setAssumptions] = useState<FinanceAssumptions>(() => loadAssumptions());
   const [showAssumptions, setShowAssumptions] = useState(false);
 
@@ -277,26 +353,34 @@ export function Revenue3SDashboard() {
 
     const fromIso = `${fromDate}T00:00:00+07:00`;
     const toIso = `${toDate}T23:59:59+07:00`;
+    const partsFrom = `${fromDate}T00:00:00`;
+    const partsTo = `${toDate}T23:59:59.999999`;
 
     const gatewayUrl = apiEndpoints.auth;
-    const [salesRes, marginRes, workshopRes, partsRes] = await Promise.allSettled([
-      fetch(
-        `${gatewayUrl}/api/v1/sales/analytics/revenue-summary?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`,
-        { headers },
-      ),
-      fetch(
-        `${gatewayUrl}/api/v1/sales/reports/vehicle-margin?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`,
-        { headers },
-      ),
-      fetch(
-        `${gatewayUrl}/api/v1/services/dashboard/summary?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`,
-        { headers },
-      ),
-      fetch(
-        `${gatewayUrl}/api/v1/parts/analytics/revenue-summary?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`,
-        { headers },
-      ),
-    ]);
+    const [salesRes, marginRes, workshopRes, partsRes, partsOrdersRes, partsCounterListRes] =
+      await Promise.allSettled([
+        fetch(
+          `${gatewayUrl}/api/v1/sales/analytics/revenue-summary?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`,
+          { headers },
+        ),
+        fetch(
+          `${gatewayUrl}/api/v1/sales/reports/vehicle-margin?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}`,
+          { headers },
+        ),
+        fetch(
+          `${gatewayUrl}/api/v1/services/dashboard/summary?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`,
+          { headers },
+        ),
+        fetch(
+          `${gatewayUrl}/api/v1/parts/analytics/revenue-summary?from=${encodeURIComponent(partsFrom)}&to=${encodeURIComponent(partsTo)}`,
+          { headers },
+        ),
+        fetch(`${gatewayUrl}/api/v1/parts/customer-orders?status=COMPLETED`, { headers }),
+        fetch(
+          `${gatewayUrl}/api/v1/parts/counter-sales?startDate=${encodeURIComponent(partsFrom)}&endDate=${encodeURIComponent(partsTo)}&size=100`,
+          { headers },
+        ),
+      ]);
 
     const nextErrors: { sales?: string; workshop?: string; parts?: string } = {};
 
@@ -323,9 +407,124 @@ export function Revenue3SDashboard() {
       nextErrors.workshop = `Không thể tải dữ liệu Workshop (${status})`;
     }
 
-    if (partsRes.status === 'fulfilled' && partsRes.value.ok) {
-      const json = await partsRes.value.json();
-      setPartsData(json?.data ?? json);
+    if (
+      partsRes.status === 'fulfilled' &&
+      partsRes.value.ok &&
+      partsOrdersRes.status === 'fulfilled' &&
+      partsOrdersRes.value.ok
+    ) {
+      const summaryJson = await partsRes.value.json();
+      const ordersJson = await partsOrdersRes.value.json();
+      const summary = (summaryJson?.data ?? summaryJson) as PartsRevenueSummary;
+      const ordersRaw = ordersJson?.data ?? ordersJson;
+      const orders = Array.isArray(ordersRaw) ? (ordersRaw as PartsCustomerOrder[]) : [];
+      const synced = summarizePartsLikeStaffPortal(summary, orders, fromDate, toDate);
+
+      // Tính giá vốn WAC & lãi gộp thực tế (VAT 8%) giống logic bên Phụ tùng
+      try {
+        const filteredOrders = orders.filter((o) => {
+          if (o.status !== 'COMPLETED') return false;
+          const day = toVietnamDateString(o.updatedAt);
+          return Boolean(day) && (!fromDate || day >= fromDate) && (!toDate || day <= toDate);
+        });
+
+        const partQuantities = new Map<string, number>();
+        for (const o of filteredOrders as Array<PartsCustomerOrder & { partId?: string; quantity?: number }>) {
+          if (o.partId && num(o.quantity) > 0) {
+            partQuantities.set(o.partId, (partQuantities.get(o.partId) ?? 0) + num(o.quantity));
+          }
+        }
+
+        let counterCovered = synced.counter.count === 0;
+        if (partsCounterListRes.status === 'fulfilled' && partsCounterListRes.value.ok) {
+          const csJson = await partsCounterListRes.value.json();
+          const csPage = csJson?.data ?? csJson;
+          const csList: PartsCounterSaleSummary[] = Array.isArray(csPage?.content) ? csPage.content : [];
+          if (csList.length >= synced.counter.count) {
+            counterCovered = true;
+            const csDetails = await Promise.allSettled(
+              csList.map((s) =>
+                fetch(`${gatewayUrl}/api/v1/parts/counter-sales/${encodeURIComponent(s.saleId)}`, { headers }),
+              ),
+            );
+            for (const res of csDetails) {
+              if (res.status === 'fulfilled' && res.value.ok) {
+                const dJson = await res.value.json();
+                const detail = (dJson?.data ?? dJson) as PartsCounterSaleDetail;
+                for (const item of detail.items ?? []) {
+                  if (item.partId && num(item.quantity) > 0) {
+                    partQuantities.set(
+                      item.partId,
+                      (partQuantities.get(item.partId) ?? 0) + num(item.quantity),
+                    );
+                  }
+                }
+              } else {
+                counterCovered = false;
+              }
+            }
+          }
+        }
+
+        if (counterCovered && partQuantities.size > 0) {
+          const partIds = Array.from(partQuantities.keys());
+          const partDetails = await Promise.allSettled(
+            partIds.map((pid) =>
+              fetch(`${gatewayUrl}/api/v1/parts/${encodeURIComponent(pid)}`, { headers }),
+            ),
+          );
+          let totalCost = 0;
+          let allHaveCost = true;
+          partDetails.forEach((res, idx) => {
+            if (res.status === 'fulfilled' && res.value.ok) {
+              // async json parsed below
+            } else {
+              allHaveCost = false;
+            }
+          });
+          if (allHaveCost) {
+            const parsedCosts = await Promise.all(
+              partDetails.map(async (res) => {
+                if (res.status !== 'fulfilled' || !res.value.ok) return null;
+                const pJson = await res.value.json();
+                const pData = pJson?.data ?? pJson;
+                return pData?.unitCost != null ? num(pData.unitCost) : null;
+              }),
+            );
+            parsedCosts.forEach((unitCost, idx) => {
+              if (unitCost == null) {
+                allHaveCost = false;
+              } else {
+                totalCost += unitCost * (partQuantities.get(partIds[idx]) ?? 0);
+              }
+            });
+            if (allHaveCost) {
+              const preVat = synced.total / 1.08;
+              const vatAmount = synced.total - preVat;
+              synced.realCostAmount = totalCost;
+              synced.realPreVat = preVat;
+              synced.realVatAmount = vatAmount;
+              synced.realGrossProfit = Math.max(0, preVat - totalCost);
+            }
+          }
+        } else if (counterCovered && synced.total === 0) {
+          synced.realCostAmount = 0;
+          synced.realPreVat = 0;
+          synced.realVatAmount = 0;
+          synced.realGrossProfit = 0;
+        }
+      } catch {
+        // Fallback to estimated cost percentage if detail lookup fails
+      }
+
+      setPartsData(synced);
+    } else if (partsRes.status === 'fulfilled' && partsRes.value.ok) {
+      const summaryJson = await partsRes.value.json();
+      const summary = (summaryJson?.data ?? summaryJson) as PartsRevenueSummary;
+      setPartsData(summarizePartsLikeStaffPortal(summary, [], fromDate, toDate));
+      const orderStatus =
+        partsOrdersRes.status === 'fulfilled' ? partsOrdersRes.value.status : 'ERR';
+      nextErrors.parts = `Không thể tải đơn khách hàng Parts (${orderStatus})`;
     } else {
       const status = partsRes.status === 'fulfilled' ? partsRes.value.status : 'ERR';
       nextErrors.parts = `Không thể tải dữ liệu Parts (${status})`;
@@ -364,7 +563,7 @@ export function Revenue3SDashboard() {
   const salesRevenue = num(salesData?.totalPaidAmount);
   const salesContractValue = num(salesData?.totalContractValue);
   const workshopRevenue = num(workshopData?.totalRevenue);
-  const partsRevenue = num(partsData?.totalRevenue);
+  const partsRevenue = num(partsData?.total);
   const total3SRevenue = salesRevenue + workshopRevenue + partsRevenue;
 
   const branches = useMemo(
@@ -418,31 +617,31 @@ export function Revenue3SDashboard() {
   const maxSalesStatusRevenue = Math.max(...salesStatusEntries.map((e) => e.value), 1);
 
   const partsChannels = useMemo(() => {
-    const counter = num(partsData?.counterSaleRevenue);
-    const outbound = num(partsData?.outboundRevenue);
-    const order = num(partsData?.customerOrderRevenue);
-    const total = counter + outbound + order;
+    const counter = num(partsData?.counter.amount);
+    const pickup = num(partsData?.pickup.amount);
+    const service = num(partsData?.service.amount);
+    const total = counter + pickup + service;
     return [
       {
         key: 'counter',
-        label: `Bán lẻ tại quầy (${partsData?.counterSaleCount ?? 0} phiếu)`,
+        label: `Bán tại quầy (${partsData?.counter.count ?? 0} phiếu)`,
         value: counter,
         pct: total > 0 ? (counter / total) * 100 : 0,
-        color: '#d97706',
-      },
-      {
-        key: 'outbound',
-        label: `Xuất kho Job Card (${partsData?.outboundCount ?? 0} phiếu)`,
-        value: outbound,
-        pct: total > 0 ? (outbound / total) * 100 : 0,
         color: '#2563eb',
       },
       {
-        key: 'order',
-        label: `Đơn đặt khách (${partsData?.customerOrderCount ?? 0} đơn)`,
-        value: order,
-        pct: total > 0 ? (order / total) * 100 : 0,
+        key: 'pickup',
+        label: `Khách đến nhận (${partsData?.pickup.count ?? 0} đơn)`,
+        value: pickup,
+        pct: total > 0 ? (pickup / total) * 100 : 0,
         color: '#059669',
+      },
+      {
+        key: 'service',
+        label: `Đơn lắp đặt (${partsData?.service.count ?? 0} đơn)`,
+        value: service,
+        pct: total > 0 ? (service / total) * 100 : 0,
+        color: '#7c3aed',
       },
     ];
   }, [partsData]);
@@ -471,6 +670,7 @@ export function Revenue3SDashboard() {
   }, [branch, errors]);
 
   const hasRealSalesMargin = Boolean(salesMargin && salesMargin.confirmedVehicleCount > 0);
+  const hasRealPartsProfit = partsData?.realGrossProfit != null;
 
   const financeBreakdown = useMemo(() => {
     const vatFactor = 1 + Math.max(0, assumptions.vatPercent) / 100;
@@ -501,7 +701,20 @@ export function Revenue3SDashboard() {
         : calcEstimated(salesRevenue, assumptions.salesCostPercent);
 
     const workshopFin = calcEstimated(workshopRevenue, assumptions.workshopCostPercent);
-    const partsFin = calcEstimated(partsRevenue, assumptions.partsCostPercent);
+    const partsFin =
+      hasRealPartsProfit && partsData
+        ? (() => {
+            const preVat = num(partsData.realPreVat);
+            const vatAmount = num(partsData.realVatAmount);
+            const gross = partsRevenue;
+            const costAmount = num(partsData.realCostAmount);
+            const grossProfit = Math.max(0, num(partsData.realGrossProfit));
+            const staffCommission =
+              grossProfit * (Math.min(100, Math.max(0, assumptions.staffCommissionPercent)) / 100);
+            const directNetProfit = grossProfit - staffCommission;
+            return { gross, vatAmount, preVat, costAmount, grossProfit, staffCommission, directNetProfit };
+          })()
+        : calcEstimated(partsRevenue, assumptions.partsCostPercent);
 
     if (branch === 'sales') return salesFin;
     if (branch === 'workshop') return workshopFin;
@@ -526,6 +739,8 @@ export function Revenue3SDashboard() {
     assumptions,
     hasRealSalesMargin,
     salesMargin,
+    hasRealPartsProfit,
+    partsData,
   ]);
 
   const netMarginPct =
@@ -775,17 +990,25 @@ export function Revenue3SDashboard() {
               Phân tích Thực thu sau VAT · Hoa hồng · Lợi nhuận trực tiếp
             </h3>
             <p className="mt-0.5 text-xs text-muted">
-              {hasRealSalesMargin && salesMargin ? (
+              {(branch === 'all' || branch === 'sales') && hasRealSalesMargin && salesMargin ? (
                 <span className="font-semibold text-emerald-700">
-                  Sales sử dụng số liệu lãi gộp thực tế theo VIN từ BE Sales ({salesMargin.confirmedVehicleCount}/
-                  {salesMargin.signedContractCount} HĐ đã chốt)
+                  Sales: lãi gộp thực tế theo VIN ({salesMargin.confirmedVehicleCount}/
+                  {salesMargin.signedContractCount} HĐ)
                 </span>
-              ) : (
+              ) : null}
+              {(branch === 'all' || branch === 'parts') && hasRealPartsProfit ? (
+                <span className="font-semibold text-emerald-700">
+                  {(branch === 'all' && hasRealSalesMargin && salesMargin) ? ' · ' : ''}
+                  Parts: giá vốn WAC thực tế (VAT 8%)
+                </span>
+              ) : null}
+              {!((branch === 'all' || branch === 'sales') && hasRealSalesMargin && salesMargin) &&
+              !((branch === 'all' || branch === 'parts') && hasRealPartsProfit) ? (
                 <span>
                   Áp dụng VAT {assumptions.vatPercent}% · Hoa hồng nhân viên{' '}
                   {assumptions.staffCommissionPercent}% lãi gộp
                 </span>
-              )}
+              ) : null}
             </p>
           </div>
           <span className="rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">
@@ -965,8 +1188,8 @@ export function Revenue3SDashboard() {
               </div>
               <p className="mt-2 text-2xl font-extrabold text-amber-700">{formatVnd(partsRevenue)}</p>
               <p className="mt-1 text-xs text-muted">
-                Bán lẻ ({partsData?.counterSaleCount ?? 0}) · Xuất kho (
-                {partsData?.outboundCount ?? 0}) · Đơn KH ({partsData?.customerOrderCount ?? 0})
+                Tại quầy ({partsData?.counter.count ?? 0}) · Đến nhận (
+                {partsData?.pickup.count ?? 0}) · Lắp đặt ({partsData?.service.count ?? 0})
               </p>
             </button>
           </div>
@@ -1008,21 +1231,21 @@ export function Revenue3SDashboard() {
 
               <div className="mt-6 grid gap-3 border-t border-line pt-4 sm:grid-cols-3">
                 <div className="rounded-xl bg-mist/60 p-3">
-                  <p className="text-[11px] font-semibold text-muted">Phụ tùng · Bán lẻ quầy</p>
+                  <p className="text-[11px] font-semibold text-muted">Phụ tùng · Bán tại quầy</p>
                   <p className="mt-1 text-sm font-extrabold text-ink">
-                    {formatVnd(num(partsData?.counterSaleRevenue))}
+                    {formatVnd(num(partsData?.counter.amount))}
                   </p>
                 </div>
                 <div className="rounded-xl bg-mist/60 p-3">
-                  <p className="text-[11px] font-semibold text-muted">Phụ tùng · Xuất kho xưởng</p>
+                  <p className="text-[11px] font-semibold text-muted">Phụ tùng · Khách đến nhận</p>
                   <p className="mt-1 text-sm font-extrabold text-ink">
-                    {formatVnd(num(partsData?.outboundRevenue))}
+                    {formatVnd(num(partsData?.pickup.amount))}
                   </p>
                 </div>
                 <div className="rounded-xl bg-mist/60 p-3">
-                  <p className="text-[11px] font-semibold text-muted">Phụ tùng · Đơn khách hàng</p>
+                  <p className="text-[11px] font-semibold text-muted">Phụ tùng · Đơn lắp đặt</p>
                   <p className="mt-1 text-sm font-extrabold text-ink">
-                    {formatVnd(num(partsData?.customerOrderRevenue))}
+                    {formatVnd(num(partsData?.service.amount))}
                   </p>
                 </div>
               </div>
@@ -1217,29 +1440,30 @@ export function Revenue3SDashboard() {
               <span className="text-xs font-semibold text-muted">Tổng Doanh thu Phụ tùng</span>
               <p className="mt-2 text-2xl font-extrabold text-amber-700">{formatVnd(partsRevenue)}</p>
               <p className="mt-1 text-xs text-muted">
-                Chiếm {total3SRevenue > 0 ? ((partsRevenue / total3SRevenue) * 100).toFixed(1) : '0.0'}% tổng 3S
+                {partsData?.count ?? 0} chứng từ · Chiếm{' '}
+                {total3SRevenue > 0 ? ((partsRevenue / total3SRevenue) * 100).toFixed(1) : '0.0'}% tổng 3S
               </p>
             </div>
             <div className="rounded-2xl border border-line bg-white p-4 shadow-sm shadow-slate-200/50">
-              <span className="text-xs font-semibold text-muted">Bán lẻ tại quầy</span>
+              <span className="text-xs font-semibold text-muted">Bán tại quầy</span>
               <p className="mt-2 text-2xl font-extrabold text-ink">
-                {formatVnd(num(partsData?.counterSaleRevenue))}
+                {formatVnd(num(partsData?.counter.amount))}
               </p>
-              <p className="mt-1 text-xs text-muted">{partsData?.counterSaleCount ?? 0} phiếu bán lẻ</p>
+              <p className="mt-1 text-xs text-muted">{partsData?.counter.count ?? 0} phiếu bán lẻ</p>
             </div>
             <div className="rounded-2xl border border-line bg-white p-4 shadow-sm shadow-slate-200/50">
-              <span className="text-xs font-semibold text-muted">Xuất kho Job Card</span>
-              <p className="mt-2 text-2xl font-extrabold text-brand-700">
-                {formatVnd(num(partsData?.outboundRevenue))}
-              </p>
-              <p className="mt-1 text-xs text-muted">{partsData?.outboundCount ?? 0} phiếu xuất kho</p>
-            </div>
-            <div className="rounded-2xl border border-line bg-white p-4 shadow-sm shadow-slate-200/50">
-              <span className="text-xs font-semibold text-muted">Đơn đặt khách hàng</span>
+              <span className="text-xs font-semibold text-muted">Khách đến nhận</span>
               <p className="mt-2 text-2xl font-extrabold text-emerald-700">
-                {formatVnd(num(partsData?.customerOrderRevenue))}
+                {formatVnd(num(partsData?.pickup.amount))}
               </p>
-              <p className="mt-1 text-xs text-muted">{partsData?.customerOrderCount ?? 0} đơn hàng</p>
+              <p className="mt-1 text-xs text-muted">{partsData?.pickup.count ?? 0} đơn hoàn tất</p>
+            </div>
+            <div className="rounded-2xl border border-line bg-white p-4 shadow-sm shadow-slate-200/50">
+              <span className="text-xs font-semibold text-muted">Đơn lắp đặt</span>
+              <p className="mt-2 text-2xl font-extrabold text-violet-700">
+                {formatVnd(num(partsData?.service.amount))}
+              </p>
+              <p className="mt-1 text-xs text-muted">{partsData?.service.count ?? 0} đơn hoàn tất</p>
             </div>
           </div>
 
