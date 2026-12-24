@@ -182,10 +182,19 @@ export function SalesInventoryList({
 
   const renderItem = useCallback(
     ({ item: car }: { item: VehicleInventoryItem }) => {
-      const isContracted = Boolean(car.has_contract) || car.status === 'SOLD' || car.status === 'DELIVERED';
+      const isDelivered = car.status === 'DELIVERED' || car.sales_status === 'DELIVERED';
+      const isSold = car.status === 'SOLD' || car.sales_status === 'SOLD';
+      const isContracted =
+        Boolean(car.has_contract) ||
+        isDelivered ||
+        isSold ||
+        car.sales_status === 'CONTRACTED';
       const isHeld =
         !isContracted &&
-        (car.status === 'HOLD' || Boolean(car.has_active_reservation) || Boolean(heldUntil[car.vin]));
+        (car.status === 'HOLD' ||
+          Boolean(car.has_active_reservation) ||
+          car.sales_status === 'HELD' ||
+          Boolean(heldUntil[car.vin]));
       const isUnavailable = unavailableVins.has(car.vin);
       const isIncoming = car.status === 'INCOMING';
       const hasSalesReserveFlags =
@@ -210,7 +219,11 @@ export function SalesInventoryList({
           : COLORS.success;
       const statusLabel = isUnavailable
         ? 'Không khả dụng'
-        : car.has_contract && car.status !== 'SOLD' && car.status !== 'DELIVERED'
+        : isDelivered
+        ? 'Đã bàn giao'
+        : isSold
+        ? 'Đã bán'
+        : isContracted
         ? 'Đã ký hợp đồng'
         : formatInventoryStatusVi(isHeld ? 'HOLD' : car.status);
       const pdiInfo = formatPdiStatusVi(car.pdi_status);

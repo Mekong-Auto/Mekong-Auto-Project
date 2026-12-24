@@ -43,6 +43,7 @@ import {
   type WorkshopJobCard,
   type WorkshopReceptionSummary,
   type WorkshopVehicleDraft,
+  type WorkshopVehicleLifecycle,
   type WorkshopVehicleServiceHistoryItem,
   type WorkshopWarrantyPolicy,
   USE_WORKSHOP_APPOINTMENT_INTAKE,
@@ -76,6 +77,7 @@ import { TodaySummaryBar } from '../../components/TodaySummaryBar';
 import { EmptyStateCard } from '../../components/EmptyStateCard';
 import { MotionPressable, StaggeredEntrance } from '../../components/MotionPrimitives';
 import { WorkshopCustomerPicker } from '../../components/WorkshopCustomerPicker';
+import { WorkshopVehicleLifecycleCard } from '../../components/WorkshopVehicleLifecycleCard';
 import { hapticSelection } from '../../utils/haptics';
 import { detectVehicleBodyType, getBodyTypeLabelVi } from '../../utils/vehicleImage';
 
@@ -207,6 +209,8 @@ export default function ServiceAdvisorIntakeScreen() {
   const [warrantyPolicy, setWarrantyPolicy] = useState<WorkshopWarrantyPolicy | null>(null);
   const [vehicleServiceHistory, setVehicleServiceHistory] = useState<WorkshopVehicleServiceHistoryItem[]>([]);
   const [showAllServiceHistory, setShowAllServiceHistory] = useState(false);
+  const [vehicleLifecycle, setVehicleLifecycle] = useState<WorkshopVehicleLifecycle | null>(null);
+  const [vehicleLifecycleError, setVehicleLifecycleError] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<IntakeUploadProgress | null>(null);
   const [intakeComplete, setIntakeComplete] = useState(false);
   const [restoredDraftLabel, setRestoredDraftLabel] = useState<string | null>(null);
@@ -355,9 +359,11 @@ export default function ServiceAdvisorIntakeScreen() {
           setWarrantyPolicy(null);
           setVehicleServiceHistory([]);
           setShowAllServiceHistory(false);
+          setVehicleLifecycle(null);
+          setVehicleLifecycleError(false);
         }
 
-        const [recalls, history, appointment, scheduled, receptionRows, warrantyRes, serviceHistoryRes] =
+        const [recalls, history, appointment, scheduled, receptionRows, warrantyRes, serviceHistoryRes, lifecycleRes] =
           await Promise.allSettled([
             intakeApi.checkRecallByVin(targetVin, true),
             USE_WORKSHOP_INTAKE_API ? workshopIntakeService.listJobCards(targetVin) : [],
@@ -371,6 +377,9 @@ export default function ServiceAdvisorIntakeScreen() {
             USE_WORKSHOP_INTAKE_API
               ? workshopIntakeService.getVehicleServiceHistory(targetVin)
               : workshopService.getVehicleServiceHistory(targetVin, true),
+            USE_WORKSHOP_INTAKE_API
+              ? workshopIntakeService.getVehicleLifecycle(targetVin)
+              : workshopService.getVehicleLifecycle(targetVin, true),
           ]);
         if (recalls.status === 'fulfilled') {
           const data = recalls.value;
@@ -396,6 +405,8 @@ export default function ServiceAdvisorIntakeScreen() {
         setReceptions(receptionRows.status === 'fulfilled' ? receptionRows.value : []);
         setWarrantyPolicy(warrantyRes.status === 'fulfilled' ? warrantyRes.value : null);
         setVehicleServiceHistory(serviceHistoryRes.status === 'fulfilled' ? serviceHistoryRes.value : []);
+        setVehicleLifecycle(lifecycleRes.status === 'fulfilled' ? lifecycleRes.value : null);
+        setVehicleLifecycleError(lifecycleRes.status === 'rejected');
         if (USE_WORKSHOP_INTAKE_API) {
           const candidates = new Set(cards.map((card) => card.customerId).filter(Boolean));
           if (appointment.status === 'fulfilled' && appointment.value) candidates.add(appointment.value);
@@ -411,6 +422,8 @@ export default function ServiceAdvisorIntakeScreen() {
         setSavedCards([]);
         setWarrantyPolicy(null);
         setVehicleServiceHistory([]);
+        setVehicleLifecycle(null);
+        setVehicleLifecycleError(false);
         if (USE_WORKSHOP_INTAKE_API && err instanceof WorkshopHttpError && err.status === 404) {
           setMissingVin(targetVin);
           return;
@@ -1484,6 +1497,16 @@ export default function ServiceAdvisorIntakeScreen() {
                 })}
               </View>
             )}
+
+            <WorkshopVehicleLifecycleCard
+              key={vehicle.vin}
+              lifecycle={vehicleLifecycle}
+              error={vehicleLifecycleError}
+              canOpenJobCard={USE_WORKSHOP_INTAKE_API}
+              openingCardId={openingCardId}
+              disabled={submitting}
+              onOpenJobCard={(cardId) => void openSavedCard(cardId)}
+            />
           </StaggeredEntrance>
         )}
 

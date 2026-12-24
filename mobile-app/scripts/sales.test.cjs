@@ -1271,3 +1271,86 @@ test('biometricAuth binds strictly to enrolled user/role, forces Identity refres
   assert.equal(revokedRes.reason, 'expired');
   assert.equal(store.size, 0);
 });
+
+test('maps PR #231 vehicle-service salesStatus on fallback inventory and derives hold/contract flags safely', async () => {
+  const sales = loadSales({
+    get: async (url) => {
+      if (url === '/sales/vin-reservations/inventory') {
+        throw Object.assign(new Error('Sales inventory feature off'), { status: 503 });
+      }
+      assert.equal(url, '/vehicles/inventory');
+      return {
+        data: {
+          data: [
+            {
+              vin: 'MR2KUAAG4N0050001',
+              modelId: 1,
+              modelName: 'Toyota Corolla Cross',
+              variantId: 1,
+              variantName: 'Corolla Cross 1.8HEV',
+              color: 'Trắng',
+              status: 'IN_WAREHOUSE',
+              pdiStatus: 'PASSED',
+              location: 'Kho A',
+              salesStatus: 'HELD',
+            },
+            {
+              vin: 'MR2KUAAG4N0050002',
+              modelId: 1,
+              modelName: 'Toyota Corolla Cross',
+              variantId: 1,
+              variantName: 'Corolla Cross 1.8HEV',
+              color: 'Đen',
+              status: 'IN_WAREHOUSE',
+              pdiStatus: 'PASSED',
+              location: 'Kho A',
+              salesStatus: 'CONTRACTED',
+            },
+            {
+              vin: 'MR2KUAAG4N0050003',
+              modelId: 1,
+              modelName: 'Toyota Corolla Cross',
+              variantId: 1,
+              variantName: 'Corolla Cross 1.8HEV',
+              color: 'Bạc',
+              status: 'INCOMING',
+              pdiStatus: 'PENDING',
+              location: 'Cảng Cát Lái',
+              salesStatus: 'NO_ACTIVE_SALE',
+            },
+            {
+              vin: 'MR2KUAAG4N0050004',
+              modelId: 1,
+              modelName: 'Toyota Corolla Cross',
+              variantId: 1,
+              variantName: 'Corolla Cross 1.8HEV',
+              color: 'Đỏ',
+              status: 'INCOMING',
+              pdiStatus: 'PENDING',
+              location: 'Cảng Cát Lái',
+              salesStatus: 'UNKNOWN',
+            },
+          ],
+        },
+      };
+    },
+  });
+
+  const cars = await sales.getVehicleInventory();
+  assert.equal(cars.length, 4);
+  assert.equal(cars[0].sales_status, 'HELD');
+  assert.equal(cars[0].has_active_reservation, true);
+  assert.equal(cars[0].has_contract, undefined);
+
+  assert.equal(cars[1].sales_status, 'CONTRACTED');
+  assert.equal(cars[1].has_contract, true);
+  assert.equal(cars[1].has_active_reservation, undefined);
+
+  assert.equal(cars[2].sales_status, 'NO_ACTIVE_SALE');
+  assert.equal(cars[2].has_active_reservation, undefined);
+  assert.equal(cars[2].has_contract, undefined);
+
+  assert.equal(cars[3].sales_status, 'UNKNOWN');
+  assert.equal(cars[3].has_active_reservation, undefined);
+  assert.equal(cars[3].has_contract, undefined);
+});

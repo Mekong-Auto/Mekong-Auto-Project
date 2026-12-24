@@ -1305,3 +1305,75 @@ test('searchCustomers queries Workshop customer directory by phone or name and f
   assert.equal(seen[1].params.name, 'Minh Quân');
   assert.equal(seen[1].params.phone, undefined);
 });
+
+test('getVehicleLifecycle reads PR #223/225 360° lifecycle payload, forwards date filters, and returns null on 404', async () => {
+  const seen = [];
+  let mode = 'ok';
+  const service = loadService((config) => {
+    if (config.url === '/services/service-bays') return [];
+    seen.push({ url: config.url, params: config.params });
+    if (config.url === `/services/vehicles/${vin}/lifecycle`) {
+      if (mode === 'not-found') {
+        const err = new Error('Not Found');
+        err.isAxiosError = true;
+        err.response = { status: 404, data: { code: 'VEHICLE_NOT_FOUND' } };
+        throw err;
+      }
+      return {
+        generatedAt: '2026-12-24T17:00:00+07:00',
+        fromDate: '2026-01-01T00:00:00+07:00',
+        toDate: '2026-12-31T23:59:59+07:00',
+        sortOrder: 'DESC',
+        totalEvents: 2,
+        vehicle: {
+          vin,
+          deliveredAt: '2026-02-15',
+        },
+        events: [
+          {
+            eventType: 'JOB_CARD',
+            occurredAt: '2026-11-10T10:30:00+07:00',
+            referenceId: cardId,
+            referenceCode: 'JC-2026-0199',
+            status: 'COMPLETED',
+            title: 'Lệnh sửa chữa JC-2026-0199',
+            summary: 'Loại: PERIODIC_MAINTENANCE · Thanh toán: CUSTOMER · Trạng thái: COMPLETED',
+            metadata: { serviceType: 'PERIODIC_MAINTENANCE', billingMode: 'CUSTOMER', intakeOdometer: 15000, approvedQuotationTotal: 1529000 },
+            details: { bay: 'BAY-03', bayName: 'Khoang BAY-03', qcResult: 'PASSED', technicianNames: ['KTV Nguyễn Minh Quân'] },
+          },
+          {
+            eventType: 'SALES_DELIVERY_SYNC',
+            occurredAt: '2026-02-15T09:00:00+07:00',
+            referenceId: vin,
+            referenceCode: vin,
+            status: 'DELIVERED',
+            title: 'Bàn giao xe mới (hồ sơ gốc)',
+            summary: 'Xe được ghi nhận ngày bàn giao 2026-02-15',
+            metadata: {},
+            details: {},
+          },
+        ],
+      };
+    }
+    assert.fail(`Unexpected request ${config.url}`);
+  });
+
+  await service.signIn('advisor', 'dev-password');
+  const lifecycle = await service.getVehicleLifecycle(vin.toLowerCase(), {
+    fromDate: '2026-01-01',
+    toDate: '2026-12-31',
+  });
+  assert.ok(lifecycle);
+  assert.equal(lifecycle.totalEvents, 2);
+  assert.equal(lifecycle.deliveredAt, '2026-02-15');
+  assert.equal(lifecycle.events.length, 2);
+  assert.equal(lifecycle.events[0].eventType, 'JOB_CARD');
+  assert.equal(lifecycle.events[0].referenceId, cardId);
+  assert.equal(lifecycle.events[0].details.bayName, 'Khoang BAY-03');
+  assert.equal(seen[0].params.fromDate, '2026-01-01');
+  assert.equal(seen[0].params.toDate, '2026-12-31');
+
+  mode = 'not-found';
+  assert.equal(await service.getVehicleLifecycle(vin), null);
+  assert.equal(await service.getVehicleLifecycle('SHORTVIN'), null);
+});

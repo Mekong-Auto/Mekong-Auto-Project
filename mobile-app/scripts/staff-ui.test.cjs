@@ -248,3 +248,33 @@ test('socketService computeReconnectDelayMs backs off exponentially up to 30s', 
     [2000, 4000, 8000, 15000, 30000, 30000],
   );
 });
+
+test('workshopDisplay formats 360° lifecycle event labels, statuses and JOB_CARD highlights in Vietnamese', () => {
+  const display = load('utils/workshopDisplay.ts');
+  assert.equal(display.lifecycleEventTypeLabel('SALES_DELIVERY_SYNC'), 'Bàn giao xe mới');
+  assert.equal(display.lifecycleEventTypeLabel('PRE_DELIVERY_ACCESSORY'), 'Phụ kiện trước giao');
+  assert.equal(display.lifecycleEventTypeLabel('WARRANTY_RETURNED_PART'), 'Phụ tùng thu hồi');
+  assert.equal(display.lifecycleEventShortLabel('RECALL_CAMPAIGN'), 'Triệu hồi');
+  assert.equal(display.lifecycleEventStatusLabel('JOB_CARD', 'COMPLETED'), 'Đã hoàn thành');
+  assert.equal(display.lifecycleEventStatusLabel('APPOINTMENT', 'ARRIVED'), 'Đã đến xưởng');
+  assert.equal(display.lifecycleEventStatusLabel('PRE_DELIVERY_ACCESSORY', 'SHORTAGE_DELAYED'), 'Thiếu hàng · dời lịch');
+  assert.equal(
+    display.lifecycleEventDisplayTitle({
+      eventType: 'APPOINTMENT',
+      title: 'Lịch hẹn dịch vụ (PERIODIC_MAINTENANCE)',
+      referenceCode: 'APT-01',
+    }),
+    'Lịch hẹn · Bảo dưỡng định kỳ',
+  );
+  const jobHighlights = display.lifecycleEventHighlights({
+    eventType: 'JOB_CARD',
+    summary: 'Loại: PERIODIC_MAINTENANCE · Thanh toán: CUSTOMER · Trạng thái: COMPLETED',
+    metadata: { serviceType: 'PERIODIC_MAINTENANCE', billingMode: 'CUSTOMER', intakeOdometer: 15000, approvedQuotationTotal: 1529000 },
+    details: { bayName: 'Khoang BAY-03', qcResult: 'PASSED', technicianNames: ['KTV Nguyễn Minh Quân'] },
+  });
+  assert.equal(jobHighlights.summary, 'Bảo dưỡng định kỳ · Khách thanh toán');
+  assert.ok(jobHighlights.chips.some((chip) => chip.includes('15') && chip.includes('km')));
+  assert.ok(jobHighlights.chips.includes('Khoang BAY-03'));
+  assert.ok(jobHighlights.chips.includes('QC đạt'));
+  assert.ok(jobHighlights.chips.includes('KTV: KTV Nguyễn Minh Quân'));
+});

@@ -247,6 +247,39 @@ export type WorkshopVehicleServiceHistoryItem = {
   dealerName?: string | null;
 };
 
+export type WorkshopLifecycleEventType =
+  | 'SALES_DELIVERY_SYNC'
+  | 'PRE_DELIVERY_ACCESSORY'
+  | 'OWNERSHIP_TRANSFER'
+  | 'APPOINTMENT'
+  | 'JOB_CARD'
+  | 'RECALL_CAMPAIGN'
+  | 'WARRANTY_CLAIM'
+  | 'WARRANTY_RETURNED_PART'
+  | (string & {});
+
+export type WorkshopVehicleLifecycleEvent = {
+  eventType: WorkshopLifecycleEventType;
+  occurredAt?: string | null;
+  referenceId?: string | null;
+  referenceCode?: string | null;
+  status?: string | null;
+  title: string;
+  summary?: string | null;
+  metadata?: Record<string, unknown> | null;
+  details?: Record<string, unknown> | null;
+};
+
+export type WorkshopVehicleLifecycle = {
+  generatedAt?: string | null;
+  fromDate?: string | null;
+  toDate?: string | null;
+  sortOrder?: string | null;
+  totalEvents: number;
+  deliveredAt?: string | null;
+  events: WorkshopVehicleLifecycleEvent[];
+};
+
 type WorkshopQuotationResponse = Omit<WorkshopServiceQuotation, 'parts'> & { partsItems?: unknown };
 
 const validCharge = (value: unknown): value is number =>
@@ -1078,6 +1111,70 @@ export const workshopIntakeService = {
         }));
     } catch (error) {
       if (error instanceof WorkshopHttpError && (error.status === 404 || error.status === 400)) return [];
+      throw error;
+    }
+  },
+
+  async getVehicleLifecycle(
+    vin: string,
+    options?: { fromDate?: string; toDate?: string },
+  ): Promise<WorkshopVehicleLifecycle | null> {
+    const cleanVin = vin.trim().toUpperCase();
+    if (!isWorkshopVin(cleanVin)) return null;
+    const params: Record<string, string> = {};
+    if (options?.fromDate?.trim()) params.fromDate = options.fromDate.trim();
+    if (options?.toDate?.trim()) params.toDate = options.toDate.trim();
+    try {
+      const data = await request<{
+        generatedAt?: unknown;
+        fromDate?: unknown;
+        toDate?: unknown;
+        sortOrder?: unknown;
+        totalEvents?: unknown;
+        vehicle?: { deliveredAt?: unknown } | null;
+        events?: unknown;
+      }>({
+        url: `/services/vehicles/${cleanVin}/lifecycle`,
+        ...(Object.keys(params).length > 0 ? { params } : {}),
+      });
+      if (!data || typeof data !== 'object' || !Array.isArray(data.events)) return null;
+      const toRecordOrNull = (value: unknown): Record<string, unknown> | null =>
+        value && typeof value === 'object' && !Array.isArray(value)
+          ? (value as Record<string, unknown>)
+          : null;
+      const events: WorkshopVehicleLifecycleEvent[] = data.events
+        .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+        .map((entry) => {
+          const eventType = optionalText(entry.eventType) ?? 'OTHER';
+          const referenceCode = optionalText(entry.referenceCode) ?? null;
+          const title = optionalText(entry.title) ?? referenceCode ?? eventType;
+          return {
+            eventType,
+            occurredAt: optionalText(entry.occurredAt) ?? null,
+            referenceId: optionalText(entry.referenceId) ?? null,
+            referenceCode,
+            status: optionalText(entry.status) ?? null,
+            title,
+            summary: optionalText(entry.summary) ?? null,
+            metadata: toRecordOrNull(entry.metadata),
+            details: toRecordOrNull(entry.details),
+          };
+        });
+      const totalEvents =
+        typeof data.totalEvents === 'number' && Number.isFinite(data.totalEvents) && data.totalEvents >= 0
+          ? Math.round(data.totalEvents)
+          : events.length;
+      return {
+        generatedAt: optionalText(data.generatedAt) ?? null,
+        fromDate: optionalText(data.fromDate) ?? null,
+        toDate: optionalText(data.toDate) ?? null,
+        sortOrder: optionalText(data.sortOrder) ?? 'DESC',
+        totalEvents,
+        deliveredAt: optionalText(data.vehicle?.deliveredAt) ?? null,
+        events,
+      };
+    } catch (error) {
+      if (error instanceof WorkshopHttpError && (error.status === 404 || error.status === 400)) return null;
       throw error;
     }
   },

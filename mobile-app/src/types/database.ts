@@ -177,6 +177,14 @@ export type VehicleInventoryStatus =
   | 'SOLD'
   | 'DELIVERED';
 
+export type VehicleSalesStatus =
+  | 'DELIVERED'
+  | 'SOLD'
+  | 'CONTRACTED'
+  | 'HELD'
+  | 'NO_ACTIVE_SALE'
+  | 'UNKNOWN';
+
 export interface VehicleInventoryItem {
   vin: string;
   model_id?: number;
@@ -187,6 +195,7 @@ export interface VehicleInventoryItem {
   engine_number?: string;
   color: string;
   status: VehicleInventoryStatus;
+  sales_status?: VehicleSalesStatus;
   location: string;
   pdi_status: 'PENDING' | 'PASSED' | 'FAILED';
   has_active_reservation?: boolean;

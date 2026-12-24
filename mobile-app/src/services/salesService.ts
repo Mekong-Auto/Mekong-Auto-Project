@@ -229,6 +229,8 @@ type InventoryApiItem = {
   engine_number?: unknown;
   color?: unknown;
   status?: unknown;
+  salesStatus?: unknown;
+  sales_status?: unknown;
   pdiStatus?: unknown;
   pdi_status?: unknown;
   location?: unknown;
@@ -259,6 +261,15 @@ const VALID_PDI_STATUSES = new Set<VehicleInventoryItem['pdi_status']>([
   'PENDING',
   'PASSED',
   'FAILED',
+]);
+
+const VALID_VEHICLE_SALES_STATUSES = new Set<NonNullable<VehicleInventoryItem['sales_status']>>([
+  'DELIVERED',
+  'SOLD',
+  'CONTRACTED',
+  'HELD',
+  'NO_ACTIVE_SALE',
+  'UNKNOWN',
 ]);
 
 function cleanNonEmptyText(value: unknown): string | undefined {
@@ -323,6 +334,24 @@ function mapVehicleInventoryResponse(payload: unknown): VehicleInventoryItem[] {
         ? (rawPdi as VehicleInventoryItem['pdi_status'])
         : 'PENDING';
     const imageUrl = cleanNonEmptyText(raw.imageUrl ?? raw.image_url);
+    const rawSalesStatus = cleanNonEmptyText(raw.salesStatus ?? raw.sales_status)?.toUpperCase();
+    const salesStatus =
+      rawSalesStatus &&
+      VALID_VEHICLE_SALES_STATUSES.has(rawSalesStatus as NonNullable<VehicleInventoryItem['sales_status']>)
+        ? (rawSalesStatus as NonNullable<VehicleInventoryItem['sales_status']>)
+        : undefined;
+    const derivedHasReservation =
+      typeof raw.hasActiveReservation === 'boolean'
+        ? raw.hasActiveReservation
+        : salesStatus === 'HELD'
+          ? true
+          : undefined;
+    const derivedHasContract =
+      typeof raw.hasContract === 'boolean'
+        ? raw.hasContract
+        : salesStatus === 'CONTRACTED' || salesStatus === 'SOLD' || salesStatus === 'DELIVERED'
+          ? true
+          : undefined;
     return {
       vin,
       ...(modelId !== undefined ? { model_id: modelId } : {}),
@@ -343,10 +372,11 @@ function mapVehicleInventoryResponse(payload: unknown): VehicleInventoryItem[] {
       engine_number: cleanNonEmptyText(raw.engineNumber) ?? cleanNonEmptyText(raw.engine_number) ?? '',
       color: cleanNonEmptyText(raw.color) ?? 'Tiêu chuẩn',
       status: rawStatus as VehicleInventoryItem['status'],
+      ...(salesStatus ? { sales_status: salesStatus } : {}),
       location: cleanNonEmptyText(raw.location) ?? 'Kho đại lý',
       pdi_status: pdiStatus,
-      ...(typeof raw.hasActiveReservation === 'boolean' ? { has_active_reservation: raw.hasActiveReservation } : {}),
-      ...(typeof raw.hasContract === 'boolean' ? { has_contract: raw.hasContract } : {}),
+      ...(derivedHasReservation !== undefined ? { has_active_reservation: derivedHasReservation } : {}),
+      ...(derivedHasContract !== undefined ? { has_contract: derivedHasContract } : {}),
       ...(typeof raw.canReserveStockHold === 'boolean' ? { can_reserve_stock_hold: raw.canReserveStockHold } : {}),
       ...(typeof raw.canReservePreOrder === 'boolean' ? { can_reserve_pre_order: raw.canReservePreOrder } : {}),
       ...(imageUrl ? { image_url: imageUrl, imageUrl } : {}),

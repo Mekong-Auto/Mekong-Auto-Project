@@ -1,4 +1,4 @@
-import type { WorkshopJobTask } from '../services/workshopIntakeService';
+import type { WorkshopJobTask, WorkshopVehicleLifecycleEvent } from '../services/workshopIntakeService';
 import type { JobCardStatus, JobTaskApprovalStatus, JobTaskStatus, RecallRemedyType } from '../types/database';
 
 const cardStatusLabels: Record<JobCardStatus, string> = {
@@ -207,4 +207,185 @@ export function parseWorkshopTaskPage(input: string, pageCount: number) {
   if (!/^\d+$/.test(input.trim())) return undefined;
   const page = Number(input);
   return page >= 1 && page <= pageCount ? page - 1 : undefined;
+}
+
+const lifecycleEventTypeLabels: Record<string, string> = {
+  SALES_DELIVERY_SYNC: 'Bàn giao xe mới',
+  PRE_DELIVERY_ACCESSORY: 'Phụ kiện trước giao',
+  OWNERSHIP_TRANSFER: 'Chuyển chủ sở hữu',
+  APPOINTMENT: 'Lịch hẹn dịch vụ',
+  JOB_CARD: 'Lệnh sửa chữa',
+  RECALL_CAMPAIGN: 'Triệu hồi hãng',
+  WARRANTY_CLAIM: 'Hồ sơ bảo hành',
+  WARRANTY_RETURNED_PART: 'Phụ tùng thu hồi',
+};
+
+const lifecycleEventShortLabels: Record<string, string> = {
+  SALES_DELIVERY_SYNC: 'Bàn giao',
+  PRE_DELIVERY_ACCESSORY: 'Phụ kiện',
+  OWNERSHIP_TRANSFER: 'Chuyển chủ',
+  APPOINTMENT: 'Lịch hẹn',
+  JOB_CARD: 'Sửa chữa',
+  RECALL_CAMPAIGN: 'Triệu hồi',
+  WARRANTY_CLAIM: 'Bảo hành',
+  WARRANTY_RETURNED_PART: 'Phụ tùng',
+};
+
+const lifecycleStatusLabels: Record<string, string> = {
+  DELIVERED: 'Đã bàn giao',
+  SYNCED: 'Đã đồng bộ',
+  APPLIED: 'Đã đồng bộ',
+  TRANSFERRED: 'Đã chuyển chủ',
+  COMPLETED: 'Đã hoàn tất',
+  RESOLVED: 'Đã xử lý',
+  OPEN: 'Đang mở',
+  PENDING: 'Đang chờ',
+  NOT_STARTED: 'Chưa xử lý',
+  IN_PROGRESS: 'Đang thực hiện',
+  SCHEDULED: 'Đã lên lịch',
+  SHORTAGE_DELAYED: 'Thiếu hàng · dời lịch',
+  REVISION_REQUESTED: 'Yêu cầu chỉnh sửa',
+  REJECTED: 'Đã từ chối',
+  CANCELLED: 'Đã hủy',
+  CUSTOMER_DECLINED: 'Khách từ chối',
+  DRAFT: 'Bản nháp',
+  SUBMITTED: 'Đã gửi hãng',
+  APPROVED: 'Đã duyệt',
+  PAID: 'Đã chi trả',
+  RETURNED: 'Đã thu hồi',
+  PENDING_RETURN: 'Chờ thu hồi',
+  SHIPPED: 'Đã gửi hãng',
+};
+
+const billingModeLabels: Record<string, string> = {
+  CUSTOMER: 'Khách thanh toán',
+  WARRANTY: 'Bảo hành hãng',
+  RECALL: 'Triệu hồi miễn phí',
+  INSURANCE: 'Bảo hiểm',
+  INTERNAL: 'Nội bộ đại lý',
+};
+
+export function lifecycleEventTypeLabel(eventType?: string | null) {
+  if (!eventType) return 'Sự kiện xe';
+  const key = eventType.trim().toUpperCase();
+  return Object.hasOwn(lifecycleEventTypeLabels, key) ? lifecycleEventTypeLabels[key] : eventType;
+}
+
+export function lifecycleEventShortLabel(eventType?: string | null) {
+  if (!eventType) return 'Khác';
+  const key = eventType.trim().toUpperCase();
+  return Object.hasOwn(lifecycleEventShortLabels, key) ? lifecycleEventShortLabels[key] : lifecycleEventTypeLabel(eventType);
+}
+
+export function lifecycleEventStatusLabel(eventType?: string | null, status?: string | null) {
+  if (!status) return '';
+  const typeKey = (eventType ?? '').trim().toUpperCase();
+  const statusKey = status.trim().toUpperCase();
+  if (typeKey === 'JOB_CARD' && Object.hasOwn(cardStatusLabels, statusKey)) {
+    return cardStatusLabels[statusKey as JobCardStatus];
+  }
+  if (typeKey === 'APPOINTMENT' && Object.hasOwn(appointmentStatusLabels, statusKey)) {
+    return appointmentStatusLabels[statusKey];
+  }
+  return Object.hasOwn(lifecycleStatusLabels, statusKey) ? lifecycleStatusLabels[statusKey] : status;
+}
+
+export function lifecycleEventDisplayTitle(
+  event: Pick<WorkshopVehicleLifecycleEvent, 'eventType' | 'title' | 'referenceCode'>,
+) {
+  const title = event.title?.trim() ?? '';
+  if ((event.eventType ?? '').trim().toUpperCase() === 'APPOINTMENT') {
+    const match = /^Lịch hẹn dịch vụ \(([^)]+)\)$/.exec(title);
+    if (match?.[1]) {
+      return `Lịch hẹn · ${serviceTypeLabel(match[1])}`;
+    }
+  }
+  return title || event.referenceCode || lifecycleEventTypeLabel(event.eventType);
+}
+
+function readPositiveNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+  if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) {
+    const parsed = Number(value);
+    return parsed > 0 ? parsed : null;
+  }
+  return null;
+}
+
+function readTrimmedString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+export function lifecycleEventHighlights(
+  event: Pick<WorkshopVehicleLifecycleEvent, 'eventType' | 'summary' | 'metadata' | 'details'>,
+): { summary: string | null; chips: string[] } {
+  const typeKey = (event.eventType ?? '').trim().toUpperCase();
+  const meta = event.metadata ?? {};
+  const details = event.details ?? {};
+  const chips: string[] = [];
+
+  if (typeKey === 'JOB_CARD') {
+    const serviceType = readTrimmedString(meta.serviceType);
+    const billingMode = readTrimmedString(meta.billingMode);
+    const odometer = readPositiveNumber(meta.intakeOdometer);
+    const total = readPositiveNumber(meta.approvedQuotationTotal);
+    const bayName = readTrimmedString(details.bayName) ?? (readTrimmedString(details.bay) ? `Khoang ${readTrimmedString(details.bay)}` : null);
+    const qcResult = readTrimmedString(details.qcResult)?.toUpperCase();
+    const techNames = Array.isArray(details.technicianNames)
+      ? details.technicianNames.filter((name): name is string => typeof name === 'string' && Boolean(name.trim()))
+      : [];
+
+    if (odometer !== null) chips.push(`${Math.round(odometer).toLocaleString('vi-VN')} km`);
+    if (bayName) chips.push(bayName);
+    if (qcResult === 'PASSED') chips.push('QC đạt');
+    else if (qcResult === 'FAILED') chips.push('QC chưa đạt');
+    if (total !== null) chips.push(`${Math.round(total).toLocaleString('vi-VN')} đ`);
+    if (techNames.length > 0) chips.push(`KTV: ${techNames.slice(0, 2).join(', ')}`);
+
+    const summaryParts = [
+      serviceType ? serviceTypeLabel(serviceType) : null,
+      billingMode && Object.hasOwn(billingModeLabels, billingMode.toUpperCase())
+        ? billingModeLabels[billingMode.toUpperCase()]
+        : null,
+    ].filter(Boolean);
+
+    return {
+      summary: summaryParts.length > 0 ? summaryParts.join(' · ') : event.summary?.trim() || null,
+      chips,
+    };
+  }
+
+  if (typeKey === 'WARRANTY_CLAIM') {
+    const approved = readPositiveNumber(meta.approvedAmount ?? details.approvedAmount);
+    const claimed = readPositiveNumber(meta.claimedAmount ?? details.claimedAmount);
+    if (approved !== null) chips.push(`Duyệt: ${Math.round(approved).toLocaleString('vi-VN')} đ`);
+    else if (claimed !== null) chips.push(`Đề nghị: ${Math.round(claimed).toLocaleString('vi-VN')} đ`);
+  }
+
+  if (typeKey === 'APPOINTMENT') {
+    const rawSummary = event.summary?.trim() ?? '';
+    const statusPrefix = /^Trạng thái lịch hẹn:\s*([A-Z_]+)$/.exec(rawSummary);
+    if (statusPrefix?.[1]) {
+      return {
+        summary: `Trạng thái lịch hẹn: ${appointmentStatusLabel(statusPrefix[1])}`,
+        chips,
+      };
+    }
+  }
+
+  if (typeKey === 'WARRANTY_RETURNED_PART') {
+    const rawSummary = event.summary?.trim() ?? '';
+    const parts = rawSummary.split(' · ');
+    if (parts.length === 2 && Object.hasOwn(lifecycleStatusLabels, parts[1].trim().toUpperCase())) {
+      return {
+        summary: `${parts[0]} · ${lifecycleStatusLabels[parts[1].trim().toUpperCase()]}`,
+        chips,
+      };
+    }
+  }
+
+  return {
+    summary: event.summary?.trim() || null,
+    chips,
+  };
 }
