@@ -12,6 +12,12 @@ const ADMIN_NAV = [
     roles: ['SYSTEM_ADMIN'],
   },
   {
+    to: '/admin/users',
+    label: 'Quản lý tài khoản',
+    icon: Users,
+    roles: ['SYSTEM_ADMIN'],
+  },
+  {
     to: '/admin/executive',
     label: 'Điều hành đại lý',
     icon: BarChart3,

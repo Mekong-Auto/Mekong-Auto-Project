@@ -45,6 +45,17 @@ public interface ContractRepository extends JpaRepository<SalesContract, UUID>, 
     @Query("select c from SalesContract c where c.id = :id and c.salesStaffId = :staff")
     Optional<SalesContract> lockByIdAndOwner(@Param("id") UUID id, @Param("staff") UUID staff);
 
+    @Query(value = """
+            SELECT contract_status AS status,
+                   COUNT(*) AS cnt,
+                   COALESCE(SUM(total_price), 0) AS total_val,
+                   COALESCE(SUM(paid_amount), 0) AS paid_val
+            FROM public.sales_contracts
+            WHERE created_at >= :fromTs AND created_at <= :toTs
+            GROUP BY contract_status
+            """, nativeQuery = true)
+    List<Object[]> aggregateRevenueByStatus(@Param("fromTs") OffsetDateTime fromTs, @Param("toTs") OffsetDateTime toTs);
+
     @Query("""
             select count(c), coalesce(sum(c.totalPrice), 0)
             from SalesContract c

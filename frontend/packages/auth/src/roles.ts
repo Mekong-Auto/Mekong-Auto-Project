@@ -80,6 +80,11 @@ export function getPortalForRoles(roles: string[]): PortalKind {
   return 'customer';
 }
 
+export function hasAnyRole(userRoles: string[], allowedRoles: Role[]): boolean {
+  const normalizedRoles = new Set(userRoles.map(normalizeRole).filter((role): role is Role => Boolean(role)));
+  return allowedRoles.some((role) => normalizedRoles.has(role));
+}
+
 export function getRoleLabel(roles: string[]): string {
   for (const r of roles) {
     const role = normalizeRole(r);

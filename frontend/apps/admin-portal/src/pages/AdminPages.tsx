@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiEndpoints } from '@mekong/api-client';
 import { getRoleLabel, useAuth } from '@mekong/auth';
 import { AlertTriangle, BadgeCheck, BarChart3, ShieldCheck, Wrench } from 'lucide-react';
+import { Revenue3SDashboard } from '../components/Revenue3SDashboard';
 
 export function AdminOverviewPage({ section }: { section: 'system' | 'executive' }) {
   const { user } = useAuth();
@@ -37,9 +38,9 @@ export function AdminOverviewPage({ section }: { section: 'system' | 'executive'
         </div>
         <div className="rounded-2xl border border-line bg-white p-5">
           <BarChart3 size={20} className="text-ink" />
-          <p className="mt-3 text-sm font-bold text-ink">Cổng quản trị tách biệt</p>
+          <p className="mt-3 text-sm font-bold text-ink">Cổng tách biệt (:5175)</p>
           <p className="mt-1 text-xs text-muted">
-            Hoạt động độc lập với Staff Portal và Customer Portal qua API Gateway tập trung.
+            Hoạt động độc lập với Staff Portal (:5174) và Customer Portal (:5173) qua API Gateway (:8080).
           </p>
         </div>
         <div className="rounded-2xl border border-line bg-white p-5">
@@ -48,6 +49,8 @@ export function AdminOverviewPage({ section }: { section: 'system' | 'executive'
           <p className="mt-1 font-mono text-[11px] text-muted">{(user?.roles ?? []).join(', ')}</p>
         </div>
       </div>
+
+      {section === 'executive' && <Revenue3SDashboard />}
     </div>
   );
 }
@@ -69,21 +72,13 @@ export function AdminWarrantyPage() {
         fetch(`${apiEndpoints.workshop}/api/v1/services/recalls/campaigns`, { headers }),
         fetch(`${apiEndpoints.workshop}/api/v1/services/warranty-claims`, { headers }),
       ]);
-      const errs: string[] = [];
       if (cRes.ok) {
         const d = await cRes.json();
         setCampaigns(Array.isArray(d) ? d : (d.data ?? []));
-      } else {
-        errs.push(`Recall Campaigns (HTTP ${cRes.status})`);
       }
       if (wRes.ok) {
         const w = await wRes.json();
         setClaims(Array.isArray(w) ? w : (w.data ?? []));
-      } else {
-        errs.push(`Warranty Claims (HTTP ${wRes.status})`);
-      }
-      if (errs.length > 0) {
-        setError(`Không thể tải đầy đủ dữ liệu: ${errs.join(', ')}.`);
       }
     } catch {
       setError('Không thể tải dữ liệu bảo hành và chiến dịch triệu hồi.');
@@ -98,10 +93,10 @@ export function AdminWarrantyPage() {
     <div className="space-y-5">
       <div className="flex items-center justify-between rounded-2xl border border-line bg-white p-6">
         <div>
-          <p className="text-[11px] font-bold tracking-[0.16em] text-brand-600 uppercase">Dùng chung Admin & Warranty Specialist</p>
+          <p className="text-[11px] font-bold tracking-[0.16em] text-brand-600 uppercase">Chỉ dành cho SYSTEM_ADMIN</p>
           <h1 className="mt-1 text-2xl font-extrabold text-ink">Chính sách Bảo hành & Chiến dịch Triệu hồi</h1>
           <p className="mt-1 text-sm text-muted">
-            Quản lý tập trung chiến dịch triệu hồi và các yêu cầu bảo hành theo phân quyền hệ thống.
+            Trang này đọc dữ liệu claim và chiến dịch từ API nghiệp vụ. Các API catalog dưới `/api/v1/services/admin/**` vẫn chỉ dành cho ADMIN / SYSTEM_ADMIN.
           </p>
         </div>
         <button
@@ -143,8 +138,8 @@ export function AdminWarrantyPage() {
               <p className="text-muted">Chưa có warranty claim.</p>
             ) : (
               claims.map((cl) => (
-                <div key={String(cl.id)} className="rounded-xl border border-line p-3">
-                  <p className="font-mono font-bold text-ink">{cl.vin ?? `#${String(cl.id)}`}</p>
+                <div key={cl.id} className="rounded-xl border border-line p-3">
+                  <p className="font-mono font-bold text-ink">{cl.vin ?? cl.id}</p>
                   <p className="text-muted">Trạng thái: {cl.status ?? 'PENDING'}</p>
                 </div>
               ))
