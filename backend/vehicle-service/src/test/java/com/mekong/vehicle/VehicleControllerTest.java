@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.mekong.vehicle.client.VehicleSalesStatus;
 import com.mekong.vehicle.controller.VehicleController;
 import com.mekong.vehicle.controller.VehicleAcquisitionCostController;
 import com.mekong.vehicle.entity.PdiResult;
@@ -245,12 +246,14 @@ class VehicleControllerTest {
     void financeCashierCanReadInventoryOnlyAndIsDeniedOnOtherReadAndWriteEndpoints() throws Exception {
         when(catalogQueryService.listInventory()).thenReturn(List.of(
                 new VehicleCatalogQueryService.InventoryItemSummary(
-                        VIN, 4, "Toyota Camry", 13, "Camry HEV", "White", "IN_WAREHOUSE", "PASSED", "Kho A")));
+                        VIN, 4, "Toyota Camry", 13, "Camry HEV", "White", "IN_WAREHOUSE", "PASSED", "Kho A",
+                        VehicleSalesStatus.HELD)));
 
         String cashierToken = sign(OTHER_USER, List.of("ROLE_FINANCE_CASHIER"));
         mvc.perform(get(BASE + "/inventory").header("Authorization", "Bearer " + cashierToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0].vin").value(VIN));
+                .andExpect(jsonPath("$.data[0].vin").value(VIN))
+                .andExpect(jsonPath("$.data[0].salesStatus").value("HELD"));
 
         mvc.perform(get(BASE + "/catalog/models").header("Authorization", "Bearer " + cashierToken))
                 .andExpect(status().isForbidden());
@@ -342,7 +345,8 @@ class VehicleControllerTest {
                     .andExpect(jsonPath("$.data.modelCode").value("VELOZ-CROSS"));
             mvc.perform(get(BASE + "/" + VIN).header("Authorization", "Bearer " + token))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.pdiStatus").value("PASSED"));
+                    .andExpect(jsonPath("$.data.pdiStatus").value("PASSED"))
+                    .andExpect(jsonPath("$.data.salesStatus").value("UNKNOWN"));
             mvc.perform(post(BASE + "/batch-lookup")
                             .header("Authorization", "Bearer " + token)
                             .contentType("application/json")

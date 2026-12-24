@@ -571,6 +571,11 @@ services:
       - VEHICLE_JWT_AUDIENCE=${VEHICLE_JWT_AUDIENCE:-mekong-3s}
       - VEHICLE_JWT_ROLES_CLAIM=${VEHICLE_JWT_ROLES_CLAIM:-roles}
       - VEHICLE_CORS_ALLOWED_ORIGINS=${VEHICLE_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://localhost:5175}
+      # Đọc trạng thái bán hàng theo lô từ sales-service — mặc định tắt
+      - VEHICLE_SALES_STATUS_ENABLED=${VEHICLE_SALES_STATUS_ENABLED:-false}
+      - SALES_SERVICE_BASE_URL=${SALES_SERVICE_BASE_URL:-http://sales-service:8082}
+      - VEHICLE_SALES_CONNECT_TIMEOUT_MS=${VEHICLE_SALES_CONNECT_TIMEOUT_MS:-2000}
+      - VEHICLE_SALES_READ_TIMEOUT_MS=${VEHICLE_SALES_READ_TIMEOUT_MS:-3000}
     depends_on:
       postgres:
         condition: service_healthy

@@ -91,6 +91,10 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/sales/vin-reservations/*/extend").hasRole("SALES_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                "/api/v1/sales/vehicle-commercial-status/batch")
+                        .hasAnyRole("VEHICLE_WAREHOUSE", "CAR_SALES_STAFF", "SALES_MANAGER",
+                                "GENERAL_MANAGER", "FINANCE_CASHIER", "SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/sales/vin-reservations", "/api/v1/sales/vin-reservations/*/cancel")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
