@@ -1,4 +1,5 @@
 import { useSalesBasePath } from './sales-navigation';
+import { ContractPreDeliveryAccessories } from './ContractPreDeliveryAccessories';
 import { ContractRegistrationExpense } from './ContractRegistrationExpense';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -555,6 +556,16 @@ export function ContractDetailPage() {
           </Card>
           {accessToken && <ContractRegistrationExpense key={contract.id} id={contract.id} token={accessToken}
             canEdit={canWrite && contract.contractStatus !== 'CANCELLED'} />}
+          {accessToken && (
+            <ContractPreDeliveryAccessories
+              key={`acc-${contract.id}`}
+              contractId={contract.id}
+              contractNumber={contract.contractNumber}
+              accessToken={accessToken}
+              canWrite={canWrite}
+              contractCancelled={contract.contractStatus === 'CANCELLED'}
+            />
+          )}
         </div>
 
         <aside className="space-y-4 xl:sticky xl:top-4 xl:self-start print:hidden">

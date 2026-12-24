@@ -74,15 +74,25 @@ export async function getSalesApiFile(
   return response.blob();
 }
 
+export interface SalesApiMutationOptions {
+  params?: URLSearchParams;
+  headers?: Record<string, string>;
+}
+
 export async function postSalesApi<T>(
   path: string,
   accessToken: string,
-  body: unknown,
+  body?: unknown,
+  options?: SalesApiMutationOptions,
 ): Promise<ApiEnvelope<T>> {
-  return requestSalesApi<T>(path, accessToken, undefined, {
+  const headers: Record<string, string> = { ...(options?.headers ?? {}) };
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  return requestSalesApi<T>(path, accessToken, options?.params, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    headers,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
 }
 
@@ -102,10 +112,11 @@ export async function patchSalesApi<T>(
   path: string,
   accessToken: string,
   body: unknown,
+  options?: SalesApiMutationOptions,
 ): Promise<ApiEnvelope<T>> {
-  return requestSalesApi<T>(path, accessToken, undefined, {
+  return requestSalesApi<T>(path, accessToken, options?.params, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(options?.headers ?? {}) },
     body: JSON.stringify(body),
   });
 }

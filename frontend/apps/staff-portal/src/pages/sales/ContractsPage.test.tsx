@@ -91,7 +91,7 @@ describe('ContractsPage', () => {
 
     expect(await screen.findByText('HD-2026-001')).toBeDefined();
     expect(screen.getAllByText('Chưa ký').length).toBeGreaterThan(0);
-    expect(screen.getByText('Chưa thanh toán')).toBeDefined();
+    expect(screen.getByText('Chưa ghi nhận thanh toán (theo Sales)')).toBeDefined();
     expect(screen.getByText('Đã thanh toán đủ')).toBeDefined();
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Tìm hợp đồng' }), {
