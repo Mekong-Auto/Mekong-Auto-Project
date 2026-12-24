@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { normalizeRole, useAuth } from '@mekong/auth';
+import { SalesStaffReportPage } from '@mekong/sales/pages/SalesStaffReportPage';
 import {
   ArrowUpRight,
   BarChart3,
@@ -1268,6 +1270,8 @@ function AdminDirectorSectionPage({
 }: {
   section: 'service' | 'parts' | 'approvals' | 'reports';
 }) {
+  const { user } = useAuth();
+  const isDirector = user?.roles.some((role) => normalizeRole(role) === 'GENERAL_MANAGER') ?? false;
   if (section === 'approvals') return <DirectorSalesApprovals />;
   const sections = {
     service: {
@@ -1302,6 +1306,7 @@ function AdminDirectorSectionPage({
           </article>
         ))}
       </div>
+      {section === 'reports' && isDirector ? <SalesStaffReportPage /> : null}
     </div>
   );
 }

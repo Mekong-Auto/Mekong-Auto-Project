@@ -8,11 +8,20 @@ import {
   Target,
   Wifi,
 } from 'lucide-react';
+import { useState } from 'react';
 import { Badge, Button, Card, CardHead, PageHeader, StatCard } from '@mekong/ui';
 import { formatVND } from '@mekong/ui';
 import { useAuth } from '@mekong/auth';
 import { useQuery } from '@tanstack/react-query';
 import { listAllContracts } from '@mekong/sales/features/services/contracts';
+import { buildSalesReportPeriod } from '@mekong/sales/features/services/sales-analytics';
+import {
+  FinanceReportApiError,
+  findPersonalFinanceRow,
+  formatDebtAsOfLabel,
+  formatServerVnd,
+  getSalesStaffRevenueReport,
+} from '@mekong/sales/features/services/finance-reports';
 import { useSalesReport } from '@mekong/sales/features/hooks/use-sales-report';
 import { demoLeads } from '@mekong/sales/features/data/demo-leads';
 import type { LeadResponse, LeadStatus, LeadTemperature } from '@mekong/sales/features/types';
@@ -78,9 +87,23 @@ function DistributionRow({
   );
 }
 
+function currentDateInVietnam() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
 export function SalesReportPage({ demoOnly = false }: { demoOnly?: boolean }) {
   const reportQuery = useSalesReport(!demoOnly);
   const { session, user } = useAuth();
+  const today = currentDateInVietnam();
+  const [from, setFrom] = useState(`${today.slice(0, 7)}-01`);
+  const [through, setThrough] = useState(today);
+  const validPeriod = Boolean(from && through && from <= through);
+  const period = validPeriod ? buildSalesReportPeriod(from, through) : null;
   const contracts = useQuery({
     queryKey: ['sales', 'contracts', 'personal-report', user?.id],
     enabled: !demoOnly && Boolean(session?.accessToken && user?.id),
@@ -90,6 +113,13 @@ export function SalesReportPage({ demoOnly = false }: { demoOnly?: boolean }) {
       return rows.filter((contract) => contract.salesStaffId === user.id && contract.contractStatus !== 'CANCELLED');
     },
   });
+  const personalFinance = useQuery({
+    queryKey: ['finance', 'personal-staff-revenue', user?.id, from, through],
+    enabled: !demoOnly && Boolean(session?.accessToken && user?.id && period),
+    retry: false,
+    queryFn: () => getSalesStaffRevenueReport(period!.startIso, period!.endExclusiveIso, session!.accessToken),
+  });
+  const myFinanceRow = findPersonalFinanceRow(personalFinance.data, user?.id);
   const signedContracts = contracts.data?.filter((contract) => contract.signedAt);
   const report = demoOnly ? DEMO_REPORT : reportQuery.data;
   const leads = report?.leads ?? [];
@@ -135,21 +165,108 @@ export function SalesReportPage({ demoOnly = false }: { demoOnly?: boolean }) {
       />
 
       {!demoOnly && (
-        <Card className="space-y-3 p-4">
-          <h2 className="font-bold">Hợp đồng của tôi · toàn thời gian</h2>
-          {contracts.isPending && <p role="status">Đang tải hợp đồng…</p>}
-          {contracts.isError && <p role="alert" className="text-sm text-red-700">{contracts.error.message}{' '}
-            <Button variant="outline" size="sm" onClick={() => void contracts.refetch()}>Tải lại</Button></p>}
-          {contracts.data && signedContracts && (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <StatCard label="Tổng hợp đồng hiệu lực" value={contracts.data.length} />
-              <StatCard label="Hợp đồng đã ký" value={signedContracts.length} />
-              <StatCard label="Giá trị hợp đồng đã ký"
-                value={formatVND(signedContracts.reduce((total, contract) => total + Number(contract.totalPrice), 0))} />
-              <StatCard label="Đã thanh toán trên hợp đồng"
-                value={formatVND(contracts.data.reduce((total, contract) => total + Number(contract.paidAmount), 0))} />
+        <Card className="space-y-4 p-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="font-bold">Số liệu tiền cá nhân theo kỳ (nguồn Finance)</h2>
+              {formatDebtAsOfLabel(personalFinance.data?.debtAsOf) && (
+                <p className="text-xs text-muted">
+                  Công nợ hiện tại của hợp đồng ký trong kỳ · chốt tại{' '}
+                  <strong className="text-ink">
+                    {formatDebtAsOfLabel(personalFinance.data?.debtAsOf)}
+                  </strong>{' '}
+                  (GMT+7)
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="block text-xs">
+                Từ ngày
+                <input
+                  type="date"
+                  className="mt-1 block rounded-lg border border-line p-1.5 text-sm"
+                  value={from}
+                  onChange={(event) => setFrom(event.target.value)}
+                />
+              </label>
+              <label className="block text-xs">
+                Đến hết ngày
+                <input
+                  type="date"
+                  className="mt-1 block rounded-lg border border-line p-1.5 text-sm"
+                  value={through}
+                  onChange={(event) => setThrough(event.target.value)}
+                />
+              </label>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!validPeriod || personalFinance.isFetching}
+                onClick={() => void personalFinance.refetch()}
+              >
+                Tải lại
+              </Button>
+            </div>
+          </div>
+          {!validPeriod && <p role="alert" className="text-sm text-red-700">Chọn khoảng ngày hợp lệ.</p>}
+          {validPeriod && personalFinance.isLoading && (
+            <p role="status" className="text-sm text-muted">Đang tải số liệu cá nhân từ Finance…</p>
+          )}
+          {validPeriod && personalFinance.isError && (
+            <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              {personalFinance.error instanceof FinanceReportApiError && personalFinance.error.status === 403
+                ? 'Tài khoản hiện tại không có quyền đọc báo cáo doanh thu Finance (403).'
+                : personalFinance.error instanceof FinanceReportApiError &&
+                    (personalFinance.error.status === 503 || personalFinance.error.status === 502 || personalFinance.error.status === 504)
+                  ? 'Nguồn Finance hiện chưa khả dụng; không hiển thị số 0 thay cho dữ liệu chưa lấy được.'
+                  : personalFinance.error.message}
+            </p>
+          )}
+          {validPeriod && personalFinance.data?.dataStatus === 'PARTIAL_MISSING_SOURCE' && (
+            <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+              Báo cáo thiếu dữ liệu nguồn (PARTIAL_MISSING_SOURCE): một số giao dịch hoặc hợp đồng chưa đối chiếu được đầy đủ giữa Sales và Finance.
+            </p>
+          )}
+          {validPeriod && personalFinance.isSuccess && !myFinanceRow && (
+            <p className="text-sm text-muted">Chưa có phát sinh doanh số hoặc thu tiền cá nhân trong kỳ.</p>
+          )}
+          {validPeriod && personalFinance.isSuccess && myFinanceRow && (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-max text-sm">
+                <thead className="text-muted">
+                  <tr>
+                    <th scope="col" className="p-2 text-right">Doanh số đã ký</th>
+                    <th scope="col" className="p-2 text-right">Đã thu trong kỳ</th>
+                    <th scope="col" className="p-2 text-right">Công nợ còn lại</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="border-t border-line">
+                    <td className="p-2 text-right tabular-nums">{formatServerVnd(myFinanceRow.signedSalesAmount)}</td>
+                    <td className="p-2 text-right tabular-nums">{formatServerVnd(myFinanceRow.collectedAmount)}</td>
+                    <td className="p-2 text-right tabular-nums font-semibold">{formatServerVnd(myFinanceRow.outstandingDebtAmount)}</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           )}
+
+          <div className="space-y-3 border-t border-line pt-3">
+            <h2 className="font-bold">Hợp đồng của tôi · toàn thời gian (nguồn Sales)</h2>
+            {contracts.isPending && <p role="status">Đang tải hợp đồng…</p>}
+            {contracts.isError && <p role="alert" className="text-sm text-red-700">{contracts.error.message}{' '}
+              <Button variant="outline" size="sm" onClick={() => void contracts.refetch()}>Tải lại</Button></p>}
+            {contracts.data && signedContracts && (
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <StatCard label="Tổng hợp đồng hiệu lực" value={contracts.data.length} />
+                <StatCard label="Hợp đồng đã ký" value={signedContracts.length} />
+                <StatCard label="Giá trị hợp đồng đã ký"
+                  value={formatVND(signedContracts.reduce((total, contract) => total + Number(contract.totalPrice), 0))} />
+                <StatCard label="Đã thanh toán trên hợp đồng"
+                  value={formatVND(contracts.data.reduce((total, contract) => total + Number(contract.paidAmount), 0))} />
+              </div>
+            )}
+          </div>
         </Card>
       )}
 

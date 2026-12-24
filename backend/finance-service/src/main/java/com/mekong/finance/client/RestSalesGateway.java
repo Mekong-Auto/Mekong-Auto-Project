@@ -14,7 +14,10 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Component
@@ -48,6 +51,34 @@ public class RestSalesGateway implements SalesGateway {
         if (!id.equals(value.id()) || value.paidAmount() == null || amount.compareTo(value.paidAmount()) != 0) throw invalid();
     }
 
+    @Override
+    public StaffRevenueSources staffRevenueSources(
+            OffsetDateTime from,
+            OffsetDateTime to,
+            Set<UUID> contractIds,
+            Set<UUID> reservationIds) {
+        return staffRevenueSources(from, to, null, contractIds, reservationIds);
+    }
+
+    @Override
+    public StaffRevenueSources staffRevenueSources(
+            OffsetDateTime from,
+            OffsetDateTime to,
+            UUID staffId,
+            Set<UUID> contractIds,
+            Set<UUID> reservationIds) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("from", from);
+        body.put("to", to);
+        if (staffId != null) {
+            body.put("staffId", staffId);
+        }
+        body.put("contractIds", contractIds == null ? Set.of() : contractIds);
+        body.put("reservationIds", reservationIds == null ? Set.of() : reservationIds);
+        return call("POST", "/api/v1/sales/reports/staff-revenue-sources", null, body,
+                new ParameterizedTypeReference<Envelope<StaffRevenueSources>>() { });
+    }
+
     private <T> T call(String method, String path, UUID id, Object body, ParameterizedTypeReference<Envelope<T>> type) {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("Sales HTTP must run outside Finance database transactions");
@@ -57,7 +88,9 @@ public class RestSalesGateway implements SalesGateway {
         try {
             RestClient.RequestHeadersSpec<?> request = body == null
                     ? client.get().uri(path, id)
-                    : client.post().uri(path, id).contentType(MediaType.APPLICATION_JSON).body(body);
+                    : (id == null
+                            ? client.post().uri(path).contentType(MediaType.APPLICATION_JSON).body(body)
+                            : client.post().uri(path, id).contentType(MediaType.APPLICATION_JSON).body(body));
             Envelope<T> result = request.headers(h -> h.setBearerAuth(token)).retrieve().body(type);
             if (result == null || result.data() == null) throw invalid();
             return result.data();

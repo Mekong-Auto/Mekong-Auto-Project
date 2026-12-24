@@ -1,13 +1,18 @@
 package com.mekong.finance.sales;
 
 import com.mekong.finance.domain.PaymentMethod;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Repository;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
 
 @Repository
 public class SalesReceiptStore {
@@ -18,7 +23,11 @@ public class SalesReceiptStore {
             FROM public.sales_receipt_links l JOIN public.transactions t USING(transaction_id)
             """;
     private final JdbcTemplate db;
-    public SalesReceiptStore(JdbcTemplate db) { this.db = db; }
+    private final NamedParameterJdbcTemplate namedDb;
+    public SalesReceiptStore(JdbcTemplate db) {
+        this.db = db;
+        this.namedDb = new NamedParameterJdbcTemplate(db);
+    }
     public Optional<SalesReceipt> byId(UUID id) { return read(" WHERE t.transaction_id = ?", id); }
     public Optional<SalesReceipt> byKey(String key) { return read(" WHERE t.idempotency_key = ?", key); }
     public boolean keyExists(String key) {
@@ -72,5 +81,107 @@ public class SalesReceiptStore {
                 r.getBigDecimal("synced_paid_amount"),r.getObject("created_at",OffsetDateTime.class),
                 r.getObject("updated_at",OffsetDateTime.class)), arg);
         return rows.stream().findFirst();
+    }
+
+    public record SalesReceiptTxRow(
+            UUID transactionId,
+            String referenceType,
+            UUID referenceId,
+            BigDecimal amount,
+            String kind,
+            UUID reservationId,
+            UUID contractId,
+            String syncStatus) { }
+
+    public List<SalesReceiptTxRow> findConfirmedVndSalesTransactionsInPeriod(
+            LocalDateTime fromUtc, LocalDateTime toUtc) {
+        return db.query("""
+                SELECT t.transaction_id,
+                       t.reference_type,
+                       t.reference_id,
+                       t.amount,
+                       l.kind,
+                       l.reservation_id,
+                       l.contract_id,
+                       COALESCE(l.sync_status, 'LEGACY') AS sync_status
+                FROM public.transactions t
+                LEFT JOIN public.sales_receipt_links l USING (transaction_id)
+                WHERE t.status = 'CONFIRMED'
+                  AND t.currency = 'VND'
+                  AND t.transaction_date >= ?
+                  AND t.transaction_date < ?
+                  AND (l.transaction_id IS NOT NULL OR t.reference_type IN ('SALES_CONTRACT', 'SALES_RESERVATION'))
+                ORDER BY t.transaction_date ASC, t.transaction_id ASC
+                """, (r, n) -> mapTxRow(r), fromUtc, toUtc);
+    }
+
+    public List<SalesReceiptTxRow> findConfirmedVndTransactionsForContracts(
+            Collection<UUID> contractIds, Collection<UUID> reservationIds) {
+        return findConfirmedVndTransactionsForContracts(contractIds, reservationIds, null);
+    }
+
+    public List<SalesReceiptTxRow> findConfirmedVndTransactionsForContracts(
+            Collection<UUID> contractIds, Collection<UUID> reservationIds, LocalDateTime debtAsOfUtc) {
+        boolean hasContracts = contractIds != null && !contractIds.isEmpty();
+        boolean hasReservations = reservationIds != null && !reservationIds.isEmpty();
+        if (!hasContracts && !hasReservations) {
+            return List.of();
+        }
+        List<String> predicates = new ArrayList<>();
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        if (hasContracts) {
+            params.addValue("contractIds", contractIds);
+            predicates.add("l.contract_id IN (:contractIds)");
+            predicates.add("(l.transaction_id IS NULL AND t.reference_type = 'SALES_CONTRACT' AND t.reference_id IN (:contractIds))");
+        }
+        if (hasReservations) {
+            params.addValue("reservationIds", reservationIds);
+            predicates.add("(l.kind = 'DEPOSIT' AND l.reservation_id IN (:reservationIds))");
+            predicates.add("(l.transaction_id IS NULL AND t.reference_type = 'SALES_RESERVATION' AND t.reference_id IN (:reservationIds))");
+        }
+        String cutoffClause = "";
+        if (debtAsOfUtc != null) {
+            params.addValue("debtAsOfUtc", debtAsOfUtc);
+            cutoffClause = "\n  AND t.transaction_date <= :debtAsOfUtc";
+        }
+        String sql = """
+                SELECT t.transaction_id,
+                       t.reference_type,
+                       t.reference_id,
+                       t.amount,
+                       l.kind,
+                       l.reservation_id,
+                       l.contract_id,
+                       COALESCE(l.sync_status, 'LEGACY') AS sync_status
+                FROM public.transactions t
+                LEFT JOIN public.sales_receipt_links l USING (transaction_id)
+                WHERE t.status = 'CONFIRMED'
+                  AND t.currency = 'VND'
+                  AND (%s)%s
+                ORDER BY t.transaction_date ASC, t.transaction_id ASC
+                """.formatted(String.join(" OR ", predicates), cutoffClause);
+        return namedDb.query(sql, params, (r, n) -> mapTxRow(r));
+    }
+
+    private static SalesReceiptTxRow mapTxRow(java.sql.ResultSet r) throws java.sql.SQLException {
+        String refType = r.getString("reference_type");
+        UUID refId = r.getObject("reference_id", UUID.class);
+        UUID resId = r.getObject("reservation_id", UUID.class);
+        UUID ctrId = r.getObject("contract_id", UUID.class);
+        if (resId == null && "SALES_RESERVATION".equals(refType)) {
+            resId = refId;
+        }
+        if (ctrId == null && "SALES_CONTRACT".equals(refType)) {
+            ctrId = refId;
+        }
+        return new SalesReceiptTxRow(
+                r.getObject("transaction_id", UUID.class),
+                refType,
+                refId,
+                r.getBigDecimal("amount"),
+                r.getString("kind"),
+                resId,
+                ctrId,
+                r.getString("sync_status"));
     }
 }

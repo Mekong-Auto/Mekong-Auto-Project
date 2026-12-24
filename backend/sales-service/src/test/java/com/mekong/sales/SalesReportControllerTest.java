@@ -4,11 +4,15 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.mekong.sales.controller.SalesReportController;
 import com.mekong.sales.dto.response.ContractRevenueReportResponse;
+import com.mekong.sales.dto.response.StaffRevenueSourceResponse;
+import java.util.List;
+import org.springframework.http.MediaType;
 import com.mekong.sales.exception.GlobalExceptionHandler;
 import com.mekong.sales.security.ApiAccessDeniedHandler;
 import com.mekong.sales.security.ApiAuthenticationEntryPoint;
@@ -126,5 +130,35 @@ class SalesReportControllerTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
 
         verifyNoInteractions(service);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "SALES_MANAGER,200",
+        "GENERAL_MANAGER,200",
+        "SYSTEM_ADMIN,200",
+        "CAR_SALES_STAFF,200",
+        "FINANCE_CASHIER,403"
+    })
+    void staffRevenueSourcesEnforcesRoleMatrix(String role, int expectedStatus) throws Exception {
+        when(service.getStaffRevenueSources(any())).thenReturn(new StaffRevenueSourceResponse(
+                OffsetDateTime.parse("2026-12-01T00:00:00Z"),
+                OffsetDateTime.parse("2026-12-25T00:00:00Z"),
+                List.of(),
+                List.of(),
+                List.of()));
+
+        mvc.perform(post("/api/v1/sales/reports/staff-revenue-sources")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"from":"2026-12-01T00:00:00Z","to":"2026-12-25T00:00:00Z","contractIds":[],"reservationIds":[]}
+                                """)
+                        .header("X-Dev-User-Id", ACTOR)
+                        .header("X-Dev-Role", role))
+                .andExpect(status().is(expectedStatus));
+
+        if (expectedStatus != 200) {
+            verifyNoInteractions(service);
+        }
     }
 }

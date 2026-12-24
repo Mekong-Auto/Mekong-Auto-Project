@@ -9,6 +9,12 @@ import {
   getRevenueSummary,
   listStaffConversions,
 } from '../../features/sales/services/sales-analytics';
+import {
+  FinanceReportApiError,
+  formatDebtAsOfLabel,
+  formatServerVnd,
+  getSalesStaffRevenueReport,
+} from '../../features/sales/services/finance-reports';
 
 function currentDateInVietnam() {
   return new Intl.DateTimeFormat('en-CA', {
@@ -43,6 +49,12 @@ export function SalesStaffReportPage() {
     queryKey: ['sales', 'contract-revenue', user?.id, from, through],
     enabled: apiReady && Boolean(period),
     queryFn: () => getContractRevenueReport(period!.startIso, period!.endExclusiveIso, token!),
+  });
+  const financeRevenue = useQuery({
+    queryKey: ['finance', 'sales-staff-revenue', user?.id, from, through],
+    enabled: apiReady && Boolean(period),
+    retry: false,
+    queryFn: () => getSalesStaffRevenueReport(period!.startIso, period!.endExclusiveIso, token!),
   });
   const staff = useQuery({
     queryKey: ['sales', 'staff-report-names', user?.id],
@@ -85,11 +97,19 @@ export function SalesStaffReportPage() {
           </label>
           <Button
             variant="outline"
-            disabled={!apiReady || !valid || report.isFetching || revenueSummary.isFetching || contractRevenue.isFetching}
+            disabled={
+              !apiReady ||
+              !valid ||
+              report.isFetching ||
+              revenueSummary.isFetching ||
+              contractRevenue.isFetching ||
+              financeRevenue.isFetching
+            }
             onClick={() => {
               void report.refetch();
               void revenueSummary.refetch();
               void contractRevenue.refetch();
+              void financeRevenue.refetch();
             }}
           >
             Làm mới
@@ -148,6 +168,68 @@ export function SalesStaffReportPage() {
                     value={formatVND(Number(contractRevenue.data.signedContractValue))}
                     hint="signedContractValue (trừ đã hủy)"
                   />
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-3 border-t border-line pt-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-sm font-bold text-ink">Bảng tiền theo nhân viên (nguồn Finance)</h2>
+                {formatDebtAsOfLabel(financeRevenue.data?.debtAsOf) && (
+                  <p className="text-xs text-muted">
+                    Công nợ hiện tại của hợp đồng ký trong kỳ · chốt tại{' '}
+                    <strong className="text-ink">
+                      {formatDebtAsOfLabel(financeRevenue.data?.debtAsOf)}
+                    </strong>{' '}
+                    (GMT+7)
+                  </p>
+                )}
+              </div>
+              {financeRevenue.data?.dataStatus === 'PARTIAL_MISSING_SOURCE' && (
+                <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                  Báo cáo thiếu dữ liệu nguồn (PARTIAL_MISSING_SOURCE): một số giao dịch hoặc hợp đồng chưa đối chiếu được đầy đủ giữa Sales và Finance.
+                </p>
+              )}
+              {financeRevenue.isLoading && (
+                <p role="status" className="text-xs text-muted">Đang tải số liệu tiền từ Finance…</p>
+              )}
+              {financeRevenue.isError && (
+                <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                  {financeRevenue.error instanceof FinanceReportApiError && financeRevenue.error.status === 403
+                    ? 'Tài khoản hiện tại không có quyền xem bảng tiền từ Finance (403).'
+                    : financeRevenue.error instanceof FinanceReportApiError &&
+                        (financeRevenue.error.status === 503 || financeRevenue.error.status === 502 || financeRevenue.error.status === 504)
+                      ? 'Nguồn Finance hiện chưa khả dụng; không hiển thị số 0 thay cho dữ liệu chưa lấy được.'
+                      : financeRevenue.error.message}
+                </p>
+              )}
+              {financeRevenue.isSuccess && financeRevenue.data.staff.length === 0 && (
+                <p className="text-sm text-muted">Chưa có phát sinh doanh số hoặc thu tiền trong kỳ.</p>
+              )}
+              {financeRevenue.isSuccess && financeRevenue.data.staff.length > 0 && (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-max text-sm">
+                    <thead className="text-muted">
+                      <tr>
+                        <th scope="col" className="p-2 text-left">Nhân viên</th>
+                        <th scope="col" className="p-2 text-right">Doanh số đã ký</th>
+                        <th scope="col" className="p-2 text-right">Đã thu trong kỳ</th>
+                        <th scope="col" className="p-2 text-right">Công nợ còn lại</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {financeRevenue.data.staff.map((row) => (
+                        <tr className="border-t border-line" key={row.salesStaffId}>
+                          <th scope="row" className="p-2 text-left">
+                            {names.get(row.salesStaffId) ?? row.salesStaffId}
+                          </th>
+                          <td className="p-2 text-right tabular-nums">{formatServerVnd(row.signedSalesAmount)}</td>
+                          <td className="p-2 text-right tabular-nums">{formatServerVnd(row.collectedAmount)}</td>
+                          <td className="p-2 text-right tabular-nums font-semibold">{formatServerVnd(row.outstandingDebtAmount)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </div>
