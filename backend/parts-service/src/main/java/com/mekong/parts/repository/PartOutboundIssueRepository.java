@@ -36,8 +36,8 @@ public interface PartOutboundIssueRepository extends JpaRepository<PartOutboundI
             SELECT COUNT(DISTINCT o.issue_id), COALESCE(SUM(i.quantity_issued * i.unit_cost), 0)
             FROM public.part_outbound_issues o
             LEFT JOIN public.part_outbound_issue_items i ON i.issue_id = o.issue_id
-            WHERE (:fromTs IS NULL OR o.created_at >= :fromTs)
-              AND (:toTs IS NULL OR o.created_at <= :toTs)
+            WHERE o.created_at >= :fromTs
+              AND o.created_at <= :toTs
             """, nativeQuery = true)
     List<Object[]> summarizeRevenue(@Param("fromTs") LocalDateTime fromTs, @Param("toTs") LocalDateTime toTs);
 }

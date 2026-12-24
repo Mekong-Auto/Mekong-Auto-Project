@@ -21,8 +21,8 @@ public interface PartCustomerOrderRepository extends JpaRepository<PartCustomerO
             SELECT COUNT(*), COALESCE(SUM(unit_price * quantity), 0)
             FROM public.part_customer_orders
             WHERE status <> 'CANCELLED'
-              AND (:fromTs IS NULL OR created_at >= :fromTs)
-              AND (:toTs IS NULL OR created_at <= :toTs)
+              AND created_at >= :fromTs
+              AND created_at <= :toTs
             """, nativeQuery = true)
     List<Object[]> summarizeRevenue(@Param("fromTs") LocalDateTime fromTs, @Param("toTs") LocalDateTime toTs);
 }

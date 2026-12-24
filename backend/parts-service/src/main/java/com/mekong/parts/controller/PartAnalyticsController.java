@@ -29,8 +29,8 @@ public class PartAnalyticsController {
 
     @GetMapping("/revenue-summary")
     public ResponseEntity<ApiResponse<PartsRevenueSummaryResponse>> getRevenueSummary(
-            @RequestParam(required = false) String from,
-            @RequestParam(required = false) String to) {
+            @RequestParam(name = "from", required = false) String from,
+            @RequestParam(name = "to", required = false) String to) {
         LocalDateTime fromTs = parseDateTime(from, false);
         LocalDateTime toTs = parseDateTime(to, true);
         if (fromTs != null && toTs != null && fromTs.isAfter(toTs)) {

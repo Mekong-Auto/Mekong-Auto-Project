@@ -41,8 +41,8 @@ public interface PartCounterSaleRepository extends JpaRepository<PartCounterSale
     @Query(value = """
             SELECT COUNT(*), COALESCE(SUM(total_amount), 0)
             FROM public.part_counter_sales
-            WHERE (:fromTs IS NULL OR created_at >= :fromTs)
-              AND (:toTs IS NULL OR created_at <= :toTs)
+            WHERE created_at >= :fromTs
+              AND created_at <= :toTs
             """, nativeQuery = true)
     List<Object[]> summarizeRevenue(@Param("fromTs") LocalDateTime fromTs, @Param("toTs") LocalDateTime toTs);
 }
