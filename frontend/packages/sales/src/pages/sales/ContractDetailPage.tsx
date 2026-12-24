@@ -88,7 +88,7 @@ function paymentState(contract: SalesContract): { label: string; tone: string } 
   }
   const paid = amount(contract.paidAmount);
   const total = amount(contract.totalPrice);
-  if (paid <= 0) return { label: 'Chưa thanh toán', tone: 'bg-slate-100 text-slate-700' };
+  if (paid <= 0) return { label: 'Chưa ghi nhận thanh toán (theo Sales)', tone: 'bg-slate-100 text-slate-700' };
   if (paid >= total) return { label: 'Đã thanh toán đủ', tone: 'bg-emerald-50 text-emerald-700' };
   return { label: 'Đã thanh toán một phần', tone: 'bg-blue-50 text-blue-700' };
 }
@@ -501,14 +501,17 @@ export function ContractDetailPage() {
                   <p className="mt-1 text-[14px] font-black tabular-nums text-ink">{formatVND(total)}</p>
                 </div>
                 <div className="rounded-xl bg-emerald-50 p-3">
-                  <p className="text-[10px] font-bold text-emerald-800">Đã thanh toán</p>
+                  <p className="text-[10px] font-bold text-emerald-800">Đã thanh toán (Theo ghi nhận của Sales)</p>
                   <p className="mt-1 text-[14px] font-black tabular-nums text-emerald-800">{formatVND(paid)}</p>
                 </div>
                 <div className="rounded-xl bg-amber-50 p-3">
-                  <p className="text-[10px] font-bold text-amber-900">Còn phải thanh toán</p>
+                  <p className="text-[10px] font-bold text-amber-900">Còn phải thanh toán (Theo ghi nhận của Sales)</p>
                   <p className="mt-1 text-[14px] font-black tabular-nums text-amber-900">{formatVND(remaining)}</p>
                 </div>
               </div>
+              <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700">
+                Chưa có số dư Finance đã đối soát. Số đã thu và số còn lại hiển thị theo ghi nhận của Sales; giá trị paidAmount = 0 một mình không cho biết trạng thái tiền cọc.
+              </p>
               <div>
                 <div className="mb-1.5 flex justify-between text-[10px] font-semibold text-muted">
                   <span>Tiến độ thanh toán</span><span>{Math.round(progress)}%</span>
@@ -737,7 +740,7 @@ export function ContractDetailPage() {
           <div><p className="font-bold">Khách hàng</p><p className="mt-1">{displayedCustomerName}</p><p>{displayedPhone}</p></div>
           <div><p className="font-bold">Xe</p><p className="mt-1">VIN: {contract.vin}</p><p>Mã báo giá: {contract.quotationId ?? '—'}</p></div>
           <div><p className="font-bold">Tình trạng ký</p><p className="mt-1">{signature.label} · {dateTime(contract.signedAt)}</p></div>
-          <div><p className="font-bold">Thanh toán</p><p className="mt-1">{formatVND(paid)} / {formatVND(total)} · {paymentMethodLabels[contract.paymentMethodExpected]}</p></div>
+          <div><p className="font-bold">Thanh toán (Theo ghi nhận của Sales)</p><p className="mt-1">{formatVND(paid)} / {formatVND(total)} · {paymentMethodLabels[contract.paymentMethodExpected]}</p><p className="text-[10px] text-muted">Chưa có số dư Finance đã đối soát</p></div>
         </div>
         {contract.items?.length ? (
           <table className="w-full border-collapse text-left text-[11px]">
@@ -745,10 +748,11 @@ export function ContractDetailPage() {
             <tbody>{contract.items.map((item) => <tr key={item.id} className="border-b border-slate-200"><td className="py-2">{item.itemName}</td><td className="py-2 text-right">{item.quantity}</td><td className="py-2 text-right">{formatVND(amount(item.unitPrice))}</td><td className="py-2 text-right">{formatVND(amount(item.lineTotal))}</td></tr>)}</tbody>
           </table>
         ) : null}
-        <div className="ml-auto mt-5 w-72 space-y-2 border-t border-slate-300 pt-3 text-[12px]">
+        <div className="ml-auto mt-5 w-80 space-y-2 border-t border-slate-300 pt-3 text-[12px]">
           <div className="flex justify-between"><span>Tổng giá trị</span><strong>{formatVND(total)}</strong></div>
-          <div className="flex justify-between"><span>Đã thanh toán</span><strong>{formatVND(paid)}</strong></div>
-          <div className="flex justify-between"><span>Còn phải thanh toán</span><strong>{formatVND(remaining)}</strong></div>
+          <div className="flex justify-between"><span>Đã thanh toán (Theo ghi nhận của Sales)</span><strong>{formatVND(paid)}</strong></div>
+          <div className="flex justify-between"><span>Còn phải thanh toán (Theo ghi nhận của Sales)</span><strong>{formatVND(remaining)}</strong></div>
+          <p className="pt-1 text-[10px] text-muted">Chưa có số dư Finance đã đối soát.</p>
         </div>
         <p className="mt-8 border-t border-dashed border-slate-300 pt-3 text-[10px] text-muted">
           Tài liệu này là bản tóm tắt dữ liệu hệ thống để in/lưu PDF, không thay thế hợp đồng pháp lý đã được phê duyệt.

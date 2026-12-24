@@ -112,5 +112,13 @@ describe('Quyền xem dữ liệu điều hành', () => {
 
     fireEvent.click(within(screen.getByRole('navigation')).getByRole('link', { name: 'Phê duyệt' }));
     expect(screen.getByRole('heading', { name: 'Theo dõi phê duyệt Sales' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Duyệt|Từ chối|Xác minh/i })).toBeNull();
+  });
+
+  it('chặn GENERAL_MANAGER truy cập hàng chờ thao tác /admin/sales-manager/approvals', () => {
+    openPage('/admin/sales-manager/approvals');
+
+    expect(screen.getByText(/403/)).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -154,6 +154,7 @@ function VehicleCashierPanel({
             label: row.vin,
             ref: row.id,
             totalPrice: null as number | null,
+            paidAmount: null as number | null,
             remaining: null as number | null,
           }))
       : (contracts.data ?? [])
@@ -168,6 +169,7 @@ function VehicleCashierPanel({
             label: row.contractNumber,
             ref: row.vin,
             totalPrice: Number(row.totalPrice),
+            paidAmount: Number(row.paidAmount),
             remaining: contractBalance(row),
           }));
   const selected = options.find((option) => option.id === sourceId);
@@ -180,7 +182,9 @@ function VehicleCashierPanel({
       ? null
       : activeBalance?.syncStatus === 'APPLIED' && selected.totalPrice != null
         ? Math.max(0, selected.totalPrice - Number(activeBalance.financeConfirmedPaidAmount))
-        : selected.remaining;
+        : activeBalance?.syncStatus === 'PENDING' && selected.totalPrice != null
+          ? Math.max(0, selected.totalPrice - Number(activeBalance.salesConfirmedPaidAmount))
+          : selected.remaining;
   const visible = options.filter(
     (option) =>
       option === selected ||
@@ -389,18 +393,20 @@ function VehicleCashierPanel({
                     <p>
                       {activeBalance?.syncStatus === 'APPLIED' ? (
                         <>
-                          Finance đã đối soát ({formatVND(Number(activeBalance.financeConfirmedPaidAmount))}{' '}
-                          đã ghi nhận) · Còn lại{' '}
+                          Số dư đã đối soát: {formatVND(Number(activeBalance.financeConfirmedPaidAmount))}{' '}
+                          đã ghi nhận · Còn lại{' '}
                           <strong>{formatVND(effectiveRemaining ?? 0)}</strong>.
                         </>
                       ) : activeBalance?.syncStatus === 'PENDING' ? (
                         <>
-                          Chưa đối soát xong số dư · Sales ghi nhận còn lại{' '}
+                          Đang chờ đồng bộ · Theo ghi nhận của Sales: đã thu{' '}
+                          <strong>{formatVND(Number(activeBalance.salesConfirmedPaidAmount))}</strong>, còn lại{' '}
                           <strong>{formatVND(effectiveRemaining ?? 0)}</strong>.
                         </>
                       ) : (
                         <>
-                          Chưa đối soát số dư · Sales ghi nhận còn lại{' '}
+                          Chưa có số dư Finance đã đối soát · Theo ghi nhận của Sales: đã thu{' '}
+                          <strong>{formatVND(selected.paidAmount ?? 0)}</strong>, còn lại{' '}
                           <strong>{formatVND(effectiveRemaining ?? 0)}</strong>.
                         </>
                       )}{' '}
@@ -420,10 +426,10 @@ function VehicleCashierPanel({
                   </div>
                   {activeBalance?.syncStatus === 'PENDING' && (
                     <p role="status" className="text-amber-800">
-                      Đối soát số dư đang PENDING (Finance đã ghi nhận{' '}
-                      {formatVND(Number(activeBalance.financeConfirmedPaidAmount))}, Sales{' '}
-                      {formatVND(Number(activeBalance.salesConfirmedPaidAmount))}). Chặn thu cho đến khi
-                      đồng bộ hoàn tất.
+                      Đang chờ đồng bộ (PENDING) — Theo ghi nhận của Finance:{' '}
+                      {formatVND(Number(activeBalance.financeConfirmedPaidAmount))}; Theo ghi nhận của Sales:{' '}
+                      {formatVND(Number(activeBalance.salesConfirmedPaidAmount))}. Khóa ghi khoản thu mới;
+                      vẫn có thể kiểm tra lại giao dịch cũ.
                     </p>
                   )}
                 </div>

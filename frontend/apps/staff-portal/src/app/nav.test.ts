@@ -14,5 +14,8 @@ describe('staff navigation', () => {
     expect(items.filter((item) => item.path === '/staff/service/handover')).toHaveLength(1);
     expect(items.find((item) => item.path === '/staff/sales/contracts')?.roles)
       .toContain('FINANCE_CASHIER');
+    const approvals = items.find((item) => item.path === '/staff/sales/approvals');
+    expect(approvals?.permission).toBe('QUOTE_APPROVE');
+    expect(approvals?.roles).toEqual(['SALES_MANAGER']);
   });
 });

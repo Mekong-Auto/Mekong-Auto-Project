@@ -27,7 +27,7 @@ function paymentLabel(contract: SalesContract): { label: string; tone: string } 
   }
   const paid = Number(contract.paidAmount);
   const total = Number(contract.totalPrice);
-  if (paid <= 0) return { label: 'Chưa thanh toán', tone: 'bg-slate-100 text-slate-600' };
+  if (paid <= 0) return { label: 'Chưa ghi nhận thanh toán (theo Sales)', tone: 'bg-slate-100 text-slate-600' };
   if (paid >= total) return { label: 'Đã thanh toán đủ', tone: 'bg-emerald-50 text-emerald-700' };
   return { label: 'Đã thanh toán một phần', tone: 'bg-blue-50 text-blue-700' };
 }
@@ -257,7 +257,12 @@ export function ContractsPage() {
                         </td>
                         <td className="px-4 py-3 text-right">
                           <p className="text-[12px] font-extrabold tabular-nums text-ink">{formatVND(Number(contract.totalPrice))}</p>
-                          <p className="mt-1 text-[10px] text-muted">Còn {formatVND(Math.max(0, Number(contract.totalPrice) - Number(contract.paidAmount)))}</p>
+                          <p className="mt-1 text-[10px] text-muted">
+                            Đã thu (Theo ghi nhận của Sales): {formatVND(Number(contract.paidAmount))}
+                          </p>
+                          <p className="mt-0.5 text-[10px] text-muted">
+                            Còn lại (Theo ghi nhận của Sales): {formatVND(Math.max(0, Number(contract.totalPrice) - Number(contract.paidAmount)))}
+                          </p>
                         </td>
                         <td className="px-4 py-3">
                           <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold ${signature.tone}`}>{signature.label}</span>
@@ -297,7 +302,7 @@ export function ContractsPage() {
 
       <p className="flex items-start gap-2 text-[10.5px] leading-5 text-muted">
         <ArrowDownUp size={13} className="mt-1 shrink-0" />
-        Trạng thái ký được hiển thị riêng với số tiền đã thanh toán; không suy ra hợp đồng đã hoàn tất chỉ từ việc đã thanh toán đủ.
+        Trạng thái ký được hiển thị riêng với số tiền đã thanh toán (Theo ghi nhận của Sales); danh sách chỉ đọc chưa có số dư Finance đã đối soát và paidAmount = 0 một mình không cho biết trạng thái tiền cọc.
       </p>
     </div>
   );

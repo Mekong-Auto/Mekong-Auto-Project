@@ -139,12 +139,12 @@ it('validates the outstanding balance and posts only the incremental contract pa
     </QueryClientProvider>,
   );
   await screen.findByRole('option', { name: /HD-01/ });
-  expect(screen.getByText(/Chưa đối soát số dư/)).toBeDefined();
+  expect(screen.getByText(/Chưa có số dư Finance đã đối soát/)).toBeDefined();
   const submit = screen.getByRole('button', { name: 'Ghi nhận khoản thu' }) as HTMLButtonElement;
   expect(submit.disabled).toBe(true);
 
   fireEvent.click(screen.getByRole('button', { name: 'Đối soát số dư' }));
-  expect(await screen.findByText(/Finance đã đối soát/)).toBeDefined();
+  expect(await screen.findByText(/Số dư đã đối soát/)).toBeDefined();
   expect(submit.disabled).toBe(false);
 
   const amount = screen.getByLabelText('Số tiền thực nhận (VND)');
@@ -191,7 +191,7 @@ it('clears the saved attempt and stale balance on 409 OVERPAYMENT_NOT_ALLOWED', 
   );
   await screen.findByRole('option', { name: /HD-01/ });
   fireEvent.click(screen.getByRole('button', { name: 'Đối soát số dư' }));
-  await screen.findByText(/Finance đã đối soát/);
+  await screen.findByText(/Số dư đã đối soát/);
 
   fireEvent.change(screen.getByLabelText('Số tiền thực nhận (VND)'), {
     target: { value: '400000' },
@@ -199,7 +199,7 @@ it('clears the saved attempt and stale balance on 409 OVERPAYMENT_NOT_ALLOWED', 
   fireEvent.click(screen.getByRole('button', { name: 'Ghi nhận khoản thu' }));
   expect((await screen.findByRole('alert')).textContent).toContain('Số tiền vượt số dư còn lại.');
   expect(sessionStorage.getItem('sales-cashier:pending:cashier-1')).toBe('{}');
-  expect(screen.getByText(/Chưa đối soát số dư/)).toBeDefined();
+  expect(screen.getByText(/Chưa có số dư Finance đã đối soát/)).toBeDefined();
 });
 
 it('shows 770M remaining after 50M deposit on 820M contract and 670M after 100M partial payment', async () => {
@@ -237,11 +237,11 @@ it('shows 770M remaining after 50M deposit on 820M contract and 670M after 100M 
     </QueryClientProvider>,
   );
   await screen.findByRole('option', { name: /HD-820/ });
-  expect(screen.getByText(/Chưa đối soát số dư/)).toBeDefined();
+  expect(screen.getByText(/Chưa có số dư Finance đã đối soát/)).toBeDefined();
 
   // Before first payment: 820M - 50M deposit = 770M
   fireEvent.click(screen.getByRole('button', { name: 'Đối soát số dư' }));
-  expect(await screen.findByText(/Finance đã đối soát/)).toBeDefined();
+  expect(await screen.findByText(/Số dư đã đối soát/)).toBeDefined();
   expect(screen.getByText(/770\.000\.000/)).toBeDefined();
 
   // Collect 100M partial payment -> clears old balance and requires fresh sync
@@ -250,11 +250,11 @@ it('shows 770M remaining after 50M deposit on 820M contract and 670M after 100M 
   });
   fireEvent.click(screen.getByRole('button', { name: 'Ghi nhận khoản thu' }));
   expect(await screen.findByText('Finance đã ghi nhận và Sales đã cập nhật.')).toBeDefined();
-  expect(screen.getByText(/Chưa đối soát số dư/)).toBeDefined();
+  expect(screen.getByText(/Chưa có số dư Finance đã đối soát/)).toBeDefined();
 
   // Re-sync after partial payment: 820M - 150M = 670M
   fireEvent.click(screen.getByRole('button', { name: 'Đối soát số dư' }));
-  expect(await screen.findByText(/Finance đã đối soát/)).toBeDefined();
+  expect(await screen.findByText(/Số dư đã đối soát/)).toBeDefined();
   expect(screen.getByText(/670\.000\.000/)).toBeDefined();
 });
 
@@ -288,11 +288,18 @@ it('syncs contract balance, computes remaining without double-subtracting deposi
   );
   await screen.findByRole('option', { name: /HD-01/ });
   fireEvent.click(screen.getByRole('button', { name: 'Đối soát số dư' }));
-  expect(await screen.findByText(/Finance đã đối soát/)).toBeDefined();
+  expect(await screen.findByText(/Số dư đã đối soát/)).toBeDefined();
   expect(screen.getByText(/550\.000/)).toBeDefined();
 
   fireEvent.click(screen.getByRole('button', { name: 'Đối soát số dư' }));
-  expect(await screen.findByText(/Đối soát số dư đang PENDING/)).toBeDefined();
+  const pendingBanner = await screen.findByText(/Đang chờ đồng bộ \(PENDING\)/);
+  expect(pendingBanner.textContent).toContain('Theo ghi nhận của Finance:');
+  expect(pendingBanner.textContent).toContain('150.000');
+  expect(pendingBanner.textContent).toContain('Theo ghi nhận của Sales:');
+  expect(pendingBanner.textContent).toContain('50.000');
+  const pendingSalesSummary = screen.getByText(/Đang chờ đồng bộ · Theo ghi nhận của Sales:/);
+  expect(pendingSalesSummary.textContent).toContain('50.000');
+  expect(pendingSalesSummary.textContent).toContain('550.000');
   const submit = screen.getByRole('button', { name: 'Ghi nhận khoản thu' }) as HTMLButtonElement;
   expect(submit.disabled).toBe(true);
 });

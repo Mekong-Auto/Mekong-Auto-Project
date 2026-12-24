@@ -71,7 +71,7 @@ export const permissionsByRole: Record<string, Permission[]> = {
   VEHICLE_WAREHOUSE: ['VIN_VIEW', 'PDI_UPDATE'],
   FINANCE_CASHIER: ['PAYMENT_CONFIRM', 'PAYMENT_SETTLE', 'JOB_CARD_VIEW', 'VIN_HOLD'],
   SYSTEM_ADMIN: ['USER_MANAGE', 'REPORT_VIEW', 'WARRANTY_VIEW'],
-  GENERAL_MANAGER: [...VIEW_ALL, 'QUOTE_APPROVE', 'VIN_HOLD', 'WARRANTY_VIEW'],
+  GENERAL_MANAGER: [...VIEW_ALL, 'VIN_HOLD', 'WARRANTY_VIEW'],
 };
 
 export function permissionsForRoles(roles: string[]): Permission[] {

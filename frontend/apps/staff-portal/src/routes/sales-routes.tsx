@@ -85,9 +85,11 @@ export const salesRoutes: RouteObject[] = [
   {
     path: 'sales/approvals',
     element: (
-      <RequirePermission permission="QUOTE_APPROVE">
-        <SalesApprovalsView />
-      </RequirePermission>
+      <RequireRole roles={['SALES_MANAGER']}>
+        <RequirePermission permission="QUOTE_APPROVE">
+          <SalesApprovalsView />
+        </RequirePermission>
+      </RequireRole>
     ),
   },
   {
