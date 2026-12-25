@@ -252,11 +252,11 @@ class LeadScoringService:
         source, model_id = self._validate_payload(payload)
         row = self._build_feature_row(payload, source, model_id)
         df = pd.DataFrame([row])
-        probability = float(self.model.predict_proba(df)[0, 1])
+        probability = round(float(self.model.predict_proba(df)[0, 1]), 4)
         level = level_from_probability(probability)
         return LeadScoreResponse(
             lead_id=payload.lead_id,
-            probability=round(probability, 4),
+            probability=probability,
             level=level,
             model_version=MODEL_VERSION,
         )
