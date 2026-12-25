@@ -15,8 +15,11 @@ import { RecallCampaignsPage } from '../pages/service/RecallCampaignsPage';
 import { ReceptionPage } from '../pages/service/ReceptionPage';
 import { SalesDeliverySyncPage } from '../pages/service/SalesDeliverySyncPage';
 import { TasksPage } from '../pages/service/TasksPage';
+import { VehicleLifecyclePage } from '../pages/service/VehicleLifecyclePage';
 import { WarrantyClaimsPage } from '../pages/service/WarrantyClaimsPage';
 import { WarrantyPage } from '../pages/service/WarrantyPage';
+import { WorkshopAnalyticsPage } from '../pages/service/WorkshopAnalyticsPage';
+import { WORKSHOP_REPORT_ROLES } from '../features/service/workflow/analytics-helpers';
 
 function withServiceBoundary(element: ReactNode): ReactNode {
   return <ServiceErrorBoundary>{element}</ServiceErrorBoundary>;
@@ -130,7 +133,7 @@ export const serviceRoutes: RouteObject[] = [
   },
   {
     path: 'service/sales-delivery-sync',
-    element: (
+    element: withServiceBoundary(
       <RequireRole
         roles={[
           'SERVICE_ADVISOR',
@@ -144,12 +147,12 @@ export const serviceRoutes: RouteObject[] = [
         ]}
       >
         <SalesDeliverySyncPage />
-      </RequireRole>
+      </RequireRole>,
     ),
   },
   {
     path: 'service/pre-delivery-accessories',
-    element: (
+    element: withServiceBoundary(
       <RequireRole
         roles={[
           'CAR_SALES_STAFF',
@@ -165,7 +168,23 @@ export const serviceRoutes: RouteObject[] = [
         ]}
       >
         <PreDeliveryAccessoriesPage />
-      </RequireRole>
+      </RequireRole>,
+    ),
+  },
+  {
+    path: 'service/analytics',
+    element: withServiceBoundary(
+      <RequireRole roles={[...WORKSHOP_REPORT_ROLES]}>
+        <WorkshopAnalyticsPage />
+      </RequireRole>,
+    ),
+  },
+  {
+    path: 'service/vehicle-lifecycle',
+    element: withServiceBoundary(
+      <RequireRole roles={[...WORKSHOP_REPORT_ROLES]}>
+        <VehicleLifecyclePage />
+      </RequireRole>,
     ),
   },
 ];

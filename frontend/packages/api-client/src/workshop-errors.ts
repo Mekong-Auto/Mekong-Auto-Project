@@ -108,6 +108,21 @@ export const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
   PRE_DELIVERY_ACCESSORY_NOT_CONFIRMED: 'Yêu cầu phụ kiện chưa được xưởng xác nhận.',
   PRE_DELIVERY_ACCESSORY_PRICING_REQUIRED: 'Cần tính giá hợp lệ trước khi xác nhận yêu cầu phụ kiện.',
   PRE_DELIVERY_ACCESSORY_LOCKED: 'Yêu cầu phụ kiện đã bị khoá hoặc đã bắt đầu thực hiện nên không thể thay đổi.',
+  SCHEDULE_SHORTAGE_PAYLOAD_REQUIRED: 'Thiếu dữ liệu cập nhật lịch hoặc danh sách phụ kiện thiếu.',
+  INVALID_SCHEDULE_RANGE: 'Thời gian dự kiến hoàn tất phải lớn hơn hoặc bằng thời gian dự kiến bắt đầu.',
+  SHORTAGE_PART_NUMBER_REQUIRED: 'Mỗi dòng phụ kiện thiếu cần có mã phụ tùng hợp lệ.',
+  SHORTAGE_QUANTITY_INVALID: 'Số lượng thiếu của mỗi phụ kiện phải lớn hơn 0.',
+  TECHNICIAN_NOTES_ONLY: 'Kỹ thuật viên chỉ được cập nhật ghi chú kết quả kiểm tra, không được sửa trường khác.',
+  JOB_TASK_UPDATE_EMPTY: 'Cần nhập ít nhất một thông tin cần cập nhật cho hạng mục.',
+  INVALID_GROUP_BY: 'Chế độ gom nhóm biểu đồ chỉ nhận AUTO, DAY hoặc HOUR.',
+  INVALID_DATE_RANGE_FOR_HOURLY_GROUP:
+    'Chế độ gom nhóm theo giờ (HOUR) chỉ hỗ trợ khoảng thời gian tối đa 7 ngày (168 giờ).',
+  INVALID_DATE_FORMAT: 'Định dạng ngày lọc không hợp lệ (cần yyyy-MM-dd hoặc ISO datetime).',
+  INVALID_DATE_RANGE: 'Khoảng ngày lọc không hợp lệ (ngày bắt đầu không được lớn hơn ngày kết thúc).',
+  INVALID_PAGINATION: 'Tham số phân trang không hợp lệ (page >= 0, size từ 1 đến 100).',
+  VEHICLE_ACCESS_FORBIDDEN: 'Bạn không có quyền xem hồ sơ vòng đời của số khung (VIN) này.',
+  CONFLICT_OWNERSHIP_DIFF:
+    'Chủ sở hữu xe trên xưởng khác với khách mua bên Sales — kiểm tra lại customerId (identityUserId).',
   INVALID_SERVICE_TYPE: 'Loại dịch vụ không hợp lệ. Chọn một trong các loại dịch vụ xưởng hỗ trợ.',
   PRELIMINARY_DIAGNOSIS_REQUIRED:
     'Cần nhập chẩn đoán sơ bộ (hoặc chọn gói kiểm tra) trước khi lập Job Card sửa chữa chung.',

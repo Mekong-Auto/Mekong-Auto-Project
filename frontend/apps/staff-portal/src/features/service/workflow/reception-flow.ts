@@ -571,6 +571,7 @@ export function stageIndex(params: {
         // BE vẫn bắt đi qua chuỗi thương mại; với chính sách 0đ, FE gộp về bước xác minh.
         return verifyAt;
       case 'IN_PROGRESS':
+      case 'WAITING_PARTS':
         return indexOf('IN_PROGRESS');
       case 'QC_PENDING':
         return indexOf('QC');
@@ -597,6 +598,7 @@ export function stageIndex(params: {
     case 'CUSTOMER_APPROVED':
       return indexOf('CUSTOMER_APPROVED');
     case 'IN_PROGRESS':
+    case 'WAITING_PARTS':
       return indexOf('IN_PROGRESS');
     case 'QC_PENDING':
       return indexOf('QC');

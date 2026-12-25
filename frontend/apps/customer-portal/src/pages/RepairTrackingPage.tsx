@@ -36,12 +36,15 @@ type BadgeTone = 'brand' | 'success' | 'warning' | 'danger' | 'neutral';
 
 const statusMeta: Record<string, { label: string; tone: BadgeTone }> = {
   INTAKE: { label: 'Đã tiếp nhận', tone: 'neutral' },
+  INSPECTING: { label: 'Đang kiểm tra xe', tone: 'warning' },
   QUOTED: { label: 'Chờ duyệt báo giá', tone: 'warning' },
   CUSTOMER_APPROVED: { label: 'Đã duyệt báo giá', tone: 'brand' },
   IN_PROGRESS: { label: 'Đang sửa chữa', tone: 'brand' },
+  WAITING_PARTS: { label: 'Chờ phụ tùng', tone: 'danger' },
   QC_PENDING: { label: 'Chờ nghiệm thu', tone: 'warning' },
   QC_PASSED: { label: 'Đạt QC', tone: 'success' },
   PAYMENT_PENDING: { label: 'Chờ thanh toán', tone: 'warning' },
+  INSPECTION_COMPLETED: { label: 'Hoàn tất kiểm tra', tone: 'success' },
   COMPLETED: { label: 'Hoàn tất', tone: 'success' },
   CLOSED: { label: 'Đã đóng', tone: 'neutral' },
   CANCELLED: { label: 'Đã huỷ', tone: 'danger' },
@@ -71,10 +74,12 @@ export function RepairTrackingPage() {
     queryFn: () => getJobCard(vin!),
     enabled: Boolean(vin),
     retry: false,
-    // Khi xe đang sửa/chờ QC, khách không cần F5: tự cập nhật mỗi 30 giây.
+    // Khi xe đang sửa, chờ phụ tùng hoặc chờ QC, khách không cần F5: tự cập nhật mỗi 30 giây.
     refetchInterval: (query) => {
       const status = (query.state.data as { status?: string } | null)?.status;
-      return status === 'IN_PROGRESS' || status === 'QC_PENDING' ? 30_000 : false;
+      return status === 'IN_PROGRESS' || status === 'WAITING_PARTS' || status === 'QC_PENDING'
+        ? 30_000
+        : false;
     },
   });
   const [pending, setPending] = useState<'APPROVE' | 'REJECT' | null>(null);
@@ -252,7 +257,9 @@ export function RepairTrackingPage() {
               <span className="text-[11.5px] text-muted">
                 Cập nhật {formatDateTime(jobCard.updatedAt)}
               </span>
-              {jobCard.status === 'IN_PROGRESS' || jobCard.status === 'QC_PENDING' ? (
+              {jobCard.status === 'IN_PROGRESS' ||
+              jobCard.status === 'WAITING_PARTS' ||
+              jobCard.status === 'QC_PENDING' ? (
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-brand-600">
                   <span className="relative flex size-1.5">
                     <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand-500 opacity-60" />
@@ -342,6 +349,19 @@ export function RepairTrackingPage() {
           })}
         </dl>
       </div>
+
+      {jobCard.status === 'WAITING_PARTS' ? (
+        <div className="flex items-start gap-3 rounded-3xl border border-amber-200 bg-amber-50 p-4">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0 text-amber-600" />
+          <div>
+            <p className="text-[13px] font-bold text-amber-900">Xe đang chờ phụ tùng</p>
+            <p className="mt-0.5 text-[12px] leading-relaxed text-amber-800/90">
+              Xưởng đang chờ phụ tùng về kho để tiếp tục thi công. Khi phụ tùng sẵn sàng, tiến độ sẽ tự động
+              chuyển lại sang Đang sửa chữa; bạn có thể gọi cố vấn dịch vụ để biết lịch dự kiến.
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       {jobCard.status === 'CANCELLED' ? (
         <div className="flex items-start gap-3 rounded-3xl border border-red-200 bg-red-50 p-4">

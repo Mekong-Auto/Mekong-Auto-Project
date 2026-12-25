@@ -40,8 +40,10 @@ export function DashboardPage() {
   const role = roles[0];
   const can = (permission: string) => user?.permissions.includes(permission) ?? false;
   const isTechnician = isTechnicianRole(user?.roles);
-  // BE chỉ mở /dashboard/summary cho cố vấn và quản đốc.
-  const canViewSummary = roles.some((item) => item === 'SERVICE_ADVISOR' || item === 'FOREMAN_QC');
+  // BE mở /dashboard/summary cho cố vấn, quản đốc và các role quản trị (ADMIN, SYSTEM_ADMIN, GENERAL_MANAGER).
+  const canViewSummary = roles.some((item) =>
+    ['SERVICE_ADVISOR', 'FOREMAN_QC', 'ADMIN', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'].includes(item),
+  );
 
   const jobsQuery = useQuery({
     queryKey: ['staff-job-cards'],
@@ -223,6 +225,7 @@ export function DashboardPage() {
 
   const openJobs = jobs.filter((job) => !['COMPLETED', 'CLOSED', 'CANCELLED'].includes(job.status));
   const inProgress = jobs.filter((job) => job.status === 'IN_PROGRESS').length;
+  const waitingParts = jobs.filter((job) => job.status === 'WAITING_PARTS').length;
   const qcPending = jobs.filter((job) => job.status === 'QC_PENDING').length;
   const qcPassed = jobs.filter((job) => job.status === 'QC_PASSED').length;
   const paymentPending = jobs.filter((job) => job.status === 'PAYMENT_PENDING').length;
@@ -330,7 +333,11 @@ export function DashboardPage() {
         <StatCard
           label="Lệnh sửa chữa đang mở"
           value={loading ? '—' : openJobs.length}
-          hint={loading ? 'Đang tải…' : `${inProgress} đang thi công · ${qcPending} chờ QC`}
+          hint={
+            loading
+              ? 'Đang tải…'
+              : `${inProgress} đang thi công${waitingParts > 0 ? ` · ${waitingParts} chờ phụ tùng` : ''} · ${qcPending} chờ QC`
+          }
           icon={<ClipboardCheck size={15} />}
           tone="brand"
         />
@@ -472,7 +479,15 @@ export function DashboardPage() {
 
           {canViewSummary ? (
             <Card>
-              <CardHead title="Hiệu quả dịch vụ" sub="Toàn bộ dữ liệu xưởng" />
+              <CardHead
+                title="Hiệu quả dịch vụ"
+                sub="Toàn bộ dữ liệu xưởng"
+                action={
+                  <Link to="/staff/service/analytics" className="text-[11px] font-bold text-brand-600 hover:underline">
+                    Báo cáo KPI →
+                  </Link>
+                }
+              />
               {summaryQuery.isPending ? (
                 <p className="px-4 py-5 text-center text-[11.5px] text-muted">Đang tải…</p>
               ) : summaryQuery.isError ? (

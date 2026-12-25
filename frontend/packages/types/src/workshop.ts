@@ -1,13 +1,17 @@
 export type JobCardStatus =
   | 'INTAKE'
+  | 'INSPECTING'
   | 'QUOTED'
   | 'CUSTOMER_APPROVED'
   | 'IN_PROGRESS'
+  | 'WAITING_PARTS'
   | 'QC_PENDING'
   | 'QC_PASSED'
   | 'PAYMENT_PENDING'
+  | 'INSPECTION_COMPLETED'
   | 'COMPLETED'
-  | 'CLOSED';
+  | 'CLOSED'
+  | 'CANCELLED';
 
 export type JobTaskStatus = 'PENDING' | 'DISPATCHED' | 'IN_PROGRESS' | 'PAUSED' | 'FINISHED';
 

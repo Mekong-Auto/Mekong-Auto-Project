@@ -1,9 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useInRouterContext } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, RefreshCw, Search } from 'lucide-react';
+import { AlertTriangle, CarFront, CheckCircle2, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 import {
   cancelStaffPreDeliveryAccessory,
   confirmStaffPreDeliveryAccessory,
+  createStaffCustomerVehicle,
   describeWorkshopError,
   evaluateStaffPreDeliveryPricing,
   getStaffPreDeliveryAccessory,
@@ -11,12 +13,15 @@ import {
   rejectStaffPreDeliveryAccessory,
   requestRevisionStaffPreDeliveryAccessory,
   syncStaffPreDeliveryExecution,
+  updateStaffPreDeliveryScheduleOrShortage,
+  type CreateStaffCustomerVehiclePayload,
   type StaffPreDeliveryAccessoryConfirmPayload,
   type StaffPreDeliveryAccessoryDecisionPayload,
   type StaffPreDeliveryAccessorySnapshot,
+  type StaffPreDeliveryScheduleShortagePayload,
 } from '@mekong/api-client';
 import { useAuth } from '@mekong/auth';
-import { Badge, Button, Card, CardHead, Field, Input, PageHeader, Textarea } from '@mekong/ui';
+import { Badge, Button, Card, CardHead, Field, Input, Modal, PageHeader, Textarea } from '@mekong/ui';
 import { formatDateTime } from '@mekong/ui';
 
 const WORKSHOP_ACTION_ROLES = [
@@ -29,8 +34,37 @@ const WORKSHOP_ACTION_ROLES = [
   'GM',
   'SERVICE_MANAGER',
 ];
+const CUSTOMER_VEHICLE_CREATE_ROLES = ['SERVICE_ADVISOR', 'ADMIN', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'];
 const SALES_CANCEL_ROLES = ['CAR_SALES_STAFF', 'SALES_MANAGER'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/i;
+
+function SafeLink({ to, className, children }: { to: string; className?: string; children: ReactNode }) {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return (
+      <Link to={to} className={className}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <a href={to} className={className}>
+      {children}
+    </a>
+  );
+}
+
+interface ShortageDraftRow {
+  partNumber: string;
+  partName: string;
+  missingQuantity: string;
+  eta: string;
+}
+
+function emptyShortageRow(): ShortageDraftRow {
+  return { partNumber: '', partName: '', missingQuantity: '1', eta: '' };
+}
 
 const normalizeRole = (role: string) => role.replace(/^ROLE_/i, '').toUpperCase();
 
@@ -69,6 +103,7 @@ type ActionInput = { id: string } & (
   | { kind: 'sync'; jobCardId: string }
   | { kind: 'cancel'; requestVersion: number; reason?: string; idempotencyKey: string }
   | { kind: 'reconcile' }
+  | { kind: 'scheduleShortage'; payload: StaffPreDeliveryScheduleShortagePayload; cleared?: boolean }
 );
 
 const ACTION_DONE_LABEL: Record<ActionInput['kind'], string> = {
@@ -79,6 +114,7 @@ const ACTION_DONE_LABEL: Record<ActionInput['kind'], string> = {
   sync: 'Đã đồng bộ thực hiện phụ kiện.',
   cancel: 'Đã hủy yêu cầu phụ kiện.',
   reconcile: 'Đã đối soát hủy yêu cầu phụ kiện.',
+  scheduleShortage: 'Đã cập nhật lịch thực hiện và tình trạng thiếu phụ kiện.',
 };
 
 function Info({ label, value }: { label: string; value: string }) {
@@ -94,17 +130,46 @@ function SnapshotDetails({ snapshot }: { snapshot: StaffPreDeliveryAccessorySnap
   const confirmation = snapshot.confirmation;
   const pricing = snapshot.sourcedPricing;
   const cancellation = snapshot.cancellation;
+  const shortageItems = confirmation?.shortageItems ?? [];
+  const executionTone =
+    snapshot.executionStatus === 'WAITING_PARTS'
+      ? 'danger'
+      : snapshot.executionStatus === 'COMPLETED'
+        ? 'success'
+        : snapshot.executionStatus
+          ? 'brand'
+          : 'neutral';
   return (
     <div className="flex flex-col gap-4 p-4">
-      <div className="flex flex-wrap gap-2">
-        <Badge tone={confirmation?.status ? 'brand' : 'neutral'}>
-          Xác nhận: {confirmation?.status ?? '—'}
-        </Badge>
-        <Badge tone={snapshot.executionStatus ? 'brand' : 'neutral'}>
-          Thực hiện: {snapshot.executionStatus ?? '—'}
-        </Badge>
-        <Badge tone={snapshot.qcStatus ? 'success' : 'neutral'}>QC: {snapshot.qcStatus ?? '—'}</Badge>
-        {cancellation ? <Badge tone="danger">Hủy: {cancellation.outcome ?? '—'}</Badge> : null}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Badge tone={confirmation?.status ? 'brand' : 'neutral'}>
+            Xác nhận: {confirmation?.status ?? '—'}
+          </Badge>
+          <Badge tone={executionTone}>
+            Thực hiện: {snapshot.executionStatus ?? '—'}
+          </Badge>
+          <Badge tone={snapshot.qcStatus ? 'success' : 'neutral'}>QC: {snapshot.qcStatus ?? '—'}</Badge>
+          {cancellation ? <Badge tone="danger">Hủy: {cancellation.outcome ?? '—'}</Badge> : null}
+        </div>
+        <div className="flex flex-wrap gap-2 text-[11px] font-bold">
+          {snapshot.jobCardId ? (
+            <SafeLink
+              to={`/staff/service/job-cards/${encodeURIComponent(snapshot.jobCardId)}`}
+              className="text-brand-600 hover:underline"
+            >
+              Mở Job Card →
+            </SafeLink>
+          ) : null}
+          {snapshot.vin ? (
+            <SafeLink
+              to={`/staff/service/vehicle-lifecycle?vin=${encodeURIComponent(snapshot.vin)}`}
+              className="text-brand-600 hover:underline"
+            >
+              Hồ sơ VIN 360° →
+            </SafeLink>
+          ) : null}
+        </div>
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -120,6 +185,8 @@ function SnapshotDetails({ snapshot }: { snapshot: StaffPreDeliveryAccessorySnap
         <Info label="Dự kiến hoàn tất" value={formatDateTimeOrDash(confirmation?.estimatedCompletionAt)} />
         <Info label="Lý do xác nhận" value={confirmation?.reason ?? '—'} />
         <Info label="Ghi chú cố vấn" value={confirmation?.advisorNotes ?? '—'} />
+        <Info label="Lý do dời lịch / thiếu hàng" value={confirmation?.scheduleChangeReason ?? '—'} />
+        <Info label="ETA phụ kiện dự kiến" value={formatDateTimeOrDash(confirmation?.partsEta)} />
         <Info
           label="Nguồn giá"
           value={pricing ? `${pricing.source ?? '—'} · ${pricing.pricingReference ?? '—'}` : '—'}
@@ -146,6 +213,36 @@ function SnapshotDetails({ snapshot }: { snapshot: StaffPreDeliveryAccessorySnap
           </>
         ) : null}
       </div>
+
+      {shortageItems.length > 0 ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+          <p className="text-[11px] font-extrabold text-amber-900">
+            Danh sách phụ kiện đang thiếu ({shortageItems.length})
+          </p>
+          <div className="mt-2 divide-y divide-amber-200/70">
+            {shortageItems.map((item, idx) => (
+              <div
+                key={`${item.partNumber}-${idx}`}
+                className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-[11.5px]"
+              >
+                <div>
+                  <span className="font-mono font-bold text-ink">{item.partNumber}</span>
+                  {item.partName ? <span className="ml-2 text-ink-3">{item.partName}</span> : null}
+                </div>
+                <div className="flex items-center gap-3 text-[11px] text-amber-900">
+                  <span className="font-bold">Thiếu: {item.missingQuantity}</span>
+                  <span>ETA: {formatDateTimeOrDash(item.eta)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      <p className="text-[10.5px] text-muted">
+        Quy tắc tính đủ hạng mục bắt buộc: bỏ qua task đã hủy (CANCELLED); mỗi hạng mục bắt buộc cần có ít nhất 1 task
+        active gắn đúng <code className="font-mono">sourceSalesItemId</code> và 100% task đó đạt FINISHED.
+      </p>
     </div>
   );
 }
@@ -155,10 +252,17 @@ export function PreDeliveryAccessoriesPage() {
   const { user } = useAuth();
   const roleSet = new Set((user?.roles ?? []).map(normalizeRole));
   const canWorkshopAction = WORKSHOP_ACTION_ROLES.some((role) => roleSet.has(role));
+  const canCreateCustomerVehicle = CUSTOMER_VEHICLE_CREATE_ROLES.some((role) => roleSet.has(role));
   const canCancel = SALES_CANCEL_ROLES.some((role) => roleSet.has(role));
 
-  const [lookupInput, setLookupInput] = useState('');
-  const [activeId, setActiveId] = useState('');
+  const initialQueryId = (() => {
+    if (typeof window === 'undefined') return '';
+    const candidate = new URLSearchParams(window.location.search).get('salesRequestId')?.trim() ?? '';
+    return UUID_RE.test(candidate) ? candidate : '';
+  })();
+
+  const [lookupInput, setLookupInput] = useState(initialQueryId);
+  const [activeId, setActiveId] = useState(initialQueryId);
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -172,6 +276,31 @@ export function PreDeliveryAccessoriesPage() {
   const [syncJobCardId, setSyncJobCardId] = useState('');
   const [cancelReason, setCancelReason] = useState('');
 
+  // Dời lịch & thiếu phụ kiện sau xác nhận (POST /schedule-or-shortage)
+  const [scheduleStartAt, setScheduleStartAt] = useState('');
+  const [scheduleCompletionAt, setScheduleCompletionAt] = useState('');
+  const [scheduleReason, setScheduleReason] = useState('');
+  const [schedulePartsEta, setSchedulePartsEta] = useState('');
+  const [shortageRows, setShortageRows] = useState<ShortageDraftRow[]>([]);
+
+  // Modal tạo hồ sơ xe mới trong xưởng (POST /customer-vehicles) trước khi tạo Job Card
+  const [vehicleModalOpen, setVehicleModalOpen] = useState(false);
+  const [vehicleError, setVehicleError] = useState<string | null>(null);
+  const [vehicleForm, setVehicleForm] = useState({
+    vin: '',
+    customerId: '',
+    licensePlate: '',
+    brand: 'Toyota',
+    model: '',
+    productionYear: String(new Date().getFullYear()),
+    currentMileage: '0',
+    modelCode: '',
+    variant: '',
+    color: '',
+    customerName: '',
+    customerPhone: '',
+  });
+
   const snapshotQuery = useQuery({
     queryKey: ['staff-pre-delivery-accessory', activeId],
     queryFn: () => getStaffPreDeliveryAccessory(activeId),
@@ -179,6 +308,25 @@ export function PreDeliveryAccessoriesPage() {
     retry: false,
   });
   const snapshot = snapshotQuery.data;
+
+  useEffect(() => {
+    if (snapshot?.vin && !vehicleModalOpen) {
+      setVehicleForm((current) => (current.vin ? current : { ...current, vin: snapshot.vin ?? '' }));
+    }
+  }, [snapshot?.vin, vehicleModalOpen]);
+
+  const createVehicleMutation = useMutation({
+    mutationFn: (payload: CreateStaffCustomerVehiclePayload) => createStaffCustomerVehicle(payload),
+    onSuccess: (created) => {
+      setVehicleError(null);
+      setVehicleModalOpen(false);
+      setError(null);
+      setFlash(`Đã tạo hồ sơ xe VIN ${created.vin} trong xưởng — có thể mở Job Card ngay.`);
+    },
+    onError: (mutationError) => {
+      setVehicleError(describeWorkshopError(mutationError, 'Không tạo được hồ sơ xe trong xưởng.'));
+    },
+  });
 
   const actionMutation = useMutation({
     mutationFn: (input: ActionInput) => {
@@ -201,11 +349,20 @@ export function PreDeliveryAccessoriesPage() {
           );
         case 'reconcile':
           return reconcileStaffPreDeliveryCancellation(input.id);
+        case 'scheduleShortage':
+          return updateStaffPreDeliveryScheduleOrShortage(input.id, input.payload);
       }
     },
     onSuccess: (next, input) => {
       setError(null);
-      setFlash(ACTION_DONE_LABEL[input.kind]);
+      if (input.kind === 'scheduleShortage' && input.cleared) {
+        setShortageRows([]);
+        setFlash(
+          'Đã gỡ trạng thái thiếu hàng. Nếu Job Card đang WAITING_PARTS, chuyển về IN_PROGRESS rồi bấm Đồng bộ thực hiện.',
+        );
+      } else {
+        setFlash(ACTION_DONE_LABEL[input.kind]);
+      }
       if (next?.salesRequestId) {
         queryClient.setQueryData(['staff-pre-delivery-accessory', next.salesRequestId], next);
       } else {
@@ -293,18 +450,165 @@ export function PreDeliveryAccessoriesPage() {
     });
   };
 
+  const submitScheduleOrShortage = () => {
+    if (!snapshot) return;
+    const startAt = toIsoOrUndefined(scheduleStartAt);
+    const completionAt = toIsoOrUndefined(scheduleCompletionAt);
+    const partsEta = toIsoOrUndefined(schedulePartsEta);
+    if (startAt && completionAt && new Date(completionAt).getTime() < new Date(startAt).getTime()) {
+      fail('Dự kiến hoàn tất mới phải lớn hơn hoặc bằng dự kiến bắt đầu mới.');
+      return;
+    }
+
+    const parsedShortages: NonNullable<StaffPreDeliveryScheduleShortagePayload['shortageItems']> = [];
+    for (const row of shortageRows) {
+      const partNumber = row.partNumber.trim();
+      const missingQuantity = Number(row.missingQuantity);
+      if (!partNumber) {
+        fail('Mỗi dòng phụ kiện thiếu phải nhập mã phụ tùng.');
+        return;
+      }
+      if (!Number.isInteger(missingQuantity) || missingQuantity < 1) {
+        fail(`Số lượng thiếu của mã ${partNumber} phải là số nguyên >= 1.`);
+        return;
+      }
+      const eta = toIsoOrUndefined(row.eta);
+      parsedShortages.push({
+        partNumber,
+        ...(row.partName.trim() ? { partName: row.partName.trim() } : {}),
+        missingQuantity,
+        ...(eta ? { eta } : {}),
+      });
+    }
+
+    const payload: StaffPreDeliveryScheduleShortagePayload = {};
+    if (startAt) payload.estimatedStartAt = startAt;
+    if (completionAt) payload.estimatedCompletionAt = completionAt;
+    if (scheduleReason.trim()) payload.scheduleChangeReason = scheduleReason.trim();
+    if (partsEta) payload.partsEta = partsEta;
+    if (shortageRows.length > 0) payload.shortageItems = parsedShortages;
+
+    if (Object.keys(payload).length === 0) {
+      fail('Nhập ít nhất một thông tin dời lịch hoặc thêm dòng phụ kiện thiếu.');
+      return;
+    }
+
+    setError(null);
+    actionMutation.mutate({ id: snapshot.salesRequestId, kind: 'scheduleShortage', payload });
+  };
+
+  const clearShortage = () => {
+    if (!snapshot) return;
+    const payload: StaffPreDeliveryScheduleShortagePayload = {
+      shortageItems: [],
+      ...(scheduleReason.trim() ? { scheduleChangeReason: scheduleReason.trim() } : {}),
+      ...(toIsoOrUndefined(scheduleCompletionAt)
+        ? { estimatedCompletionAt: toIsoOrUndefined(scheduleCompletionAt) }
+        : {}),
+    };
+    setError(null);
+    actionMutation.mutate({ id: snapshot.salesRequestId, kind: 'scheduleShortage', payload, cleared: true });
+  };
+
+  const submitCreateVehicle = (event: FormEvent) => {
+    event.preventDefault();
+    setVehicleError(null);
+    const vin = vehicleForm.vin.trim().toUpperCase();
+    const customerId = vehicleForm.customerId.trim();
+    const licensePlate = vehicleForm.licensePlate.trim();
+    const brand = vehicleForm.brand.trim();
+    const model = vehicleForm.model.trim();
+    const year = Number(vehicleForm.productionYear);
+    const mileage = Number(vehicleForm.currentMileage);
+    const phone = vehicleForm.customerPhone.trim();
+
+    if (!VIN_RE.test(vin)) {
+      setVehicleError('VIN phải gồm đúng 17 ký tự hợp lệ (không chứa I, O, Q).');
+      return;
+    }
+    if (!UUID_RE.test(customerId)) {
+      setVehicleError('customerId bắt buộc là UUID (identityUserId của khách mua bên Sales).');
+      return;
+    }
+    if (!licensePlate || licensePlate.length > 16) {
+      setVehicleError('Biển số tạm là bắt buộc và tối đa 16 ký tự.');
+      return;
+    }
+    if (phone.length > 20) {
+      setVehicleError('Số điện thoại khách hàng tối đa 20 ký tự.');
+      return;
+    }
+    if (!brand || !model) {
+      setVehicleError('Cần nhập hãng xe và dòng xe.');
+      return;
+    }
+    if (!Number.isInteger(year) || year < 1980 || year > 2100) {
+      setVehicleError('Năm sản xuất không hợp lệ.');
+      return;
+    }
+    if (!Number.isFinite(mileage) || mileage < 0) {
+      setVehicleError('Số km hiện tại phải >= 0 (xe mới truyền 0).');
+      return;
+    }
+
+    createVehicleMutation.mutate({
+      vin,
+      customerId,
+      licensePlate,
+      brand,
+      model,
+      productionYear: year,
+      currentMileage: mileage,
+      ...(vehicleForm.modelCode.trim() ? { modelCode: vehicleForm.modelCode.trim() } : {}),
+      ...(vehicleForm.variant.trim() ? { variant: vehicleForm.variant.trim() } : {}),
+      ...(vehicleForm.color.trim() ? { color: vehicleForm.color.trim() } : {}),
+      ...(vehicleForm.customerName.trim() ? { customerName: vehicleForm.customerName.trim() } : {}),
+      ...(phone ? { customerPhone: phone } : {}),
+    });
+  };
+
   const pending = actionMutation.isPending;
+  const canUpdateScheduleOrShortage = Boolean(
+    snapshot &&
+      canWorkshopAction &&
+      snapshot.confirmation?.status === 'CONFIRMED' &&
+      !['COMPLETED', 'CANCELLED'].includes(snapshot.executionStatus ?? '') &&
+      snapshot.cancellation?.outcome !== 'CANCELLED',
+  );
+  const hasActiveShortage = Boolean(
+    snapshot &&
+      (snapshot.executionStatus === 'WAITING_PARTS' ||
+        (snapshot.confirmation?.shortageItems?.length ?? 0) > 0),
+  );
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         eyebrow="Xưởng dịch vụ · Phụ kiện trước bàn giao"
         title="Phụ kiện trước giao xe"
-        sub="Tra cứu yêu cầu phụ kiện từ Sales theo UUID, tính giá và xác nhận phương án thực hiện tại xưởng."
+        sub="Tra cứu yêu cầu phụ kiện từ Sales theo UUID, tính giá, xác nhận và cập nhật dời lịch/thiếu hàng tại xưởng."
         actions={
-          <Badge tone="brand" className="px-3 py-1.5 text-[11px]">
-            {activeId ? `Đang xem ${activeId.slice(0, 8)}…` : 'Chưa chọn yêu cầu'}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            {canCreateCustomerVehicle ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setVehicleError(null);
+                  setVehicleForm((current) => ({
+                    ...current,
+                    vin: snapshot?.vin ?? current.vin,
+                  }));
+                  setVehicleModalOpen(true);
+                }}
+              >
+                <CarFront size={14} /> Tạo hồ sơ xe mới
+              </Button>
+            ) : null}
+            <Badge tone="brand" className="px-3 py-1.5 text-[11px]">
+              {activeId ? `Đang xem ${activeId.slice(0, 8)}…` : 'Chưa chọn yêu cầu'}
+            </Badge>
+          </div>
         }
       />
 
@@ -385,6 +689,11 @@ export function PreDeliveryAccessoriesPage() {
 
             <div className="border-t border-line pt-4">
               <p className="mb-2 text-[12px] font-bold text-ink">Xác nhận yêu cầu</p>
+              <p className="mb-2.5 text-[10.5px] leading-relaxed text-muted">
+                Mẹo khi kho có nguy cơ thiếu phụ kiện: bỏ trống <strong>Job Card ID</strong> khi bấm Xác nhận để đơn lên{' '}
+                <code className="font-mono">CONFIRMED</code> trước (tránh Parts trả 409 rollback về{' '}
+                <code className="font-mono">PENDING_REVIEW</code>), rồi cập nhật thiếu hàng bên dưới.
+              </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Job Card ID (tuỳ chọn)">
                   <Input
@@ -456,6 +765,151 @@ export function PreDeliveryAccessoriesPage() {
               </div>
             </div>
 
+            {canUpdateScheduleOrShortage ? (
+              <div className="border-t border-line pt-4">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[12px] font-bold text-ink">Cập nhật dời lịch & thiếu phụ kiện</p>
+                    <p className="text-[10.5px] text-muted">
+                      Chỉ áp dụng khi đơn đã CONFIRMED. Gửi danh sách thiếu để chuyển WAITING_PARTS; gỡ thiếu khi hàng về đủ.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShortageRows((rows) => [...rows, emptyShortageRow()])}
+                  >
+                    <Plus size={13} /> Thêm dòng thiếu hàng
+                  </Button>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Dự kiến bắt đầu mới">
+                    <Input
+                      type="datetime-local"
+                      value={scheduleStartAt}
+                      onChange={(event) => setScheduleStartAt(event.target.value)}
+                    />
+                  </Field>
+                  <Field label="Dự kiến hoàn tất mới">
+                    <Input
+                      type="datetime-local"
+                      value={scheduleCompletionAt}
+                      onChange={(event) => setScheduleCompletionAt(event.target.value)}
+                    />
+                  </Field>
+                  <Field label="ETA phụ kiện chung">
+                    <Input
+                      type="datetime-local"
+                      value={schedulePartsEta}
+                      onChange={(event) => setSchedulePartsEta(event.target.value)}
+                    />
+                  </Field>
+                  <Field label="Lý do dời lịch / thiếu hàng">
+                    <Input
+                      value={scheduleReason}
+                      onChange={(event) => setScheduleReason(event.target.value)}
+                      placeholder="VD: Thiếu mã phim cách nhiệt, dự kiến về sau 2 ngày"
+                    />
+                  </Field>
+                </div>
+
+                {shortageRows.length > 0 ? (
+                  <div className="mt-3 flex flex-col gap-2">
+                    {shortageRows.map((row, index) => (
+                      <div
+                        key={index}
+                        className="grid gap-2 rounded-xl border border-line bg-mist/40 p-3 sm:grid-cols-[1fr_1fr_90px_180px_auto]"
+                      >
+                        <Field label="Mã phụ tùng" required>
+                          <Input
+                            value={row.partNumber}
+                            placeholder="VD: ACC-FILM-3M"
+                            className="font-mono"
+                            onChange={(event) =>
+                              setShortageRows((rows) =>
+                                rows.map((item, i) =>
+                                  i === index ? { ...item, partNumber: event.target.value } : item,
+                                ),
+                              )
+                            }
+                          />
+                        </Field>
+                        <Field label="Tên phụ tùng">
+                          <Input
+                            value={row.partName}
+                            placeholder="Tuỳ chọn (BE tự lấy theo đơn)"
+                            onChange={(event) =>
+                              setShortageRows((rows) =>
+                                rows.map((item, i) =>
+                                  i === index ? { ...item, partName: event.target.value } : item,
+                                ),
+                              )
+                            }
+                          />
+                        </Field>
+                        <Field label="SL thiếu" required>
+                          <Input
+                            type="number"
+                            min={1}
+                            step={1}
+                            value={row.missingQuantity}
+                            onChange={(event) =>
+                              setShortageRows((rows) =>
+                                rows.map((item, i) =>
+                                  i === index ? { ...item, missingQuantity: event.target.value } : item,
+                                ),
+                              )
+                            }
+                          />
+                        </Field>
+                        <Field label="ETA dòng">
+                          <Input
+                            type="datetime-local"
+                            value={row.eta}
+                            onChange={(event) =>
+                              setShortageRows((rows) =>
+                                rows.map((item, i) => (i === index ? { ...item, eta: event.target.value } : item)),
+                              )
+                            }
+                          />
+                        </Field>
+                        <div className="flex items-end">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Xóa dòng thiếu hàng ${index + 1}`}
+                            onClick={() => setShortageRows((rows) => rows.filter((_, i) => i !== index))}
+                          >
+                            <Trash2 size={14} className="text-red-600" />
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button type="button" disabled={pending} onClick={submitScheduleOrShortage}>
+                    Lưu lịch / báo thiếu hàng
+                  </Button>
+                  {hasActiveShortage ? (
+                    <Button type="button" variant="outline" disabled={pending} onClick={clearShortage}>
+                      Gỡ thiếu hàng (hàng về đủ)
+                    </Button>
+                  ) : null}
+                </div>
+                <p className="mt-2 text-[10.5px] leading-relaxed text-muted">
+                  Khi hàng về đủ: (1) Bấm <strong>Gỡ thiếu hàng</strong> → (2) Nếu Job Card đang{' '}
+                  <code className="font-mono">WAITING_PARTS</code>, chuyển về{' '}
+                  <code className="font-mono">IN_PROGRESS</code> trên Job Card/Kanban → (3) Bấm{' '}
+                  <strong>Đồng bộ thực hiện</strong> bên dưới để BE tự giữ phụ tùng lại.
+                </p>
+              </div>
+            ) : null}
+
             <div className="border-t border-line pt-4">
               <p className="mb-2 text-[12px] font-bold text-ink">Đồng bộ thực hiện</p>
               <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
@@ -515,6 +969,125 @@ export function PreDeliveryAccessoriesPage() {
           </div>
         </Card>
       ) : null}
+
+      <Modal
+        open={vehicleModalOpen}
+        onClose={() => {
+          if (createVehicleMutation.isPending) return;
+          setVehicleModalOpen(false);
+        }}
+        title="Tạo hồ sơ xe mới trong xưởng"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={createVehicleMutation.isPending}
+              onClick={() => setVehicleModalOpen(false)}
+            >
+              Đóng
+            </Button>
+            <Button
+              type="submit"
+              form="pre-delivery-create-vehicle-form"
+              disabled={createVehicleMutation.isPending}
+            >
+              {createVehicleMutation.isPending ? 'Đang tạo…' : 'Lưu hồ sơ xe'}
+            </Button>
+          </>
+        }
+      >
+        <form id="pre-delivery-create-vehicle-form" className="grid gap-3" onSubmit={submitCreateVehicle}>
+          <p className="rounded-xl bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900">
+            Dùng cho xe mới chưa bàn giao từ Sales cần mở Job Card lắp phụ kiện. <strong>customerId</strong> bắt buộc
+            là đúng <code className="font-mono">identityUserId</code> của khách mua bên Sales (lệch hoặc trống sẽ lỗi{' '}
+            <code className="font-mono">CONFLICT_OWNERSHIP_DIFF</code> khi đồng bộ bàn giao).
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Số khung (VIN)" required>
+              <Input
+                value={vehicleForm.vin}
+                maxLength={17}
+                placeholder="17 ký tự VIN"
+                className="font-mono uppercase"
+                onChange={(event) => setVehicleForm((f) => ({ ...f, vin: event.target.value }))}
+              />
+            </Field>
+            <Field label="customerId (identityUserId Sales)" required>
+              <Input
+                value={vehicleForm.customerId}
+                placeholder="UUID tài khoản khách hàng"
+                className="font-mono"
+                onChange={(event) => setVehicleForm((f) => ({ ...f, customerId: event.target.value }))}
+              />
+            </Field>
+            <Field label="Biển số tạm (<= 16 ký tự)" required>
+              <Input
+                value={vehicleForm.licensePlate}
+                maxLength={16}
+                placeholder="VD: TAM-00123"
+                onChange={(event) => setVehicleForm((f) => ({ ...f, licensePlate: event.target.value }))}
+              />
+            </Field>
+            <Field label="Số điện thoại khách (<= 20 ký tự)">
+              <Input
+                value={vehicleForm.customerPhone}
+                maxLength={20}
+                placeholder="VD: 0901234567"
+                onChange={(event) => setVehicleForm((f) => ({ ...f, customerPhone: event.target.value }))}
+              />
+            </Field>
+            <Field label="Hãng xe" required>
+              <Input
+                value={vehicleForm.brand}
+                placeholder="Toyota"
+                onChange={(event) => setVehicleForm((f) => ({ ...f, brand: event.target.value }))}
+              />
+            </Field>
+            <Field label="Dòng xe" required>
+              <Input
+                value={vehicleForm.model}
+                placeholder="VD: Camry 2.5Q"
+                onChange={(event) => setVehicleForm((f) => ({ ...f, model: event.target.value }))}
+              />
+            </Field>
+            <Field label="Năm sản xuất" required>
+              <Input
+                type="number"
+                value={vehicleForm.productionYear}
+                onChange={(event) => setVehicleForm((f) => ({ ...f, productionYear: event.target.value }))}
+              />
+            </Field>
+            <Field label="Số km hiện tại (xe mới = 0)" required>
+              <Input
+                type="number"
+                min={0}
+                value={vehicleForm.currentMileage}
+                onChange={(event) => setVehicleForm((f) => ({ ...f, currentMileage: event.target.value }))}
+              />
+            </Field>
+            <Field label="Tên khách hàng">
+              <Input
+                value={vehicleForm.customerName}
+                placeholder="Họ và tên khách mua"
+                onChange={(event) => setVehicleForm((f) => ({ ...f, customerName: event.target.value }))}
+              />
+            </Field>
+            <Field label="Mã dòng xe (modelCode)">
+              <Input
+                value={vehicleForm.modelCode}
+                placeholder="VD: CAMRY, VIOS, HILUX"
+                onChange={(event) => setVehicleForm((f) => ({ ...f, modelCode: event.target.value }))}
+              />
+            </Field>
+          </div>
+          {vehicleError ? (
+            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700">
+              {vehicleError}
+            </p>
+          ) : null}
+        </form>
+      </Modal>
 
       <p className="text-[10.5px] leading-relaxed text-muted">
         Xưởng xử lý: SERVICE_ADVISOR, FOREMAN_QC, SERVICE_MANAGER, ADMIN, SYSTEM_ADMIN, GENERAL_MANAGER, MANAGER, GM.

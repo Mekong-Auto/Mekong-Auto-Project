@@ -113,6 +113,7 @@ import { hasStaffRole, isTechnicianRole } from '../../shared/lib/roles';
 
 /** BE chặn sửa/huỷ Job Card ở các trạng thái này (JobCardService.updateDetails/cancel). */
 const LOCKED_STATUSES = ['COMPLETED', 'CLOSED', 'CANCELLED', 'PAYMENT_PENDING', 'INSPECTION_COMPLETED'];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const FUEL_OPTIONS: { value: StaffFuelLevel; label: string }[] = [
   { value: 'FULL', label: 'Đầy' },
@@ -210,6 +211,7 @@ export function JobCardDetailPage() {
     taskName: '',
     standardLaborHours: '',
     hourlyRate: '',
+    sourceSalesItemId: '',
   });
   const [editOpen, setEditOpen] = useState(false);
   const [editForm, setEditForm] = useState({ intakeOdometer: '', fuelLevel: 'HALF' as StaffFuelLevel, initialSymptoms: '' });
@@ -221,6 +223,7 @@ export function JobCardDetailPage() {
     standardLaborHours: '',
     notes: '',
     operationCode: '',
+    sourceSalesItemId: '',
   });
   const [taskCancel, setTaskCancel] = useState<StaffJobTask | null>(null);
   const [taskCancelReason, setTaskCancelReason] = useState('');
@@ -526,15 +529,18 @@ export function JobCardDetailPage() {
   });
 
   const taskMutation = useMutation({
-    mutationFn: () =>
-      createStaffJobTask(id, {
+    mutationFn: () => {
+      const salesItemId = taskForm.sourceSalesItemId.trim();
+      return createStaffJobTask(id, {
         taskName: taskForm.taskName.trim(),
         standardLaborHours: Number(taskForm.standardLaborHours),
         hourlyRate: Number(taskForm.hourlyRate),
         ...(taskForm.operationCode ? { operationCode: taskForm.operationCode } : {}),
-      }),
+        ...(salesItemId ? { sourceSalesItemId: salesItemId } : {}),
+      });
+    },
     onSuccess: () => {
-      setTaskForm({ operationCode: '', taskName: '', standardLaborHours: '', hourlyRate: '' });
+      setTaskForm({ operationCode: '', taskName: '', standardLaborHours: '', hourlyRate: '', sourceSalesItemId: '' });
       setTaskError('');
       void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
       notify('Đã ghi nhận hạng mục — có thể tạo báo giá từ hạng mục này.');
@@ -548,6 +554,7 @@ export function JobCardDetailPage() {
     setTaskError('');
     const hours = Number(taskForm.standardLaborHours);
     const rate = Number(taskForm.hourlyRate);
+    const salesItemId = taskForm.sourceSalesItemId.trim();
     if (taskForm.taskName.trim().length < 2) {
       setTaskError('Nhập tên hạng mục (ít nhất 2 ký tự).');
       return;
@@ -558,6 +565,10 @@ export function JobCardDetailPage() {
     }
     if (!Number.isFinite(rate) || rate <= 0) {
       setTaskError('Đơn giá giờ công phải lớn hơn 0.');
+      return;
+    }
+    if (salesItemId && !UUID_RE.test(salesItemId)) {
+      setTaskError('sourceSalesItemId phải là UUID hợp lệ (hoặc để trống với hạng mục thường).');
       return;
     }
     taskMutation.mutate();
@@ -633,22 +644,27 @@ export function JobCardDetailPage() {
       standardLaborHours: String(task.standardLaborHours),
       notes: task.notes ?? '',
       operationCode: task.operationCode ?? '',
+      sourceSalesItemId: task.sourceSalesItemId ?? '',
     });
   };
 
   const taskUpdateMutation = useMutation({
-    mutationFn: () =>
-      updateStaffJobCardTask(
+    mutationFn: () => {
+      const salesItemId = taskEditForm.sourceSalesItemId.trim();
+      const salesLink = salesItemId ? { sourceSalesItemId: salesItemId } : {};
+      return updateStaffJobCardTask(
         id,
         taskEdit!.id,
         taskEditForm.operationCode
-          ? { operationCode: taskEditForm.operationCode, notes: taskEditForm.notes.trim() }
+          ? { operationCode: taskEditForm.operationCode, notes: taskEditForm.notes.trim(), ...salesLink }
           : {
               taskName: taskEditForm.taskName.trim(),
               standardLaborHours: Number(taskEditForm.standardLaborHours),
               notes: taskEditForm.notes.trim(),
+              ...salesLink,
             },
-      ),
+      );
+    },
     onSuccess: () => {
       setTaskEdit(null);
       void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', id] });
@@ -662,6 +678,11 @@ export function JobCardDetailPage() {
 
   const submitTaskEdit = () => {
     setTaskError('');
+    const salesItemId = taskEditForm.sourceSalesItemId.trim();
+    if (salesItemId && !UUID_RE.test(salesItemId)) {
+      setTaskError('sourceSalesItemId phải là UUID hợp lệ.');
+      return;
+    }
     if (taskEditForm.operationCode) {
       taskUpdateMutation.mutate();
       return;
@@ -896,6 +917,22 @@ export function JobCardDetailPage() {
       notify('Đã ghi nhận khách duyệt — hồ sơ sang quản đốc phân công KTV/khoang.');
     },
     onError: (error) => notify(jobCardErrorMessage(error, 'Không chuyển được sang Khách đã duyệt.')),
+  });
+
+  const waitingPartsStatusMutation = useMutation({
+    mutationFn: (nextStatus: 'WAITING_PARTS' | 'IN_PROGRESS') => updateStaffJobCardStatus(id, nextStatus),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['staff-job-card', id], updated);
+      void queryClient.invalidateQueries({ queryKey: ['staff-job-cards'] });
+      void queryClient.invalidateQueries({ queryKey: ['staff-service-bays'] });
+      refreshJobCard();
+      notify(
+        updated.status === 'WAITING_PARTS'
+          ? 'Đã chuyển lệnh sửa chữa sang Chờ phụ tùng (WAITING_PARTS).'
+          : 'Đã mở lại lệnh sửa chữa về Đang thi công (IN_PROGRESS).',
+      );
+    },
+    onError: (error) => notify(jobCardErrorMessage(error, 'Không chuyển được trạng thái chờ phụ tùng.')),
   });
 
   // Gói bảo dưỡng đã chọn khi đặt lịch: cố vấn chốt phạm vi gói thay cho bước khách duyệt báo giá.
@@ -1362,6 +1399,12 @@ export function JobCardDetailPage() {
                 Lệnh sửa chữa đã bị huỷ — chỉ xem lại hồ sơ.
               </p>
             ) : null}
+            {job.status === 'WAITING_PARTS' ? (
+              <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-800">
+                Phiếu đang ở trạng thái Chờ phụ tùng (WAITING_PARTS). Khi hàng về đủ, chuyển về Đang thi công (IN_PROGRESS)
+                trước khi đồng bộ phụ kiện trước bàn giao hoặc tiếp tục thi công.
+              </p>
+            ) : null}
             {flowCompleted ? (
               <p className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-800">
                 {job.status === 'CLOSED' ? 'Hồ sơ đã đóng — toàn bộ bước đã hoàn tất.' : 'Xe đã bàn giao — toàn bộ bước đã hoàn tất.'}
@@ -1493,6 +1536,29 @@ export function JobCardDetailPage() {
                 {normalizeLaborMutation.isPending
                   ? 'Đang đồng bộ…'
                   : `Đồng bộ giá ${normalizeTargets.length} hạng mục`}
+              </Button>
+            ) : null}
+            {canManageCard && (job.status === 'CUSTOMER_APPROVED' || job.status === 'IN_PROGRESS') ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="justify-start"
+                disabled={waitingPartsStatusMutation.isPending}
+                onClick={() => waitingPartsStatusMutation.mutate('WAITING_PARTS')}
+              >
+                <PackageSearch size={13} />{' '}
+                {waitingPartsStatusMutation.isPending ? 'Đang chuyển…' : 'Chuyển chờ phụ tùng'}
+              </Button>
+            ) : null}
+            {canManageCard && job.status === 'WAITING_PARTS' ? (
+              <Button
+                size="sm"
+                className="justify-start"
+                disabled={waitingPartsStatusMutation.isPending}
+                onClick={() => waitingPartsStatusMutation.mutate('IN_PROGRESS')}
+              >
+                <Wrench size={13} />{' '}
+                {waitingPartsStatusMutation.isPending ? 'Đang chuyển…' : 'Mở lại thi công'}
               </Button>
             ) : null}
             {canManageCard && editable ? (
@@ -2011,6 +2077,13 @@ export function JobCardDetailPage() {
                       {isZeroCostTask(task) ? (
                         <Badge tone="success">{isRecallTask(task) ? 'Triệu hồi 0đ' : 'Bảo hành 0đ'}</Badge>
                       ) : null}
+                      {task.sourceSalesItemId ? (
+                        <span title={`sourceSalesItemId: ${task.sourceSalesItemId}`}>
+                          <Badge tone="brand">
+                            Phụ kiện Sales · {task.sourceSalesItemId.slice(0, 8)}
+                          </Badge>
+                        </span>
+                      ) : null}
                       {task.approvalStatus === 'PENDING_APPROVAL' ? (
                         <Badge tone="warn">Chờ khách duyệt</Badge>
                       ) : null}
@@ -2229,10 +2302,9 @@ export function JobCardDetailPage() {
           </Card>
           ) : null}
 
-          {showStage('QUOTED') ? (
-          <Can permission="JOB_CARD_ASSIGN">
+          {canManageCard && editable && showStage('INTAKE', 'QUOTED', 'CUSTOMER_APPROVED', 'IN_PROGRESS') ? (
             <Card className="min-w-0 xl:col-span-2">
-              <CardHead title="Ghi nhận hạng mục" sub="Chọn từ danh mục thao tác để đúng giờ công/đơn giá; hạng mục phát sinh thì tự nhập" />
+              <CardHead title="Ghi nhận hạng mục" sub="Chọn từ danh mục thao tác để đúng giờ công/đơn giá; gắn sourceSalesItemId khi là phụ kiện lắp trước giao từ Sales" />
               <div className="grid gap-2 px-4 py-3 sm:grid-cols-2 2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_110px_150px_auto]">
                 <Field label="Danh mục thao tác">
                   <Select
@@ -2290,6 +2362,20 @@ export function JobCardDetailPage() {
                     {taskMutation.isPending ? 'Đang lưu…' : 'Thêm'}
                   </Button>
                 </div>
+                <Field
+                  label="Mã hạng mục phụ kiện Sales — sourceSalesItemId (tuỳ chọn)"
+                  hint="Bắt buộc truyền đúng salesItemId khi tạo task lắp phụ kiện trước bàn giao; để trống cho hạng mục thường."
+                  className="sm:col-span-2 2xl:col-span-5"
+                >
+                  <Input
+                    value={taskForm.sourceSalesItemId}
+                    placeholder="UUID salesItemId từ yêu cầu phụ kiện Sales (để trống nếu là hạng mục thường)"
+                    className="font-mono"
+                    onChange={(event) =>
+                      setTaskForm((current) => ({ ...current, sourceSalesItemId: event.target.value }))
+                    }
+                  />
+                </Field>
               </div>
               <p className="px-4 pb-3 text-[10.5px] text-muted">
                 {taskForm.operationCode
@@ -2304,7 +2390,6 @@ export function JobCardDetailPage() {
                 </p>
               ) : null}
             </Card>
-          </Can>
           ) : null}
 
           {showStage('QUOTED', 'CUSTOMER_APPROVED', 'PAYMENT_PENDING') ? (
@@ -2538,7 +2623,20 @@ export function JobCardDetailPage() {
         {/* Cột phụ gọn: hồ sơ xe, checklist bàn giao và cảnh báo đang có; cả cột dính theo khi cuộn ở màn rộng */}
         <aside className="order-2 flex min-w-0 flex-col gap-4 xl:sticky xl:top-[76px] xl:order-none xl:self-start">
           <Card>
-            <CardHead title="Xe & khách hàng" sub={job.vin} />
+            <CardHead
+              title="Xe & khách hàng"
+              sub={job.vin}
+              action={
+                !isTechnician ? (
+                  <Link
+                    to={`/staff/service/vehicle-lifecycle?vin=${encodeURIComponent(job.vin)}`}
+                    className="text-[11px] font-bold text-brand-600 hover:underline"
+                  >
+                    VIN 360° →
+                  </Link>
+                ) : undefined
+              }
+            />
             <dl className="flex flex-col gap-2.5 px-4 py-3 text-[11.5px]">
               {[
                 ['Dòng xe', vehicle?.model ?? '—'],
@@ -2874,6 +2972,19 @@ export function JobCardDetailPage() {
             <Textarea
               value={taskEditForm.notes}
               onChange={(event) => setTaskEditForm((current) => ({ ...current, notes: event.target.value }))}
+            />
+          </Field>
+          <Field
+            label="Mã hạng mục phụ kiện Sales — sourceSalesItemId (tuỳ chọn)"
+            hint="Chỉ dùng để liên kết task lắp phụ kiện từ Sales (không dùng sourceRequestItemId)."
+          >
+            <Input
+              value={taskEditForm.sourceSalesItemId}
+              placeholder="UUID salesItemId"
+              className="font-mono"
+              onChange={(event) =>
+                setTaskEditForm((current) => ({ ...current, sourceSalesItemId: event.target.value }))
+              }
             />
           </Field>
         </div>

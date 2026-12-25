@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   listStaffTechnicianTasks: vi.fn(),
   listStaffInspectionPackages: vi.fn().mockResolvedValue([]),
   listStaffInspectionGroups: vi.fn().mockResolvedValue([]),
+  updateStaffJobCardStatus: vi.fn(),
 }));
 
 vi.mock('@mekong/auth', () => ({
@@ -209,5 +210,32 @@ describe('KanbanPage — bảng vận hành thu gọn Hoàn tất', () => {
     expect(urgentButtons[0].getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByText('JC-COL-A')).toBeTruthy();
     expect(screen.getByText('JC-COL-B')).toBeTruthy();
+  });
+
+  it('hiển thị cột Chờ phụ tùng (WAITING_PARTS) và cho kéo hai chiều với Đang thi công', async () => {
+    const waitingJob = job({ id: 'wait-1', jobCardNumber: 'JC-WAIT-1', status: 'WAITING_PARTS' });
+    const workingJob = job({ id: 'work-1', jobCardNumber: 'JC-WORK-1', status: 'IN_PROGRESS' });
+    api.listStaffJobCards.mockResolvedValue([waitingJob, workingJob]);
+    api.updateStaffJobCardStatus.mockResolvedValue({ ...waitingJob, status: 'IN_PROGRESS' });
+
+    renderPage();
+    expect(await screen.findByText('JC-WAIT-1')).toBeTruthy();
+    expect(screen.getByText('JC-WORK-1')).toBeTruthy();
+
+    const waitingCol = document.querySelector('[data-kanban-column="waiting_parts"]') as HTMLElement;
+    const workingCol = document.querySelector('[data-kanban-column="working"]') as HTMLElement;
+    expect(waitingCol).toBeTruthy();
+    expect(workingCol).toBeTruthy();
+
+    fireEvent.drop(workingCol, {
+      dataTransfer: { getData: () => 'wait-1' },
+    });
+    await waitFor(() => expect(api.updateStaffJobCardStatus).toHaveBeenCalledWith('wait-1', 'IN_PROGRESS'));
+
+    api.updateStaffJobCardStatus.mockResolvedValueOnce({ ...workingJob, status: 'WAITING_PARTS' });
+    fireEvent.drop(waitingCol, {
+      dataTransfer: { getData: () => 'work-1' },
+    });
+    await waitFor(() => expect(api.updateStaffJobCardStatus).toHaveBeenCalledWith('work-1', 'WAITING_PARTS'));
   });
 });

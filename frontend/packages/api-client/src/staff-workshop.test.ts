@@ -16,16 +16,23 @@ import {
   confirmStaffPreDeliveryAccessory,
   createStaffAppointment,
   createStaffJobCardFromReception,
+  createStaffJobTask,
   createStaffWarrantyClaimFromJobCard,
   createStaffWarrantyReturnedPart,
   createStaffWarrantyReturnedPartForClaim,
   decideStaffJobTaskApproval,
   dispatchStaffJobCard,
   evaluateStaffPreDeliveryPricing,
+  exportStaffWorkshopKpiCsv,
+  exportStaffWorkshopVehicleHistoryCsv,
   getStaffJobCardInvoice,
   getStaffPreDeliveryAccessory,
   getStaffSalesDeliverySyncStatus,
   getStaffServiceBays,
+  getStaffVehicleLifecycle,
+  getStaffWorkshopKpiReport,
+  getStaffWorkshopSlaAlerts,
+  getStaffWorkshopVehicleHistory,
   handoverStaffJobCard,
   issueStaffPolicyParts,
   listStaffInspectionGroups,
@@ -51,6 +58,8 @@ import {
   syncStaffSalesDeliveries,
   transferStaffVehicleOwnership,
   updateStaffJobCardInspectionSelection,
+  updateStaffJobCardTask,
+  updateStaffPreDeliveryScheduleOrShortage,
   updateStaffReceptionInspectionSelection,
   updateStaffReceptionPreliminaryDiagnosis,
   updateStaffWarrantyClaimStatus,
@@ -637,5 +646,97 @@ describe('staff-workshop API client — FE-WS-01/02/03', () => {
       items: [{ partNumber: '1A0-18-110', quantity: 2 }],
       notes: 'Xuất triệu hồi',
     });
+  });
+
+  it('createStaffJobTask và updateStaffJobCardTask truyền đúng sourceSalesItemId tùy chọn', async () => {
+    const salesItemId = 'a1b2c3d4-e5f6-4890-abcd-ef1234567890';
+    http.post.mockResolvedValue({ data: { id: 'task-1', sourceSalesItemId: salesItemId } });
+    http.patch.mockResolvedValue({ data: { id: 'task-1', sourceSalesItemId: salesItemId } });
+
+    await createStaffJobTask('job-1', {
+      taskName: 'Lắp phim cách nhiệt 3M',
+      standardLaborHours: 1,
+      hourlyRate: 300_000,
+      sourceSalesItemId: salesItemId,
+    });
+    expect(http.post).toHaveBeenLastCalledWith('/job-cards/job-1/tasks', {
+      taskName: 'Lắp phim cách nhiệt 3M',
+      standardLaborHours: 1,
+      hourlyRate: 300_000,
+      sourceSalesItemId: salesItemId,
+    });
+
+    await updateStaffJobCardTask('job-1', 'task-1', {
+      notes: 'Phụ kiện Sales',
+      sourceSalesItemId: salesItemId,
+    });
+    expect(http.patch).toHaveBeenLastCalledWith('/job-cards/job-1/tasks/task-1', {
+      notes: 'Phụ kiện Sales',
+      sourceSalesItemId: salesItemId,
+    });
+  });
+
+  it('updateStaffPreDeliveryScheduleOrShortage gọi đúng endpoint schedule-or-shortage', async () => {
+    http.post.mockResolvedValue({
+      data: { salesRequestId: 'req-1', executionStatus: 'WAITING_PARTS' },
+    });
+
+    const payload = {
+      scheduleChangeReason: 'Thiếu phim cách nhiệt',
+      partsEta: '2026-12-27T10:00:00+07:00',
+      shortageItems: [{ partNumber: 'ACC-FILM-3M', missingQuantity: 1 }],
+    };
+    const res = await updateStaffPreDeliveryScheduleOrShortage('req-1', payload);
+
+    expect(http.post).toHaveBeenLastCalledWith('/pre-delivery-accessories/req-1/schedule-or-shortage', payload);
+    expect(res.executionStatus).toBe('WAITING_PARTS');
+  });
+
+  it('API Analytics, VIN 360°, SLA Alerts và xuất CSV gọi đúng đường dẫn, params và đọc filename', async () => {
+    http.get.mockResolvedValueOnce({ data: { vehicle: { vin: 'RL4BZ3CDX00000001' }, events: [], totalEvents: 0 } });
+    await getStaffVehicleLifecycle(' rl4bz3cdx00000001 ', { fromDate: '2026-12-01', toDate: '2026-12-25' });
+    expect(http.get).toHaveBeenLastCalledWith('/vehicles/RL4BZ3CDX00000001/lifecycle', {
+      params: { fromDate: '2026-12-01', toDate: '2026-12-25' },
+    });
+
+    http.get.mockResolvedValueOnce({ data: { groupByApplied: 'DAY', trend: [] } });
+    await getStaffWorkshopKpiReport({ fromDate: '2026-12-01', toDate: '2026-12-25', groupBy: 'DAY' });
+    expect(http.get).toHaveBeenLastCalledWith('/reports/kpi', {
+      params: { fromDate: '2026-12-01', toDate: '2026-12-25', groupBy: 'DAY' },
+    });
+
+    http.get.mockResolvedValueOnce({
+      data: new Blob(['col1\nval1'], { type: 'text/csv' }),
+      headers: { 'content-disposition': 'attachment; filename="workshop-kpi-2026-12-01_2026-12-25.csv"' },
+    });
+    const kpiCsv = await exportStaffWorkshopKpiCsv({ groupBy: 'AUTO' });
+    expect(http.get).toHaveBeenLastCalledWith('/reports/kpi/export', {
+      params: { groupBy: 'AUTO' },
+      responseType: 'blob',
+      headers: { Accept: 'text/csv, application/json' },
+    });
+    expect(kpiCsv.filename).toBe('workshop-kpi-2026-12-01_2026-12-25.csv');
+
+    http.get.mockResolvedValueOnce({ data: { summary: { totalAlerts: 2 }, alerts: [] } });
+    await getStaffWorkshopSlaAlerts();
+    expect(http.get).toHaveBeenLastCalledWith('/reports/sla-alerts');
+
+    http.get.mockResolvedValueOnce({ data: { items: [], totalElements: 0, page: 0, size: 20 } });
+    await getStaffWorkshopVehicleHistory({ status: 'WAITING_PARTS', page: 0, size: 20 });
+    expect(http.get).toHaveBeenLastCalledWith('/reports/vehicle-history', {
+      params: { status: 'WAITING_PARTS', page: 0, size: 20 },
+    });
+
+    http.get.mockResolvedValueOnce({
+      data: new Blob(['jc\n1'], { type: 'text/csv' }),
+      headers: { 'Content-Disposition': 'attachment; filename="workshop-vehicle-history-2026-12-18_2026-12-25.csv"' },
+    });
+    const historyCsv = await exportStaffWorkshopVehicleHistoryCsv({ status: 'WAITING_PARTS' });
+    expect(http.get).toHaveBeenLastCalledWith('/reports/vehicle-history/export', {
+      params: { status: 'WAITING_PARTS' },
+      responseType: 'blob',
+      headers: { Accept: 'text/csv, application/json' },
+    });
+    expect(historyCsv.filename).toBe('workshop-vehicle-history-2026-12-18_2026-12-25.csv');
   });
 });

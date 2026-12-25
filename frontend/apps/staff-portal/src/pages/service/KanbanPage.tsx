@@ -52,6 +52,7 @@ const COLUMNS: Array<{ id: string; label: string; statuses: string[] }> = [
   { id: 'advisor', label: 'Cố vấn xử lý', statuses: ['INTAKE', 'INSPECTING', 'QUOTED'] },
   { id: 'queue', label: 'Chờ phân công', statuses: ['CUSTOMER_APPROVED'] },
   { id: 'working', label: 'Đang thi công', statuses: ['IN_PROGRESS'] },
+  { id: 'waiting_parts', label: 'Chờ phụ tùng', statuses: ['WAITING_PARTS'] },
   { id: 'qc', label: 'Chờ QC', statuses: ['QC_PENDING', 'QC_PASSED'] },
   { id: 'done', label: 'Hoàn tất', statuses: DONE_STATUSES },
 ];
@@ -60,6 +61,7 @@ const COLUMN_ACCENT: Record<string, string> = {
   advisor: 'bg-slate-400',
   queue: 'bg-brand-500',
   working: 'bg-amber-500',
+  waiting_parts: 'bg-red-500',
   qc: 'bg-emerald-500',
 };
 
@@ -172,16 +174,18 @@ const NEXT_STATUS: Record<string, string> = {
   QUOTED: 'CUSTOMER_APPROVED',
   CUSTOMER_APPROVED: 'IN_PROGRESS',
   IN_PROGRESS: 'QC_PENDING',
+  WAITING_PARTS: 'IN_PROGRESS',
   QC_PENDING: 'QC_PASSED',
   QC_PASSED: 'PAYMENT_PENDING',
   PAYMENT_PENDING: 'COMPLETED',
   COMPLETED: 'CLOSED',
 };
 
-/** Kanban chỉ kéo bước vận hành vật lý; báo giá/khách duyệt/QC/thu tiền/bàn giao làm ở màn chuyên trách. */
-const DRAG_TRANSITIONS: Record<string, string> = {
-  CUSTOMER_APPROVED: 'IN_PROGRESS',
-  IN_PROGRESS: 'QC_PENDING',
+/** Kanban kéo bước vận hành vật lý, gồm luồng 2 chiều WAITING_PARTS; báo giá/QC đạt/thu tiền làm ở màn chuyên trách. */
+const DRAG_TRANSITIONS: Record<string, string[]> = {
+  CUSTOMER_APPROVED: ['IN_PROGRESS', 'WAITING_PARTS'],
+  IN_PROGRESS: ['WAITING_PARTS', 'QC_PENDING'],
+  WAITING_PARTS: ['IN_PROGRESS'],
 };
 
 const HANDLED_ELSEWHERE: Record<string, string> = {
@@ -1607,27 +1611,35 @@ export function KanbanPage() {
     const job = jobs.find((item) => item.id === id);
     if (!job) return;
     const next = NEXT_STATUS[job.status];
-    const draggable = DRAG_TRANSITIONS[job.status];
-    if (draggable && column.statuses.includes(draggable)) {
+    const allowedTargets = DRAG_TRANSITIONS[job.status] ?? [];
+    const targetStatus = allowedTargets.find((candidate) => column.statuses.includes(candidate));
+    if (targetStatus) {
       // BE không chặn vào Thi công khi xe chưa được phân khoang/KTV — FE giữ chốt ở đây.
-      if (draggable === 'IN_PROGRESS' && !job.bayNumber && (job.technicianNames?.length ?? 0) === 0) {
+      if (
+        targetStatus === 'IN_PROGRESS' &&
+        job.status === 'CUSTOMER_APPROVED' &&
+        !job.bayNumber &&
+        (job.technicianNames?.length ?? 0) === 0
+      ) {
         setError(`${job.jobCardNumber}: chưa phân khoang/KTV — mở Job Card phân công trước khi bắt đầu thi công.`);
         setFlash(null);
         return;
       }
-      moveMutation.mutate({ job, next: draggable });
+      moveMutation.mutate({ job, next: targetStatus });
       return;
     }
-    if (next && !draggable) {
+    if (next && allowedTargets.length === 0) {
       setError(
         `${job.jobCardNumber}: bước «${statusOf(next).label}» làm ở ${HANDLED_ELSEWHERE[next] ?? 'màn chuyên trách'}, không kéo trên bảng.`,
       );
       return;
     }
     setError(
-      next
-        ? `${job.jobCardNumber}: bước kế tiếp là "${statusOf(next).label}" — kéo sang cột tương ứng.`
-        : `${job.jobCardNumber} không còn bước chuyển trạng thái.`,
+      allowedTargets.length > 0
+        ? `${job.jobCardNumber}: chỉ kéo được sang ${allowedTargets.map((status) => `"${statusOf(status).label}"`).join(' hoặc ')}.`
+        : next
+          ? `${job.jobCardNumber}: bước kế tiếp là "${statusOf(next).label}" — kéo sang cột tương ứng.`
+          : `${job.jobCardNumber} không còn bước chuyển trạng thái.`,
     );
   };
 
@@ -1644,7 +1656,7 @@ export function KanbanPage() {
         title="Điều phối khoang"
         sub={
           canAssign
-            ? 'Kéo thẻ chỉ cho bước vận hành: đã duyệt → thi công → gửi QC. Báo giá, khách duyệt, QC đạt, thu tiền, bàn giao làm ở màn chuyên trách.'
+            ? 'Kéo thẻ cho bước vận hành: đã duyệt ↔ chờ phụ tùng ↔ thi công → gửi QC. Báo giá, khách duyệt, QC đạt, thu tiền, bàn giao làm ở màn chuyên trách.'
             : 'Theo dõi tiến độ theo khoang. Việc kéo thẻ/điều phối thuộc quản đốc xưởng.'
         }
       />

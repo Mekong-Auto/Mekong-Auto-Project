@@ -82,6 +82,19 @@ describe('map lỗi workshop', () => {
       ['RETURNED_PART_NOT_FOUND', 404, 'Không tìm thấy phụ tùng thu hồi'],
       ['RETURNED_PART_STATUS_INVALID', 400, 'Trạng thái phụ tùng thu hồi'],
       ['RETURNED_PART_INVALID_TRANSITION', 409, 'Không chuyển được phụ tùng thu hồi'],
+      ['SCHEDULE_SHORTAGE_PAYLOAD_REQUIRED', 400, 'dữ liệu cập nhật lịch'],
+      ['INVALID_SCHEDULE_RANGE', 400, 'dự kiến hoàn tất'],
+      ['SHORTAGE_PART_NUMBER_REQUIRED', 400, 'mã phụ tùng'],
+      ['SHORTAGE_QUANTITY_INVALID', 400, 'lớn hơn 0'],
+      ['TECHNICIAN_NOTES_ONLY', 400, 'ghi chú kết quả kiểm tra'],
+      ['JOB_TASK_UPDATE_EMPTY', 400, 'ít nhất một thông tin'],
+      ['INVALID_GROUP_BY', 400, 'AUTO, DAY hoặc HOUR'],
+      ['INVALID_DATE_RANGE_FOR_HOURLY_GROUP', 400, 'tối đa 7 ngày'],
+      ['INVALID_DATE_FORMAT', 400, 'Định dạng ngày lọc'],
+      ['INVALID_DATE_RANGE', 400, 'Khoảng ngày lọc'],
+      ['INVALID_PAGINATION', 400, 'phân trang không hợp lệ'],
+      ['VEHICLE_ACCESS_FORBIDDEN', 403, 'vòng đời của số khung'],
+      ['CONFLICT_OWNERSHIP_DIFF', 409, 'identityUserId'],
     ];
     for (const [code, status, expected] of cases) {
       const message = describeWorkshopError(

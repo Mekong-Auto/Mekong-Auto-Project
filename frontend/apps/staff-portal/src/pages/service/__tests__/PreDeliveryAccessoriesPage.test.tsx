@@ -17,6 +17,8 @@ const api = vi.hoisted(() => ({
   syncStaffPreDeliveryExecution: vi.fn(),
   cancelStaffPreDeliveryAccessory: vi.fn(),
   reconcileStaffPreDeliveryCancellation: vi.fn(),
+  updateStaffPreDeliveryScheduleOrShortage: vi.fn(),
+  createStaffCustomerVehicle: vi.fn(),
 }));
 
 const authState = vi.hoisted(() => ({
@@ -107,6 +109,17 @@ beforeEach(() => {
   api.reconcileStaffPreDeliveryCancellation.mockReset().mockResolvedValue(
     snapshot({ cancellation: { cancelOperationId: 'op-1', outcome: 'CANCELLED', reason: 'Khách đổi ý' } }),
   );
+  api.updateStaffPreDeliveryScheduleOrShortage.mockReset().mockResolvedValue(
+    snapshot({
+      confirmation: {
+        status: 'CONFIRMED',
+        scheduleChangeReason: 'Thiếu phim cách nhiệt',
+        shortageItems: [{ partNumber: 'ACC-FILM-3M', partName: 'Phim 3M', missingQuantity: 1 }],
+      },
+      executionStatus: 'WAITING_PARTS',
+    }),
+  );
+  api.createStaffCustomerVehicle.mockReset().mockResolvedValue({ vin: 'RL4BZ3CDX00000099' });
 });
 
 afterEach(cleanup);
@@ -228,5 +241,77 @@ describe('Phụ kiện trước giao xe — BE pre-delivery-accessories', () => 
       expect(api.reconcileStaffPreDeliveryCancellation).toHaveBeenCalledWith(REQUEST_ID),
     );
     expect(await screen.findByText('Đã đối soát hủy yêu cầu phụ kiện.')).toBeTruthy();
+  });
+
+  it('xưởng báo thiếu phụ kiện sau CONFIRMED rồi gỡ thiếu hàng khi hàng về đủ', async () => {
+    api.getStaffPreDeliveryAccessory.mockResolvedValue(
+      snapshot({
+        confirmation: { status: 'CONFIRMED', confirmedBy: 'u-1', confirmedAt: '2026-12-25T09:00:00+07:00' },
+        executionStatus: 'NOT_STARTED',
+      }),
+    );
+    renderPage();
+    await lookup();
+    await screen.findByText('Cập nhật dời lịch & thiếu phụ kiện');
+
+    fireEvent.click(screen.getByRole('button', { name: /Thêm dòng thiếu hàng/i }));
+    fireEvent.change(screen.getByPlaceholderText('VD: ACC-FILM-3M'), { target: { value: 'ACC-FILM-3M' } });
+    fireEvent.change(screen.getByPlaceholderText('VD: Thiếu mã phim cách nhiệt, dự kiến về sau 2 ngày'), {
+      target: { value: 'Thiếu phim cách nhiệt' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu lịch / báo thiếu hàng' }));
+
+    await waitFor(() =>
+      expect(api.updateStaffPreDeliveryScheduleOrShortage).toHaveBeenCalledWith(REQUEST_ID, {
+        scheduleChangeReason: 'Thiếu phim cách nhiệt',
+        shortageItems: [{ partNumber: 'ACC-FILM-3M', missingQuantity: 1 }],
+      }),
+    );
+    expect(await screen.findByText('Thực hiện: WAITING_PARTS')).toBeTruthy();
+    expect(screen.getByText('Danh sách phụ kiện đang thiếu (1)')).toBeTruthy();
+
+    api.updateStaffPreDeliveryScheduleOrShortage.mockResolvedValueOnce(
+      snapshot({
+        confirmation: { status: 'CONFIRMED', shortageItems: [] },
+        executionStatus: 'IN_PROGRESS',
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Gỡ thiếu hàng (hàng về đủ)' }));
+    await waitFor(() =>
+      expect(api.updateStaffPreDeliveryScheduleOrShortage).toHaveBeenLastCalledWith(REQUEST_ID, {
+        shortageItems: [],
+        scheduleChangeReason: 'Thiếu phim cách nhiệt',
+      }),
+    );
+    expect(await screen.findByText(/Đã gỡ trạng thái thiếu hàng/)).toBeTruthy();
+  });
+
+  it('cố vấn tạo hồ sơ xe mới trong xưởng (kiểm tra UUID customerId và biển số <= 16 ký tự)', async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /Tạo hồ sơ xe mới/i }));
+
+    fireEvent.change(screen.getByPlaceholderText('17 ký tự VIN'), { target: { value: 'RL4BZ3CDX00000099' } });
+    fireEvent.change(screen.getByPlaceholderText('UUID tài khoản khách hàng'), { target: { value: 'not-a-uuid' } });
+    fireEvent.change(screen.getByPlaceholderText('VD: TAM-00123'), { target: { value: 'TAM-00123' } });
+    fireEvent.change(screen.getByPlaceholderText('VD: Camry 2.5Q'), { target: { value: 'Camry 2.5Q' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu hồ sơ xe' }));
+    expect(await screen.findByText(/customerId bắt buộc là UUID/)).toBeTruthy();
+    expect(api.createStaffCustomerVehicle).not.toHaveBeenCalled();
+
+    const customerUuid = '33333333-3333-4333-8333-333333333333';
+    fireEvent.change(screen.getByPlaceholderText('UUID tài khoản khách hàng'), { target: { value: customerUuid } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu hồ sơ xe' }));
+
+    await waitFor(() =>
+      expect(api.createStaffCustomerVehicle).toHaveBeenCalledWith(
+        expect.objectContaining({
+          vin: 'RL4BZ3CDX00000099',
+          customerId: customerUuid,
+          licensePlate: 'TAM-00123',
+          currentMileage: 0,
+        }),
+      ),
+    );
+    expect(await screen.findByText(/Đã tạo hồ sơ xe VIN RL4BZ3CDX00000099/)).toBeTruthy();
   });
 });

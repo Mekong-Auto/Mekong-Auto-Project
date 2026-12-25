@@ -187,6 +187,8 @@ export interface StaffJobTask {
   /** RECEPTION_REQUEST | DIAGNOSIS_FINDING | ADVISOR_ADDED. */
   sourceType?: string | null;
   sourceRequestItemId?: string | null;
+  /** Liên kết hạng mục phụ kiện từ Sales (pre-delivery-accessories); không dùng chung với sourceRequestItemId. */
+  sourceSalesItemId?: string | null;
   notes?: string | null;
   startedAt?: string | null;
   finishedAt?: string | null;
@@ -680,6 +682,11 @@ export interface CreateStaffJobTaskPayload {
   /** Bắt buộc với `DIAGNOSIS_FINDING`: id dòng báo cáo kiểm tra để BE chống trùng hạng mục. */
   reportItemId?: string;
   approvalOrigin?: 'RECEPTION_ADDON' | 'INSPECTION_FINDING' | 'EXTRA_WORK' | 'IN_PACKAGE';
+  billingParty?: 'CUSTOMER' | 'WARRANTY' | 'RECALL';
+  /** Liên kết hạng mục tiếp nhận (Reception) — không dùng cho phụ kiện Sales. */
+  sourceRequestItemId?: string | null;
+  /** Bắt buộc truyền salesItemId khi tạo task lắp phụ kiện từ yêu cầu bên Sales. */
+  sourceSalesItemId?: string | null;
 }
 
 export type StaffInspectionReportItemStatus = 'PASS' | 'NEEDS_WORK' | 'NOT_CHECKED';
@@ -1937,6 +1944,10 @@ export interface UpdateStaffJobTaskPayload {
   operationCode?: string;
   standardLaborHours?: number;
   notes?: string;
+  billingParty?: 'CUSTOMER' | 'WARRANTY' | 'RECALL';
+  sourceRequestItemId?: string | null;
+  /** Liên kết hạng mục phụ kiện Sales (chỉ SERVICE_ADVISOR/FOREMAN_QC; KTV bị chặn TECHNICIAN_NOTES_ONLY). */
+  sourceSalesItemId?: string | null;
 }
 
 export async function updateStaffJobCardTask(
@@ -2159,7 +2170,7 @@ export interface StaffDashboardSummary {
   csatCount: number;
 }
 
-/** Tổng hợp doanh thu/CSAT — BE chỉ cho SERVICE_ADVISOR và FOREMAN_QC. */
+/** Tổng hợp doanh thu/CSAT — BE cho SERVICE_ADVISOR, FOREMAN_QC, ADMIN, SYSTEM_ADMIN, GENERAL_MANAGER. */
 export async function getStaffDashboardSummary(
   params: { from?: string; to?: string } = {},
 ): Promise<StaffDashboardSummary> {
@@ -2390,6 +2401,13 @@ export async function syncStaffSalesDeliveryOne(handoverId: string): Promise<Sta
   return data;
 }
 
+export interface StaffPreDeliveryShortageItem {
+  partNumber: string;
+  partName?: string | null;
+  missingQuantity: number;
+  eta?: string | null;
+}
+
 export interface StaffPreDeliveryAccessoryConfirmation {
   status?: string | null;
   confirmedBy?: string | null;
@@ -2398,6 +2416,23 @@ export interface StaffPreDeliveryAccessoryConfirmation {
   estimatedCompletionAt?: string | null;
   reason?: string | null;
   advisorNotes?: string | null;
+  scheduleChangeReason?: string | null;
+  partsEta?: string | null;
+  shortageItems?: StaffPreDeliveryShortageItem[];
+}
+
+export interface StaffPreDeliveryScheduleShortagePayload {
+  estimatedStartAt?: string;
+  estimatedCompletionAt?: string;
+  scheduleChangeReason?: string;
+  partsEta?: string;
+  /** Gửi mảng khác rỗng để chuyển WAITING_PARTS; gửi `[]` để gỡ thiếu hàng khi hàng về đủ. */
+  shortageItems?: Array<{
+    partNumber: string;
+    partName?: string;
+    missingQuantity: number;
+    eta?: string;
+  }>;
 }
 
 export interface StaffPreDeliveryAccessoryPricing {
@@ -2540,4 +2575,284 @@ export async function reconcileStaffPreDeliveryCancellation(
     `/pre-delivery-accessories/${encodeURIComponent(salesRequestId)}/reconcile-cancellation`,
   );
   return data;
+}
+
+/** Cập nhật dời lịch và/hoặc danh sách phụ kiện thiếu sau khi đơn đã CONFIRMED. */
+export async function updateStaffPreDeliveryScheduleOrShortage(
+  salesRequestId: string,
+  payload: StaffPreDeliveryScheduleShortagePayload,
+): Promise<StaffPreDeliveryAccessorySnapshot> {
+  const { data } = await staffWorkshopHttp.post<StaffPreDeliveryAccessorySnapshot>(
+    `/pre-delivery-accessories/${encodeURIComponent(salesRequestId)}/schedule-or-shortage`,
+    payload,
+  );
+  return data;
+}
+
+/* ------------------------------------------------------------------ */
+/* VIN 360° Lifecycle & Workshop Analytics / SLA Alerts / CSV Export  */
+/* ------------------------------------------------------------------ */
+
+export type StaffVehicleLifecycleEventType =
+  | 'SALES_DELIVERY_SYNC'
+  | 'PRE_DELIVERY_ACCESSORY'
+  | 'OWNERSHIP_TRANSFER'
+  | 'APPOINTMENT'
+  | 'JOB_CARD'
+  | 'RECALL_CAMPAIGN'
+  | 'WARRANTY_CLAIM'
+  | 'WARRANTY_RETURNED_PART';
+
+export interface StaffVehicleLifecycleSummary {
+  vin: string;
+  brand?: string | null;
+  model?: string | null;
+  variant?: string | null;
+  modelCode?: string | null;
+  licensePlate?: string | null;
+  productionYear?: number | null;
+  color?: string | null;
+  currentMileage?: number | null;
+  deliveredAt?: string | null;
+  currentOwnerId?: string | null;
+  currentOwnerName?: string | null;
+  currentOwnerPhone?: string | null;
+  warranty?: StaffWarrantyPolicy | null;
+}
+
+export interface StaffVehicleLifecycleEvent {
+  eventType: StaffVehicleLifecycleEventType | string;
+  occurredAt?: string | null;
+  referenceId?: string | null;
+  referenceCode?: string | null;
+  status?: string | null;
+  title?: string | null;
+  summary?: string | null;
+  metadata?: Record<string, unknown> | null;
+  details?: Record<string, unknown> | null;
+}
+
+export interface StaffVehicleLifecycle {
+  generatedAt: string;
+  fromDate?: string | null;
+  toDate?: string | null;
+  vehicle: StaffVehicleLifecycleSummary;
+  sortOrder: 'DESC' | string;
+  totalEvents: number;
+  events: StaffVehicleLifecycleEvent[];
+}
+
+export async function getStaffVehicleLifecycle(
+  vin: string,
+  params: { fromDate?: string; toDate?: string } = {},
+): Promise<StaffVehicleLifecycle> {
+  const { data } = await staffWorkshopHttp.get<StaffVehicleLifecycle>(
+    `/vehicles/${encodeURIComponent(vin.trim().toUpperCase())}/lifecycle`,
+    { params },
+  );
+  return data;
+}
+
+export type StaffWorkshopKpiGroupBy = 'AUTO' | 'DAY' | 'HOUR';
+
+export interface StaffWorkshopKpiClaimStatusSummary {
+  count: number;
+  totalAmount: number;
+}
+
+export interface StaffWorkshopKpiTrendBucket {
+  bucketLabel: string;
+  bucketStart: string;
+  bucketEnd: string;
+  intakeJobCardsCount: number;
+  completedJobCardsCount: number;
+  qcPassedCount: number;
+  qcFailedCount: number;
+  customerSettledRevenue: number;
+}
+
+export interface StaffWorkshopKpiReport {
+  fromDate: string;
+  toDate: string;
+  generatedAt: string;
+  qcQuality: {
+    totalQcInspections: number;
+    passedQcInspections: number;
+    failedQcInspections: number;
+    evaluatedJobCards: number;
+    firstTimeRightJobCards: number;
+    firstTimeRightRate: number;
+  };
+  capacityAndBottlenecks: {
+    totalBays: number;
+    activeBays: number;
+    busyBays: number;
+    availableBays: number;
+    bayUtilizationRate: number;
+    waitingPartsJobCards: number;
+    waitingPartsPreDeliveryRequests: number;
+  };
+  cycleTime: {
+    completedJobCardsCount: number;
+    avgCycleTimeHours: number;
+  };
+  financialReconciliation: {
+    customerSettledRevenue: number;
+    totalOemClaimsCount: number;
+    totalOemClaimsAmount: number;
+    oemClaimsByStatus: Record<string, StaffWorkshopKpiClaimStatusSummary>;
+  };
+  groupByApplied: 'DAY' | 'HOUR' | string;
+  trend: StaffWorkshopKpiTrendBucket[];
+}
+
+export type StaffWorkshopSlaAlertType =
+  | 'JOB_CARD_OVERDUE'
+  | 'JOB_CARD_WAITING_PARTS'
+  | 'PRE_DELIVERY_WAITING_PARTS'
+  | 'PRE_DELIVERY_OVERDUE'
+  | 'QUOTATION_PENDING_RESPONSE'
+  | 'RETURNED_PART_PENDING_OVERDUE';
+
+export interface StaffWorkshopSlaAlertItem {
+  alertType: StaffWorkshopSlaAlertType | string;
+  severity: 'HIGH' | 'MEDIUM' | string;
+  referenceId?: string | null;
+  referenceCode?: string | null;
+  vin?: string | null;
+  status?: string | null;
+  detectedSince?: string | null;
+  overdueHours: number;
+  reason?: string | null;
+}
+
+export interface StaffWorkshopSlaAlerts {
+  generatedAt: string;
+  summary: {
+    totalAlerts: number;
+    highSeverityCount: number;
+    mediumSeverityCount: number;
+    byType: Record<string, number>;
+  };
+  alerts: StaffWorkshopSlaAlertItem[];
+}
+
+export interface StaffWorkshopVehicleHistoryItem {
+  jobCardId: string;
+  jobCardCode: string;
+  vin: string;
+  licensePlate?: string | null;
+  vehicleModel?: string | null;
+  customerName?: string | null;
+  serviceType?: string | null;
+  billingMode?: string | null;
+  status: string;
+  receivedAt?: string | null;
+  startTime?: string | null;
+  promisedAt?: string | null;
+  endTime?: string | null;
+  qcInspectedAt?: string | null;
+  qcResult?: string | null;
+  handoverAt?: string | null;
+  cycleTimeMinutes?: number | null;
+  bayCode?: string | null;
+  bayName?: string | null;
+  serviceAdvisorName?: string | null;
+  technicianNames?: string[];
+  customerAmount?: number | null;
+  oemClaimAmount?: number | null;
+}
+
+export interface StaffWorkshopVehicleHistoryPage {
+  generatedAt: string;
+  fromDate: string;
+  toDate: string;
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  items: StaffWorkshopVehicleHistoryItem[];
+}
+
+export interface StaffWorkshopVehicleHistoryParams {
+  fromDate?: string;
+  toDate?: string;
+  vin?: string;
+  status?: string;
+  serviceType?: string;
+  /** 0-based (BE mặc định 0). */
+  page?: number;
+  /** Tối đa 100 (BE mặc định 20). */
+  size?: number;
+}
+
+export interface StaffCsvExportResult {
+  blob: Blob;
+  filename: string;
+}
+
+function parseCsvFilename(headers: unknown, fallback: string): string {
+  const source = (headers ?? {}) as Record<string, unknown>;
+  const matchKey = Object.keys(source).find((key) => key.toLowerCase() === 'content-disposition');
+  const raw = matchKey ? source[matchKey] : undefined;
+  if (typeof raw !== 'string') return fallback;
+  const utf8Match = /filename\*=UTF-8''([^;\s]+)/i.exec(raw);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1]);
+    } catch {
+      return utf8Match[1];
+    }
+  }
+  const plainMatch = /filename="?([^";\n]+)"?/i.exec(raw);
+  return plainMatch?.[1]?.trim() || fallback;
+}
+
+export async function getStaffWorkshopKpiReport(
+  params: { fromDate?: string; toDate?: string; groupBy?: StaffWorkshopKpiGroupBy } = {},
+): Promise<StaffWorkshopKpiReport> {
+  const { data } = await staffWorkshopHttp.get<StaffWorkshopKpiReport>('/reports/kpi', { params });
+  return data;
+}
+
+export async function exportStaffWorkshopKpiCsv(
+  params: { fromDate?: string; toDate?: string; groupBy?: StaffWorkshopKpiGroupBy } = {},
+): Promise<StaffCsvExportResult> {
+  const response = await staffWorkshopHttp.get<Blob>('/reports/kpi/export', {
+    params,
+    responseType: 'blob',
+    headers: { Accept: 'text/csv, application/json' },
+  });
+  return {
+    blob: response.data instanceof Blob ? response.data : new Blob([response.data], { type: 'text/csv;charset=utf-8' }),
+    filename: parseCsvFilename(response.headers, 'workshop-kpi.csv'),
+  };
+}
+
+export async function getStaffWorkshopSlaAlerts(): Promise<StaffWorkshopSlaAlerts> {
+  const { data } = await staffWorkshopHttp.get<StaffWorkshopSlaAlerts>('/reports/sla-alerts');
+  return data;
+}
+
+export async function getStaffWorkshopVehicleHistory(
+  params: StaffWorkshopVehicleHistoryParams = {},
+): Promise<StaffWorkshopVehicleHistoryPage> {
+  const { data } = await staffWorkshopHttp.get<StaffWorkshopVehicleHistoryPage>('/reports/vehicle-history', {
+    params,
+  });
+  return data;
+}
+
+export async function exportStaffWorkshopVehicleHistoryCsv(
+  params: Omit<StaffWorkshopVehicleHistoryParams, 'page' | 'size'> = {},
+): Promise<StaffCsvExportResult> {
+  const response = await staffWorkshopHttp.get<Blob>('/reports/vehicle-history/export', {
+    params,
+    responseType: 'blob',
+    headers: { Accept: 'text/csv, application/json' },
+  });
+  return {
+    blob: response.data instanceof Blob ? response.data : new Blob([response.data], { type: 'text/csv;charset=utf-8' }),
+    filename: parseCsvFilename(response.headers, 'workshop-vehicle-history.csv'),
+  };
 }

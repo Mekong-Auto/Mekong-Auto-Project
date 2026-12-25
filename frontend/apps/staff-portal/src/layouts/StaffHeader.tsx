@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Bell, ChevronRight, Menu, Search } from 'lucide-react';
+import { ChevronRight, Menu, Search } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { ALL_NAV_ITEMS, NAV } from '../app/nav';
 import { useSidebarMode } from '../app/sidebar-theme';
 import { staff } from '../data/mock';
+import { WorkshopSlaBell } from '../features/service/components/WorkshopSlaBell';
 import { cn } from '@mekong/ui';
 import { Kbd, Avatar } from '@mekong/ui';
 
@@ -114,14 +115,7 @@ export function StaffHeader({
           Biên Hòa
         </Link>
 
-        <button
-          type="button"
-          aria-label="Thông báo"
-          className="relative grid size-9 place-items-center rounded-full border border-line bg-white text-ink hover:bg-mist"
-        >
-          <Bell size={15} />
-          <span className="absolute top-2 right-2.5 size-1.5 rounded-full bg-red-500" />
-        </button>
+        <WorkshopSlaBell />
 
         <div ref={accountRef} className="relative hidden sm:block">
           <button

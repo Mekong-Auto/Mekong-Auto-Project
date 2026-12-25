@@ -69,7 +69,12 @@ export type JobCardStageKey =
   | 'COMPLETED'
   | 'CLOSED';
 
-export type JobCardStatus = JobCardStageKey | 'CANCELLED';
+export type JobCardStatus =
+  | JobCardStageKey
+  | 'INSPECTING'
+  | 'WAITING_PARTS'
+  | 'INSPECTION_COMPLETED'
+  | 'CANCELLED';
 
 export interface JobCardStage {
   key: JobCardStageKey;
