@@ -74,6 +74,9 @@ public class JobTask {
     @Column(name = "source_request_item_id")
     private UUID sourceRequestItemId;
 
+    @Column(name = "source_sales_item_id")
+    private UUID sourceSalesItemId;
+
     @Column(name = "source_report_item_id")
     private UUID sourceReportItemId;
 

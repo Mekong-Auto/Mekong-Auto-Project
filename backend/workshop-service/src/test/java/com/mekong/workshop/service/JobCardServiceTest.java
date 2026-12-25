@@ -2527,6 +2527,37 @@ class JobCardServiceTest {
         assertEquals(new java.math.BigDecimal("110000.00"), invoice.totalAmount());
     }
 
+    @Test
+    void allowsTwoWayWaitingPartsTransitionsAndCancellation() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard card = jobCard(jobCardId, "CUSTOMER_APPROVED");
+        card.setServiceType("GENERAL_REPAIR");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(serviceQuotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(approvedQuotation(jobCardId)));
+        when(jobCardRepository.save(card)).thenReturn(card);
+
+        // CUSTOMER_APPROVED -> WAITING_PARTS -> IN_PROGRESS -> WAITING_PARTS -> IN_PROGRESS
+        assertEquals("WAITING_PARTS",
+                jobCardService.updateStatus(jobCardId, "WAITING_PARTS", "service.advisor").getStatus());
+        assertEquals("IN_PROGRESS",
+                jobCardService.updateStatus(jobCardId, "IN_PROGRESS", "service.advisor").getStatus());
+        assertEquals("WAITING_PARTS",
+                jobCardService.updateStatus(jobCardId, "WAITING_PARTS", "foreman.qc").getStatus());
+        assertEquals("IN_PROGRESS",
+                jobCardService.updateStatus(jobCardId, "IN_PROGRESS", "foreman.qc").getStatus());
+        verify(statusHistoryRepository, times(4)).save(any(JobCardStatusHistory.class));
+
+        UUID cancelCardId = UUID.randomUUID();
+        JobCard cancelWaiting = jobCard(cancelCardId, "WAITING_PARTS");
+        when(jobCardRepository.findByIdForUpdate(cancelCardId)).thenReturn(Optional.of(cancelWaiting));
+        when(jobCardRepository.save(cancelWaiting)).thenReturn(cancelWaiting);
+
+        JobCard cancelled = jobCardService.updateStatus(cancelCardId, "CANCELLED", "foreman.qc");
+
+        assertEquals("CANCELLED", cancelled.getStatus());
+    }
+
     private JobCard jobCard(UUID id, String status) {
         JobCard jobCard = new JobCard();
         jobCard.setId(id);

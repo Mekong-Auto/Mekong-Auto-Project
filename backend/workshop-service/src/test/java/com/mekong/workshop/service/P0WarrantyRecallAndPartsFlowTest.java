@@ -14,7 +14,6 @@ import com.mekong.workshop.dto.PartsReservationItemDTO;
 import com.mekong.workshop.dto.PartsReservationRequest;
 import com.mekong.workshop.dto.PolicyPartsRequest;
 import com.mekong.workshop.dto.QuotationPart;
-import com.mekong.workshop.dto.WarrantyClaimFromJobCardRequest;
 import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobTask;
@@ -57,7 +56,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
