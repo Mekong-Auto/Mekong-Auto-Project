@@ -237,6 +237,7 @@ public class JobTaskService {
         } else {
             task.setApprovalStatus(requestedApprovalStatus);
         }
+        task.setSourceRequestItemId(request.sourceRequestItemId());
         task.setSourceReportItemId(request.reportItemId());
         task.setApprovalOrigin(request.approvalOrigin() == null || request.approvalOrigin().isBlank()
                 ? defaultApprovalOrigin(normalizedSourceType)
@@ -727,7 +728,7 @@ public class JobTaskService {
         if (technician) {
             if (request == null || request.notes() == null || request.taskName() != null
                     || request.operationCode() != null || request.standardLaborHours() != null
-                    || request.billingParty() != null) {
+                    || request.billingParty() != null || request.sourceRequestItemId() != null) {
                 throw business(HttpStatus.BAD_REQUEST, "TECHNICIAN_NOTES_ONLY",
                         "Kỹ thuật viên chỉ được cập nhật ghi chú kết quả kiểm tra.");
             }
@@ -754,7 +755,7 @@ public class JobTaskService {
         }
         if (request == null || (request.taskName() == null && request.operationCode() == null
                 && request.standardLaborHours() == null && request.notes() == null
-                && request.billingParty() == null)) {
+                && request.billingParty() == null && request.sourceRequestItemId() == null)) {
             throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_UPDATE_EMPTY",
                     "Cần truyền ít nhất một trường cần cập nhật.");
         }
@@ -833,6 +834,11 @@ public class JobTaskService {
                         billingParty, "Cập nhật bên chi trả hạng mục.", changedBy);
                 task.setBillingParty(billingParty);
             }
+        }
+        if (request.sourceRequestItemId() != null) {
+            changed |= updateField(card, task, "source_request_item_id", task.getSourceRequestItemId(),
+                    request.sourceRequestItemId(), "Cập nhật liên kết hạng mục nguồn.", changedBy);
+            task.setSourceRequestItemId(request.sourceRequestItemId());
         }
         if (!changed) {
             return task;

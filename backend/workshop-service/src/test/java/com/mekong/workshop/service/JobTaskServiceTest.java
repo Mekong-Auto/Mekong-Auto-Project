@@ -1247,6 +1247,55 @@ class JobTaskServiceTest {
         verify(jobTaskRepository).findByTechnicianId(technicianBId);
     }
 
+    @Test
+    void createsTaskWithOptionalSourceRequestItemIdAndSupportsNullForBackwardCompatibility() {
+        UUID salesItemId = UUID.randomUUID();
+        when(jobTaskRepository.save(any(JobTask.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        JobTask linked = jobTaskService.create(jobCardId, new com.mekong.workshop.dto.JobTaskCreateRequest(
+                "Lắp camera 360 trước bàn giao", null, new BigDecimal("1.0"),
+                new BigDecimal("250000"), "REPAIR", "NOT_REQUIRED",
+                "ADVISOR_ADDED", "Pre-delivery accessory", null, "RECEPTION_ADDON", "CUSTOMER", salesItemId),
+                "service.advisor");
+
+        assertEquals(salesItemId, linked.getSourceRequestItemId());
+
+        JobTask unlinked = jobTaskService.create(jobCardId, new com.mekong.workshop.dto.JobTaskCreateRequest(
+                "Kiểm tra tổng quát", null, new BigDecimal("0.5"),
+                new BigDecimal("200000"), "REPAIR", "NOT_REQUIRED",
+                "ADVISOR_ADDED", null),
+                "service.advisor");
+
+        assertNull(unlinked.getSourceRequestItemId());
+    }
+
+    @Test
+    void updatesSourceRequestItemIdForAdvisorAndRejectsForTechnician() {
+        UUID salesItemId = UUID.randomUUID();
+        when(jobTaskRepository.save(task)).thenReturn(task);
+
+        JobTask updated = jobTaskService.update(
+                jobCardId,
+                taskId,
+                new com.mekong.workshop.dto.JobTaskUpdateRequest(null, null, null, null, null, salesItemId),
+                "service.advisor");
+
+        assertEquals(salesItemId, updated.getSourceRequestItemId());
+
+        UUID techId = UUID.randomUUID();
+        task.setTechnicianId(techId);
+        var techAuth = new UsernamePasswordAuthenticationToken(
+                techId.toString(), "password", List.of(new SimpleGrantedAuthority("ROLE_TECHNICIAN")));
+
+        BusinessException techBlocked = assertThrows(BusinessException.class, () -> jobTaskService.update(
+                jobCardId,
+                taskId,
+                new com.mekong.workshop.dto.JobTaskUpdateRequest(null, null, null, "Ghi chú", null, UUID.randomUUID()),
+                techAuth));
+        assertEquals(HttpStatus.BAD_REQUEST, techBlocked.getStatus());
+        assertEquals("TECHNICIAN_NOTES_ONLY", techBlocked.getCode());
+    }
+
     private UsernamePasswordAuthenticationToken foremanAuthentication() {
         return new UsernamePasswordAuthenticationToken("foreman.qc", "password",
                 List.of(new SimpleGrantedAuthority("ROLE_FOREMAN_QC")));

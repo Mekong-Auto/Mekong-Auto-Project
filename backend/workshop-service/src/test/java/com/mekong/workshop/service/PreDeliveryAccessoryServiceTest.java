@@ -16,9 +16,11 @@ import com.mekong.workshop.dto.PreDeliveryAccessoryScheduleShortageRequest;
 import com.mekong.workshop.dto.PreDeliveryAccessorySyncRequest;
 import com.mekong.workshop.dto.WorkshopSummarySnapshot;
 import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.PreDeliveryAccessoryItem;
 import com.mekong.workshop.entity.PreDeliveryAccessoryOperation;
 import com.mekong.workshop.entity.PreDeliveryAccessoryRequest;
+import com.mekong.workshop.entity.QcInspection;
 import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
@@ -602,6 +604,51 @@ class PreDeliveryAccessoryServiceTest {
 
         assertEquals("WAITING_PARTS", synced.executionStatus());
         assertEquals(List.of(), synced.confirmation().shortageItems());
+    }
+
+    @Test
+    void syncExecutionSetsMandatoryItemsCompletedTrueWhenLinkedTaskFinished() {
+        service.put(REQUEST_ID, uuid(85).toString(), payload(1, "AG-MANDATORY"));
+        when(partsClient.getPartCatalogItem("PT-1")).thenReturn(new PartsCatalogItemDTO(
+                PART_ID, "PT-1", "Accessory", new BigDecimal("100000"), "ACTIVE"));
+        service.evaluatePricing(REQUEST_ID);
+        service.confirm(REQUEST_ID, new PreDeliveryAccessoryConfirmRequest(null, null, null, "ok", null), ACTOR_ID);
+
+        JobCard jobCard = new JobCard();
+        jobCard.setId(JOB_CARD_ID);
+        jobCard.setVin("VIN123");
+        jobCard.setStatus("IN_PROGRESS");
+        when(jobCardRepository.findByIdForUpdate(JOB_CARD_ID)).thenReturn(Optional.of(jobCard));
+        when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of());
+        when(qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(JOB_CARD_ID)).thenReturn(List.of());
+
+        JobTask linkedTask = new JobTask();
+        linkedTask.setId(uuid(86));
+        linkedTask.setJobCardId(JOB_CARD_ID);
+        linkedTask.setSourceRequestItemId(SALES_ITEM_ID);
+        linkedTask.setStatus("IN_PROGRESS");
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID)).thenReturn(List.of(linkedTask));
+
+        WorkshopSummarySnapshot inProgress = service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+        assertFalse(inProgress.mandatoryItemsCompleted());
+        assertEquals("IN_PROGRESS", inProgress.executionStatus());
+
+        linkedTask.setStatus("FINISHED");
+        jobCard.setStatus("COMPLETED");
+        QcInspection qc = new QcInspection();
+        qc.setId(uuid(87));
+        qc.setJobCardId(JOB_CARD_ID);
+        qc.setResult("PASSED");
+        when(qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(JOB_CARD_ID))
+                .thenReturn(List.of(qc));
+
+        WorkshopSummarySnapshot completed = service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+        assertTrue(completed.mandatoryItemsCompleted());
+        assertEquals("COMPLETED", completed.executionStatus());
+        assertEquals("PASSED", completed.qcStatus());
+        assertTrue(completed.eventSequence() > inProgress.eventSequence());
     }
 
     @Test
