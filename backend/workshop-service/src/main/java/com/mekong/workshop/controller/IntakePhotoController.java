@@ -5,7 +5,6 @@ import com.mekong.workshop.dto.IntakeImageDTO;
 import com.mekong.workshop.service.JobCardIntakePhotoService;
 import com.mekong.workshop.service.JobCardResponseMapper;
 import com.mekong.workshop.service.JobCardService;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;

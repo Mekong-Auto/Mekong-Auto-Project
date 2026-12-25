@@ -4,6 +4,7 @@ import com.mekong.workshop.dto.PreDeliveryAccessoryCancelRequest;
 import com.mekong.workshop.dto.PreDeliveryAccessoryConfirmRequest;
 import com.mekong.workshop.dto.PreDeliveryAccessoryDecisionRequest;
 import com.mekong.workshop.dto.PreDeliveryAccessoryPutRequest;
+import com.mekong.workshop.dto.PreDeliveryAccessoryScheduleShortageRequest;
 import com.mekong.workshop.dto.PreDeliveryAccessorySyncRequest;
 import com.mekong.workshop.dto.WorkshopSummarySnapshot;
 import com.mekong.workshop.exception.BusinessException;
@@ -131,6 +132,14 @@ public class PreDeliveryAccessoryController {
     public WorkshopSummarySnapshot reconcileCancellation(
             @PathVariable("salesRequestId") UUID salesRequestId) {
         return service.reconcileCancellation(salesRequestId);
+    }
+
+    @PostMapping("/{salesRequestId}/schedule-or-shortage")
+    @PreAuthorize(WORKSHOP_ROLES)
+    public WorkshopSummarySnapshot updateScheduleOrShortage(
+            @PathVariable("salesRequestId") UUID salesRequestId,
+            @Valid @RequestBody PreDeliveryAccessoryScheduleShortageRequest payload) {
+        return service.updateScheduleOrShortage(salesRequestId, payload);
     }
 
     private UUID scopedOwnerSalesStaffId(Authentication authentication) {

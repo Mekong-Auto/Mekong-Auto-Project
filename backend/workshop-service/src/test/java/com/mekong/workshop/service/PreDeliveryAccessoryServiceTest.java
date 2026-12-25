@@ -12,12 +12,15 @@ import com.mekong.workshop.dto.PreDeliveryAccessoryCancelRequest;
 import com.mekong.workshop.dto.PreDeliveryAccessoryConfirmRequest;
 import com.mekong.workshop.dto.PreDeliveryAccessoryDecisionRequest;
 import com.mekong.workshop.dto.PreDeliveryAccessoryPutRequest;
+import com.mekong.workshop.dto.PreDeliveryAccessoryScheduleShortageRequest;
 import com.mekong.workshop.dto.PreDeliveryAccessorySyncRequest;
 import com.mekong.workshop.dto.WorkshopSummarySnapshot;
 import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.entity.JobTask;
 import com.mekong.workshop.entity.PreDeliveryAccessoryItem;
 import com.mekong.workshop.entity.PreDeliveryAccessoryOperation;
 import com.mekong.workshop.entity.PreDeliveryAccessoryRequest;
+import com.mekong.workshop.entity.QcInspection;
 import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
@@ -175,8 +178,11 @@ class PreDeliveryAccessoryServiceTest {
                 SetBuilder.fieldNames(json));
         assertFalse(json.has("handoverGateSatisfied"));
         assertEquals(SetBuilder.of("status", "confirmedBy", "confirmedAt", "estimatedStartAt",
-                        "estimatedCompletionAt", "reason", "advisorNotes"),
+                        "estimatedCompletionAt", "reason", "advisorNotes",
+                        "scheduleChangeReason", "partsEta", "shortageItems"),
                 SetBuilder.fieldNames(json.path("confirmation")));
+        assertTrue(json.path("confirmation").path("shortageItems").isArray());
+        assertEquals(0, json.path("confirmation").path("shortageItems").size());
         assertEquals(SetBuilder.of("source", "pricingReference", "currency", "partsTotalAmount",
                         "laborTotalAmount", "estimatedTotalAmount", "validUntil", "note"),
                 SetBuilder.fieldNames(json.path("sourcedPricing")));
@@ -489,6 +495,295 @@ class PreDeliveryAccessoryServiceTest {
         inOrder.verify(requestRepository).saveAndFlush(any(PreDeliveryAccessoryRequest.class));
         inOrder.verify(itemRepository).deleteBySalesRequestIdAndRequestVersion(REQUEST_ID, 1);
         inOrder.verify(itemRepository).saveAll(any());
+    }
+
+    @Test
+    void scheduleOrShortageTracksWaitingPartsClearsWhenRestockedAndIncrementsEventSequenceOnlyOnChange()
+            throws Exception {
+        service.put(REQUEST_ID, uuid(80).toString(), payload(1, "AG-SHORTAGE"));
+        when(partsClient.getPartCatalogItem("PT-1")).thenReturn(new PartsCatalogItemDTO(
+                PART_ID, "PT-1", "Phim cách nhiệt 3M", new BigDecimal("1500000"), "ACTIVE"));
+        service.evaluatePricing(REQUEST_ID);
+
+        JobCard jobCard = new JobCard();
+        jobCard.setId(JOB_CARD_ID);
+        jobCard.setVin("VIN123");
+        jobCard.setStatus("IN_PROGRESS");
+        when(jobCardRepository.findById(JOB_CARD_ID)).thenReturn(Optional.of(jobCard));
+        when(jobCardRepository.findByIdForUpdate(JOB_CARD_ID)).thenReturn(Optional.of(jobCard));
+        when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of());
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID)).thenReturn(List.of());
+        when(qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(JOB_CARD_ID)).thenReturn(List.of());
+
+        OffsetDateTime initialStart = OffsetDateTime.parse("2026-12-22T08:30:00+07:00");
+        OffsetDateTime initialEnd = OffsetDateTime.parse("2026-12-22T16:00:00+07:00");
+        WorkshopSummarySnapshot confirmed = service.confirm(REQUEST_ID,
+                new PreDeliveryAccessoryConfirmRequest(JOB_CARD_ID, initialStart, initialEnd,
+                        "Đủ hàng khi xác nhận", "Đã xếp khoang 01"),
+                ACTOR_ID);
+        long confirmedSeq = confirmed.eventSequence();
+        assertEquals(List.of(), confirmed.confirmation().shortageItems());
+
+        // 1) Báo thiếu hàng -> WAITING_PARTS, tăng eventSequence, có shortageItems + partsEta + scheduleChangeReason
+        OffsetDateTime partsEta = OffsetDateTime.parse("2026-12-24T17:00:00+07:00");
+        OffsetDateTime delayedStart = OffsetDateTime.parse("2026-12-25T08:30:00+07:00");
+        OffsetDateTime delayedEnd = OffsetDateTime.parse("2026-12-25T15:00:00+07:00");
+        PreDeliveryAccessoryScheduleShortageRequest shortagePayload =
+                new PreDeliveryAccessoryScheduleShortageRequest(
+                        delayedStart,
+                        delayedEnd,
+                        "Thiếu 1 bộ Phim cách nhiệt 3M, đã đặt backorder hãng",
+                        partsEta,
+                        List.of(new PreDeliveryAccessoryScheduleShortageRequest.ShortageItemRequest(
+                                "PT-1", "Phim cách nhiệt 3M", 1, partsEta)));
+
+        WorkshopSummarySnapshot waiting = service.updateScheduleOrShortage(REQUEST_ID, shortagePayload);
+        assertEquals("WAITING_PARTS", waiting.executionStatus());
+        assertEquals(confirmedSeq + 1, waiting.eventSequence());
+        assertEquals("Thiếu 1 bộ Phim cách nhiệt 3M, đã đặt backorder hãng",
+                waiting.confirmation().scheduleChangeReason());
+        assertEquals(partsEta, waiting.confirmation().partsEta());
+        assertEquals(1, waiting.confirmation().shortageItems().size());
+        assertEquals("PT-1", waiting.confirmation().shortageItems().get(0).partNumber());
+        assertEquals(1, waiting.confirmation().shortageItems().get(0).missingQuantity());
+
+        // Gọi lại y nguyên dữ liệu -> không tăng eventSequence thừa
+        WorkshopSummarySnapshot idempotentReplay = service.updateScheduleOrShortage(REQUEST_ID, shortagePayload);
+        assertEquals(waiting.eventSequence(), idempotentReplay.eventSequence());
+
+        // 2) syncExecution vẫn giữ WAITING_PARTS khi còn shortageItems (dù Job Card đang IN_PROGRESS)
+        WorkshopSummarySnapshot syncedWhileShort = service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+        assertEquals("WAITING_PARTS", syncedWhileShort.executionStatus());
+
+        // 3) Hàng đã về (shortageItems = []) & chốt lịch lắp mới -> clear partsEta, thoát WAITING_PARTS về IN_PROGRESS, tăng eventSequence
+        OffsetDateTime newStart = OffsetDateTime.parse("2026-12-24T13:30:00+07:00");
+        OffsetDateTime newEnd = OffsetDateTime.parse("2026-12-24T17:30:00+07:00");
+        WorkshopSummarySnapshot restocked = service.updateScheduleOrShortage(REQUEST_ID,
+                new PreDeliveryAccessoryScheduleShortageRequest(
+                        newStart,
+                        newEnd,
+                        "Hàng đã về kho sớm hơn dự kiến, dời lên lắp chiều 24/12",
+                        null,
+                        List.of()));
+        assertEquals("IN_PROGRESS", restocked.executionStatus());
+        assertEquals(waiting.eventSequence() + 1, restocked.eventSequence());
+        assertEquals(null, restocked.confirmation().partsEta());
+        assertEquals(List.of(), restocked.confirmation().shortageItems());
+        assertEquals(newStart, restocked.confirmation().estimatedStartAt());
+        assertEquals(newEnd, restocked.confirmation().estimatedCompletionAt());
+
+        // Kiểm tra JSON serialization thực tế: shortageItems luôn là [] (không null)
+        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules()
+                .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        JsonNode restockedTree = mapper.readTree(mapper.writeValueAsString(restocked));
+        assertTrue(restockedTree.path("confirmation").path("shortageItems").isArray());
+        assertEquals(0, restockedTree.path("confirmation").path("shortageItems").size());
+        assertTrue(restockedTree.path("confirmation").path("partsEta").isNull());
+    }
+
+    @Test
+    void syncExecutionPreservesWaitingPartsWhenJobCardIsWaitingParts() {
+        service.put(REQUEST_ID, uuid(81).toString(), payload(1, "AG-SYNC-WP"));
+        when(partsClient.getPartCatalogItem("PT-1")).thenReturn(new PartsCatalogItemDTO(
+                PART_ID, "PT-1", "Accessory", new BigDecimal("100000"), "ACTIVE"));
+        service.evaluatePricing(REQUEST_ID);
+        service.confirm(REQUEST_ID, new PreDeliveryAccessoryConfirmRequest(null, null, null, "ok", null), ACTOR_ID);
+
+        JobCard jobCard = new JobCard();
+        jobCard.setId(JOB_CARD_ID);
+        jobCard.setVin("VIN123");
+        jobCard.setStatus("WAITING_PARTS");
+        when(jobCardRepository.findByIdForUpdate(JOB_CARD_ID)).thenReturn(Optional.of(jobCard));
+        when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of());
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID)).thenReturn(List.of());
+        when(qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(JOB_CARD_ID)).thenReturn(List.of());
+
+        WorkshopSummarySnapshot synced = service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+
+        assertEquals("WAITING_PARTS", synced.executionStatus());
+        assertEquals(List.of(), synced.confirmation().shortageItems());
+    }
+
+    @Test
+    void syncExecutionEvaluatesMandatoryItemsCompletedAcrossAllTaskLifecycleCases() {
+        service.put(REQUEST_ID, uuid(85).toString(), payload(1, "AG-MANDATORY"));
+        when(partsClient.getPartCatalogItem("PT-1")).thenReturn(new PartsCatalogItemDTO(
+                PART_ID, "PT-1", "Accessory", new BigDecimal("100000"), "ACTIVE"));
+        service.evaluatePricing(REQUEST_ID);
+        service.confirm(REQUEST_ID, new PreDeliveryAccessoryConfirmRequest(null, null, null, "ok", null), ACTOR_ID);
+
+        JobCard jobCard = new JobCard();
+        jobCard.setId(JOB_CARD_ID);
+        jobCard.setVin("VIN123");
+        jobCard.setStatus("IN_PROGRESS");
+        when(jobCardRepository.findByIdForUpdate(JOB_CARD_ID)).thenReturn(Optional.of(jobCard));
+        when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of());
+        when(qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(JOB_CARD_ID)).thenReturn(List.of());
+
+        // Case 1: 1 active task FINISHED via sourceSalesItemId -> true
+        JobTask singleFinished = linkedSalesTask(uuid(86), SALES_ITEM_ID, "FINISHED");
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID)).thenReturn(List.of(singleFinished));
+        WorkshopSummarySnapshot case1 = service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+        assertTrue(case1.mandatoryItemsCompleted());
+
+        // Case 2: 1 CANCELLED (placed first!) + 1 replacement FINISHED -> true
+        JobTask cancelledFirst = linkedSalesTask(uuid(87), SALES_ITEM_ID, "CANCELLED");
+        JobTask replacementFinished = linkedSalesTask(uuid(88), SALES_ITEM_ID, "FINISHED");
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID))
+                .thenReturn(List.of(cancelledFirst, replacementFinished));
+        WorkshopSummarySnapshot case2 = service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+        assertTrue(case2.mandatoryItemsCompleted());
+
+        // Case 3: 1-to-many (1 FINISHED + 1 IN_PROGRESS) -> false
+        JobTask partOneFinished = linkedSalesTask(uuid(89), SALES_ITEM_ID, "FINISHED");
+        JobTask partTwoInProgress = linkedSalesTask(uuid(90), SALES_ITEM_ID, "IN_PROGRESS");
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID))
+                .thenReturn(List.of(partOneFinished, partTwoInProgress));
+        WorkshopSummarySnapshot case3 = service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+        assertFalse(case3.mandatoryItemsCompleted());
+
+        // Case 4: 1-to-many (both FINISHED) + Job Card COMPLETED + QC PASSED -> true
+        partTwoInProgress.setStatus("FINISHED");
+        jobCard.setStatus("COMPLETED");
+        QcInspection qc = new QcInspection();
+        qc.setId(uuid(91));
+        qc.setJobCardId(JOB_CARD_ID);
+        qc.setResult("PASSED");
+        when(qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(JOB_CARD_ID))
+                .thenReturn(List.of(qc));
+        WorkshopSummarySnapshot case4 = service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+        assertTrue(case4.mandatoryItemsCompleted());
+        assertEquals("COMPLETED", case4.executionStatus());
+        assertEquals("PASSED", case4.qcStatus());
+
+        // Case 5: all tasks CANCELLED -> false
+        JobTask cancelledOnly1 = linkedSalesTask(uuid(92), SALES_ITEM_ID, "CANCELLED");
+        JobTask cancelledOnly2 = linkedSalesTask(uuid(93), SALES_ITEM_ID, "CANCELLED");
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID))
+                .thenReturn(List.of(cancelledOnly1, cancelledOnly2));
+        WorkshopSummarySnapshot case5 = service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+        assertFalse(case5.mandatoryItemsCompleted());
+
+        // Case 6: mixed Reception task (IN_PROGRESS, different sourceRequestItemId) + Sales task FINISHED -> true
+        JobTask receptionInProgress = new JobTask();
+        receptionInProgress.setId(uuid(94));
+        receptionInProgress.setJobCardId(JOB_CARD_ID);
+        receptionInProgress.setSourceRequestItemId(uuid(99));
+        receptionInProgress.setStatus("IN_PROGRESS");
+        JobTask salesFinished = linkedSalesTask(uuid(95), SALES_ITEM_ID, "FINISHED");
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID))
+                .thenReturn(List.of(receptionInProgress, salesFinished));
+        WorkshopSummarySnapshot case6 = service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+        assertTrue(case6.mandatoryItemsCompleted());
+
+        // Verify status mappings for DRAFT and CANCELLED on JobCard
+        jobCard.setStatus("DRAFT");
+        assertEquals("NOT_STARTED", service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID)).executionStatus());
+        jobCard.setStatus("CANCELLED");
+        assertEquals("CANCELLED", service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID)).executionStatus());
+    }
+
+    @Test
+    void syncExecutionMarksMandatoryItemsCompletedTrueWhenNoItemsAreMandatory() {
+        UUID optionalReqId = uuid(190);
+        UUID optionalItemId = uuid(191);
+        List<PreDeliveryWorkItemsHasher.WorkItemHashInput> hashItems = List.of(
+                new PreDeliveryWorkItemsHasher.WorkItemHashInput(optionalItemId, "PT-1", 1, false));
+        String hash = PreDeliveryWorkItemsHasher.hash(optionalReqId, 1, CONTRACT_ID, "VIN123", hashItems);
+        PreDeliveryAccessoryPutRequest optionalPayload = new PreDeliveryAccessoryPutRequest(
+                1, CONTRACT_ID, uuid(7), uuid(8), "VIN123", 11, 12, null, "AG-OPT", Map.of(), hash,
+                List.of(new PreDeliveryAccessoryPutRequest.Item(optionalItemId, "PT-1", "Optional", 1, false)));
+
+        service.put(optionalReqId, uuid(192).toString(), optionalPayload);
+        when(partsClient.getPartCatalogItem("PT-1")).thenReturn(new PartsCatalogItemDTO(
+                PART_ID, "PT-1", "Optional", new BigDecimal("50000"), "ACTIVE"));
+        service.evaluatePricing(optionalReqId);
+        service.confirm(optionalReqId, new PreDeliveryAccessoryConfirmRequest(null, null, null, "ok", null), ACTOR_ID);
+
+        JobCard jobCard = new JobCard();
+        jobCard.setId(JOB_CARD_ID);
+        jobCard.setVin("VIN123");
+        jobCard.setStatus("IN_PROGRESS");
+        when(jobCardRepository.findByIdForUpdate(JOB_CARD_ID)).thenReturn(Optional.of(jobCard));
+        when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of());
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID)).thenReturn(List.of());
+        when(qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(JOB_CARD_ID)).thenReturn(List.of());
+
+        WorkshopSummarySnapshot synced = service.syncExecution(
+                optionalReqId, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+
+        assertTrue(synced.mandatoryItemsCompleted());
+        assertEquals("IN_PROGRESS", synced.executionStatus());
+    }
+
+    private JobTask linkedSalesTask(UUID taskId, UUID salesItemId, String status) {
+        JobTask task = new JobTask();
+        task.setId(taskId);
+        task.setJobCardId(JOB_CARD_ID);
+        task.setSourceSalesItemId(salesItemId);
+        task.setStatus(status);
+        return task;
+    }
+
+    @Test
+    void scheduleOrShortageRejectsInvalidStateAndInvalidInputs() {
+        service.put(REQUEST_ID, uuid(82).toString(), payload(1, "AG-ERR"));
+
+        // Chưa CONFIRMED -> 409
+        BusinessException notConfirmed = assertThrows(BusinessException.class,
+                () -> service.updateScheduleOrShortage(REQUEST_ID,
+                        new PreDeliveryAccessoryScheduleShortageRequest(null, null, "delay", null, List.of())));
+        assertEquals(HttpStatus.CONFLICT, notConfirmed.getStatus());
+        assertEquals("PRE_DELIVERY_ACCESSORY_NOT_CONFIRMED", notConfirmed.getCode());
+
+        // Confirm rồi test validate ngày ngược & item sai -> 400
+        when(partsClient.getPartCatalogItem("PT-1")).thenReturn(new PartsCatalogItemDTO(
+                PART_ID, "PT-1", "Accessory", new BigDecimal("100000"), "ACTIVE"));
+        service.evaluatePricing(REQUEST_ID);
+        service.confirm(REQUEST_ID, new PreDeliveryAccessoryConfirmRequest(null, null, null, "ok", null), ACTOR_ID);
+
+        BusinessException badRange = assertThrows(BusinessException.class,
+                () -> service.updateScheduleOrShortage(REQUEST_ID,
+                        new PreDeliveryAccessoryScheduleShortageRequest(
+                                OffsetDateTime.parse("2026-12-25T16:00:00+07:00"),
+                                OffsetDateTime.parse("2026-12-25T08:00:00+07:00"),
+                                "Ngược giờ", null, List.of())));
+        assertEquals(HttpStatus.BAD_REQUEST, badRange.getStatus());
+        assertEquals("INVALID_SCHEDULE_RANGE", badRange.getCode());
+
+        BusinessException badQty = assertThrows(BusinessException.class,
+                () -> service.updateScheduleOrShortage(REQUEST_ID,
+                        new PreDeliveryAccessoryScheduleShortageRequest(
+                                null, null, "Thiếu hàng", null,
+                                List.of(new PreDeliveryAccessoryScheduleShortageRequest.ShortageItemRequest(
+                                        "PT-1", "Phim", 0, null)))));
+        assertEquals(HttpStatus.BAD_REQUEST, badQty.getStatus());
+        assertEquals("SHORTAGE_QUANTITY_INVALID", badQty.getCode());
+
+        // Đã COMPLETED hoặc CANCELLED -> 409
+        requests.get(REQUEST_ID).setExecutionStatus("COMPLETED");
+        BusinessException completed = assertThrows(BusinessException.class,
+                () -> service.updateScheduleOrShortage(REQUEST_ID,
+                        new PreDeliveryAccessoryScheduleShortageRequest(null, null, "delay", null, List.of())));
+        assertEquals(HttpStatus.CONFLICT, completed.getStatus());
+        assertEquals("PRE_DELIVERY_ACCESSORY_LOCKED", completed.getCode());
+
+        requests.get(REQUEST_ID).setExecutionStatus("CANCELLED");
+        BusinessException cancelled = assertThrows(BusinessException.class,
+                () -> service.updateScheduleOrShortage(REQUEST_ID,
+                        new PreDeliveryAccessoryScheduleShortageRequest(null, null, "delay", null, List.of())));
+        assertEquals(HttpStatus.CONFLICT, cancelled.getStatus());
+        assertEquals("PRE_DELIVERY_ACCESSORY_LOCKED", cancelled.getCode());
     }
 
     private PreDeliveryAccessoryPutRequest payload(int version, String agreementReference) {

@@ -31,7 +31,6 @@ import com.mekong.workshop.repository.WarrantyClaimRepository;
 import com.mekong.workshop.entity.ServiceQuotation;
 import com.mekong.workshop.entity.ServiceOperation;
 import com.mekong.workshop.entity.JobCardStatusHistory;
-import com.mekong.workshop.service.IdentityCustomerClient;
 import org.springframework.http.HttpStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -56,7 +55,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.LinkedHashSet;
-import java.util.HashMap;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -239,6 +237,8 @@ public class JobTaskService {
         } else {
             task.setApprovalStatus(requestedApprovalStatus);
         }
+        task.setSourceRequestItemId(request.sourceRequestItemId());
+        task.setSourceSalesItemId(request.sourceSalesItemId());
         task.setSourceReportItemId(request.reportItemId());
         task.setApprovalOrigin(request.approvalOrigin() == null || request.approvalOrigin().isBlank()
                 ? defaultApprovalOrigin(normalizedSourceType)
@@ -423,7 +423,7 @@ public class JobTaskService {
                     task.getId(), task.getJobCardId(), task.getBayId(), task.getTechnicianId(),
                     task.getTaskName(), task.getOperationCode(), task.getStandardLaborHours(),
                     task.getHourlyRate(), task.getStatus(), task.getTaskType(), task.getApprovalStatus(),
-                    task.getSourceType(), task.getSourceRequestItemId(), task.getNotes(),
+                    task.getSourceType(), task.getSourceRequestItemId(), task.getSourceSalesItemId(), task.getNotes(),
                     task.getStartedAt(), task.getFinishedAt(),
                     enriched == null ? null : enriched.getTechnicianName(),
                     enriched == null ? null : enriched.getBayNumber(),
@@ -729,7 +729,8 @@ public class JobTaskService {
         if (technician) {
             if (request == null || request.notes() == null || request.taskName() != null
                     || request.operationCode() != null || request.standardLaborHours() != null
-                    || request.billingParty() != null) {
+                    || request.billingParty() != null || request.sourceRequestItemId() != null
+                    || request.sourceSalesItemId() != null) {
                 throw business(HttpStatus.BAD_REQUEST, "TECHNICIAN_NOTES_ONLY",
                         "Kỹ thuật viên chỉ được cập nhật ghi chú kết quả kiểm tra.");
             }
@@ -756,7 +757,8 @@ public class JobTaskService {
         }
         if (request == null || (request.taskName() == null && request.operationCode() == null
                 && request.standardLaborHours() == null && request.notes() == null
-                && request.billingParty() == null)) {
+                && request.billingParty() == null && request.sourceRequestItemId() == null
+                && request.sourceSalesItemId() == null)) {
             throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_UPDATE_EMPTY",
                     "Cần truyền ít nhất một trường cần cập nhật.");
         }
@@ -835,6 +837,16 @@ public class JobTaskService {
                         billingParty, "Cập nhật bên chi trả hạng mục.", changedBy);
                 task.setBillingParty(billingParty);
             }
+        }
+        if (request.sourceRequestItemId() != null) {
+            changed |= updateField(card, task, "source_request_item_id", task.getSourceRequestItemId(),
+                    request.sourceRequestItemId(), "Cập nhật liên kết hạng mục nguồn.", changedBy);
+            task.setSourceRequestItemId(request.sourceRequestItemId());
+        }
+        if (request.sourceSalesItemId() != null) {
+            changed |= updateField(card, task, "source_sales_item_id", task.getSourceSalesItemId(),
+                    request.sourceSalesItemId(), "Cập nhật liên kết hạng mục phụ kiện Sales.", changedBy);
+            task.setSourceSalesItemId(request.sourceSalesItemId());
         }
         if (!changed) {
             return task;
