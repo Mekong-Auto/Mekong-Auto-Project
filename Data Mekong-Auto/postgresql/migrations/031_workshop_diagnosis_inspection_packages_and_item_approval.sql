@@ -20,8 +20,8 @@ ALTER TABLE public.job_cards
 ALTER TABLE public.job_cards
     ADD CONSTRAINT job_cards_status_check
         CHECK (status IN ('DRAFT','INTAKE','INSPECTING','QUOTED','CUSTOMER_APPROVED','IN_PROGRESS',
-                          'QC_PENDING','QC_PASSED','PAYMENT_PENDING','INSPECTION_COMPLETED',
-                          'COMPLETED','CLOSED','CANCELLED')),
+                          'WAITING_PARTS','QC_PENDING','QC_PASSED','PAYMENT_PENDING',
+                          'INSPECTION_COMPLETED','COMPLETED','CLOSED','CANCELLED')),
     ADD CONSTRAINT ck_job_cards_resolution
         CHECK (resolution IN ('PENDING','INSPECTION_ONLY','REPAIR'));
 

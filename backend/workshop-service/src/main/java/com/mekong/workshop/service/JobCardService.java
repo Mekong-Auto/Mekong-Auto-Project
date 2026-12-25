@@ -2242,7 +2242,7 @@ public class JobCardService {
         }
         String normalizedStatus = status.toUpperCase(java.util.Locale.ROOT);
         if (!List.of("DRAFT", "INTAKE", "INSPECTING", "QUOTED", "CUSTOMER_APPROVED", "IN_PROGRESS",
-                "QC_PENDING", "QC_PASSED", "PAYMENT_PENDING", "INSPECTION_COMPLETED",
+                "WAITING_PARTS", "QC_PENDING", "QC_PASSED", "PAYMENT_PENDING", "INSPECTION_COMPLETED",
                 "COMPLETED", "CLOSED", "CANCELLED").contains(normalizedStatus)) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "JOB_CARD_INVALID_STATE",
                     "Trạng thái phiếu sửa chữa không hợp lệ.");
@@ -3442,16 +3442,17 @@ public class JobCardService {
     }
 
     private void validateTransition(String current, String next) {
-        java.util.Map<String, List<String>> allowed = java.util.Map.of(
-                "INTAKE", List.of("INSPECTING", "QUOTED"),
-                "INSPECTING", List.of("QUOTED", "INSPECTION_COMPLETED"),
-                "QUOTED", List.of("CUSTOMER_APPROVED", "INSPECTING"),
-                "CUSTOMER_APPROVED", List.of("IN_PROGRESS"),
-                "IN_PROGRESS", List.of("QC_PENDING"),
-                "QC_PENDING", List.of("QC_PASSED"),
-                "QC_PASSED", List.of("PAYMENT_PENDING"),
-                "PAYMENT_PENDING", List.of("COMPLETED"),
-                "COMPLETED", List.of("CLOSED"));
+        java.util.Map<String, List<String>> allowed = java.util.Map.ofEntries(
+                java.util.Map.entry("INTAKE", List.of("INSPECTING", "QUOTED")),
+                java.util.Map.entry("INSPECTING", List.of("QUOTED", "INSPECTION_COMPLETED")),
+                java.util.Map.entry("QUOTED", List.of("CUSTOMER_APPROVED", "INSPECTING")),
+                java.util.Map.entry("CUSTOMER_APPROVED", List.of("IN_PROGRESS", "WAITING_PARTS")),
+                java.util.Map.entry("IN_PROGRESS", List.of("WAITING_PARTS", "QC_PENDING")),
+                java.util.Map.entry("WAITING_PARTS", List.of("IN_PROGRESS", "CANCELLED")),
+                java.util.Map.entry("QC_PENDING", List.of("QC_PASSED")),
+                java.util.Map.entry("QC_PASSED", List.of("PAYMENT_PENDING")),
+                java.util.Map.entry("PAYMENT_PENDING", List.of("COMPLETED")),
+                java.util.Map.entry("COMPLETED", List.of("CLOSED")));
         if (!allowed.getOrDefault(current, List.of()).contains(next) && !current.equals(next)) {
             throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
                     "Không thể chuyển trạng thái phiếu sửa chữa theo luồng yêu cầu.");
