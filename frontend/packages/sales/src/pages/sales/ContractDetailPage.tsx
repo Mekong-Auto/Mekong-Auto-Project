@@ -1,6 +1,7 @@
 import { useSalesBasePath } from './sales-navigation';
 import { ContractPreDeliveryAccessories } from './ContractPreDeliveryAccessories';
 import { ContractRegistrationExpense } from './ContractRegistrationExpense';
+import { ContractVehicleHandover } from './ContractVehicleHandover';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
@@ -564,6 +565,13 @@ export function ContractDetailPage() {
               accessToken={accessToken}
               canWrite={canWrite}
               contractCancelled={contract.contractStatus === 'CANCELLED'}
+            />
+          )}
+          {accessToken && (
+            <ContractVehicleHandover
+              key={`handover-${contract.id}`}
+              contract={contract}
+              accessToken={accessToken}
             />
           )}
         </div>

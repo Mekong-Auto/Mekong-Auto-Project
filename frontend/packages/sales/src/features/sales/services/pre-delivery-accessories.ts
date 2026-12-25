@@ -187,6 +187,98 @@ export function isAccessorySyncUnavailableError(error: unknown): boolean {
   return error instanceof TypeError;
 }
 
+const VIETNAM_TIMEZONE = 'Asia/Ho_Chi_Minh';
+const UNKNOWN_STATUS_LABEL = 'Trạng thái khác (chưa xác định)';
+
+const vnDateTimeFormatter = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: VIETNAM_TIMEZONE,
+  hour: '2-digit',
+  minute: '2-digit',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour12: false,
+});
+
+export function formatAccessoryDateTime(
+  value: string | null | undefined,
+  emptyText = 'Chưa ghi nhận',
+): string {
+  if (!value) return emptyText;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  return vnDateTimeFormatter.format(parsed);
+}
+
+const CONFIRMATION_STATUS_LABELS: Record<string, string> = {
+  PENDING_REVIEW: 'Chờ Workshop xác nhận',
+  PENDING: 'Chờ Workshop xác nhận',
+  CONFIRMED: 'Workshop đã xác nhận',
+  WAITING_PARTS: 'Đang chờ phụ tùng (WAITING_PARTS)',
+  REVISION_REQUIRED: 'Yêu cầu điều chỉnh',
+  REJECTED: 'Workshop từ chối',
+  CANCELLED: 'Đã hủy',
+};
+
+const EXECUTION_STATUS_LABELS: Record<string, string> = {
+  NOT_STARTED: 'Chưa bắt đầu',
+  PENDING: 'Chờ thực hiện',
+  SCHEDULED: 'Đã lên lịch',
+  WAITING_PARTS: 'Đang chờ phụ tùng',
+  IN_PROGRESS: 'Đang lắp đặt',
+  COMPLETED: 'Đã hoàn tất lắp đặt',
+  CANCELLED: 'Đã hủy',
+};
+
+const QC_STATUS_LABELS: Record<string, string> = {
+  PENDING: 'Chờ kiểm tra QC',
+  NOT_REQUIRED: 'Không yêu cầu QC',
+  PASSED: 'Đạt QC',
+  FAILED: 'Không đạt QC',
+};
+
+export function workshopConfirmationStatusLabel(status: string | null | undefined): string {
+  if (!status) return 'Chưa có phản hồi';
+  return CONFIRMATION_STATUS_LABELS[status] ?? UNKNOWN_STATUS_LABEL;
+}
+
+export function workshopExecutionStatusLabel(status: string | null | undefined): string {
+  if (!status) return 'Chưa ghi nhận';
+  return EXECUTION_STATUS_LABELS[status] ?? UNKNOWN_STATUS_LABEL;
+}
+
+export function workshopQcStatusLabel(status: string | null | undefined): string {
+  if (!status) return 'Chưa kiểm tra';
+  return QC_STATUS_LABELS[status] ?? UNKNOWN_STATUS_LABEL;
+}
+
+export function selectEffectiveAccessory(list: PreDeliveryAccessoryResponse[]): {
+  active: PreDeliveryAccessoryResponse | null;
+  hasCancelledOnly: boolean;
+  effective: PreDeliveryAccessoryResponse | null;
+} {
+  const byLatest = (a: PreDeliveryAccessoryResponse, b: PreDeliveryAccessoryResponse) => {
+    if (b.requestVersion !== a.requestVersion) return b.requestVersion - a.requestVersion;
+    const updatedDiff = Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+    if (!Number.isNaN(updatedDiff) && updatedDiff !== 0) return updatedDiff;
+    return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+  };
+
+  const activeList = list.filter((item) => item.controlState !== 'CANCELLED');
+  if (activeList.length > 0) {
+    const active = [...activeList].sort(byLatest)[0] ?? null;
+    return { active, hasCancelledOnly: false, effective: active };
+  }
+
+  const cancelledList = list.filter((item) => item.controlState === 'CANCELLED');
+  const latestCancelled = cancelledList.length > 0 ? [...cancelledList].sort(byLatest)[0] ?? null : null;
+  return {
+    active: null,
+    hasCancelledOnly: cancelledList.length > 0,
+    effective: latestCancelled,
+  };
+}
+
 export function accessoryErrorMessage(error: unknown): string {
   if (error instanceof SalesApiError) {
     switch (error.code) {

@@ -1,16 +1,21 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, Plus, RefreshCw, Send, Trash2, Wrench } from 'lucide-react';
 import { Button, Card, formatVND } from '@mekong/ui';
 import {
   accessoryErrorMessage,
   createAccessoryInstallation,
+  formatAccessoryDateTime,
   handoverGateReasons,
   isAccessorySyncUnavailableError,
   listContractAccessoryInstallations,
   patchAccessoryInstallation,
+  selectEffectiveAccessory,
   submitAccessoryInstallation,
   syncAccessoryInstallation,
+  workshopConfirmationStatusLabel,
+  workshopExecutionStatusLabel,
+  workshopQcStatusLabel,
   type PreDeliveryAccessoryItemPayload,
   type PreDeliveryAccessoryResponse,
   type PreDeliveryControlState,
@@ -63,12 +68,6 @@ function toIsoOffsetString(localValue: string): string | null {
   const parsed = new Date(trimmed);
   if (Number.isNaN(parsed.getTime())) return null;
   return parsed.toISOString();
-}
-
-function formatDateTime(value: string | null | undefined): string {
-  if (!value) return 'Chưa ghi nhận';
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? '—' : parsed.toLocaleString('vi-VN');
 }
 
 function emptyDraftItem(): DraftItemForm {
@@ -124,7 +123,7 @@ export function ContractPreDeliveryAccessories({
     queryFn: () => listContractAccessoryInstallations(contractId, accessToken),
   });
 
-  const current = listQuery.data?.[0] ?? null;
+  const current = listQuery.data ? selectEffectiveAccessory(listQuery.data).effective : null;
   const editable = canWrite && !contractCancelled;
 
   const [formMode, setFormMode] = useState<'create' | 'edit' | null>(null);
@@ -134,34 +133,53 @@ export function ContractPreDeliveryAccessories({
   const [submitError, setSubmitError] = useState('');
   const [syncError, setSyncError] = useState<{ message: string; unavailable: boolean } | null>(null);
 
+  const activeContractIdRef = useRef(contractId);
+  activeContractIdRef.current = contractId;
   const editingDraft = useRef<{ id: string; revision: number } | null>(null);
   const submitStorageKey = (record: PreDeliveryAccessoryResponse) =>
     `sales:accessory-submit:${record.id}:${record.requestVersion}`;
 
+  useEffect(() => {
+    activeContractIdRef.current = contractId;
+    editingDraft.current = null;
+    setFormMode(null);
+    setFormState(initialDraftForm(contractNumber, null));
+    setFormError('');
+    setActionNotice('');
+    setSubmitError('');
+    setSyncError(null);
+  }, [contractId, contractNumber]);
+
   const updateCachedRecord = (updated: PreDeliveryAccessoryResponse) => {
-    queryClient.setQueryData<PreDeliveryAccessoryResponse[]>(queryKey, (prev) => {
-      if (!prev || prev.length === 0) return [updated];
-      const exists = prev.some((item) => item.id === updated.id);
-      return exists ? prev.map((item) => (item.id === updated.id ? updated : item)) : [updated, ...prev];
-    });
+    queryClient.setQueryData<PreDeliveryAccessoryResponse[]>(
+      ['sales', 'accessory-installations', updated.contractId],
+      (prev) => {
+        if (!prev || prev.length === 0) return [updated];
+        const exists = prev.some((item) => item.id === updated.id);
+        return exists ? prev.map((item) => (item.id === updated.id ? updated : item)) : [updated, ...prev];
+      },
+    );
   };
 
   const saveDraftMutation = useMutation({
     mutationFn: async (payload: {
+      contractId: string;
       agreementReference: string;
       desiredCompletionAt: string | null;
       notes: string | null;
       items: PreDeliveryAccessoryItemPayload[];
     }) => {
+      const { contractId: targetContractId, ...body } = payload;
       if (formMode === 'edit' && editingDraft.current) {
         const { id, revision } = editingDraft.current;
-        return patchAccessoryInstallation(id, accessToken, revision, payload);
+        return patchAccessoryInstallation(id, accessToken, revision, body);
       }
-      return createAccessoryInstallation(contractId, accessToken, payload);
+      return createAccessoryInstallation(targetContractId, accessToken, body);
     },
-    onSuccess: (updated) => {
+    onSuccess: (updated, variables) => {
       updateCachedRecord(updated);
       sessionStorage.removeItem(submitStorageKey(updated));
+      if (activeContractIdRef.current !== variables.contractId) return;
       editingDraft.current = null;
       setFormMode(null);
       setFormError('');
@@ -173,7 +191,8 @@ export function ContractPreDeliveryAccessories({
           : 'Đã tạo nháp yêu cầu lắp phụ kiện.',
       );
     },
-    onError: (error) => {
+    onError: (error, variables) => {
+      if (activeContractIdRef.current !== variables.contractId) return;
       // Giữ nguyên dữ liệu formState để người dùng sửa hoặc thử lại
       setFormError(accessoryErrorMessage(error));
       setActionNotice('');
@@ -187,9 +206,10 @@ export function ContractPreDeliveryAccessories({
       sessionStorage.setItem(storageKey, key);
       return submitAccessoryInstallation(record.id, accessToken, key);
     },
-    onSuccess: (updated) => {
+    onSuccess: (updated, record) => {
       sessionStorage.removeItem(submitStorageKey(updated));
       updateCachedRecord(updated);
+      if (activeContractIdRef.current !== record.contractId) return;
       setSubmitError('');
       setSyncError(null);
       setActionNotice(
@@ -198,21 +218,25 @@ export function ContractPreDeliveryAccessories({
           : 'Đã ghi nhận yêu cầu gửi Workshop.',
       );
     },
-    onError: (error) => {
+    onError: (error, record) => {
+      if (activeContractIdRef.current !== record.contractId) return;
       setSubmitError(accessoryErrorMessage(error));
       setActionNotice('');
     },
   });
 
   const syncMutation = useMutation({
-    mutationFn: (salesRequestId: string) => syncAccessoryInstallation(salesRequestId, accessToken),
-    onSuccess: (updated) => {
+    mutationFn: (params: { salesRequestId: string; contractId: string }) =>
+      syncAccessoryInstallation(params.salesRequestId, accessToken),
+    onSuccess: (updated, params) => {
       updateCachedRecord(updated);
+      if (activeContractIdRef.current !== params.contractId) return;
       setSyncError(null);
       setSubmitError('');
       setActionNotice('Đã làm mới và đồng bộ trạng thái phụ kiện từ BE.');
     },
-    onError: (error) => {
+    onError: (error, params) => {
+      if (activeContractIdRef.current !== params.contractId) return;
       setSyncError({
         message: accessoryErrorMessage(error),
         unavailable: isAccessorySyncUnavailableError(error),
@@ -274,6 +298,7 @@ export function ContractPreDeliveryAccessories({
 
     setFormError('');
     saveDraftMutation.mutate({
+      contractId,
       agreementReference,
       desiredCompletionAt: toIsoOffsetString(formState.desiredCompletionAt),
       notes: formState.notes.trim() || null,
@@ -291,7 +316,7 @@ export function ContractPreDeliveryAccessories({
         current.controlState === 'SUBMIT_PENDING' ||
         current.controlState === 'CANCEL_PENDING')
     ) {
-      syncMutation.mutate(current.id);
+      syncMutation.mutate({ salesRequestId: current.id, contractId: current.contractId });
       return;
     }
     void listQuery.refetch();
@@ -402,7 +427,7 @@ export function ContractPreDeliveryAccessories({
                 variant="outline"
                 size="sm"
                 disabled={syncMutation.isPending}
-                onClick={() => syncMutation.mutate(current.id)}
+                onClick={() => syncMutation.mutate({ salesRequestId: current.id, contractId: current.contractId })}
               >
                 Thử đồng bộ lại
               </Button>
@@ -644,18 +669,20 @@ export function ContractPreDeliveryAccessories({
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Xác nhận Workshop</p>
                 <p className="mt-1 font-semibold text-ink">
-                  {current.workshopConfirmation?.status ?? 'Chưa có phản hồi'}
+                  {workshopConfirmationStatusLabel(current.workshopConfirmation?.status)}
                 </p>
               </div>
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Tiến độ lắp đặt</p>
                 <p className="mt-1 font-semibold text-ink">
-                  {current.workshopExecutionStatus ?? 'Chưa ghi nhận'}
+                  {workshopExecutionStatusLabel(current.workshopExecutionStatus)}
                 </p>
               </div>
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wide text-muted">QC Workshop</p>
-                <p className="mt-1 font-semibold text-ink">{current.qcStatus ?? 'Chưa kiểm tra'}</p>
+                <p className="mt-1 font-semibold text-ink">
+                  {workshopQcStatusLabel(current.qcStatus)}
+                </p>
               </div>
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Job Card / QC Ref</p>
@@ -666,10 +693,88 @@ export function ContractPreDeliveryAccessories({
               </div>
             </div>
 
-            {current.workshopConfirmation?.partsEta ? (
-              <p className="text-[10.5px] text-muted">
-                ETA phụ tùng dự kiến: <strong className="text-ink">{formatDateTime(current.workshopConfirmation.partsEta)}</strong>
-              </p>
+            {current.workshopConfirmation ? (
+              <div className="space-y-2 rounded-xl border border-line bg-slate-50/50 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] font-bold text-ink">Lịch &amp; ETA từ Workshop</p>
+                  {current.workshopExecutionStatus === 'WAITING_PARTS' ? (
+                    <span className="inline-flex rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-900">
+                      WAITING_PARTS · Đang chờ phụ tùng
+                    </span>
+                  ) : null}
+                </div>
+                <dl className="grid gap-2.5 sm:grid-cols-3">
+                  <div>
+                    <dt className="text-[10px] font-bold uppercase tracking-wide text-muted">
+                      Bắt đầu dự kiến
+                    </dt>
+                    <dd className="mt-0.5 font-semibold text-ink">
+                      {formatAccessoryDateTime(current.workshopConfirmation.estimatedStartAt)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] font-bold uppercase tracking-wide text-muted">
+                      Hoàn thành dự kiến
+                    </dt>
+                    <dd className="mt-0.5 font-semibold text-ink">
+                      {formatAccessoryDateTime(current.workshopConfirmation.estimatedCompletionAt)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] font-bold uppercase tracking-wide text-muted">
+                      ETA phụ tùng chung
+                    </dt>
+                    <dd className="mt-0.5 font-semibold text-ink">
+                      {formatAccessoryDateTime(current.workshopConfirmation.partsEta)}
+                    </dd>
+                  </div>
+                </dl>
+                {current.workshopConfirmation.scheduleChangeReason ? (
+                  <p className="text-[10.5px] text-amber-900">
+                    <span className="font-bold">Lý do dời lịch:</span>{' '}
+                    {current.workshopConfirmation.scheduleChangeReason}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
+            {current.workshopConfirmation?.shortageItems &&
+            current.workshopConfirmation.shortageItems.length > 0 ? (
+              <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/40 p-3">
+                <p className="text-[11px] font-bold text-amber-950">
+                  Danh sách phụ kiện thiếu từ Workshop ({current.workshopConfirmation.shortageItems.length} SKU)
+                </p>
+                <div className="overflow-x-auto rounded-lg border border-amber-200/80 bg-white">
+                  <table className="w-full min-w-[440px] text-left">
+                    <thead className="bg-amber-50 text-[10px] font-bold uppercase tracking-wide text-amber-900">
+                      <tr>
+                        <th className="px-3 py-2">Mã SKU</th>
+                        <th className="px-3 py-2">Tên phụ kiện</th>
+                        <th className="px-3 py-2 text-right">SL thiếu</th>
+                        <th className="px-3 py-2 text-right">ETA riêng SKU</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-amber-100 text-[11px]">
+                      {current.workshopConfirmation.shortageItems.map((shortage) => (
+                        <tr key={shortage.partNumber}>
+                          <td className="px-3 py-2 font-mono font-semibold text-ink">
+                            {shortage.partNumber}
+                          </td>
+                          <td className="px-3 py-2 text-ink">
+                            {shortage.partName?.trim() ? shortage.partName : 'Chưa có tên'}
+                          </td>
+                          <td className="px-3 py-2 text-right font-bold tabular-nums text-amber-900">
+                            {shortage.missingQuantity}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-ink">
+                            {formatAccessoryDateTime(shortage.eta, 'Chưa có ETA riêng')}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             ) : null}
 
             {current.sourcedPricing ? (

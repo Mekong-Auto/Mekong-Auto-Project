@@ -77,6 +77,7 @@ export async function getSalesApiFile(
 export interface SalesApiMutationOptions {
   params?: URLSearchParams;
   headers?: Record<string, string>;
+  signal?: AbortSignal;
 }
 
 export async function postSalesApi<T>(
@@ -92,6 +93,7 @@ export async function postSalesApi<T>(
   return requestSalesApi<T>(path, accessToken, options?.params, {
     method: 'POST',
     headers,
+    ...(options?.signal ? { signal: options.signal } : {}),
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
 }
@@ -117,6 +119,7 @@ export async function patchSalesApi<T>(
   return requestSalesApi<T>(path, accessToken, options?.params, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...(options?.headers ?? {}) },
+    ...(options?.signal ? { signal: options.signal } : {}),
     body: JSON.stringify(body),
   });
 }

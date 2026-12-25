@@ -83,6 +83,7 @@ describe('ContractPreDeliveryAccessories', () => {
 
   afterEach(() => {
     cleanup();
+    sessionStorage.clear();
     vi.unstubAllGlobals();
   });
 
@@ -274,5 +275,297 @@ describe('ContractPreDeliveryAccessories', () => {
     // Đồng bộ lần 3 -> Đủ điều kiện bàn giao theo BE
     fireEvent.click(screen.getByRole('button', { name: 'Làm mới trạng thái' }));
     expect(await screen.findByText('Đủ điều kiện bàn giao')).toBeDefined();
+  });
+
+  it('hiển thị nhiều SKU thiếu, ETA chung vs ETA riêng từng SKU, lịch dời theo Asia/Ho_Chi_Minh, xóa danh sách thiếu khi sync hết thiếu hàng và QC FAILED/PASSED', async () => {
+    let syncCalls = 0;
+    const waitingMultiSku = makeRecord({
+      controlState: 'SUBMITTED',
+      handoverGateSatisfied: false,
+      workshopConfirmation: {
+        status: 'CONFIRMED',
+        estimatedStartAt: '2026-12-27T01:30:00Z', // 08:30 27/12/2026 +07
+        estimatedCompletionAt: null,
+        scheduleChangeReason: 'Dời lịch chờ 2 phụ tùng chính hãng',
+        partsEta: '2026-12-28T03:00:00Z', // 10:00 28/12/2026 +07
+        shortageItems: [
+          {
+            partNumber: 'PK-CAM-01',
+            partName: 'Camera hành trình',
+            missingQuantity: 1,
+            eta: '2026-12-28T02:00:00Z', // 09:00 28/12/2026 +07
+          },
+          {
+            partNumber: 'PK-FILM-02',
+            partName: 'Phim cách nhiệt',
+            missingQuantity: 2,
+            eta: null,
+          },
+        ],
+      },
+      workshopExecutionStatus: 'WAITING_PARTS',
+      qcStatus: 'FAILED',
+    });
+
+    const clearedAfterSync = makeRecord({
+      controlState: 'SUBMITTED',
+      handoverGateSatisfied: true,
+      workshopConfirmation: {
+        status: 'CONFIRMED',
+        estimatedStartAt: '2026-12-27T01:30:00Z',
+        estimatedCompletionAt: '2026-12-27T04:00:00Z', // 11:00 27/12/2026 +07
+        partsEta: null,
+        shortageItems: [],
+      },
+      workshopExecutionStatus: 'COMPLETED',
+      mandatoryItemsCompleted: true,
+      qcStatus: 'PASSED',
+      jobCardId: '77777777-7777-4777-8777-777777777777',
+      qcInspectionId: '88888888-8888-4888-8888-888888888888',
+      verifiedVersion: 1,
+      verifiedWorkItemsHash: 'hash-1',
+    });
+
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes(`/contracts/${CONTRACT_ID}/accessory-installations`)) {
+        return Response.json({ data: [waitingMultiSku] });
+      }
+      if (url.includes(`/accessory-installations/${REQUEST_ID}/sync`) && init?.method === 'POST') {
+        syncCalls += 1;
+        return Response.json({ data: clearedAfterSync });
+      }
+      return Response.json({ data: [] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderComponent();
+
+    expect(await screen.findByText('WAITING_PARTS · Đang chờ phụ tùng')).toBeDefined();
+    expect(screen.getByText('Workshop đã xác nhận')).toBeDefined();
+    expect(screen.getByText('Danh sách phụ kiện thiếu từ Workshop (2 SKU)')).toBeDefined();
+    expect(screen.getByText('PK-FILM-02')).toBeDefined();
+    expect(screen.getByText('Phim cách nhiệt')).toBeDefined();
+    expect(screen.getByText('Chưa có ETA riêng')).toBeDefined();
+    expect(screen.getByText('Không đạt QC')).toBeDefined();
+    expect(screen.getByText(/08:30.*27\/12\/2026/)).toBeDefined();
+    expect(screen.getByText(/10:00.*28\/12\/2026/)).toBeDefined();
+    expect(screen.getByText(/09:00.*28\/12\/2026/)).toBeDefined();
+    expect(screen.getByText('Chưa ghi nhận')).toBeDefined();
+    expect(screen.getByText('Dời lịch chờ 2 phụ tùng chính hãng')).toBeDefined();
+    expect(screen.getByText('Chưa đủ điều kiện bàn giao')).toBeDefined();
+
+    // Sync sau khi hàng về & QC đạt -> xóa danh sách thiếu cũ, hiển thị Đạt QC & Đủ điều kiện bàn giao
+    fireEvent.click(screen.getByRole('button', { name: 'Làm mới trạng thái' }));
+    expect(await screen.findByText('Đủ điều kiện bàn giao')).toBeDefined();
+    expect(syncCalls).toBe(1);
+    expect(screen.queryByText('Danh sách phụ kiện thiếu từ Workshop (2 SKU)')).toBeNull();
+    expect(screen.getByText('Đạt QC')).toBeDefined();
+    expect(screen.getByText('Đã hoàn tất lắp đặt')).toBeDefined();
+    expect(screen.getByText(/11:00.*27\/12\/2026/)).toBeDefined();
+  });
+
+  it('GENERAL_MANAGER chỉ đọc: ẩn nút tạo/sửa/gửi, chỉ gọi GET khi làm mới và không giữ dữ liệu hợp đồng cũ khi đổi contractId', async () => {
+    let postSyncCalls = 0;
+    const OTHER_CONTRACT_ID = '99999999-9999-4999-8999-999999999999';
+
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes(`/accessory-installations/${REQUEST_ID}/sync`) && init?.method === 'POST') {
+        postSyncCalls += 1;
+        return Response.json({ data: makeRecord() });
+      }
+      if (url.includes(`/contracts/${OTHER_CONTRACT_ID}/accessory-installations`)) {
+        return Response.json({
+          data: [
+            makeRecord({
+              id: 'aaaaaaaa-0000-4000-8000-000000000002',
+              contractId: OTHER_CONTRACT_ID,
+              agreementReference: 'HD-KHAC-0002',
+              controlState: 'DRAFT',
+            }),
+          ],
+        });
+      }
+      return Response.json({
+        data: [
+          makeRecord({
+            controlState: 'SUBMITTED',
+            agreementReference: 'HD-CU-0001',
+            workshopExecutionStatus: 'UNKNOWN_STATUS_CODE',
+          }),
+        ],
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <ContractPreDeliveryAccessories
+          contractId={CONTRACT_ID}
+          contractNumber="HD-2026-0001"
+          accessToken="valid.jwt.token"
+          canWrite={false}
+          contractCancelled={false}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('HD-CU-0001')).toBeDefined();
+    expect(screen.getByText('Trạng thái khác (chưa xác định)')).toBeDefined();
+    expect(screen.queryByRole('button', { name: /Tạo yêu cầu phụ kiện/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sửa nháp' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Gửi Workshop' })).toBeNull();
+
+    // GM bấm Làm mới trạng thái chỉ refetch GET, không POST /sync
+    fireEvent.click(screen.getByRole('button', { name: 'Làm mới trạng thái' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(postSyncCalls).toBe(0);
+
+    // Đổi contractId -> không hiển thị dữ liệu của hợp đồng cũ
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ContractPreDeliveryAccessories
+          contractId={OTHER_CONTRACT_ID}
+          contractNumber="HD-KHAC-0002"
+          accessToken="valid.jwt.token"
+          canWrite={false}
+          contractCancelled={false}
+        />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('HD-KHAC-0002')).toBeDefined();
+    expect(screen.queryByText('HD-CU-0001')).toBeNull();
+  });
+
+  it('hiển thị PENDING_REVIEW thành Chờ Workshop xác nhận và không để mutation trả muộn ghi đè sang hợp đồng mới', async () => {
+    const OTHER_CONTRACT_ID = '99999999-9999-4999-8999-999999999999';
+    let resolveLateSync!: (value: Response) => void;
+
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes(`/accessory-installations/${REQUEST_ID}/sync`) && init?.method === 'POST') {
+        return new Promise<Response>((resolve) => {
+          resolveLateSync = resolve;
+        });
+      }
+      if (url.includes(`/contracts/${OTHER_CONTRACT_ID}/accessory-installations`)) {
+        return Response.json({
+          data: [
+            makeRecord({
+              id: 'aaaaaaaa-0000-4000-8000-000000000002',
+              contractId: OTHER_CONTRACT_ID,
+              agreementReference: 'HD-MOI-0002',
+              controlState: 'SUBMITTED',
+              workshopConfirmation: { status: 'PENDING_REVIEW' },
+            }),
+          ],
+        });
+      }
+      return Response.json({
+        data: [
+          makeRecord({
+            contractId: CONTRACT_ID,
+            controlState: 'SUBMITTED',
+            agreementReference: 'HD-CU-0001',
+            workshopConfirmation: { status: 'PENDING_REVIEW' },
+          }),
+        ],
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <ContractPreDeliveryAccessories
+          contractId={CONTRACT_ID}
+          contractNumber="HD-2026-0001"
+          accessToken="valid.jwt.token"
+          canWrite={true}
+          contractCancelled={false}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('HD-CU-0001')).toBeDefined();
+    expect(screen.getByText('Chờ Workshop xác nhận')).toBeDefined();
+
+    // Bắt đầu sync ở hợp đồng cũ (treo chưa trả về)
+    fireEvent.click(screen.getByRole('button', { name: 'Làm mới trạng thái' }));
+
+    // Đổi sang hợp đồng mới trước khi sync cũ trả về
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ContractPreDeliveryAccessories
+          contractId={OTHER_CONTRACT_ID}
+          contractNumber="HD-MOI-0002"
+          accessToken="valid.jwt.token"
+          canWrite={true}
+          contractCancelled={false}
+        />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('HD-MOI-0002')).toBeDefined();
+
+    // Sync cũ trả về muộn -> không hiện thông báo sync thành công hay dữ liệu hợp đồng cũ trên hợp đồng mới
+    resolveLateSync(
+      Response.json({
+        data: makeRecord({
+          contractId: CONTRACT_ID,
+          controlState: 'SUBMITTED',
+          agreementReference: 'HD-CU-0001',
+          handoverGateSatisfied: true,
+        }),
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText('Đã làm mới và đồng bộ trạng thái phụ kiện từ BE.')).toBeNull();
+      expect(screen.queryByText('HD-CU-0001')).toBeNull();
+      expect(screen.getByText('HD-MOI-0002')).toBeDefined();
+      expect(screen.getByText('Chưa đủ điều kiện bàn giao')).toBeDefined();
+    });
+  });
+
+  it('ưu tiên chọn yêu cầu phụ kiện đang hiệu lực thay vì phần tử đầu tiên đã CANCELLED', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({
+          data: [
+            makeRecord({
+              id: 'acc-cancelled-1',
+              requestVersion: 1,
+              controlState: 'CANCELLED',
+              agreementReference: 'HD-DA-HUY-V1',
+              updatedAt: '2026-12-25T07:00:00Z',
+            }),
+            makeRecord({
+              id: 'acc-active-2',
+              requestVersion: 2,
+              controlState: 'SUBMITTED',
+              agreementReference: 'HD-HIEU-LUC-V2',
+              handoverGateSatisfied: true,
+              workshopConfirmation: { status: 'CONFIRMED' },
+              workshopExecutionStatus: 'COMPLETED',
+              qcStatus: 'PASSED',
+              updatedAt: '2026-12-25T09:00:00Z',
+            }),
+          ],
+        }),
+      ),
+    );
+
+    renderComponent();
+
+    expect(await screen.findByText('HD-HIEU-LUC-V2')).toBeDefined();
+    expect(screen.getByText('Đủ điều kiện bàn giao')).toBeDefined();
+    expect(screen.queryByText('HD-DA-HUY-V1')).toBeNull();
   });
 });
