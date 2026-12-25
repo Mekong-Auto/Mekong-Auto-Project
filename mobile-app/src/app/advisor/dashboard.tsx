@@ -1,5 +1,5 @@
 // src/app/advisor/dashboard.tsx
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -16,14 +16,22 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import Animated, { FadeIn, useAnimatedScrollHandler, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+import Animated, { FadeIn, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { CameraView, useCameraPermissions, type BarcodeSettings } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 
 import type { CustomerVehicle } from '../../types/database';
+import { USE_IDENTITY_WORKSHOP } from '../../services/axiosClient';
+import { biometricAuth } from '../../services/biometricAuth';
 import { WORKSHOP_SAMPLE_VINS, workshopService } from '../../services/workshopService';
+import {
+  clearAdvisorIntakeDraft,
+  hasMeaningfulDraftContent,
+  readAdvisorIntakeDraft,
+  saveAdvisorIntakeDraft,
+} from '../../services/advisorIntakeDraft';
 import {
   ExistingAppointmentCard,
   isWorkshopId,
@@ -35,14 +43,19 @@ import {
   type WorkshopJobCard,
   type WorkshopReceptionSummary,
   type WorkshopVehicleDraft,
+  type WorkshopVehicleLifecycle,
+  type WorkshopVehicleServiceHistoryItem,
+  type WorkshopWarrantyPolicy,
   USE_WORKSHOP_APPOINTMENT_INTAKE,
   USE_WORKSHOP_INTAKE_API,
   WorkshopHttpError,
   workshopIntakeService,
 } from '../../services/workshopIntakeService';
 import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
+import { RoleThemeProvider } from '../../theme/RoleThemeContext';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
+import { useAppForeground } from '../../hooks/useAppForeground';
 import { ImageViewer } from '../../components/ImageViewer';
 import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
 import {
@@ -50,6 +63,8 @@ import {
   AnimatedDockTabs,
   FloatingDock,
   LicensePlateBadge,
+  SlidingSegmentControl,
+  useCollapsibleDockScroll,
   useDockBottomInset,
 } from '../../components/AutomotiveSurface';
 import { VehicleThumbnail } from '../../components/VehicleThumbnail';
@@ -61,6 +76,8 @@ import { WorkshopReceptionModal } from '../../components/WorkshopReceptionModal'
 import { TodaySummaryBar } from '../../components/TodaySummaryBar';
 import { EmptyStateCard } from '../../components/EmptyStateCard';
 import { MotionPressable, StaggeredEntrance } from '../../components/MotionPrimitives';
+import { WorkshopCustomerPicker } from '../../components/WorkshopCustomerPicker';
+import { WorkshopVehicleLifecycleCard } from '../../components/WorkshopVehicleLifecycleCard';
 import { hapticSelection } from '../../utils/haptics';
 import { detectVehicleBodyType, getBodyTypeLabelVi } from '../../utils/vehicleImage';
 
@@ -72,6 +89,7 @@ import {
   fuelLabel,
   punctualityLabel,
   receptionStatusLabel,
+  serviceTypeLabel,
   taskApprovalLabel,
   taskStatusLabel,
 } from '../../utils/workshopDisplay';
@@ -107,10 +125,17 @@ const savedCardDateFmt = new Intl.DateTimeFormat('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh',
 });
 
-function formatSavedCardTime(value?: string): string | null {
+function formatSavedCardTime(value?: string | null): string | null {
   if (!value) return null;
   const ts = Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : `${value}+07:00`);
   return Number.isFinite(ts) ? savedCardDateFmt.format(ts) : null;
+}
+
+function formatIsoDateVi(value?: string | null): string | null {
+  if (!value) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  if (match) return `${match[3]}/${match[2]}/${match[1]}`;
+  return value;
 }
 
 function savedCardBadgeStyle(status: string): { bg: string; text: string } {
@@ -135,24 +160,22 @@ export default function ServiceAdvisorIntakeScreen() {
 
   const [vinInput, setVinInput] = useState(USE_WORKSHOP_INTAKE_API ? '' : WORKSHOP_SAMPLE_VINS.recall);
   const [isScanning, setIsScanning] = useState(false);
+  const [torchEnabled, setTorchEnabled] = useState(false);
   const [loading, setLoading] = useState(false);
   const [advisorTab, setAdvisorTab] = useState<'LOOKUP' | 'INTAKE' | 'SAVED'>('LOOKUP');
+  const [intakeMode, setIntakeMode] = useState<'RECEPTION' | 'DIRECT_JOB_CARD'>('RECEPTION');
   const [savedCardsPage, setSavedCardsPage] = useState(1);
   const dockBottomInset = useDockBottomInset();
   const scrollRef = useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
   const scrollY = useSharedValue(0);
   const canopyHeight = useSharedValue(216);
+  const { dockHidden, dockSlackBridge, onScroll, resetDock } = useCollapsibleDockScroll(scrollY);
   const {
     spacerHeight,
     onScrollViewLayout,
     onContentSizeChange,
     onCanopyHeightMeasured,
-  } = useCanopyScrollSlack(canopyHeight);
-  const onScroll = useAnimatedScrollHandler({
-    onScroll: (event) => {
-      scrollY.set(event.contentOffset.y);
-    },
-  });
+  } = useCanopyScrollSlack(canopyHeight, dockSlackBridge);
   const [vehicle, setVehicle] = useState<ExtendedVehicle | null>(null);
   const [missingVin, setMissingVin] = useState<string | null>(null);
   const [creatingVehicle, setCreatingVehicle] = useState(false);
@@ -168,6 +191,10 @@ export default function ServiceAdvisorIntakeScreen() {
   const [pickingPhoto, setPickingPhoto] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [customerId, setCustomerId] = useState('');
+  const [selectedCustomerMeta, setSelectedCustomerMeta] = useState<{
+    fullName?: string | null;
+    phone?: string | null;
+  }>({});
   const [appointments, setAppointments] = useState<WorkshopIntakeAppointment[]>([]);
   const [appointmentId, setAppointmentId] = useState<string>();
   const [appointmentsError, setAppointmentsError] = useState(false);
@@ -179,14 +206,22 @@ export default function ServiceAdvisorIntakeScreen() {
   const [checkingInAppointmentId, setCheckingInAppointmentId] = useState<string | null>(null);
   const [savedCards, setSavedCards] = useState<WorkshopJobCard[]>([]);
   const [savedCardsError, setSavedCardsError] = useState(false);
+  const [warrantyPolicy, setWarrantyPolicy] = useState<WorkshopWarrantyPolicy | null>(null);
+  const [vehicleServiceHistory, setVehicleServiceHistory] = useState<WorkshopVehicleServiceHistoryItem[]>([]);
+  const [showAllServiceHistory, setShowAllServiceHistory] = useState(false);
+  const [vehicleLifecycle, setVehicleLifecycle] = useState<WorkshopVehicleLifecycle | null>(null);
+  const [vehicleLifecycleError, setVehicleLifecycleError] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<IntakeUploadProgress | null>(null);
   const [intakeComplete, setIntakeComplete] = useState(false);
+  const [restoredDraftLabel, setRestoredDraftLabel] = useState<string | null>(null);
   const [openingCardId, setOpeningCardId] = useState<string | null>(null);
   const [quotationCard, setQuotationCard] = useState<WorkshopJobCard | null>(null);
   const [recallModalIndex, setRecallModalIndex] = useState<number | null>(null);
   const [viewer, setViewer] = useState<{ images: string[]; index: number; title: string } | null>(null);
   const lookupLock = useRef(false);
   const scannerActive = useRef(false);
+  const pendingScannedVinRef = useRef<string | null>(null);
+  const scannerDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const submitLock = useRef(false);
   const pickerLock = useRef(false);
   const draftCardNumber = useRef<string | null>(null);
@@ -209,9 +244,14 @@ export default function ServiceAdvisorIntakeScreen() {
     );
   };
 
+  useEffect(() => {
+    resetDock();
+  }, [advisorTab, savedCardsPage, resetDock]);
+
   const switchAdvisorTab = (next: 'LOOKUP' | 'INTAKE' | 'SAVED') => {
     hapticSelection();
     scrollY.set(0);
+    resetDock();
     setAdvisorTab(next);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
@@ -268,29 +308,79 @@ export default function ServiceAdvisorIntakeScreen() {
           draftCardNumber.current = null;
           setRecallAlerts([]);
           const initialOdometer = USE_WORKSHOP_INTAKE_API
-            ? createdVehicle ? String(createdVehicle.current_mileage) : ''
+            ? String(vehicleData.current_mileage)
             : String(vehicleData.current_mileage + 150);
           setIntakeOdometer(initialOdometer);
           setInitialSymptoms('Bảo dưỡng định kỳ theo mốc km, kiểm tra tổng quát.');
           setPhotos([]);
           setFuelLevel('1/2');
-          setSelectedMilestone(10000);
-          setSelectedZones(['Cản trước']);
-          setCustomerId(vehicleData.customer_id ?? '');
+          const suggestedMilestone =
+            MILESTONES.find((km) => km >= vehicleData.current_mileage) ?? MILESTONES[MILESTONES.length - 1];
+          const savedDraft = readAdvisorIntakeDraft(vehicleData.vin);
+          if (savedDraft && hasMeaningfulDraftContent(savedDraft, vehicleData.current_mileage)) {
+            setIntakeOdometer(savedDraft.intakeOdometer || String(vehicleData.current_mileage));
+            setSelectedMilestone(savedDraft.selectedMilestone || suggestedMilestone);
+            setFuelLevel(savedDraft.fuelLevel || '1/2');
+            setSelectedZones(savedDraft.selectedZones.length ? savedDraft.selectedZones : ['Cản trước']);
+            setInitialSymptoms(savedDraft.initialSymptoms);
+            setPhotos(
+              savedDraft.photos.map((photo) => ({
+                zone: photo.zone,
+                asset: {
+                  uri: photo.uri,
+                  fileName: photo.fileName ?? undefined,
+                  mimeType: photo.mimeType,
+                  width: 0,
+                  height: 0,
+                } as ImagePicker.ImagePickerAsset,
+              })),
+            );
+            setCustomerId(savedDraft.customerId || vehicleData.customer_id || '');
+            setSelectedCustomerMeta({
+              fullName: savedDraft.customerName ?? vehicleData.customer_name ?? null,
+              phone: savedDraft.customerPhone ?? vehicleData.customer_phone ?? null,
+            });
+            setIntakeMode('DIRECT_JOB_CARD');
+            setRestoredDraftLabel(formatSavedCardTime(savedDraft.savedAt) ?? 'gần đây');
+          } else {
+            setSelectedMilestone(suggestedMilestone);
+            setSelectedZones(['Cản trước']);
+            setCustomerId(vehicleData.customer_id ?? '');
+            setSelectedCustomerMeta({
+              fullName: vehicleData.customer_name ?? null,
+              phone: vehicleData.customer_phone ?? null,
+            });
+            setRestoredDraftLabel(null);
+          }
           setAppointmentId(undefined);
           setAppointments([]);
           setReceptions([]);
           setSavedCards([]);
+          setWarrantyPolicy(null);
+          setVehicleServiceHistory([]);
+          setShowAllServiceHistory(false);
+          setVehicleLifecycle(null);
+          setVehicleLifecycleError(false);
         }
 
-        const [recalls, history, appointment, scheduled, receptionRows] = await Promise.allSettled([
-          intakeApi.checkRecallByVin(targetVin, true),
-          USE_WORKSHOP_INTAKE_API ? workshopIntakeService.listJobCards(targetVin) : [],
-          USE_WORKSHOP_INTAKE_API && !USE_WORKSHOP_APPOINTMENT_INTAKE
-            ? workshopIntakeService.getAppointmentCustomerId(targetVin) : undefined,
-          USE_WORKSHOP_APPOINTMENT_INTAKE ? workshopIntakeService.listIntakeAppointments(targetVin) : [],
-          USE_WORKSHOP_INTAKE_API ? workshopIntakeService.listReceptionsByVin(targetVin) : [],
-        ]);
+        const [recalls, history, appointment, scheduled, receptionRows, warrantyRes, serviceHistoryRes, lifecycleRes] =
+          await Promise.allSettled([
+            intakeApi.checkRecallByVin(targetVin, true),
+            USE_WORKSHOP_INTAKE_API ? workshopIntakeService.listJobCards(targetVin) : [],
+            USE_WORKSHOP_INTAKE_API && !USE_WORKSHOP_APPOINTMENT_INTAKE
+              ? workshopIntakeService.getAppointmentCustomerId(targetVin) : undefined,
+            USE_WORKSHOP_APPOINTMENT_INTAKE ? workshopIntakeService.listIntakeAppointments(targetVin) : [],
+            USE_WORKSHOP_INTAKE_API ? workshopIntakeService.listReceptionsByVin(targetVin) : [],
+            USE_WORKSHOP_INTAKE_API
+              ? workshopIntakeService.getWarrantyPolicy(targetVin)
+              : workshopService.getWarrantyPolicy(targetVin, true),
+            USE_WORKSHOP_INTAKE_API
+              ? workshopIntakeService.getVehicleServiceHistory(targetVin)
+              : workshopService.getVehicleServiceHistory(targetVin, true),
+            USE_WORKSHOP_INTAKE_API
+              ? workshopIntakeService.getVehicleLifecycle(targetVin)
+              : workshopService.getVehicleLifecycle(targetVin, true),
+          ]);
         if (recalls.status === 'fulfilled') {
           const data = recalls.value;
           const alerts = Array.isArray(data) ? data : data ? [data] : [];
@@ -313,6 +403,10 @@ export default function ServiceAdvisorIntakeScreen() {
         setAppointments(eligibleAppointments);
         setAppointmentId((current) => eligibleAppointments.some((item) => item.id === current) ? current : undefined);
         setReceptions(receptionRows.status === 'fulfilled' ? receptionRows.value : []);
+        setWarrantyPolicy(warrantyRes.status === 'fulfilled' ? warrantyRes.value : null);
+        setVehicleServiceHistory(serviceHistoryRes.status === 'fulfilled' ? serviceHistoryRes.value : []);
+        setVehicleLifecycle(lifecycleRes.status === 'fulfilled' ? lifecycleRes.value : null);
+        setVehicleLifecycleError(lifecycleRes.status === 'rejected');
         if (USE_WORKSHOP_INTAKE_API) {
           const candidates = new Set(cards.map((card) => card.customerId).filter(Boolean));
           if (appointment.status === 'fulfilled' && appointment.value) candidates.add(appointment.value);
@@ -326,6 +420,10 @@ export default function ServiceAdvisorIntakeScreen() {
         setVehicle(null);
         setRecallAlerts([]);
         setSavedCards([]);
+        setWarrantyPolicy(null);
+        setVehicleServiceHistory([]);
+        setVehicleLifecycle(null);
+        setVehicleLifecycleError(false);
         if (USE_WORKSHOP_INTAKE_API && err instanceof WorkshopHttpError && err.status === 404) {
           setMissingVin(targetVin);
           return;
@@ -369,6 +467,11 @@ export default function ServiceAdvisorIntakeScreen() {
     }
   });
 
+  useAppForeground(() => {
+    if (!vehicle || loading || submitting || isScanning || pickingPhoto || creatingVehicle) return;
+    void handleLookupVin(vehicle.vin);
+  }, 25_000);
+
   const handleOpenScanner = async () => {
     if (scannerActive.current) return;
     scannerActive.current = true;
@@ -395,8 +498,24 @@ export default function ServiceAdvisorIntakeScreen() {
 
   const closeScanner = () => {
     scannerActive.current = false;
+    setTorchEnabled(false);
     setIsScanning(false);
   };
+
+  const flushPendingScannedVin = () => {
+    if (scannerDismissTimerRef.current) {
+      clearTimeout(scannerDismissTimerRef.current);
+      scannerDismissTimerRef.current = null;
+    }
+    const vin = pendingScannedVinRef.current;
+    if (!vin) return;
+    pendingScannedVinRef.current = null;
+    void handleLookupVin(vin);
+  };
+
+  useEffect(() => () => {
+    if (scannerDismissTimerRef.current) clearTimeout(scannerDismissTimerRef.current);
+  }, []);
 
   const handlePickPhoto = async (camera: boolean) => {
     if (submitLock.current || lookupLock.current || pickerLock.current || intakeComplete) return;
@@ -413,7 +532,7 @@ export default function ServiceAdvisorIntakeScreen() {
         return;
       }
       const result = camera
-        ? await ImagePicker.launchCameraAsync({ quality, allowsEditing: true })
+        ? await ImagePicker.launchCameraAsync({ quality, allowsEditing: false })
         : await ImagePicker.launchImageLibraryAsync({
             mediaTypes: ['images'],
             quality,
@@ -448,9 +567,58 @@ export default function ServiceAdvisorIntakeScreen() {
     });
   };
 
+  useEffect(() => {
+    if (!vehicle || intakeComplete || uploadProgress) return;
+    const timer = setTimeout(() => {
+      const serializablePhotos = photos
+        .filter((item) => typeof item.asset.uri === 'string' && item.asset.uri.length > 0 && !item.asset.file)
+        .map((item) => ({
+          uri: item.asset.uri,
+          fileName: item.asset.fileName ?? null,
+          mimeType: item.asset.mimeType,
+          zone: item.zone,
+        }));
+      const draftPayload = {
+        vin: vehicle.vin,
+        intakeOdometer,
+        selectedMilestone,
+        fuelLevel,
+        selectedZones,
+        initialSymptoms,
+        customerId,
+        customerName: selectedCustomerMeta.fullName ?? vehicle.customer_name ?? null,
+        customerPhone: selectedCustomerMeta.phone ?? vehicle.customer_phone ?? null,
+        photos: serializablePhotos,
+        savedAt: new Date().toISOString(),
+      };
+      if (hasMeaningfulDraftContent(draftPayload, vehicle.current_mileage)) {
+        saveAdvisorIntakeDraft(draftPayload);
+      } else {
+        clearAdvisorIntakeDraft(vehicle.vin);
+      }
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [
+    vehicle,
+    intakeComplete,
+    uploadProgress,
+    intakeOdometer,
+    selectedMilestone,
+    fuelLevel,
+    selectedZones,
+    initialSymptoms,
+    photos,
+    customerId,
+    selectedCustomerMeta,
+  ]);
+
   const resetIntake = () => {
+    if (vehicle) clearAdvisorIntakeDraft(vehicle.vin);
     draftCardNumber.current = null;
     setVehicle(null);
+    setSelectedCustomerMeta({});
+    setIntakeMode('RECEPTION');
+    setRestoredDraftLabel(null);
     setRecallAlerts([]);
     setRecallError(false);
     setPhotos([]);
@@ -659,7 +827,7 @@ export default function ServiceAdvisorIntakeScreen() {
       showModal({
         type: 'error',
         title: 'Số ODO không hợp lệ',
-        message: `Nhập số km nguyên, từ ${vehicle.current_mileage.toLocaleString('vi-VN')} km trở lên.`,
+        message: `Số km vào xưởng không thể nhỏ hơn ODO lịch sử của xe (${vehicle.current_mileage.toLocaleString('vi-VN')} km). Nhập số km nguyên từ ${vehicle.current_mileage.toLocaleString('vi-VN')} km trở lên.`,
       });
       return;
     }
@@ -702,6 +870,8 @@ export default function ServiceAdvisorIntakeScreen() {
           setUploadProgress(progress);
           setSavedCards((cards) => [progress.card, ...cards.filter((item) => item.id !== progress.card.id)]);
         });
+        clearAdvisorIntakeDraft(vehicle.vin);
+        setRestoredDraftLabel(null);
         setIntakeComplete(true);
         await openSavedCard(card.id);
         return;
@@ -718,6 +888,8 @@ export default function ServiceAdvisorIntakeScreen() {
         initial_symptoms: `${zonePrefix}${initialSymptoms}`,
         status: 'INTAKE',
       }, true);
+      clearAdvisorIntakeDraft(vehicle.vin);
+      setRestoredDraftLabel(null);
 
       showModal({
         type: 'success',
@@ -776,7 +948,41 @@ export default function ServiceAdvisorIntakeScreen() {
     }
   };
 
-  const handleConfirmLogout = () => {
+  const handleConfirmLogout = async () => {
+    const enrolledProfile = USE_IDENTITY_WORKSHOP ? await biometricAuth.getEnrolledProfile() : null;
+    const hasQuickLock = Boolean(enrolledProfile && enrolledProfile.role === 'SERVICE_ADVISOR');
+    const biometricLabel = enrolledProfile?.label ?? 'Face ID';
+
+    if (hasQuickLock) {
+      showModal({
+        type: 'confirm',
+        title: 'Khóa ca hay đăng xuất hẳn?',
+        message: uploadProgress && !intakeComplete
+          ? `Phiếu đã lưu, ảnh còn chờ gửi sẽ bị bỏ khi rời màn hình. Khóa nhanh sẽ giữ ${biometricLabel} để mở lại ngay; Đăng xuất hẳn sẽ tắt ${biometricLabel} trên máy này.`
+          : `Khóa nhanh sẽ quay về màn hình đăng nhập nhưng giữ ${biometricLabel} để mở lại ngay. Đăng xuất hẳn sẽ hủy phiên trên máy chủ và tắt ${biometricLabel} trên máy này.`,
+        actions: [
+          { label: 'Ở lại', variant: 'secondary' },
+          {
+            label: `Khóa nhanh (${biometricLabel})`,
+            variant: 'primary',
+            onPress: () => {
+              workshopIntakeService.lockSession();
+              router.replace({ pathname: '/', params: { step: 'login' } });
+            },
+          },
+          {
+            label: 'Đăng xuất hẳn',
+            variant: 'danger',
+            onPress: async () => {
+              await workshopIntakeService.signOut();
+              router.replace({ pathname: '/', params: { step: 'login' } });
+            },
+          },
+        ],
+      });
+      return;
+    }
+
     showModal({
       type: 'confirm',
       title: 'Đăng xuất ca làm việc?',
@@ -842,6 +1048,15 @@ export default function ServiceAdvisorIntakeScreen() {
 
   const hasProfile = !!vehicle && vehicle.vin === vinInput.trim().toUpperCase();
   const activeStep = !hasProfile ? 1 : intakeComplete || intakeOdometer.trim() ? 3 : 2;
+  const trimmedOdo = intakeOdometer.trim();
+  const parsedOdo = Number(trimmedOdo);
+  const odoTooLow =
+    !!vehicle &&
+    trimmedOdo.length > 0 &&
+    /^\d+$/.test(trimmedOdo) &&
+    parsedOdo < vehicle.current_mileage;
+  const odoInvalidFormat =
+    trimmedOdo.length > 0 && (!/^\d+$/.test(trimmedOdo) || parsedOdo > 2147483647);
 
   const advisorTitle =
     advisorTab === 'LOOKUP'
@@ -852,7 +1067,8 @@ export default function ServiceAdvisorIntakeScreen() {
   const advisorCompactSubtitle = `${vehicle ? vehicle.license_plate : 'Chờ tra VIN'} · ${recallAlerts.length} triệu hồi`;
 
   return (
-    <SafeAreaView edges={['left', 'right']} style={styles.safeArea}>
+    <RoleThemeProvider role="SERVICE_ADVISOR">
+      <SafeAreaView edges={['left', 'right']} style={styles.safeArea}>
       <AutomotiveBackdrop scrollY={scrollY} refreshing={refreshing} />
       <StaffHeader
         onLogout={handleConfirmLogout}
@@ -951,7 +1167,7 @@ export default function ServiceAdvisorIntakeScreen() {
 
         <Animated.View
           key={advisorTab}
-          entering={reducedMotion ? undefined : FadeIn.duration(180)}
+          entering={reducedMotion ? undefined : FadeIn.duration(110)}
         >
 
         {advisorTab === 'LOOKUP' && <View style={[styles.heroCard, SHADOWS.card]}>
@@ -1149,6 +1365,47 @@ export default function ServiceAdvisorIntakeScreen() {
                   </View>
                 )}
 
+                {warrantyPolicy && (
+                  <View
+                    style={[
+                      styles.warrantyStrip,
+                      warrantyPolicy.eligible ? styles.warrantyStripOk : styles.warrantyStripMuted,
+                    ]}
+                  >
+                    <View style={styles.warrantyHeaderRow}>
+                      <Ionicons
+                        name={warrantyPolicy.eligible ? 'shield-checkmark-outline' : 'shield-outline'}
+                        size={16}
+                        color={warrantyPolicy.eligible ? COLORS.successStrong : COLORS.warning}
+                        accessible={false}
+                      />
+                      <Text
+                        style={[
+                          styles.warrantyTitle,
+                          { color: warrantyPolicy.eligible ? COLORS.successStrong : COLORS.warning },
+                        ]}
+                      >
+                        {warrantyPolicy.eligible ? 'Đủ điều kiện bảo hành hãng' : 'Không còn trong diện bảo hành'}
+                      </Text>
+                    </View>
+                    <Text style={styles.warrantyMeta}>
+                      {[
+                        warrantyPolicy.endDate ? `Hạn đến ${formatIsoDateVi(warrantyPolicy.endDate)}` : null,
+                        warrantyPolicy.kmRemaining != null
+                          ? `Còn ${warrantyPolicy.kmRemaining.toLocaleString('vi-VN')} km`
+                          : warrantyPolicy.kmLimit != null
+                          ? `Giới hạn ${warrantyPolicy.kmLimit.toLocaleString('vi-VN')} km`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || warrantyPolicy.reason || 'Đã tra cứu chính sách bảo hành từ Workshop.'}
+                    </Text>
+                    {!!warrantyPolicy.reason && (warrantyPolicy.endDate || warrantyPolicy.kmRemaining != null) && (
+                      <Text style={styles.warrantyReason}>{warrantyPolicy.reason}</Text>
+                    )}
+                  </View>
+                )}
+
                 {!intakeComplete && (
                   <MotionPressable
                     haptic="light"
@@ -1162,6 +1419,94 @@ export default function ServiceAdvisorIntakeScreen() {
                 )}
               </View>
             </View>
+
+            {vehicleServiceHistory.length > 0 && (
+              <View style={[styles.card, SHADOWS.card, { marginTop: SPACING.md }]}>
+                <View style={styles.historyHeaderRow}>
+                  <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>
+                    Lịch sử dịch vụ xe ({vehicleServiceHistory.length})
+                  </Text>
+                  {vehicleServiceHistory.length > 3 && (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      onPress={() => {
+                        hapticSelection();
+                        setShowAllServiceHistory((prev) => !prev);
+                      }}
+                    >
+                      <Text style={styles.historyToggleText}>
+                        {showAllServiceHistory ? 'Thu gọn' : 'Xem tất cả'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+                {(showAllServiceHistory ? vehicleServiceHistory : vehicleServiceHistory.slice(0, 3)).map((item) => {
+                  const completedText = formatSavedCardTime(item.completedAt);
+                  const typeText = serviceTypeLabel(item.serviceType);
+                  const canOpen = USE_WORKSHOP_INTAKE_API && isWorkshopId(item.jobCardId);
+                  const isOpeningThis = openingCardId === item.jobCardId;
+                  return (
+                    <TouchableOpacity
+                      key={item.jobCardId}
+                      style={styles.historyItemRow}
+                      disabled={!canOpen || submitting || openingCardId !== null}
+                      activeOpacity={canOpen ? 0.72 : 1}
+                      accessibilityRole={canOpen ? 'button' : undefined}
+                      accessibilityLabel={
+                        canOpen ? `Mở chi tiết lịch sử phiếu ${item.jobCardNumber}` : undefined
+                      }
+                      onPress={canOpen ? () => void openSavedCard(item.jobCardId) : undefined}
+                    >
+                      <View style={styles.historyItemBody}>
+                        <View style={styles.historyItemTop}>
+                          <Text selectable={!canOpen} style={styles.historyCardNo} numberOfLines={1}>
+                            {item.jobCardNumber}
+                          </Text>
+                          {!!typeText && (
+                            <View style={styles.historyTypePill}>
+                              <Text style={styles.historyTypeText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                                {typeText}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+                        <Text style={styles.historyMetaLine}>
+                          {[
+                            completedText,
+                            item.intakeOdometer != null ? `${item.intakeOdometer.toLocaleString('vi-VN')} km` : null,
+                            item.totalAmount != null ? `${item.totalAmount.toLocaleString('vi-VN')} đ` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ') || cardStatusLabel(item.status)}
+                        </Text>
+                        {item.services.length > 0 && (
+                          <Text style={styles.historyServicesText} numberOfLines={2}>
+                            {item.services.join(' · ')}
+                          </Text>
+                        )}
+                      </View>
+                      {canOpen && (
+                        isOpeningThis ? (
+                          <ActivityIndicator size="small" color={COLORS.peacock} />
+                        ) : (
+                          <Ionicons name="chevron-forward" size={16} color={COLORS.muted} accessible={false} />
+                        )
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+
+            <WorkshopVehicleLifecycleCard
+              key={vehicle.vin}
+              lifecycle={vehicleLifecycle}
+              error={vehicleLifecycleError}
+              canOpenJobCard={USE_WORKSHOP_INTAKE_API}
+              openingCardId={openingCardId}
+              disabled={submitting}
+              onOpenJobCard={(cardId) => void openSavedCard(cardId)}
+            />
           </StaggeredEntrance>
         )}
 
@@ -1187,10 +1532,22 @@ export default function ServiceAdvisorIntakeScreen() {
           />
         )}
 
-        {advisorTab === 'INTAKE' && USE_WORKSHOP_INTAKE_API && vehicle && (
+        {advisorTab === 'INTAKE' && USE_WORKSHOP_INTAKE_API && vehicle && !intakeComplete && (
+          <SlidingSegmentControl
+            options={[
+              { key: 'RECEPTION', label: 'Tiếp nhận chuẩn', count: receptions.length || undefined },
+              { key: 'DIRECT_JOB_CARD', label: 'Lập nhanh lệnh' },
+            ]}
+            activeKey={intakeMode}
+            onSelect={(next) => setIntakeMode(next)}
+            style={styles.intakeModeSegment}
+          />
+        )}
+
+        {advisorTab === 'INTAKE' && USE_WORKSHOP_INTAKE_API && vehicle && (intakeComplete || intakeMode === 'RECEPTION') && (
           <View style={[styles.card, SHADOWS.card]}>
             <View style={styles.receptionCardHeader}>
-              <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Phiếu tiếp nhận dịch vụ</Text>
+              <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Biên bản tiếp nhận dịch vụ</Text>
               <MotionPressable
                 haptic="medium"
                 contentStyle={styles.walkInBtn}
@@ -1209,14 +1566,93 @@ export default function ServiceAdvisorIntakeScreen() {
                 )}
               </MotionPressable>
             </View>
+            <Text style={styles.intakeModeHint}>
+              Luồng chuẩn: kiểm tra ngoại thất, chốt biên bản bàn giao rồi chuyển thành Lệnh sửa chữa.
+            </Text>
+
+            {appointmentsError && (
+              <Text style={styles.infoLabel} accessibilityLiveRegion="polite">
+                Chưa tải được lịch hẹn. Tra cứu lại VIN nếu khách đã đặt lịch.
+              </Text>
+            )}
+
+            {appointments.length > 0 && (
+              <View style={styles.receptionAppointmentBox}>
+                <Text style={styles.fieldLabel}>Lịch hẹn đang chờ Check-in ({appointments.length})</Text>
+                {appointments.map((item) => {
+                  const date = Date.parse(item.appointmentDate);
+                  const punctuality = punctualityLabel(item.punctualityStatus, item.earlyMinutes, item.lateMinutes);
+                  const canAdvance = ['PENDING_CONFIRMATION', 'CONFIRMED'].includes(item.status);
+                  return (
+                    <View key={item.id} style={styles.receptionItem}>
+                      <Text style={styles.receptionCode}>
+                        {item.appointmentCode || 'Lịch bảo dưỡng'}
+                        {Number.isFinite(date) ? ` · ${appointmentTime.format(date)}` : ''}
+                      </Text>
+                      <Text style={styles.infoLabel}>
+                        {appointmentStatusLabel(item.status)}
+                        {punctuality ? ` (${punctuality})` : ''}
+                      </Text>
+                      {canAdvance && (
+                        <View style={styles.appointmentActionCol}>
+                          <TouchableOpacity
+                            style={styles.appointmentStepBtn}
+                            onPress={() => void handleAdvanceAppointment(item)}
+                            disabled={formLocked || loading || updatingAppointmentId !== null || checkingInAppointmentId !== null}
+                            accessibilityRole="button"
+                          >
+                            {updatingAppointmentId === item.id ? (
+                              <ActivityIndicator size="small" color={COLORS.brand700} />
+                            ) : (
+                              <>
+                                <Ionicons name="checkmark-circle-outline" size={16} color={COLORS.brand700} accessible={false} />
+                                <Text style={styles.appointmentStepBtnText}>
+                                  {item.status === 'PENDING_CONFIRMATION'
+                                    ? 'Xác nhận lịch hẹn'
+                                    : 'Đánh dấu xe đã đến xưởng'}
+                                </Text>
+                              </>
+                            )}
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={styles.appointmentStepBtn}
+                            onPress={() => void handleCheckInAppointmentToReception(item)}
+                            disabled={formLocked || loading || updatingAppointmentId !== null || checkingInAppointmentId !== null}
+                            accessibilityRole="button"
+                          >
+                            {checkingInAppointmentId === item.id ? (
+                              <ActivityIndicator size="small" color={COLORS.brand700} />
+                            ) : (
+                              <>
+                                <Ionicons name="clipboard-outline" size={16} color={COLORS.brand700} accessible={false} />
+                                <Text style={styles.appointmentStepBtnText}>
+                                  Check-in tạo phiếu tiếp nhận
+                                </Text>
+                              </>
+                            )}
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+
             {receptions.length === 0 ? (
               <Text style={styles.infoLabel}>
-                Chưa có phiếu tiếp nhận cho VIN này. Bấm Khách vãng lai hoặc Check-in từ lịch hẹn bên dưới.
+                {appointments.length > 0
+                  ? 'Chưa có phiếu tiếp nhận cho VIN này. Bấm Check-in từ lịch hẹn phía trên hoặc chọn Khách vãng lai.'
+                  : 'Chưa có phiếu tiếp nhận cho VIN này. Bấm + Khách vãng lai ở góc phải để mở biên bản kiểm tra.'}
               </Text>
             ) : (
               receptions.slice(0, 5).map((reception) => {
+                const openVinCard = savedCards.find(
+                  (card) => !['COMPLETED', 'CLOSED', 'CANCELLED'].includes(card.status),
+                );
                 const canCreateCard = reception.status === 'RECEIVED';
                 const busyReception = creatingFromReceptionId === reception.id;
+                const busyOpeningCard = Boolean(openVinCard && openingCardId === openVinCard.id);
                 return (
                   <View key={reception.id} style={styles.receptionItem}>
                     <TouchableOpacity
@@ -1238,17 +1674,29 @@ export default function ServiceAdvisorIntakeScreen() {
                     {canCreateCard && (
                       <TouchableOpacity
                         style={styles.receptionActionBtn}
-                        onPress={() => void handleCreateCardFromReception(reception)}
-                        disabled={busyReception || submitting || loading}
+                        onPress={() =>
+                          openVinCard
+                            ? void openSavedCard(openVinCard.id)
+                            : void handleCreateCardFromReception(reception)
+                        }
+                        disabled={busyReception || busyOpeningCard || submitting || loading}
                         accessibilityRole="button"
-                        accessibilityLabel={`Lập Lệnh sửa chữa từ ${reception.receptionNumber}`}
+                        accessibilityLabel={
+                          openVinCard
+                            ? `Mở Lệnh sửa chữa đang mở ${openVinCard.jobCardNumber}`
+                            : `Lập Lệnh sửa chữa từ ${reception.receptionNumber}`
+                        }
                       >
-                        {busyReception ? (
+                        {busyReception || busyOpeningCard ? (
                           <ActivityIndicator size="small" color={COLORS.white} />
                         ) : (
                           <>
                             <Ionicons name="document-text-outline" size={15} color={COLORS.white} />
-                            <Text style={styles.receptionActionText}>Lập Lệnh sửa chữa từ phiếu tiếp nhận</Text>
+                            <Text style={styles.receptionActionText}>
+                              {openVinCard
+                                ? `Mở lệnh đang mở (${openVinCard.jobCardNumber})`
+                                : 'Lập Lệnh sửa chữa từ phiếu tiếp nhận'}
+                            </Text>
                           </>
                         )}
                       </TouchableOpacity>
@@ -1381,9 +1829,40 @@ export default function ServiceAdvisorIntakeScreen() {
           </View>
         )}
 
-        {advisorTab === 'INTAKE' && vehicle && !intakeComplete && (
+        {advisorTab === 'INTAKE' && vehicle && !intakeComplete && (!USE_WORKSHOP_INTAKE_API || intakeMode === 'DIRECT_JOB_CARD') && (
           <View style={[styles.card, SHADOWS.card]}>
-            <Text style={styles.sectionTitle}>Lập phiếu tiếp nhận</Text>
+            <Text style={styles.sectionTitle}>
+              {USE_WORKSHOP_INTAKE_API ? 'Lập nhanh Lệnh sửa chữa' : 'Lập phiếu tiếp nhận'}
+            </Text>
+            {USE_WORKSHOP_INTAKE_API && (
+              <Text style={styles.intakeModeHint}>
+                Tạo trực tiếp Lệnh sửa chữa kèm ODO, mức nhiên liệu và ảnh thân vỏ (bỏ qua bước lập biên bản bàn giao).
+              </Text>
+            )}
+            {restoredDraftLabel && (
+              <View style={styles.draftRestoredBanner} accessibilityLiveRegion="polite">
+                <Ionicons name="document-attach-outline" size={16} color={COLORS.peacockDark} accessible={false} />
+                <Text style={styles.draftRestoredText}>
+                  Đã khôi phục bản nháp lưu tự động ({restoredDraftLabel}).
+                </Text>
+                <TouchableOpacity
+                  style={styles.draftClearBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Xóa bản nháp đã lưu"
+                  onPress={() => {
+                    hapticSelection();
+                    clearAdvisorIntakeDraft(vehicle.vin);
+                    setRestoredDraftLabel(null);
+                    setIntakeOdometer(String(vehicle.current_mileage));
+                    setInitialSymptoms('');
+                    setPhotos([]);
+                    setSelectedZones(['Cản trước']);
+                  }}
+                >
+                  <Text style={styles.draftClearBtnText}>Xóa nháp</Text>
+                </TouchableOpacity>
+              </View>
+            )}
 
             {USE_WORKSHOP_INTAKE_API && (
               <>
@@ -1394,7 +1873,7 @@ export default function ServiceAdvisorIntakeScreen() {
                 )}
                 {appointments.length > 0 && (
                   <>
-                    <Text style={styles.fieldLabel}>Lịch hẹn của xe</Text>
+                    <Text style={styles.fieldLabel}>Gắn lịch hẹn (tùy chọn)</Text>
                     {[undefined, ...appointments].map((item) => {
                       const selected = item?.id === appointmentId;
                       const date = item ? Date.parse(item.appointmentDate) : NaN;
@@ -1413,7 +1892,7 @@ export default function ServiceAdvisorIntakeScreen() {
                           <Text style={[styles.optionPillText, selected && styles.optionPillTextActive]}>
                             {item
                               ? `${item.appointmentCode || 'Lịch bảo dưỡng'}${Number.isFinite(date) ? ` · ${appointmentTime.format(date)}` : ''} · ${appointmentStatusLabel(item.status)}${punctuality ? ` (${punctuality})` : ''}`
-                              : 'Tiếp nhận trực tiếp'}
+                              : 'Tiếp nhận trực tiếp (không gắn lịch hẹn)'}
                           </Text>
                         </TouchableOpacity>
                       );
@@ -1430,7 +1909,7 @@ export default function ServiceAdvisorIntakeScreen() {
                             <ActivityIndicator size="small" color={COLORS.brand700} />
                           ) : (
                             <>
-                              <Ionicons name="checkmark-circle-outline" size={16} color={COLORS.brand700} />
+                              <Ionicons name="checkmark-circle-outline" size={16} color={COLORS.brand700} accessible={false} />
                               <Text style={styles.appointmentStepBtnText}>
                                 {selectedAppointment.status === 'PENDING_CONFIRMATION'
                                   ? 'Xác nhận lịch hẹn'
@@ -1439,60 +1918,84 @@ export default function ServiceAdvisorIntakeScreen() {
                             </>
                           )}
                         </TouchableOpacity>
-                        <TouchableOpacity
-                          style={styles.appointmentStepBtn}
-                          onPress={() => void handleCheckInAppointmentToReception(selectedAppointment)}
-                          disabled={formLocked || loading || updatingAppointmentId !== null || checkingInAppointmentId !== null}
-                          accessibilityRole="button"
-                        >
-                          {checkingInAppointmentId === selectedAppointment.id ? (
-                            <ActivityIndicator size="small" color={COLORS.brand700} />
-                          ) : (
-                            <>
-                              <Ionicons name="clipboard-outline" size={16} color={COLORS.brand700} accessible={false} />
-                              <Text style={styles.appointmentStepBtnText}>
-                                Check-in tạo phiếu tiếp nhận
-                              </Text>
-                            </>
-                          )}
-                        </TouchableOpacity>
                       </View>
                     )}
                   </>
                 )}
-                <Text style={styles.fieldLabel}>Mã khách hàng (UUID) *</Text>
-                <TextInput
-                  accessibilityLabel="UUID khách hàng"
-                  style={styles.inputBox}
-                  value={intakeCustomerId}
-                  onChangeText={setCustomerId}
-                  editable={!selectedAppointment && !formLocked && !loading}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  placeholder="Nhập UUID từ hồ sơ khách hàng"
-                  placeholderTextColor={COLORS.placeholder}
+                <WorkshopCustomerPicker
+                  customerId={intakeCustomerId}
+                  customerName={
+                    selectedAppointment
+                      ? vehicle.customer_id === selectedAppointment.customerId
+                        ? vehicle.customer_name
+                        : null
+                      : selectedCustomerMeta.fullName ?? vehicle.customer_name
+                  }
+                  customerPhone={
+                    selectedAppointment
+                      ? vehicle.customer_id === selectedAppointment.customerId
+                        ? vehicle.customer_phone
+                        : null
+                      : selectedCustomerMeta.phone ?? vehicle.customer_phone
+                  }
+                  locked={Boolean(selectedAppointment)}
+                  lockedReason="Khách hàng được gắn tự động từ lịch hẹn đã chọn."
+                  disabled={formLocked || loading}
+                  onChangeCustomer={({ customerId: nextId, fullName, phone }) => {
+                    setCustomerId(nextId);
+                    setSelectedCustomerMeta({ fullName, phone });
+                  }}
                 />
-                <Text style={styles.infoLabel}>{selectedAppointment
-                  ? 'Mã khách lấy từ lịch hẹn đã chọn.' : 'Đối chiếu UUID với hồ sơ khách trước khi lập phiếu.'}</Text>
               </>
             )}
-            <Text style={styles.fieldLabel}>Số ODO thực tế lúc vào xưởng (km) *</Text>
-            <View style={styles.odoInputWrap}>
-              <Ionicons name="speedometer-outline" size={18} color={COLORS.ink} />
+            <View style={styles.odoLabelRow}>
+              <Text style={[styles.fieldLabel, styles.odoFieldLabel]}>
+                Số ODO thực tế lúc vào xưởng (km) *
+              </Text>
+              {vehicle && (
+                <Text style={styles.odoHistoryBadge}>
+                  Lịch sử: {vehicle.current_mileage.toLocaleString('vi-VN')} km
+                </Text>
+              )}
+            </View>
+            <View
+              style={[
+                styles.odoInputWrap,
+                (odoTooLow || odoInvalidFormat) && styles.odoInputWrapError,
+              ]}
+            >
+              <Ionicons
+                name="speedometer-outline"
+                size={18}
+                color={odoTooLow || odoInvalidFormat ? COLORS.error : COLORS.ink}
+              />
               <TextInput
                 style={styles.odoInput}
                 accessibilityLabel="Số ODO lúc tiếp nhận, kilômét"
                 keyboardType="numeric"
                 value={intakeOdometer}
-                onChangeText={setIntakeOdometer}
+                onChangeText={(text) => setIntakeOdometer(text.replace(/[^\d]/g, ''))}
                 editable={!formLocked}
-                placeholder="VD: 10000"
+                placeholder={
+                  vehicle ? `Từ ${vehicle.current_mileage.toLocaleString('vi-VN')} trở lên` : 'VD: 15000'
+                }
                 placeholderTextColor={COLORS.placeholder}
               />
               <Text style={styles.odoUnit}>km</Text>
             </View>
+            {odoTooLow && vehicle ? (
+              <Text style={styles.odoErrorText}>
+                Không thể nhỏ hơn ODO lịch sử ({vehicle.current_mileage.toLocaleString('vi-VN')} km).
+              </Text>
+            ) : odoInvalidFormat ? (
+              <Text style={styles.odoErrorText}>Vui lòng nhập số km nguyên hợp lệ.</Text>
+            ) : vehicle ? (
+              <Text style={styles.odoHelperText}>
+                Đã điền sẵn ODO lịch sử — cập nhật theo đồng hồ xe (≥ {vehicle.current_mileage.toLocaleString('vi-VN')} km).
+              </Text>
+            ) : null}
 
-            <Text style={styles.fieldLabel}>Mốc bảo dưỡng định kỳ</Text>
+            <Text style={styles.fieldLabel}>Gói mốc bảo dưỡng định kỳ</Text>
             <View style={styles.optionRow}>
               {MILESTONES.map((km) => (
                 <TouchableOpacity
@@ -1651,7 +2154,7 @@ export default function ServiceAdvisorIntakeScreen() {
                     >
                       <Image source={{ uri: asset.uri }} style={styles.thumbImage} />
                       <View style={styles.zoneTagOnThumb}>
-                        <Text style={styles.zoneTagOnThumbText}>
+                        <Text style={styles.zoneTagOnThumbText} numberOfLines={1} ellipsizeMode="tail">
                           {zone}
                         </Text>
                       </View>
@@ -1718,12 +2221,12 @@ export default function ServiceAdvisorIntakeScreen() {
         {spacerHeight > 0 && <View style={{ height: spacerHeight }} />}
       </Animated.ScrollView>
 
-      <FloatingDock>
+      <FloatingDock hiddenProgress={dockHidden}>
         <AnimatedDockTabs
           tabs={[
             { id: 'LOOKUP', label: 'Tra VIN', icon: 'scan-outline' },
             { id: 'INTAKE', label: 'Tiếp nhận', icon: 'clipboard-outline' },
-            { id: 'SAVED', label: 'Phiếu đã lưu', icon: 'document-text-outline' },
+            { id: 'SAVED', label: 'Phiếu lưu', icon: 'document-text-outline' },
           ] as const}
           activeId={advisorTab}
           onSelect={switchAdvisorTab}
@@ -1738,11 +2241,38 @@ export default function ServiceAdvisorIntakeScreen() {
         onClose={() => setViewer(null)}
       />
 
-      {isScanning && (
-        <Modal visible animationType="slide" onRequestClose={closeScanner}>
+      <Modal
+        visible={isScanning}
+        animationType="slide"
+        onDismiss={Platform.OS === 'ios' ? flushPendingScannedVin : undefined}
+        onRequestClose={closeScanner}
+      >
+        {isScanning && (
           <SafeAreaView style={styles.scannerContainer}>
             <View style={styles.scannerHeader}>
-              <Text style={styles.scannerTitle}>Đưa mã vạch / QR số VIN vào khung</Text>
+              <Text style={styles.scannerTitle} numberOfLines={1}>Quét mã vạch / QR số VIN</Text>
+              {Platform.OS !== 'web' && (
+                <TouchableOpacity
+                  style={[styles.torchScannerBtn, torchEnabled && styles.torchScannerBtnActive]}
+                  onPress={() => {
+                    hapticSelection();
+                    setTorchEnabled((prev) => !prev);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: torchEnabled }}
+                  accessibilityLabel={torchEnabled ? 'Tắt đèn pin' : 'Bật đèn pin hỗ trợ quét VIN'}
+                >
+                  <Ionicons
+                    name={torchEnabled ? 'flashlight' : 'flashlight-outline'}
+                    size={17}
+                    color={torchEnabled ? COLORS.ink : COLORS.white}
+                    accessible={false}
+                  />
+                  <Text style={[styles.torchScannerText, torchEnabled && styles.torchScannerTextActive]}>
+                    {torchEnabled ? 'Đèn bật' : 'Đèn pin'}
+                  </Text>
+                </TouchableOpacity>
+              )}
               <TouchableOpacity
                 style={styles.closeScanner}
                 onPress={closeScanner}
@@ -1753,20 +2283,42 @@ export default function ServiceAdvisorIntakeScreen() {
                 <Text style={styles.closeScannerText}>Đóng</Text>
               </TouchableOpacity>
             </View>
-            <CameraView
-              style={styles.cameraPreview}
-              barcodeScannerSettings={Platform.OS === 'web' ? webVinScanner : undefined}
-              onBarcodeScanned={({ data }) => {
-                if (!scannerActive.current || !data.trim()) return;
-                closeScanner();
-                const vin = data.trim().toUpperCase();
-                setVinInput(vin);
-                void handleLookupVin(vin);
-              }}
-            />
+            <View style={styles.scannerViewport}>
+              <CameraView
+                style={styles.cameraPreview}
+                enableTorch={torchEnabled}
+                barcodeScannerSettings={Platform.OS === 'web' ? webVinScanner : undefined}
+                onBarcodeScanned={({ data }) => {
+                  if (!scannerActive.current || !data.trim()) return;
+                  const vin = data.trim().toUpperCase();
+                  setVinInput(vin);
+                  if (Platform.OS === 'ios') {
+                    pendingScannedVinRef.current = vin;
+                    closeScanner();
+                    scannerDismissTimerRef.current = setTimeout(flushPendingScannedVin, 700);
+                    return;
+                  }
+                  closeScanner();
+                  void handleLookupVin(vin);
+                }}
+              />
+              <View style={styles.scannerOverlay} pointerEvents="none">
+                <View style={styles.scannerReticle}>
+                  <View style={[styles.reticleCorner, styles.reticleTL]} />
+                  <View style={[styles.reticleCorner, styles.reticleTR]} />
+                  <View style={[styles.reticleCorner, styles.reticleBL]} />
+                  <View style={[styles.reticleCorner, styles.reticleBR]} />
+                </View>
+                <View style={styles.scannerHintPill}>
+                  <Text style={styles.scannerHintText}>
+                    Căn mã vạch số VIN 17 ký tự vào giữa khung · Bật Đèn pin nếu góc tối hoặc lóa kính
+                  </Text>
+                </View>
+              </View>
+            </View>
           </SafeAreaView>
-        </Modal>
-      )}
+        )}
+      </Modal>
       {quotationCard && (
         <WorkshopQuotationsScreen key={quotationCard.id} card={quotationCard} onClose={() => setQuotationCard(null)} />
       )}
@@ -1783,22 +2335,34 @@ export default function ServiceAdvisorIntakeScreen() {
           onStartIntake={() => switchAdvisorTab('INTAKE')}
         />
       )}
-      {openingReceptionId && (
-        <WorkshopReceptionModal
-          key={openingReceptionId}
-          receptionId={openingReceptionId}
-          defaultCustomerName={vehicle?.customer_name}
-          defaultOdometer={vehicle?.current_mileage}
-          onClose={() => setOpeningReceptionId(null)}
-          onUpdated={upsertReceptionSummary}
-          onJobCardCreated={(card, receptionCode) => {
-            setOpeningReceptionId(null);
-            setSavedCards((cards) => [card, ...cards.filter((item) => item.id !== card.id)]);
-            void openSavedCard(card.id, `Đã chuyển giao từ phiếu tiếp nhận ${receptionCode}.`);
-          }}
-        />
-      )}
+      {openingReceptionId && (() => {
+        const openedSummary = receptions.find((item) => item.id === openingReceptionId);
+        const linkedAppointment = openedSummary?.appointmentId
+          ? appointments.find((apt) => apt.id === openedSummary.appointmentId)
+          : undefined;
+        const modalMinOdometer =
+          vehicle?.current_mileage != null || linkedAppointment?.mileageMilestone != null
+            ? Math.max(vehicle?.current_mileage ?? 0, linkedAppointment?.mileageMilestone ?? 0)
+            : undefined;
+        return (
+          <WorkshopReceptionModal
+            key={openingReceptionId}
+            receptionId={openingReceptionId}
+            defaultCustomerName={vehicle?.customer_name}
+            defaultOdometer={vehicle?.current_mileage}
+            minOdometer={modalMinOdometer}
+            onClose={() => setOpeningReceptionId(null)}
+            onUpdated={upsertReceptionSummary}
+            onJobCardCreated={(card, receptionCode) => {
+              setOpeningReceptionId(null);
+              setSavedCards((cards) => [card, ...cards.filter((item) => item.id !== card.id)]);
+              void openSavedCard(card.id, `Đã chuyển giao từ phiếu tiếp nhận ${receptionCode}.`);
+            }}
+          />
+        );
+      })()}
     </SafeAreaView>
+    </RoleThemeProvider>
   );
 }
 
@@ -2200,6 +2764,26 @@ const styles = StyleSheet.create({
     marginTop: 16,
     marginBottom: 8,
   },
+  odoLabelRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  odoFieldLabel: {
+    marginTop: 0,
+    marginBottom: 0,
+    flexShrink: 1,
+  },
+  odoHistoryBadge: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.peacock,
+  },
   odoInputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2210,6 +2794,24 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.lg,
     paddingHorizontal: 14,
     height: 50,
+  },
+  odoInputWrapError: {
+    borderColor: COLORS.error,
+    backgroundColor: COLORS.errorSoft,
+  },
+  odoHelperText: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.muted,
+    marginTop: 6,
+  },
+  odoErrorText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.error,
+    marginTop: 6,
   },
   odoInput: {
     flex: 1,
@@ -2437,6 +3039,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 5,
     left: 5,
+    right: 40,
     backgroundColor: 'rgba(17, 17, 19, 0.88)',
     paddingHorizontal: 6,
     paddingVertical: 2,
@@ -2523,7 +3126,74 @@ const styles = StyleSheet.create({
     color: COLORS.errorBright,
     fontSize: 14,
   },
+  torchScannerBtn: {
+    minHeight: 44,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  torchScannerBtnActive: {
+    backgroundColor: '#FDE68A',
+    borderColor: '#FDE68A',
+  },
+  torchScannerText: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+    color: COLORS.white,
+  },
+  torchScannerTextActive: {
+    color: COLORS.ink,
+  },
+  scannerViewport: { flex: 1, position: 'relative' },
   cameraPreview: { flex: 1 },
+  scannerOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.xl,
+    gap: SPACING.lg,
+  },
+  scannerReticle: {
+    width: '100%',
+    maxWidth: 320,
+    height: 150,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+    backgroundColor: 'rgba(0,0,0,0.08)',
+  },
+  reticleCorner: {
+    position: 'absolute',
+    width: 24,
+    height: 24,
+    borderColor: '#5EE3F2',
+  },
+  reticleTL: { top: -2, left: -2, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: RADIUS.md },
+  reticleTR: { top: -2, right: -2, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: RADIUS.md },
+  reticleBL: { bottom: -2, left: -2, borderBottomWidth: 3, borderLeftWidth: 3, borderBottomLeftRadius: RADIUS.md },
+  reticleBR: { bottom: -2, right: -2, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: RADIUS.md },
+  scannerHintPill: {
+    backgroundColor: 'rgba(11, 42, 47, 0.84)',
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADIUS.pill,
+  },
+  scannerHintText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: COLORS.white,
+    textAlign: 'center',
+  },
   receptionItem: {
     marginTop: SPACING.sm,
     padding: SPACING.md,
@@ -2668,5 +3338,146 @@ const styles = StyleSheet.create({
   advisorTabTextActive: {
     color: AUTOMOTIVE.midnight,
     fontFamily: FONTS.bold,
+  },
+  warrantyStrip: {
+    marginTop: SPACING.md,
+    padding: 12,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    gap: 4,
+  },
+  warrantyStripOk: {
+    backgroundColor: COLORS.successSoft,
+    borderColor: COLORS.successBg,
+  },
+  warrantyStripMuted: {
+    backgroundColor: COLORS.warningSoft,
+    borderColor: COLORS.warningBg,
+  },
+  warrantyHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  warrantyTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+  },
+  warrantyMeta: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12.5,
+    color: COLORS.ink,
+  },
+  warrantyReason: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.muted,
+  },
+  historyHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    marginBottom: SPACING.sm,
+  },
+  historyToggleText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12.5,
+    color: COLORS.peacock,
+  },
+  intakeModeSegment: {
+    marginBottom: SPACING.md,
+  },
+  intakeModeHint: {
+    fontFamily: FONTS.medium,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: COLORS.muted,
+    marginBottom: SPACING.sm,
+  },
+  receptionAppointmentBox: {
+    marginBottom: SPACING.sm,
+  },
+  draftRestoredBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.xs,
+    marginBottom: SPACING.sm,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderWidth: 1,
+    borderColor: COLORS.seaGlassBorder,
+  },
+  draftRestoredText: {
+    flex: 1,
+    fontFamily: FONTS.semibold,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: COLORS.peacockDark,
+  },
+  draftClearBtn: {
+    minHeight: 44,
+    paddingHorizontal: SPACING.sm,
+    justifyContent: 'center',
+  },
+  draftClearBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12.5,
+    color: COLORS.error,
+  },
+  historyItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    minHeight: 52,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.line,
+  },
+  historyItemBody: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  historyItemTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  historyCardNo: {
+    flex: 1,
+    fontFamily: FONTS.extraBold,
+    fontSize: 13.5,
+    color: COLORS.ink,
+    fontVariant: ['tabular-nums'],
+  },
+  historyTypePill: {
+    backgroundColor: COLORS.seaGlassSoft,
+    borderColor: COLORS.seaGlassBorder,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: RADIUS.pill,
+  },
+  historyTypeText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.peacockDark,
+  },
+  historyMetaLine: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    color: COLORS.muted,
+    fontVariant: ['tabular-nums'],
+  },
+  historyServicesText: {
+    fontFamily: FONTS.regular,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: COLORS.ink3,
   },
 });

@@ -213,16 +213,227 @@ export type SalesPromotion = {
   discountValue: number;
 };
 
+type InventoryApiItem = {
+  vin?: unknown;
+  modelId?: unknown;
+  model_id?: unknown;
+  modelName?: unknown;
+  model_name?: unknown;
+  variantId?: unknown;
+  variant_id?: unknown;
+  variantName?: unknown;
+  variant_name?: unknown;
+  listedPrice?: unknown;
+  listed_price?: unknown;
+  engineNumber?: unknown;
+  engine_number?: unknown;
+  color?: unknown;
+  status?: unknown;
+  salesStatus?: unknown;
+  sales_status?: unknown;
+  pdiStatus?: unknown;
+  pdi_status?: unknown;
+  location?: unknown;
+  hasActiveReservation?: unknown;
+  hasContract?: unknown;
+  canReserveStockHold?: unknown;
+  canReservePreOrder?: unknown;
+  imageUrl?: unknown;
+  image_url?: unknown;
+  variant?: {
+    variant_name?: unknown;
+    listed_price?: unknown;
+    model?: { model_name?: unknown };
+  };
+};
+
+const VALID_INVENTORY_STATUSES = new Set<VehicleInventoryItem['status']>([
+  'INCOMING',
+  'IN_WAREHOUSE',
+  'DISPLAY',
+  'TEST_DRIVE',
+  'HOLD',
+  'SOLD',
+  'DELIVERED',
+]);
+
+const VALID_PDI_STATUSES = new Set<VehicleInventoryItem['pdi_status']>([
+  'PENDING',
+  'PASSED',
+  'FAILED',
+]);
+
+const VALID_VEHICLE_SALES_STATUSES = new Set<NonNullable<VehicleInventoryItem['sales_status']>>([
+  'DELIVERED',
+  'SOLD',
+  'CONTRACTED',
+  'HELD',
+  'NO_ACTIVE_SALE',
+  'UNKNOWN',
+]);
+
+function cleanNonEmptyText(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function positiveIntOrUndefined(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+function nonNegativeNumberOrUndefined(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return Math.round(value);
+  if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) {
+    const parsed = Number(value);
+    if (parsed >= 0) return Math.round(parsed);
+  }
+  return undefined;
+}
+
+function readApiErrorInfo(error: unknown): { status: number; code?: string } {
+  if (!error || typeof error !== 'object') return { status: 0 };
+  const record = error as { status?: unknown; code?: unknown; response?: { status?: unknown; data?: { code?: unknown } } };
+  const status = typeof record.status === 'number'
+    ? record.status
+    : typeof record.response?.status === 'number'
+      ? record.response.status
+      : 0;
+  const code = typeof record.code === 'string' && record.code.trim()
+    ? record.code.trim()
+    : typeof record.response?.data?.code === 'string' && record.response.data.code.trim()
+      ? record.response.data.code.trim()
+      : undefined;
+  return { status, code };
+}
+
+function isInventoryFallbackError(error: unknown): boolean {
+  const { status } = readApiErrorInfo(error);
+  return status === 404 || status === 503;
+}
+
+function mapVehicleInventoryResponse(payload: unknown): VehicleInventoryItem[] {
+  const rows = Array.isArray(payload)
+    ? payload
+    : payload && typeof payload === 'object' && Array.isArray((payload as { data?: unknown }).data)
+      ? (payload as { data: unknown[] }).data
+      : null;
+  if (!rows) {
+    throw new Error('Kho xe trả về danh sách VIN không hợp lệ.');
+  }
+  return rows.map((entry) => {
+    const raw = (entry ?? {}) as InventoryApiItem;
+    const vin = cleanNonEmptyText(raw.vin)?.toUpperCase();
+    const variantId = positiveIntOrUndefined(raw.variantId ?? raw.variant_id);
+    const rawStatus = cleanNonEmptyText(raw.status)?.toUpperCase();
+    if (!vin || !variantId || !rawStatus || !VALID_INVENTORY_STATUSES.has(rawStatus as VehicleInventoryItem['status'])) {
+      throw new Error('Kho xe trả về thông tin số VIN hoặc trạng thái không hợp lệ.');
+    }
+    const modelId = positiveIntOrUndefined(raw.modelId ?? raw.model_id);
+    const rawPdi = cleanNonEmptyText(raw.pdiStatus ?? raw.pdi_status)?.toUpperCase();
+    const pdiStatus: VehicleInventoryItem['pdi_status'] =
+      rawPdi && VALID_PDI_STATUSES.has(rawPdi as VehicleInventoryItem['pdi_status'])
+        ? (rawPdi as VehicleInventoryItem['pdi_status'])
+        : 'PENDING';
+    const imageUrl = cleanNonEmptyText(raw.imageUrl ?? raw.image_url);
+    const rawSalesStatus = cleanNonEmptyText(raw.salesStatus ?? raw.sales_status)?.toUpperCase();
+    const salesStatus =
+      rawSalesStatus &&
+      VALID_VEHICLE_SALES_STATUSES.has(rawSalesStatus as NonNullable<VehicleInventoryItem['sales_status']>)
+        ? (rawSalesStatus as NonNullable<VehicleInventoryItem['sales_status']>)
+        : undefined;
+    const derivedHasReservation =
+      typeof raw.hasActiveReservation === 'boolean'
+        ? raw.hasActiveReservation
+        : salesStatus === 'HELD'
+          ? true
+          : undefined;
+    const derivedHasContract =
+      typeof raw.hasContract === 'boolean'
+        ? raw.hasContract
+        : salesStatus === 'CONTRACTED' || salesStatus === 'SOLD' || salesStatus === 'DELIVERED'
+          ? true
+          : undefined;
+    return {
+      vin,
+      ...(modelId !== undefined ? { model_id: modelId } : {}),
+      variant_id: variantId,
+      model_name:
+        cleanNonEmptyText(raw.modelName) ??
+        cleanNonEmptyText(raw.model_name) ??
+        cleanNonEmptyText(raw.variant?.model?.model_name) ??
+        resolveInterestedModelName(modelId) ??
+        'Mekong Motors',
+      variant_name:
+        cleanNonEmptyText(raw.variantName) ??
+        cleanNonEmptyText(raw.variant_name) ??
+        cleanNonEmptyText(raw.variant?.variant_name) ??
+        `Phiên bản #${variantId}`,
+      listed_price:
+        nonNegativeNumberOrUndefined(raw.listedPrice ?? raw.listed_price ?? raw.variant?.listed_price) ?? 0,
+      engine_number: cleanNonEmptyText(raw.engineNumber) ?? cleanNonEmptyText(raw.engine_number) ?? '',
+      color: cleanNonEmptyText(raw.color) ?? 'Tiêu chuẩn',
+      status: rawStatus as VehicleInventoryItem['status'],
+      ...(salesStatus ? { sales_status: salesStatus } : {}),
+      location: cleanNonEmptyText(raw.location) ?? 'Kho đại lý',
+      pdi_status: pdiStatus,
+      ...(derivedHasReservation !== undefined ? { has_active_reservation: derivedHasReservation } : {}),
+      ...(derivedHasContract !== undefined ? { has_contract: derivedHasContract } : {}),
+      ...(typeof raw.canReserveStockHold === 'boolean' ? { can_reserve_stock_hold: raw.canReserveStockHold } : {}),
+      ...(typeof raw.canReservePreOrder === 'boolean' ? { can_reserve_pre_order: raw.canReservePreOrder } : {}),
+      ...(imageUrl ? { image_url: imageUrl, imageUrl } : {}),
+    };
+  });
+}
+
 type VinReservationResponse = {
   id: string;
   vin: string;
   leadId: string;
-  quotationId: string;
+  quotationId?: string;
   salesStaffId: string;
   holdType: VinReservation['hold_type'];
   status: VinReservation['status'];
   expiresAt: string;
+  createdAt?: string | null;
+  releaseReason?: string | null;
+  note?: string | null;
 };
+
+const VALID_RESERVATION_STATUSES: readonly VinReservation['status'][] = [
+  'PENDING_DEPOSIT',
+  'LOCKED',
+  'EXPIRED',
+  'CANCELLED',
+  'CONVERTED_CONTRACT',
+];
+
+function mapVinReservation(raw: VinReservationResponse): VinReservation {
+  if (
+    !raw ||
+    typeof raw.id !== 'string' ||
+    !raw.id.trim() ||
+    typeof raw.vin !== 'string' ||
+    !raw.vin.trim() ||
+    typeof raw.leadId !== 'string' ||
+    !VALID_RESERVATION_STATUSES.includes(raw.status) ||
+    (raw.holdType !== 'STOCK_HOLD' && raw.holdType !== 'PRE_ORDER_INCOMING') ||
+    typeof raw.expiresAt !== 'string'
+  ) {
+    throw new Error('Sales trả về thông tin phiếu giữ VIN không hợp lệ.');
+  }
+  return {
+    reservation_id: raw.id,
+    vin: raw.vin,
+    lead_id: raw.leadId,
+    ...(typeof raw.quotationId === 'string' && raw.quotationId ? { quotation_id: raw.quotationId } : {}),
+    sales_staff_id: typeof raw.salesStaffId === 'string' ? raw.salesStaffId : '',
+    hold_type: raw.holdType,
+    status: raw.status,
+    expires_at: raw.expiresAt,
+    created_at: typeof raw.createdAt === 'string' ? raw.createdAt : null,
+    release_reason: typeof raw.releaseReason === 'string' ? raw.releaseReason : null,
+    note: typeof raw.note === 'string' ? raw.note : null,
+  };
+}
 
 export type SalesQuotationRecord = SalesQuotation & {
   quotation_id: string;
@@ -579,6 +790,8 @@ const demoCustomers = MOCK_LEADS.flatMap(({ customer_id, customer_name, customer
 
 const normalizeCustomerSearch = (value: string) =>
   value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+
+let MOCK_VIN_RESERVATIONS: VinReservation[] = [];
 
 export const salesService = {
   async listCustomers(
@@ -1040,30 +1253,31 @@ export const salesService = {
     return { models, variants };
   },
 
-  // Lấy danh sách kho xe theo VIN (Bảng vehicle_inventory - mekong_vehicle SV03)
-  async getVehicleInventory(): Promise<VehicleInventoryItem[]> {
+  // Lấy danh sách kho xe theo VIN — ưu tiên Sales (/sales/vin-reservations/inventory) để nhận đủ cờ giữ xe/hợp đồng,
+  // dự phòng sang Vehicle (/vehicles/inventory) khi cổng Sales chưa bật tính năng giữ VIN.
+  async getVehicleInventory(signal?: AbortSignal): Promise<VehicleInventoryItem[]> {
     if (USE_MOCK_API) {
       await new Promise((r) => setTimeout(r, 300));
       return [...MOCK_INVENTORY];
     }
-    const url = resolveServiceUrl('vehicle', '/vehicles/inventory');
-    const res = await axiosClient.get<
-      (VehicleInventoryItem & {
-        variant?: {
-          variant_name?: string;
-          listed_price?: number;
-          model?: { model_name?: string };
-        };
-      })[]
-    >(url);
-    return res.data.map((car) => ({
-      ...car,
-      model_name:
-        car.model_name ?? car.variant?.model?.model_name ?? 'Mekong Motors',
-      variant_name:
-        car.variant_name ?? car.variant?.variant_name ?? `Phiên bản #${car.variant_id}`,
-      listed_price: car.listed_price ?? car.variant?.listed_price ?? 0,
-    }));
+    const salesInventoryUrl = resolveServiceUrl('sales', '/sales/vin-reservations/inventory');
+    try {
+      const res = await axiosClient.get<SalesResponse<InventoryApiItem[]> | InventoryApiItem[]>(
+        salesInventoryUrl,
+        { signal },
+      );
+      return mapVehicleInventoryResponse(res.data);
+    } catch (error) {
+      if (signal?.aborted || !isInventoryFallbackError(error)) {
+        throw error;
+      }
+      const vehicleInventoryUrl = resolveServiceUrl('vehicle', '/vehicles/inventory');
+      const res = await axiosClient.get<SalesResponse<InventoryApiItem[]> | InventoryApiItem[]>(
+        vehicleInventoryUrl,
+        { signal },
+      );
+      return mapVehicleInventoryResponse(res.data);
+    }
   },
 
   // Giữ xe theo VIN (Bảng vin_reservations - Chống trùng giữ xe đồng thời TH1)
@@ -1097,16 +1311,20 @@ export const salesService = {
         v.vin === vin ? { ...v, status: 'HOLD' } : v
       );
 
+      const createdReservation: VinReservation = {
+        reservation_id: `res-${Date.now()}`,
+        vin,
+        lead_id: leadId,
+        sales_staff_id: 'sales-uuid-01',
+        hold_type: holdType,
+        status: 'PENDING_DEPOSIT',
+        expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        created_at: new Date().toISOString(),
+      };
+      MOCK_VIN_RESERVATIONS = [createdReservation, ...MOCK_VIN_RESERVATIONS];
+
       return {
-        reservation: {
-          reservation_id: `res-${Date.now()}`,
-          vin,
-          lead_id: leadId,
-          sales_staff_id: 'sales-uuid-01',
-          hold_type: holdType,
-          status: 'PENDING_DEPOSIT',
-          expires_at: '24 giờ (Chờ Kế toán xác nhận cọc)',
-        },
+        reservation: createdReservation,
       };
     }
 
@@ -1127,8 +1345,14 @@ export const salesService = {
   async findIncomingVinAlternative(vin: string, variantId: number, excludedVins: readonly string[]) {
     const inventory = await salesService.getVehicleInventory();
     return inventory.find((car) =>
-      car.status === 'INCOMING' && car.variant_id === variantId && reservableVinPattern.test(car.vin) &&
-      car.vin !== vin && !excludedVins.includes(car.vin));
+      car.status === 'INCOMING' &&
+      car.variant_id === variantId &&
+      !car.has_active_reservation &&
+      !car.has_contract &&
+      car.can_reserve_pre_order !== false &&
+      reservableVinPattern.test(car.vin) &&
+      car.vin !== vin &&
+      !excludedVins.includes(car.vin));
   },
 
   async reserveVinWithQuotation(
@@ -1158,11 +1382,87 @@ export const salesService = {
       reservation_id: reservation.id,
       vin: reservation.vin,
       lead_id: reservation.leadId,
+      quotation_id: reservation.quotationId,
       sales_staff_id: reservation.salesStaffId,
       hold_type: reservation.holdType,
       status: reservation.status,
       expires_at: reservation.expiresAt,
+      created_at: typeof reservation.createdAt === 'string' ? reservation.createdAt : null,
     };
+  },
+
+  async listVinReservations(signal?: AbortSignal): Promise<VinReservation[]> {
+    if (USE_MOCK_API) {
+      return [...MOCK_VIN_RESERVATIONS];
+    }
+    const url = resolveServiceUrl('sales', '/sales/vin-reservations');
+    const { data } = await axiosClient.get<SalesResponse<VinReservationResponse[]>>(url, {
+      params: { page: 1, pageSize: 20, sort: 'createdAt,desc' },
+      signal,
+    });
+    if (!Array.isArray(data?.data)) {
+      throw new Error('Sales chưa trả về danh sách phiếu giữ VIN hợp lệ.');
+    }
+    return data.data.map(mapVinReservation);
+  },
+
+  async cancelVinReservation(reservationId: string, reason?: string): Promise<VinReservation> {
+    const cleanReason = reason?.trim();
+    if (cleanReason && cleanReason.length > 500) {
+      throw new Error('Lý do hủy phiếu giữ VIN tối đa 500 ký tự.');
+    }
+    if (USE_MOCK_API) {
+      await new Promise((r) => setTimeout(r, 320));
+      const existing = MOCK_VIN_RESERVATIONS.find((item) => item.reservation_id === reservationId);
+      if (!existing) throw new Error('Không tìm thấy phiếu giữ VIN để hủy.');
+      if (existing.status !== 'PENDING_DEPOSIT') {
+        throw new Error('Chỉ có thể hủy phiếu giữ VIN đang chờ xác nhận cọc.');
+      }
+      const cancelled: VinReservation = {
+        ...existing,
+        status: 'CANCELLED',
+        release_reason: cleanReason || 'Khách hàng thay đổi nhu cầu',
+      };
+      MOCK_VIN_RESERVATIONS = MOCK_VIN_RESERVATIONS.map((item) =>
+        item.reservation_id === reservationId ? cancelled : item,
+      );
+      MOCK_INVENTORY = MOCK_INVENTORY.map((car) =>
+        car.vin === existing.vin
+          ? { ...car, status: existing.hold_type === 'PRE_ORDER_INCOMING' ? 'INCOMING' : 'IN_WAREHOUSE' }
+          : car,
+      );
+      return cancelled;
+    }
+    if (!uuidPattern.test(reservationId)) {
+      throw new Error('Mã phiếu giữ VIN không hợp lệ.');
+    }
+    const url = resolveServiceUrl('sales', `/sales/vin-reservations/${encodeURIComponent(reservationId)}/cancel`);
+    try {
+      const { data } = await axiosClient.post<SalesResponse<VinReservationResponse>>(
+        url,
+        cleanReason ? { reason: cleanReason } : undefined,
+      );
+      const mapped = mapVinReservation(data?.data);
+      if (mapped.reservation_id !== reservationId || mapped.status !== 'CANCELLED') {
+        throw new Error('Sales chưa xác nhận trạng thái Đã hủy cho phiếu giữ VIN này.');
+      }
+      return mapped;
+    } catch (error) {
+      const { status, code } = readApiErrorInfo(error);
+      if (status === 403) {
+        throw new Error('Chỉ Trưởng phòng kinh doanh mới có quyền hủy phiếu giữ VIN đã khóa cọc.');
+      }
+      if (status === 404) {
+        throw new Error('Không tìm thấy phiếu giữ VIN thuộc quyền quản lý của bạn.');
+      }
+      if (status === 422 && code === 'RESERVATION_HAS_CONTRACT') {
+        throw new Error('Phiếu giữ VIN đã gắn hợp đồng mua bán, không thể hủy.');
+      }
+      if (status === 422 && code === 'RESERVATION_STATUS_TRANSITION_INVALID') {
+        throw new Error('Phiếu giữ VIN không còn ở trạng thái cho phép hủy.');
+      }
+      throw error;
+    }
   },
 
   // Tạo báo giá nhanh lăn bánh (Bảng sales_quotations - mekong_sales SV02)

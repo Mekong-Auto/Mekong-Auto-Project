@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import {
+  AccessibilityInfo,
   Animated,
   Modal,
   Platform,
@@ -21,6 +22,7 @@ import {
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { COLORS, FONTS, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import { useActiveRoleTheme } from '../theme/RoleThemeContext';
 import * as haptics from '../utils/haptics';
 
 export type LuxuryModalType = 'success' | 'error' | 'confirm';
@@ -75,6 +77,7 @@ export const useLuxuryModal = (): LuxuryModalContextValue => {
 export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
+  const roleTheme = useActiveRoleTheme();
   const { width, fontScale } = useWindowDimensions();
   const stackRows = Math.min(width - 32, 446) / fontScale < 370;
   const [visible, setVisible] = useState(false);
@@ -85,6 +88,23 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const [fadeAnim] = useState(() => new Animated.Value(0));
   const [scaleAnim] = useState(() => new Animated.Value(0.92));
+  const reduceMotionRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    AccessibilityInfo?.isReduceMotionEnabled?.()
+      ?.then((enabled) => {
+        if (active) reduceMotionRef.current = Boolean(enabled);
+      })
+      ?.catch(() => {});
+    const sub = AccessibilityInfo?.addEventListener?.('reduceMotionChanged', (enabled) => {
+      reduceMotionRef.current = Boolean(enabled);
+    });
+    return () => {
+      active = false;
+      sub?.remove?.();
+    };
+  }, []);
 
   const showModal = useCallback(
     (options: ShowLuxuryModalOptions) => {
@@ -97,19 +117,29 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
       if (options.type === 'success') haptics.hapticSuccess?.();
       else if (options.type === 'error') haptics.hapticError?.();
       else haptics.hapticWarning?.();
+      const reduced = reduceMotionRef.current;
       fadeAnim.setValue(0);
-      scaleAnim.setValue(0.92);
+      scaleAnim.setValue(reduced ? 1 : 0.94);
+
+      if (reduced) {
+        Animated.timing(fadeAnim, {
+          toValue: 1,
+          duration: 120,
+          useNativeDriver: true,
+        }).start();
+        return;
+      }
 
       Animated.parallel([
         Animated.timing(fadeAnim, {
           toValue: 1,
-          duration: 200,
+          duration: 180,
           useNativeDriver: true,
         }),
         Animated.spring(scaleAnim, {
           toValue: 1,
-          damping: 18,
-          stiffness: 220,
+          damping: 20,
+          stiffness: 240,
           mass: 0.8,
           useNativeDriver: true,
         }),
@@ -133,15 +163,23 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
   const dismiss = useCallback((action?: () => void) => {
     if (!visible || dismissal.current) return;
     dismissal.current = { action };
+    if (reduceMotionRef.current) {
+      Animated.timing(fadeAnim, {
+        toValue: 0,
+        duration: 100,
+        useNativeDriver: true,
+      }).start(() => setVisible(false));
+      return;
+    }
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 0,
-        duration: 150,
+        duration: 140,
         useNativeDriver: true,
       }),
       Animated.timing(scaleAnim, {
-        toValue: 0.94,
-        duration: 150,
+        toValue: 0.96,
+        duration: 140,
         useNativeDriver: true,
       }),
     ]).start(() => setVisible(false));
@@ -169,8 +207,8 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
       );
     }
     return (
-      <View style={[styles.iconCircle, { backgroundColor: COLORS.seaGlassSoft }]}>
-        <Ionicons name="help-outline" size={24} color={COLORS.peacock} />
+      <View style={[styles.iconCircle, { backgroundColor: roleTheme.soft }]}>
+        <Ionicons name="help-outline" size={24} color={roleTheme.primary} />
       </View>
     );
   };
@@ -246,8 +284,13 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                         </Text>
                       </View>
                       {modalOptions.receipt.badgeText ? (
-                        <View style={styles.receiptBadge}>
-                          <Text style={styles.receiptBadgeText}>
+                        <View
+                          style={[
+                            styles.receiptBadge,
+                            { backgroundColor: roleTheme.soft, borderColor: roleTheme.border },
+                          ]}
+                        >
+                          <Text style={[styles.receiptBadgeText, { color: roleTheme.primaryDark }]}>
                             {modalOptions.receipt.badgeText}
                           </Text>
                         </View>
@@ -275,7 +318,7 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                             style={[
                               styles.rowValue,
                               !stackRows && styles.valueColumn,
-                              row.highlight && styles.rowValueHighlight,
+                              row.highlight && [styles.rowValueHighlight, { color: roleTheme.primaryDark }],
                             ]}
                           >
                             {row.value}
@@ -300,27 +343,22 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
               </ScrollView>
 
               {/* Cụm nút hành động */}
-              <View
-                style={[
-                  styles.actionsRow,
-                  defaultActions.length > 1 && (stackRows ? styles.actionsStacked : styles.actionsRowMultiple),
-                ]}
-              >
-                {defaultActions.map((act, idx) => {
+              {(() => {
+                const renderActionButton = (act: LuxuryModalAction, key: string, flexGrow?: boolean) => {
                   const isSecondary = act.variant === 'secondary';
                   const isDanger = act.variant === 'danger';
                   return (
                     <TouchableOpacity
-                      key={`${act.label}-${idx}`}
+                      key={key}
                       activeOpacity={0.85}
                       style={[
                         styles.actionBtn,
-                        defaultActions.length > 1 && !stackRows && { flex: 1 },
+                        flexGrow && { flex: 1 },
                         isSecondary
-                          ? styles.actionBtnSecondary
+                          ? [styles.actionBtnSecondary, { backgroundColor: roleTheme.mist, borderColor: roleTheme.line }]
                           : isDanger
                           ? styles.actionBtnDanger
-                          : styles.actionBtnPrimary,
+                          : [styles.actionBtnPrimary, { backgroundColor: roleTheme.primary, borderColor: roleTheme.primary }],
                       ]}
                       accessibilityRole="button"
                       onPress={() => dismiss(act.onPress)}
@@ -329,7 +367,7 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                         style={[
                           styles.actionBtnText,
                           isSecondary
-                            ? styles.actionBtnTextSecondary
+                            ? [styles.actionBtnTextSecondary, { color: roleTheme.ink }]
                             : styles.actionBtnTextPrimary,
                         ]}
                       >
@@ -337,8 +375,47 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                       </Text>
                     </TouchableOpacity>
                   );
-                })}
-              </View>
+                };
+
+                // When 3 actions exist on normal width, render a clean 2-over-1 hierarchy
+                // (2 primary/action buttons side-by-side on top + 1 dismiss/secondary full-width below)
+                // so labels never cramp into 3 narrow lines.
+                if (defaultActions.length === 3 && !stackRows) {
+                  const secondaryIdx = defaultActions.findIndex((a) => a.variant === 'secondary');
+                  const bottomIdx = secondaryIdx >= 0 ? secondaryIdx : 0;
+                  const topActions = defaultActions.filter((_, idx) => idx !== bottomIdx);
+                  const bottomAction = defaultActions[bottomIdx];
+                  return (
+                    <View style={[styles.actionsRow, styles.actionsStacked]}>
+                      <View style={styles.actionsRowMultiple}>
+                        {topActions.map((act, idx) =>
+                          renderActionButton(act, `${act.label}-top-${idx}`, true),
+                        )}
+                      </View>
+                      {renderActionButton(bottomAction, `${bottomAction.label}-bottom`, false)}
+                    </View>
+                  );
+                }
+
+                const useVerticalStack = stackRows || defaultActions.length >= 3;
+                return (
+                  <View
+                    style={[
+                      styles.actionsRow,
+                      defaultActions.length > 1 &&
+                        (useVerticalStack ? styles.actionsStacked : styles.actionsRowMultiple),
+                    ]}
+                  >
+                    {defaultActions.map((act, idx) =>
+                      renderActionButton(
+                        act,
+                        `${act.label}-${idx}`,
+                        defaultActions.length > 1 && !useVerticalStack,
+                      ),
+                    )}
+                  </View>
+                );
+              })()}
             </Animated.View>
           )}
         </Animated.View>
@@ -403,20 +480,21 @@ const styles = StyleSheet.create({
   rowValueHighlight: { color: COLORS.peacockDark, fontFamily: FONTS.bold },
   receiptFooter: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: SPACING.md },
   timestampText: { flexShrink: 1, fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
-  actionsStacked: { gap: SPACING.xs },
+  actionsStacked: { gap: SPACING.sm },
   actionsRow: {
     marginTop: SPACING.xl,
   },
   actionsRowMultiple: {
     flexDirection: 'row',
-    gap: SPACING.md,
+    gap: SPACING.sm,
   },
   actionBtn: {
-    minHeight: 50,
+    minHeight: 48,
     borderRadius: RADIUS.md,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: SPACING.lg,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 11,
     borderWidth: 1,
   },
   actionBtnPrimary: {

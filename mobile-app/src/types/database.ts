@@ -40,12 +40,15 @@ export interface CustomerVehicle {
 }
 
 export type JobCardStatus =
+  | 'DRAFT'
   | 'INTAKE'
+  | 'INSPECTING'
   | 'QUOTED'
   | 'CUSTOMER_APPROVED'
   | 'IN_PROGRESS'
   | 'QC_PENDING'
   | 'QC_PASSED'
+  | 'INSPECTION_COMPLETED'
   | 'PAYMENT_PENDING'
   | 'COMPLETED'
   | 'CLOSED'
@@ -174,17 +177,31 @@ export type VehicleInventoryStatus =
   | 'SOLD'
   | 'DELIVERED';
 
+export type VehicleSalesStatus =
+  | 'DELIVERED'
+  | 'SOLD'
+  | 'CONTRACTED'
+  | 'HELD'
+  | 'NO_ACTIVE_SALE'
+  | 'UNKNOWN';
+
 export interface VehicleInventoryItem {
   vin: string;
+  model_id?: number;
   variant_id: number;
   model_name?: string;
   variant_name?: string;
   listed_price?: number;
-  engine_number: string;
+  engine_number?: string;
   color: string;
   status: VehicleInventoryStatus;
+  sales_status?: VehicleSalesStatus;
   location: string;
   pdi_status: 'PENDING' | 'PASSED' | 'FAILED';
+  has_active_reservation?: boolean;
+  has_contract?: boolean;
+  can_reserve_stock_hold?: boolean;
+  can_reserve_pre_order?: boolean;
   image_url?: string;  // URL ảnh xe từ Backend (nếu có)
   imageUrl?: string;   // Tương thích chuẩn camelCase từ @mekong/types 
 }
@@ -223,8 +240,12 @@ export interface VinReservation {
   reservation_id: string;
   vin: string;
   lead_id: string;
+  quotation_id?: string;
   sales_staff_id: string;
   hold_type: 'PRE_ORDER_INCOMING' | 'STOCK_HOLD';
   status: 'PENDING_DEPOSIT' | 'LOCKED' | 'EXPIRED' | 'CANCELLED' | 'CONVERTED_CONTRACT';
   expires_at: string;
+  created_at?: string | null;
+  release_reason?: string | null;
+  note?: string | null;
 }

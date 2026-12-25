@@ -5,7 +5,6 @@ import Animated, {
   Easing,
   Extrapolation,
   interpolate,
-  runOnJS,
   useAnimatedProps,
   useAnimatedStyle,
   useReducedMotion,
@@ -14,6 +13,7 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import Svg, { Circle, Defs, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { AUTOMOTIVE, FONTS } from '../theme/tokens';
 
@@ -162,19 +162,19 @@ function PenTipDot({
 
   return (
     <G>
-      <AnimatedCircle r={11} fill="#9ADCE6" animatedProps={outerProps} />
+      <AnimatedCircle r={11} fill="#B8F8F2" animatedProps={outerProps} />
       <AnimatedCircle r={3.8} fill="#FFFFFF" animatedProps={coreProps} />
     </G>
   );
 }
 
 /**
- * Video 1 Studio Launch Intro:
- * 1. Clean solid obsidian canvas (#0A0B0E), zero grid or static square frame.
+ * Ngọc Bích Pha Lê Launch Intro (Mẫu 3):
+ * 1. Luminous jade-crystal diagonal gradient (#053E46 -> #007B77 -> #48C9C0) synced with app icon & splash.
  * 2. White SVG strokes + glowing pen-tip light dots trace the exact Mekong Auto M + roofline contour.
  * 3. Official Mekong Auto emblem fills in seamlessly while ALL white trace outlines vanish to 0 opacity.
  * 4. Clean typographic wordmark ("MekongAuto") rises underneath (no duplicate emblem).
- * 5. Zoom-through portal scale reveal into Welcome screen.
+ * 5. Smooth fade & gentle lift into Welcome screen.
  */
 export function BrandIntro({ onFinish }: { onFinish: () => void }) {
   const reducedMotion = useReducedMotion();
@@ -204,48 +204,48 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
       wordmarkY.set(0);
       stageOpacity.set(
         withDelay(
-          520,
-          withTiming(0, { duration: 220 }, (finished) => {
-            if (finished) runOnJS(completeOnce)();
+          420,
+          withTiming(0, { duration: 200 }, (finished) => {
+            if (finished) scheduleOnRN(completeOnce);
           }),
         ),
       );
       return;
     }
 
-    // 0.08s – 1.32s: Real vector stroke drawing of the Mekong Auto emblem + glowing pen tips
+    // 0.06s – 0.98s: Real vector stroke drawing of the Mekong Auto emblem + glowing pen tips
     drawProgress.set(
-      withDelay(80, withTiming(1, { duration: 1240, easing: EASE_DRAW })),
+      withDelay(60, withTiming(1, { duration: 920, easing: EASE_DRAW })),
     );
 
-    // 1.08s – 1.48s: Real logo fills in seamlessly while ALL white trace strokes vanish completely to 0
+    // 0.78s – 1.12s: Real logo fills in seamlessly while ALL white trace strokes vanish completely to 0
     emblemFillOpacity.set(
-      withDelay(1080, withTiming(1, { duration: 420, easing: EASE_OUT_EXPO })),
+      withDelay(780, withTiming(1, { duration: 340, easing: EASE_OUT_EXPO })),
     );
     emblemFillScale.set(
-      withDelay(1080, withTiming(1, { duration: 420, easing: EASE_OUT_EXPO })),
+      withDelay(780, withTiming(1, { duration: 340, easing: EASE_OUT_EXPO })),
     );
     strokeLayerOpacity.set(
-      withDelay(1100, withTiming(0, { duration: 340, easing: Easing.out(Easing.quad) })),
+      withDelay(800, withTiming(0, { duration: 280, easing: Easing.out(Easing.quad) })),
     );
 
-    // 1.42s – 2.25s: Clean MekongAuto wordmark rises underneath (no duplicate icon)
+    // 1.04s – 1.40s: Clean MekongAuto wordmark rises underneath (no duplicate icon)
     wordmarkOpacity.set(
-      withDelay(1420, withTiming(1, { duration: 400, easing: EASE_OUT_EXPO })),
+      withDelay(1040, withTiming(1, { duration: 340, easing: EASE_OUT_EXPO })),
     );
     wordmarkY.set(
-      withDelay(1420, withTiming(0, { duration: 440, easing: EASE_OUT_EXPO })),
+      withDelay(1040, withTiming(0, { duration: 360, easing: EASE_OUT_EXPO })),
     );
 
-    // 2.25s – 2.68s: Smooth, gentle ease-in-out fade (zero harsh over-zoom or edge cropping)
+    // 1.62s – 1.94s: Smooth, crisp ease-in-out exit into Welcome screen
     stageScale.set(
-      withDelay(2250, withTiming(1.04, { duration: 420, easing: EASE_EXIT })),
+      withDelay(1620, withTiming(1.03, { duration: 320, easing: EASE_EXIT })),
     );
     stageOpacity.set(
       withDelay(
-        2250,
-        withTiming(0, { duration: 420, easing: EASE_EXIT }, (finished) => {
-          if (finished) runOnJS(completeOnce)();
+        1620,
+        withTiming(0, { duration: 320, easing: EASE_EXIT }, (finished) => {
+          if (finished) scheduleOnRN(completeOnce);
         }),
       ),
     );
@@ -255,8 +255,8 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
   const handleSkip = () => {
     if (finishedRef.current) return;
     stageOpacity.set(
-      withTiming(0, { duration: 200, easing: EASE_EXIT }, (finished) => {
-        if (finished) runOnJS(completeOnce)();
+      withTiming(0, { duration: 180, easing: EASE_EXIT }, (finished) => {
+        if (finished) scheduleOnRN(completeOnce);
       }),
     );
   };
@@ -289,19 +289,24 @@ export function BrandIntro({ onFinish }: { onFinish: () => void }) {
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
         <Svg width="100%" height="100%" viewBox="0 0 400 844" preserveAspectRatio="none">
           <Defs>
-            <LinearGradient id="splashPeacockBase" x1="0%" y1="0%" x2="0%" y2="100%">
-              <Stop offset="0%" stopColor="#062126" stopOpacity="1" />
-              <Stop offset="54%" stopColor="#082A2F" stopOpacity="1" />
-              <Stop offset="100%" stopColor="#133A41" stopOpacity="1" />
+            <LinearGradient id="splashJadeCrystalBase" x1="0%" y1="0%" x2="100%" y2="100%">
+              <Stop offset="0%" stopColor="#053E46" stopOpacity="1" />
+              <Stop offset="50%" stopColor="#007B77" stopOpacity="1" />
+              <Stop offset="100%" stopColor="#48C9C0" stopOpacity="1" />
             </LinearGradient>
-            <RadialGradient id="splashMineralGlow" cx="50%" cy="45%" rx="58%" ry="34%">
-              <Stop offset="0%" stopColor="#77B2BD" stopOpacity="0.22" />
-              <Stop offset="55%" stopColor="#77B2BD" stopOpacity="0.06" />
-              <Stop offset="100%" stopColor="#082A2F" stopOpacity="0" />
+            <RadialGradient id="splashJadeOrb" cx="85%" cy="85%" rx="66%" ry="64%">
+              <Stop offset="0%" stopColor="#A8F2EC" stopOpacity="0.58" />
+              <Stop offset="55%" stopColor="#48C9C0" stopOpacity="0.20" />
+              <Stop offset="100%" stopColor="#007B77" stopOpacity="0" />
+            </RadialGradient>
+            <RadialGradient id="splashCrystalHalo" cx="50%" cy="46%" rx="48%" ry="32%">
+              <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.24" />
+              <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
             </RadialGradient>
           </Defs>
-          <Rect x="0" y="0" width="400" height="844" fill="url(#splashPeacockBase)" />
-          <Rect x="0" y="0" width="400" height="844" fill="url(#splashMineralGlow)" />
+          <Rect x="0" y="0" width="400" height="844" fill="url(#splashJadeCrystalBase)" />
+          <Rect x="0" y="0" width="400" height="844" fill="url(#splashJadeOrb)" />
+          <Rect x="0" y="0" width="400" height="844" fill="url(#splashCrystalHalo)" />
         </Svg>
       </View>
       <Pressable
@@ -423,6 +428,6 @@ const styles = StyleSheet.create({
     fontSize: 31,
     lineHeight: 37,
     letterSpacing: -0.9,
-    color: '#8AC9D4',
+    color: '#CCF7F3',
   },
 });

@@ -11,6 +11,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 
 import type { TestDriveAppointment } from '../types/database';
 import { COLORS, FONTS, RADIUS, SPACING } from '../theme/tokens';
+import { useRoleTheme } from '../theme/RoleThemeContext';
 
 export function SalesTestDriveActions({
   status,
@@ -25,6 +26,7 @@ export function SalesTestDriveActions({
   onUpdateStatus: (nextStatus: 'COMPLETED' | 'CANCELLED') => Promise<void>;
   onSaveFeedback: (notes: string) => Promise<void>;
 }) {
+  const theme = useRoleTheme();
   const [feedback, setFeedback] = useState(initialFeedback ?? '');
   const [busyAction, setBusyAction] = useState<'COMPLETED' | 'CANCELLED' | 'FEEDBACK' | null>(null);
   const [error, setError] = useState('');
@@ -68,13 +70,13 @@ export function SalesTestDriveActions({
   if (status === 'CANCELLED') return null;
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { borderTopColor: theme.line }]}>
       {status === 'SCHEDULED' && (
         <>
-          <Text style={styles.title}>Cập nhật kết quả lái thử</Text>
+          <Text style={[styles.title, { color: theme.ink }]}>Cập nhật kết quả lái thử</Text>
           <View style={styles.actionRow}>
             <TouchableOpacity
-              style={[styles.primaryBtn, isBusy && styles.disabledBtn]}
+              style={[styles.primaryBtn, { backgroundColor: theme.primary }, isBusy && styles.disabledBtn]}
               accessibilityRole="button"
               accessibilityState={{ disabled: isBusy, busy: busyAction === 'COMPLETED' }}
               disabled={isBusy}
@@ -111,14 +113,14 @@ export function SalesTestDriveActions({
 
       {status === 'COMPLETED' && (
         <>
-          <Text style={styles.title}>Phản hồi khách hàng sau lái thử</Text>
+          <Text style={[styles.title, { color: theme.ink }]}>Phản hồi khách hàng sau lái thử</Text>
           <TextInput
-            style={styles.textArea}
+            style={[styles.textArea, { borderColor: theme.line, backgroundColor: theme.mist, color: theme.ink }]}
             multiline
             numberOfLines={3}
             accessibilityLabel="Phản hồi sau lái thử"
             placeholder="Ghi nhận cảm nhận lái, yêu cầu màu sắc/tài chính của khách..."
-            placeholderTextColor={COLORS.placeholder}
+            placeholderTextColor={theme.muted}
             value={feedback}
             onChangeText={(value) => {
               setFeedback(value);
@@ -129,7 +131,7 @@ export function SalesTestDriveActions({
             maxLength={1000}
           />
           <TouchableOpacity
-            style={[styles.primaryBtn, isBusy && styles.disabledBtn]}
+            style={[styles.primaryBtn, { backgroundColor: theme.primary }, isBusy && styles.disabledBtn]}
             accessibilityRole="button"
             accessibilityState={{ disabled: isBusy, busy: busyAction === 'FEEDBACK' }}
             disabled={isBusy}

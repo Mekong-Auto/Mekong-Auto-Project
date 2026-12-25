@@ -39,26 +39,41 @@ function displayTime(timestamp?: string | null): string | null {
   return timestamp?.match(/(?:^|T)(\d{2}:\d{2})/)?.[1] ?? null;
 }
 
+function cleanOptional(value?: string | null): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
 function mapTask(task: WorkshopJobTask): TechnicianJobTask {
   if (!isWorkshopJobTask(task)) {
     throw new Error('Workshop trả về công việc không hợp lệ.');
   }
+  const bayNumber = cleanOptional(task.bayNumber);
+  const jobCardNumber = cleanOptional(task.jobCardNumber);
+  const vin = cleanOptional(task.vin);
+  const licensePlate = cleanOptional(task.licensePlate);
+  const vehicleModel = cleanOptional(task.vehicleModel);
+  const customerName = cleanOptional(task.customerName);
   return {
     task_id: task.id,
     job_card_id: task.jobCardId,
     technician_id: task.technicianId,
     bay_id: task.bayId ?? null,
-    bay_number: task.bayNumber ?? undefined,
+    ...(bayNumber ? { bay_number: bayNumber } : {}),
     task_name: task.taskName,
-    task_type: typeof task.taskType === 'string' ? task.taskType.trim() || undefined : undefined,
+    task_type: cleanOptional(task.taskType),
     approval_status: task.approvalStatus,
-    notes: typeof task.notes === 'string' ? task.notes.trim() || null : null,
-    operation_code: typeof task.operationCode === 'string' ? task.operationCode.trim() || undefined : undefined,
+    notes: cleanOptional(task.notes) ?? null,
+    operation_code: cleanOptional(task.operationCode),
     standard_labor_hours: task.standardLaborHours,
     hourly_rate: task.hourlyRate,
     status: task.status,
     started_at: displayTime(task.startedAt),
     finished_at: displayTime(task.finishedAt),
+    ...(jobCardNumber ? { job_card_number: jobCardNumber } : {}),
+    ...(vin ? { vin } : {}),
+    ...(licensePlate ? { license_plate: licensePlate } : {}),
+    ...(vehicleModel ? { vehicle_model: vehicleModel } : {}),
+    ...(customerName ? { customer_name: customerName } : {}),
   };
 }
 
@@ -88,25 +103,39 @@ async function getCard(id: string, auth: WorkshopAuth): Promise<WorkshopJobCard 
 async function withCardDetails(tasks: TechnicianJobTask[], auth: WorkshopAuth): Promise<TechnicianJobTask[]> {
   const cardIds = new Set(tasks.map((task) => task.job_card_id));
   const cards = new Map(await Promise.all([...cardIds].map(async (id) => [id, await getCard(id, auth)] as const)));
-  const vins = new Set([...cards.values()].flatMap((card) =>
-    typeof card?.vin === 'string' && isWorkshopVin(card.vin) ? [card.vin] : []
-  ));
-  const plates = new Map(await Promise.all([...vins].map(async (vin) => {
+  // Skip redundant /services/vehicles/{vin} lookups whenever licensePlate is already provided
+  // by TechnicianTaskListResponse (BE-16-06) or JobCardResponse
+  const vinsNeedingPlate = new Set(
+    tasks.flatMap((task) => {
+      const card = cards.get(task.job_card_id);
+      if (cleanOptional(card?.licensePlate) || task.license_plate) return [];
+      const candidateVin = cleanOptional(card?.vin) ?? task.vin;
+      return candidateVin && isWorkshopVin(candidateVin) ? [candidateVin] : [];
+    }),
+  );
+  const plates = new Map(await Promise.all([...vinsNeedingPlate].map(async (vin) => {
     const vehicle = await requestWithWorkshopAuth<{ vin: string; licensePlate?: string }>({
       url: `/services/vehicles/${encodeURIComponent(vin)}`,
     }, auth).catch(() => undefined);
-    return [vin, vehicle?.vin === vin ? vehicle.licensePlate : undefined] as const;
+    return [vin, vehicle?.vin === vin ? cleanOptional(vehicle.licensePlate) : undefined] as const;
   })));
   return tasks.map((task) => {
     const card = cards.get(task.job_card_id);
     if (!card) return task;
     const photos = Array.isArray(card.intakePhotos) ? card.intakePhotos : [];
+    const resolvedVin = cleanOptional(card.vin) ?? task.vin;
+    const resolvedPlate =
+      cleanOptional(card.licensePlate) ??
+      task.license_plate ??
+      (resolvedVin ? plates.get(resolvedVin) : undefined);
     return {
       ...task,
-      job_card_number: card.jobCardNumber,
+      job_card_number: cleanOptional(card.jobCardNumber) ?? task.job_card_number,
       job_card_status: card.status,
-      vin: card.vin,
-      license_plate: plates.get(card.vin),
+      vin: resolvedVin,
+      license_plate: resolvedPlate,
+      vehicle_model: cleanOptional(card.vehicleModel) ?? task.vehicle_model,
+      customer_name: cleanOptional(card.customerName) ?? task.customer_name,
       intake_images: workshopPhotoUrls(photos.filter(
         (url) => typeof url === 'string' && /^https?:\/\//i.test(url),
       )),
@@ -127,6 +156,11 @@ export const workshopTechnicianService = {
     const access = { technicianId, auth: { username, password } };
     await listAssignedTasks(access);
     session = access;
+  },
+
+  lockSession(): void {
+    session = undefined;
+    if (USE_IDENTITY_WORKSHOP) identitySession.lockSession();
   },
 
   async signOut(): Promise<void> {
