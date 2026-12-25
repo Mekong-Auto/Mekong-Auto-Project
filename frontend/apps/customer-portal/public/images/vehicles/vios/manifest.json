@@ -1,0 +1,244 @@
+{
+  "slug": "vios",
+  "modelCode": "VIOS",
+  "brand": "Toyota",
+  "modelName": "Toyota Vios 1.5G CVT",
+  "spec": "2025-2026 Vietnam Facelift (TMV XP150, Left-Hand Drive)",
+  "bodyStyle": "5-seat B-segment 4-door notchback sedan (4,425 x 1,730 x 1,475 mm, wheelbase 2,550 mm)",
+  "basePath": "/images/vehicles/vios",
+  "masterColorCode": "089",
+  "colors": [
+    {
+      "shotId": "1A",
+      "oemCode": "089",
+      "dbCode": "089",
+      "nameVi": "Trắng Ngọc Trai",
+      "nameEn": "Platinum White Pearl",
+      "hex": "#EEF0F2",
+      "file": "colors/089-white.webp",
+      "url": "/images/vehicles/vios/colors/089-white.webp",
+      "width": 1600,
+      "height": 800,
+      "aspectRatio": "2:1",
+      "pixelLockedToMaster": true
+    },
+    {
+      "shotId": "1B-1",
+      "oemCode": "218",
+      "dbCode": "218",
+      "nameVi": "Đen",
+      "nameEn": "Attitude Black",
+      "hex": "#15171B",
+      "file": "colors/218-black.webp",
+      "url": "/images/vehicles/vios/colors/218-black.webp",
+      "width": 1600,
+      "height": 800,
+      "aspectRatio": "2:1",
+      "pixelLockedToMaster": true
+    },
+    {
+      "shotId": "1B-2",
+      "oemCode": "3R3",
+      "dbCode": "3R3",
+      "nameVi": "Đỏ",
+      "nameEn": "Red Mica Metallic",
+      "hex": "#A5121B",
+      "file": "colors/3r3-red.webp",
+      "url": "/images/vehicles/vios/colors/3r3-red.webp",
+      "width": 1600,
+      "height": 800,
+      "aspectRatio": "2:1",
+      "pixelLockedToMaster": true
+    },
+    {
+      "shotId": "1B-3",
+      "oemCode": "1D6",
+      "dbCode": "1D4",
+      "nameVi": "Bạc",
+      "nameEn": "Silver Metallic",
+      "hex": "#C4C8CC",
+      "file": "colors/1d6-silver.webp",
+      "url": "/images/vehicles/vios/colors/1d6-silver.webp",
+      "width": 1600,
+      "height": 800,
+      "aspectRatio": "2:1",
+      "pixelLockedToMaster": true
+    },
+    {
+      "shotId": "1B-4",
+      "oemCode": "4R0",
+      "dbCode": "4R0",
+      "nameVi": "Nâu Vàng",
+      "nameEn": "Quartz Beige Metallic",
+      "hex": "#B8A994",
+      "file": "colors/4r0-beige.webp",
+      "url": "/images/vehicles/vios/colors/4r0-beige.webp",
+      "width": 1600,
+      "height": 800,
+      "aspectRatio": "2:1",
+      "pixelLockedToMaster": true
+    }
+  ],
+  "exterior": [
+    {
+      "shotId": "E1",
+      "key": "ext-01",
+      "angle": "35° Front-Left 3/4",
+      "file": "exterior/ext-01.webp",
+      "url": "/images/vehicles/vios/exterior/ext-01.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "alt": "Toyota Vios 1.5G CVT góc 3/4 trước trái trong showroom Mekong Auto 3S"
+    },
+    {
+      "shotId": "E2",
+      "key": "ext-02",
+      "angle": "0° Straight Front",
+      "file": "exterior/ext-02.webp",
+      "url": "/images/vehicles/vios/exterior/ext-02.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "alt": "Toyota Vios 1.5G CVT góc chính diện đầu xe với mũi đen bóng và lưới tản nhiệt 3D"
+    },
+    {
+      "shotId": "E3",
+      "key": "ext-03",
+      "angle": "90° Full Side Profile",
+      "file": "exterior/ext-03.webp",
+      "url": "/images/vehicles/vios/exterior/ext-03.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "alt": "Toyota Vios 1.5G CVT góc ngang thân xe chuẩn sedan 3 khoang 4.425mm"
+    },
+    {
+      "shotId": "E4",
+      "key": "ext-04",
+      "angle": "135° Rear-Right 3/4",
+      "file": "exterior/ext-04.webp",
+      "url": "/images/vehicles/vios/exterior/ext-04.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "alt": "Toyota Vios 1.5G CVT góc 3/4 sau phải nổi bật cụm đèn hậu LED và ăng-ten vây cá"
+    },
+    {
+      "shotId": "E5",
+      "key": "ext-05",
+      "angle": "180° Straight Rear",
+      "file": "exterior/ext-05.webp",
+      "url": "/images/vehicles/vios/exterior/ext-05.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "alt": "Toyota Vios 1.5G CVT góc chính diện đuôi xe với logo VIOS 1.5G và cảm biến lùi"
+    },
+    {
+      "shotId": "E6",
+      "key": "ext-06",
+      "angle": "45° Elevated Top 3/4",
+      "file": "exterior/ext-06.webp",
+      "url": "/images/vehicles/vios/exterior/ext-06.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "alt": "Toyota Vios 1.5G CVT góc cao 45 độ toàn cảnh thân xe trong showroom"
+    }
+  ],
+  "interior": [
+    {
+      "shotId": "I1",
+      "key": "int-01",
+      "file": "interior/int-01.webp",
+      "url": "/images/vehicles/vios/interior/int-01.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "alt": "Toàn cảnh khoang lái và bảng táp-lô lái trái Toyota Vios 1.5G CVT"
+    },
+    {
+      "shotId": "I2",
+      "key": "int-02",
+      "file": "interior/int-02.webp",
+      "url": "/images/vehicles/vios/interior/int-02.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "alt": "Góc nhìn người lái với vô-lăng bọc da, lẫy chuyển số kim loại và đồng hồ Optitron"
+    },
+    {
+      "shotId": "I3",
+      "key": "int-03",
+      "file": "interior/int-03.webp",
+      "url": "/images/vehicles/vios/interior/int-03.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "alt": "Cận cảnh màn hình giải trí nổi 9 inch, điều hòa tự động LCD và cần số CVT"
+    },
+    {
+      "shotId": "I4",
+      "key": "int-04",
+      "file": "interior/int-04.webp",
+      "url": "/images/vehicles/vios/interior/int-04.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "alt": "Hàng ghế sau rộng rãi bọc da đục lỗ đen, bệ tỳ tay trung tâm và 2 cổng sạc USB-C"
+    },
+    {
+      "shotId": "I5",
+      "key": "int-05",
+      "file": "interior/int-05.webp",
+      "url": "/images/vehicles/vios/interior/int-05.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "alt": "Khoang hành lý gia đình dung tích 506L mở rộng sạch sẽ với hàng ghế gập 60:40"
+    }
+  ],
+  "details": [
+    {
+      "shotId": "F1",
+      "key": "feat-01",
+      "file": "details/feat-01.webp",
+      "url": "/images/vehicles/vios/details/feat-01.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "alt": "Cận cảnh đèn chiếu sáng Bi-LED, dải đèn định vị chữ L và lưới tản nhiệt 3D đen"
+    },
+    {
+      "shotId": "F2",
+      "key": "feat-02",
+      "file": "details/feat-02.webp",
+      "url": "/images/vehicles/vios/details/feat-02.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "alt": "Cận cảnh mâm hợp kim 15 inch 6 chấu phay 2 tông màu bạc đen trên Toyota Vios 1.5G CVT"
+    },
+    {
+      "shotId": "F3",
+      "key": "feat-03",
+      "file": "details/feat-03.webp",
+      "url": "/images/vehicles/vios/details/feat-03.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "alt": "Khoang động cơ xăng 1.5L Dual VVT-i 2NR-FE bền bỉ trên Toyota Vios 1.5G CVT"
+    }
+  ],
+  "hero": {
+    "shotId": "H1",
+    "key": "hero-vios",
+    "file": "hero/hero-vios.webp",
+    "url": "/images/vehicles/vios/hero/hero-vios.webp",
+    "width": 2400,
+    "height": 1350,
+    "aspectRatio": "16:9",
+    "alt": "Toyota Vios 1.5G CVT Trắng Ngọc Trai lăn bánh trên đại lộ đô thị lúc hoàng hôn"
+  }
+}

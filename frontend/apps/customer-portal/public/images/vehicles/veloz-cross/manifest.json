@@ -1,0 +1,273 @@
+{
+  "slug": "veloz-cross",
+  "modelCode": "VELOZ_CROSS",
+  "brand": "Toyota",
+  "modelName": "Toyota Veloz Cross CVT Top",
+  "spec": "2025-2026 Vietnam TMV Flagship Specification (Left-Hand Drive)",
+  "bodyStyle": "7-seat compact crossover-MPV (4,475 x 1,750 x 1,700 mm, wheelbase 2,750 mm, 205 mm ground clearance)",
+  "basePath": "/images/vehicles/veloz-cross",
+  "masterColorCode": "089",
+  "completion": {
+    "ready": 18,
+    "total": 20,
+    "pendingShots": [
+      "feat-02",
+      "hero-veloz-cross"
+    ],
+    "notes": "feat-01 currently has minor right-edge clipping on the final 'Z' of 'V E L O Z' and can optionally be re-framed once image generation quota resets."
+  },
+  "colors": [
+    {
+      "shotId": "1A",
+      "oemCode": "089",
+      "dbCode": "089",
+      "nameVi": "Trắng Ngọc Trai",
+      "nameEn": "Platinum White Pearl",
+      "hex": "#EEF0F2",
+      "file": "colors/089-white.webp",
+      "url": "/images/vehicles/veloz-cross/colors/089-white.webp",
+      "width": 1600,
+      "height": 800,
+      "aspectRatio": "2:1",
+      "pixelLockedToMaster": true,
+      "status": "ready"
+    },
+    {
+      "shotId": "1B-1",
+      "oemCode": "X12",
+      "dbCode": "218",
+      "nameVi": "Đen",
+      "nameEn": "Black Metallic",
+      "hex": "#15171B",
+      "file": "colors/x12-black.webp",
+      "url": "/images/vehicles/veloz-cross/colors/x12-black.webp",
+      "width": 1600,
+      "height": 800,
+      "aspectRatio": "2:1",
+      "pixelLockedToMaster": true,
+      "status": "ready"
+    },
+    {
+      "shotId": "1B-2",
+      "oemCode": "P20",
+      "dbCode": "P20",
+      "nameVi": "Bạc Ánh Tím",
+      "nameEn": "Purplish Silver Mica Metallic",
+      "hex": "#B8B3C4",
+      "file": "colors/p20-purplish-silver.webp",
+      "url": "/images/vehicles/veloz-cross/colors/p20-purplish-silver.webp",
+      "width": 1600,
+      "height": 800,
+      "aspectRatio": "2:1",
+      "pixelLockedToMaster": true,
+      "status": "ready"
+    },
+    {
+      "shotId": "1B-3",
+      "oemCode": "S28",
+      "dbCode": "S28",
+      "nameVi": "Bạc",
+      "nameEn": "Silver Mica Metallic",
+      "hex": "#C6CACF",
+      "file": "colors/s28-silver.webp",
+      "url": "/images/vehicles/veloz-cross/colors/s28-silver.webp",
+      "width": 1600,
+      "height": 800,
+      "aspectRatio": "2:1",
+      "pixelLockedToMaster": true,
+      "status": "ready"
+    },
+    {
+      "shotId": "1B-4",
+      "oemCode": "3Q3",
+      "dbCode": "3Q3",
+      "nameVi": "Đỏ Đậm",
+      "nameEn": "Dark Red Mica Metallic",
+      "hex": "#7A1922",
+      "file": "colors/3q3-dark-red.webp",
+      "url": "/images/vehicles/veloz-cross/colors/3q3-dark-red.webp",
+      "width": 1600,
+      "height": 800,
+      "aspectRatio": "2:1",
+      "pixelLockedToMaster": true,
+      "status": "ready"
+    }
+  ],
+  "exterior": [
+    {
+      "shotId": "E1",
+      "key": "ext-01",
+      "angle": "35° Front-Left 3/4",
+      "file": "exterior/ext-01.webp",
+      "url": "/images/vehicles/veloz-cross/exterior/ext-01.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "status": "ready",
+      "alt": "Toyota Veloz Cross CVT Top góc 3/4 trước trái trong showroom Mekong Auto 3S"
+    },
+    {
+      "shotId": "E2",
+      "key": "ext-02",
+      "angle": "0° Straight Front",
+      "file": "exterior/ext-02.webp",
+      "url": "/images/vehicles/veloz-cross/exterior/ext-02.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "status": "ready",
+      "alt": "Toyota Veloz Cross CVT Top góc chính diện đầu xe với lưới tản nhiệt lục giác kim cương đen bóng"
+    },
+    {
+      "shotId": "E3",
+      "key": "ext-03",
+      "angle": "90° Full Side Profile",
+      "file": "exterior/ext-03.webp",
+      "url": "/images/vehicles/veloz-cross/exterior/ext-03.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "status": "ready",
+      "alt": "Toyota Veloz Cross CVT Top góc ngang thân xe 7 chỗ 4.475mm với giá nóc bạc và mâm 17 inch"
+    },
+    {
+      "shotId": "E4",
+      "key": "ext-04",
+      "angle": "135° Rear-Right 3/4",
+      "file": "exterior/ext-04.webp",
+      "url": "/images/vehicles/veloz-cross/exterior/ext-04.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "status": "ready",
+      "alt": "Toyota Veloz Cross CVT Top góc 3/4 sau phải nổi bật dải đèn hậu LED nối liền và viền chrome cột D"
+    },
+    {
+      "shotId": "E5",
+      "key": "ext-05",
+      "angle": "180° Straight Rear",
+      "file": "exterior/ext-05.webp",
+      "url": "/images/vehicles/veloz-cross/exterior/ext-05.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "status": "ready",
+      "alt": "Toyota Veloz Cross CVT Top góc chính diện đuôi xe với dải LED đỏ liền mạch và chữ V E L O Z"
+    },
+    {
+      "shotId": "E6",
+      "key": "ext-06",
+      "angle": "45° Elevated Top 3/4",
+      "file": "exterior/ext-06.webp",
+      "url": "/images/vehicles/veloz-cross/exterior/ext-06.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "status": "ready",
+      "alt": "Toyota Veloz Cross CVT Top góc cao 45 độ toàn cảnh thân xe và giá nóc bạc trong showroom"
+    }
+  ],
+  "interior": [
+    {
+      "shotId": "I1",
+      "key": "int-01",
+      "file": "interior/int-01.webp",
+      "url": "/images/vehicles/veloz-cross/interior/int-01.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "status": "ready",
+      "alt": "Toàn cảnh khoang lái 2 tông màu Xám Kem – Đen lái trái Toyota Veloz Cross CVT Top với đèn viền xanh"
+    },
+    {
+      "shotId": "I2",
+      "key": "int-02",
+      "file": "interior/int-02.webp",
+      "url": "/images/vehicles/veloz-cross/interior/int-02.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "status": "ready",
+      "alt": "Góc nhìn người lái với vô-lăng 3 chấu bọc da, cụm đồng hồ kỹ thuật số 7 inch TFT và đèn viền xanh"
+    },
+    {
+      "shotId": "I3",
+      "key": "int-03",
+      "file": "interior/int-03.webp",
+      "url": "/images/vehicles/veloz-cross/interior/int-03.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "status": "ready",
+      "alt": "Cận cảnh màn hình nổi 9 inch hiển thị camera 360 độ, phanh tay điện tử EPB, Auto Hold và sạc không dây Qi"
+    },
+    {
+      "shotId": "I4",
+      "key": "int-04",
+      "file": "interior/int-04.webp",
+      "url": "/images/vehicles/veloz-cross/interior/int-04.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "status": "ready",
+      "alt": "Không gian hàng ghế 2 và 3 linh hoạt chế độ Long Sofa Mode kèm cửa gió điều hòa trần"
+    },
+    {
+      "shotId": "I5",
+      "key": "int-05",
+      "file": "interior/int-05.webp",
+      "url": "/images/vehicles/veloz-cross/interior/int-05.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "status": "ready",
+      "alt": "Cốp sau mở rộng trên Toyota Veloz Cross CVT Top với hàng ghế thứ 3 gập phẳng linh hoạt 50:50"
+    }
+  ],
+  "details": [
+    {
+      "shotId": "F1",
+      "key": "feat-01",
+      "file": "details/feat-01.webp",
+      "url": "/images/vehicles/veloz-cross/details/feat-01.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "status": "ready",
+      "alt": "Cận cảnh dải đèn hậu LED chạy ngang liền mạch và logo V E L O Z mạ chrome"
+    },
+    {
+      "shotId": "F2",
+      "key": "feat-02",
+      "file": "details/feat-02.webp",
+      "url": "/images/vehicles/veloz-cross/details/feat-02.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "status": "pending_quota",
+      "alt": "Cận cảnh mâm hợp kim phay 17 inch 2 tông màu bạc đen trên Toyota Veloz Cross CVT Top"
+    },
+    {
+      "shotId": "F3",
+      "key": "feat-03",
+      "file": "details/feat-03.webp",
+      "url": "/images/vehicles/veloz-cross/details/feat-03.webp",
+      "width": 1600,
+      "height": 1200,
+      "aspectRatio": "4:3",
+      "status": "ready",
+      "alt": "Cận cảnh lưới tản nhiệt lục giác kim cương đen bóng, thanh chrome và đèn chiếu sáng full-LED mảnh"
+    }
+  ],
+  "hero": {
+    "shotId": "H1",
+    "key": "hero-veloz-cross",
+    "file": "hero/hero-veloz-cross.webp",
+    "url": "/images/vehicles/veloz-cross/hero/hero-veloz-cross.webp",
+    "width": 2400,
+    "height": 1350,
+    "aspectRatio": "16:9",
+    "status": "pending_quota",
+    "alt": "Toyota Veloz Cross CVT Top lăn bánh trên đại lộ ven hồ đô thị Việt Nam lúc hoàng hôn"
+  }
+}
