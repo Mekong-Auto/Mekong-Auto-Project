@@ -1,0 +1,82 @@
+package com.mekong.workshop.controller;
+
+import com.mekong.workshop.dto.JobCardResponse;
+import com.mekong.workshop.entity.JobCard;
+import com.mekong.workshop.service.JobCardResponseMapper;
+import com.mekong.workshop.service.JobCardService;
+import com.mekong.workshop.service.JobTaskService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(controllers = JobCardController.class)
+@Import(com.mekong.workshop.config.SecurityConfig.class)
+@TestPropertySource(properties = "workshop.cors.allowed-origins=http://localhost:5173")
+class JobCardStatusSecurityTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockBean
+    private JobCardService jobCardService;
+
+    @MockBean
+    private JobCardResponseMapper responseMapper;
+
+    @MockBean
+    private JobTaskService jobTaskService;
+
+    @Test
+    void patchStatusAllowsServiceAdvisorAndForemanQcToResumeWaitingPartsToInProgress() throws Exception {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard resumed = new JobCard();
+        resumed.setId(jobCardId);
+        resumed.setStatus("IN_PROGRESS");
+
+        JobCardResponse mapped = new JobCardResponse(
+                jobCardId, "JC-WAITING-01", null, null, "MR2KUAAG2N0056519",
+                null, null, null, 0, "HALF", "[]", "Pre-delivery",
+                "GENERAL_REPAIR", "IN_PROGRESS", null, null, null, null,
+                null, null, List.of(), List.of(), null, null, null, List.of(),
+                null, null, null, null, null, "REPAIR", null, List.of(),
+                null, null, null, "CUSTOMER_PAY", null, null, null, null);
+        when(responseMapper.toResponse(resumed)).thenReturn(mapped);
+
+        when(jobCardService.updateStatus(jobCardId, "IN_PROGRESS", "service.advisor")).thenReturn(resumed);
+        when(jobCardService.updateStatus(jobCardId, "IN_PROGRESS", "foreman.qc")).thenReturn(resumed);
+
+        mockMvc.perform(patch("/api/v1/services/job-cards/" + jobCardId + "/status")
+                        .param("status", "IN_PROGRESS")
+                        .with(user("service.advisor").roles("SERVICE_ADVISOR")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+
+        mockMvc.perform(patch("/api/v1/services/job-cards/" + jobCardId + "/status")
+                        .param("status", "IN_PROGRESS")
+                        .with(user("foreman.qc").roles("FOREMAN_QC")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+
+        mockMvc.perform(patch("/api/v1/services/job-cards/" + jobCardId + "/status")
+                        .param("status", "IN_PROGRESS")
+                        .with(user("customer").roles("CUSTOMER")))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(patch("/api/v1/services/job-cards/" + jobCardId + "/status")
+                        .param("status", "IN_PROGRESS"))
+                .andExpect(status().isUnauthorized());
+    }
+}

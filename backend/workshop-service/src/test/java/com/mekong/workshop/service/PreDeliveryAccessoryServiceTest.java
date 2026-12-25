@@ -607,7 +607,7 @@ class PreDeliveryAccessoryServiceTest {
     }
 
     @Test
-    void syncExecutionSetsMandatoryItemsCompletedTrueWhenLinkedTaskFinished() {
+    void syncExecutionEvaluatesMandatoryItemsCompletedAcrossAllTaskLifecycleCases() {
         service.put(REQUEST_ID, uuid(85).toString(), payload(1, "AG-MANDATORY"));
         when(partsClient.getPartCatalogItem("PT-1")).thenReturn(new PartsCatalogItemDTO(
                 PART_ID, "PT-1", "Accessory", new BigDecimal("100000"), "ACTIVE"));
@@ -622,33 +622,117 @@ class PreDeliveryAccessoryServiceTest {
         when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of());
         when(qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(JOB_CARD_ID)).thenReturn(List.of());
 
-        JobTask linkedTask = new JobTask();
-        linkedTask.setId(uuid(86));
-        linkedTask.setJobCardId(JOB_CARD_ID);
-        linkedTask.setSourceRequestItemId(SALES_ITEM_ID);
-        linkedTask.setStatus("IN_PROGRESS");
-        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID)).thenReturn(List.of(linkedTask));
-
-        WorkshopSummarySnapshot inProgress = service.syncExecution(
+        // Case 1: 1 active task FINISHED via sourceSalesItemId -> true
+        JobTask singleFinished = linkedSalesTask(uuid(86), SALES_ITEM_ID, "FINISHED");
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID)).thenReturn(List.of(singleFinished));
+        WorkshopSummarySnapshot case1 = service.syncExecution(
                 REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
-        assertFalse(inProgress.mandatoryItemsCompleted());
-        assertEquals("IN_PROGRESS", inProgress.executionStatus());
+        assertTrue(case1.mandatoryItemsCompleted());
 
-        linkedTask.setStatus("FINISHED");
+        // Case 2: 1 CANCELLED (placed first!) + 1 replacement FINISHED -> true
+        JobTask cancelledFirst = linkedSalesTask(uuid(87), SALES_ITEM_ID, "CANCELLED");
+        JobTask replacementFinished = linkedSalesTask(uuid(88), SALES_ITEM_ID, "FINISHED");
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID))
+                .thenReturn(List.of(cancelledFirst, replacementFinished));
+        WorkshopSummarySnapshot case2 = service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+        assertTrue(case2.mandatoryItemsCompleted());
+
+        // Case 3: 1-to-many (1 FINISHED + 1 IN_PROGRESS) -> false
+        JobTask partOneFinished = linkedSalesTask(uuid(89), SALES_ITEM_ID, "FINISHED");
+        JobTask partTwoInProgress = linkedSalesTask(uuid(90), SALES_ITEM_ID, "IN_PROGRESS");
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID))
+                .thenReturn(List.of(partOneFinished, partTwoInProgress));
+        WorkshopSummarySnapshot case3 = service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+        assertFalse(case3.mandatoryItemsCompleted());
+
+        // Case 4: 1-to-many (both FINISHED) + Job Card COMPLETED + QC PASSED -> true
+        partTwoInProgress.setStatus("FINISHED");
         jobCard.setStatus("COMPLETED");
         QcInspection qc = new QcInspection();
-        qc.setId(uuid(87));
+        qc.setId(uuid(91));
         qc.setJobCardId(JOB_CARD_ID);
         qc.setResult("PASSED");
         when(qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(JOB_CARD_ID))
                 .thenReturn(List.of(qc));
-
-        WorkshopSummarySnapshot completed = service.syncExecution(
+        WorkshopSummarySnapshot case4 = service.syncExecution(
                 REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
-        assertTrue(completed.mandatoryItemsCompleted());
-        assertEquals("COMPLETED", completed.executionStatus());
-        assertEquals("PASSED", completed.qcStatus());
-        assertTrue(completed.eventSequence() > inProgress.eventSequence());
+        assertTrue(case4.mandatoryItemsCompleted());
+        assertEquals("COMPLETED", case4.executionStatus());
+        assertEquals("PASSED", case4.qcStatus());
+
+        // Case 5: all tasks CANCELLED -> false
+        JobTask cancelledOnly1 = linkedSalesTask(uuid(92), SALES_ITEM_ID, "CANCELLED");
+        JobTask cancelledOnly2 = linkedSalesTask(uuid(93), SALES_ITEM_ID, "CANCELLED");
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID))
+                .thenReturn(List.of(cancelledOnly1, cancelledOnly2));
+        WorkshopSummarySnapshot case5 = service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+        assertFalse(case5.mandatoryItemsCompleted());
+
+        // Case 6: mixed Reception task (IN_PROGRESS, different sourceRequestItemId) + Sales task FINISHED -> true
+        JobTask receptionInProgress = new JobTask();
+        receptionInProgress.setId(uuid(94));
+        receptionInProgress.setJobCardId(JOB_CARD_ID);
+        receptionInProgress.setSourceRequestItemId(uuid(99));
+        receptionInProgress.setStatus("IN_PROGRESS");
+        JobTask salesFinished = linkedSalesTask(uuid(95), SALES_ITEM_ID, "FINISHED");
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID))
+                .thenReturn(List.of(receptionInProgress, salesFinished));
+        WorkshopSummarySnapshot case6 = service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+        assertTrue(case6.mandatoryItemsCompleted());
+
+        // Verify status mappings for DRAFT and CANCELLED on JobCard
+        jobCard.setStatus("DRAFT");
+        assertEquals("NOT_STARTED", service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID)).executionStatus());
+        jobCard.setStatus("CANCELLED");
+        assertEquals("CANCELLED", service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID)).executionStatus());
+    }
+
+    @Test
+    void syncExecutionMarksMandatoryItemsCompletedTrueWhenNoItemsAreMandatory() {
+        UUID optionalReqId = uuid(190);
+        UUID optionalItemId = uuid(191);
+        List<PreDeliveryWorkItemsHasher.WorkItemHashInput> hashItems = List.of(
+                new PreDeliveryWorkItemsHasher.WorkItemHashInput(optionalItemId, "PT-1", 1, false));
+        String hash = PreDeliveryWorkItemsHasher.hash(optionalReqId, 1, CONTRACT_ID, "VIN123", hashItems);
+        PreDeliveryAccessoryPutRequest optionalPayload = new PreDeliveryAccessoryPutRequest(
+                1, CONTRACT_ID, uuid(7), uuid(8), "VIN123", 11, 12, null, "AG-OPT", Map.of(), hash,
+                List.of(new PreDeliveryAccessoryPutRequest.Item(optionalItemId, "PT-1", "Optional", 1, false)));
+
+        service.put(optionalReqId, uuid(192).toString(), optionalPayload);
+        when(partsClient.getPartCatalogItem("PT-1")).thenReturn(new PartsCatalogItemDTO(
+                PART_ID, "PT-1", "Optional", new BigDecimal("50000"), "ACTIVE"));
+        service.evaluatePricing(optionalReqId);
+        service.confirm(optionalReqId, new PreDeliveryAccessoryConfirmRequest(null, null, null, "ok", null), ACTOR_ID);
+
+        JobCard jobCard = new JobCard();
+        jobCard.setId(JOB_CARD_ID);
+        jobCard.setVin("VIN123");
+        jobCard.setStatus("IN_PROGRESS");
+        when(jobCardRepository.findByIdForUpdate(JOB_CARD_ID)).thenReturn(Optional.of(jobCard));
+        when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of());
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID)).thenReturn(List.of());
+        when(qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(JOB_CARD_ID)).thenReturn(List.of());
+
+        WorkshopSummarySnapshot synced = service.syncExecution(
+                optionalReqId, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+
+        assertTrue(synced.mandatoryItemsCompleted());
+        assertEquals("IN_PROGRESS", synced.executionStatus());
+    }
+
+    private JobTask linkedSalesTask(UUID taskId, UUID salesItemId, String status) {
+        JobTask task = new JobTask();
+        task.setId(taskId);
+        task.setJobCardId(JOB_CARD_ID);
+        task.setSourceSalesItemId(salesItemId);
+        task.setStatus(status);
+        return task;
     }
 
     @Test

@@ -27,6 +27,10 @@ import com.mekong.workshop.dto.InvoiceDTO;
 import com.mekong.workshop.dto.InspectionPackageQuoteResponse;
 import com.mekong.workshop.dto.InspectionSelectionRequest;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mekong.workshop.dto.PartsBackorderCancelRequest;
+import com.mekong.workshop.dto.PartsBackorderCancelResponse;
+import com.mekong.workshop.dto.PartsBackorderItemResponse;
+import com.mekong.workshop.dto.PartsBackorderResponse;
 import com.mekong.workshop.dto.PartsReleaseRequest;
 import com.mekong.workshop.dto.JobCardDispatchRequest;
 import com.mekong.workshop.repository.ServiceBayRepository;
@@ -76,6 +80,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -2525,6 +2530,159 @@ class JobCardServiceTest {
 
         assertEquals("PAYMENT_PENDING", jobCard.getStatus());
         assertEquals(new java.math.BigDecimal("110000.00"), invoice.totalAmount());
+    }
+
+    @Test
+    void updateStatusWaitingPartsToCancelledDelegatesToCancelAndCleansUpResources() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID techId = UUID.randomUUID();
+        UUID poId = UUID.randomUUID();
+        JobCard waitingCard = jobCard(jobCardId, "WAITING_PARTS");
+
+        JobTask dispatchedTask = dispatchTask(jobCardId, "DISPATCHED", "APPROVED");
+        dispatchedTask.setTechnicianId(techId);
+        dispatchedTask.setBayId((short) 2);
+        JobTask inProgressTask = dispatchTask(jobCardId, "IN_PROGRESS", "APPROVED");
+        inProgressTask.setTechnicianId(techId);
+        inProgressTask.setBayId((short) 2);
+
+        ServiceQuotation reservedQuote = approvedQuotation(jobCardId);
+        reservedQuote.setQuotationVersion(1);
+        reservedQuote.setPartsReservedAt(LocalDateTime.of(2026, 12, 25, 8, 30));
+        reservedQuote.setPartsItems("[{\"partNumber\":\"PT-01\",\"quantity\":1}]");
+
+        PartsBackorderResponse draftBackorder = new PartsBackorderResponse(
+                poId, "PO-WP-01", "DRAFT", null, null, null, jobCardId, 1, 1, 0,
+                List.of(new PartsBackorderItemResponse(1, UUID.randomUUID(), "PT-01", "Part 1", 1, 0, 1, jobCardId, null)));
+        PartsBackorderCancelResponse cancelledPo = new PartsBackorderCancelResponse(
+                poId, "PO-WP-01", "CANCELLED", null, null, null, null,
+                "Hủy phiếu sửa chữa từ trạng thái chờ phụ tùng.", jobCardId, 1, 1, 0, List.of());
+
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(waitingCard));
+        when(jobTaskRepository.findByJobCardIdForUpdate(jobCardId))
+                .thenReturn(List.of(dispatchedTask, inProgressTask));
+        when(serviceQuotationRepository.findByJobCardIdForUpdate(jobCardId))
+                .thenReturn(List.of(reservedQuote));
+        when(partsClient.getBackorders(jobCardId)).thenReturn(List.of(draftBackorder));
+        when(partsClient.cancelBackorder(eq(poId), any(PartsBackorderCancelRequest.class)))
+                .thenReturn(cancelledPo);
+        when(jobCardRepository.save(waitingCard)).thenReturn(waitingCard);
+
+        JobCard cancelled = jobCardService.updateStatus(jobCardId, "CANCELLED", "service.advisor");
+
+        assertEquals("CANCELLED", cancelled.getStatus());
+        assertNotNull(cancelled.getEndTime());
+        assertEquals("Hủy phiếu sửa chữa từ trạng thái chờ phụ tùng.", cancelled.getCancelledReason());
+        assertEquals("CANCELLED", dispatchedTask.getStatus());
+        assertNull(dispatchedTask.getTechnicianId());
+        assertNull(dispatchedTask.getBayId());
+        assertEquals("CANCELLED", inProgressTask.getStatus());
+        assertNull(inProgressTask.getTechnicianId());
+        assertNull(inProgressTask.getBayId());
+        assertNull(reservedQuote.getPartsReservedAt());
+        verify(partsClient).releaseParts(eq(jobCardId), any(PartsReleaseRequest.class));
+        verify(partsClient).cancelBackorder(eq(poId), any(PartsBackorderCancelRequest.class));
+        ArgumentCaptor<JobCardStatusHistory> historyCaptor = ArgumentCaptor.forClass(JobCardStatusHistory.class);
+        verify(statusHistoryRepository, times(1)).save(historyCaptor.capture());
+        assertEquals("CANCELLED", historyCaptor.getValue().getStatus());
+        ArgumentCaptor<JobCardChangeLog> changeCaptor = ArgumentCaptor.forClass(JobCardChangeLog.class);
+        verify(changeLogRepository, org.mockito.Mockito.atLeastOnce()).save(changeCaptor.capture());
+        assertTrue(changeCaptor.getAllValues().stream()
+                .anyMatch(log -> "RO_CANCELLED".equals(log.getActionType())));
+    }
+
+    @Test
+    void updateStatusWaitingPartsToCancelledRejectsWhenJobCardHasFinishedTask() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard waitingCard = jobCard(jobCardId, "WAITING_PARTS");
+        JobTask finishedTask = dispatchTask(jobCardId, "FINISHED", "APPROVED");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(waitingCard));
+        when(jobTaskRepository.findByJobCardIdForUpdate(jobCardId)).thenReturn(List.of(finishedTask));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.updateStatus(jobCardId, "CANCELLED", "service.advisor"));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+        assertEquals("JOB_CARD_HAS_FINISHED_TASKS", exception.getCode());
+    }
+
+    @Test
+    void customerApprovedToWaitingPartsToInProgressRequiresDispatchBeforeStarting() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard card = jobCard(jobCardId, "CUSTOMER_APPROVED");
+        card.setServiceType("GENERAL_REPAIR");
+        JobTask pendingTask = dispatchTask(jobCardId, "PENDING", "APPROVED");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(pendingTask));
+        when(jobCardRepository.save(card)).thenReturn(card);
+
+        assertEquals("WAITING_PARTS",
+                jobCardService.updateStatus(jobCardId, "WAITING_PARTS", "service.advisor").getStatus());
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.updateStatus(jobCardId, "IN_PROGRESS", "service.advisor"));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+        assertEquals("DISPATCH_REQUIRED", exception.getCode());
+    }
+
+    @Test
+    void dispatchOnWaitingPartsPreservesStatusAndUnblocksTransitionToInProgress() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID leadId = UUID.randomUUID();
+        Short bayId = 3;
+        JobCard card = jobCard(jobCardId, "CUSTOMER_APPROVED");
+        card.setServiceType("GENERAL_REPAIR");
+        JobTask eligible = dispatchTask(jobCardId, "PENDING", "APPROVED");
+        WorkshopPersonnel lead = new WorkshopPersonnel(leadId, "KTV chính", "TECHNICIAN");
+        ServiceBay bay = mock(ServiceBay.class);
+        when(bay.getId()).thenReturn(bayId);
+        when(bay.getBayNumber()).thenReturn("B-03");
+
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(serviceQuotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(approvedQuotation(jobCardId)));
+        when(workshopPersonnelRepository.findByIdForUpdate(leadId)).thenReturn(Optional.of(lead));
+        when(serviceBayRepository.findActiveByIdForUpdate(bayId)).thenReturn(Optional.of(bay));
+        when(jobTaskRepository.findByJobCardIdForUpdate(jobCardId)).thenReturn(List.of(eligible));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(eligible));
+        when(jobCardRepository.save(card)).thenReturn(card);
+
+        assertEquals("WAITING_PARTS",
+                jobCardService.updateStatus(jobCardId, "WAITING_PARTS", "service.advisor").getStatus());
+
+        var dispatchResult = jobCardService.dispatch(
+                jobCardId, new JobCardDispatchRequest(bayId, leadId, null), "foreman.qc");
+
+        assertEquals(1, dispatchResult.dispatchedTaskCount());
+        assertEquals("WAITING_PARTS", card.getStatus());
+        assertEquals(leadId, card.getLeadTechnicianId());
+        assertEquals(bayId, card.getPrimaryBayId());
+
+        JobCard started = jobCardService.updateStatus(jobCardId, "IN_PROGRESS", "foreman.qc");
+        assertEquals("IN_PROGRESS", started.getStatus());
+        assertNotNull(started.getStartTime());
+    }
+
+    @Test
+    void resumeInProgressFromWaitingPartsSucceedsAndPreservesOriginalStartTime() {
+        UUID jobCardId = UUID.randomUUID();
+        LocalDateTime originalStartTime = LocalDateTime.of(2026, 12, 25, 9, 15);
+        JobCard card = jobCard(jobCardId, "IN_PROGRESS");
+        card.setServiceType("GENERAL_REPAIR");
+        card.setStartTime(originalStartTime);
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(serviceQuotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(approvedQuotation(jobCardId)));
+        when(jobCardRepository.save(card)).thenReturn(card);
+
+        assertEquals("WAITING_PARTS",
+                jobCardService.updateStatus(jobCardId, "WAITING_PARTS", "foreman.qc").getStatus());
+
+        JobCard resumed = jobCardService.updateStatus(jobCardId, "IN_PROGRESS", "foreman.qc");
+
+        assertEquals("IN_PROGRESS", resumed.getStatus());
+        assertEquals(originalStartTime, resumed.getStartTime());
+        verify(statusHistoryRepository, times(2)).save(any(JobCardStatusHistory.class));
     }
 
     private JobCard jobCard(UUID id, String status) {

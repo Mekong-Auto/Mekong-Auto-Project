@@ -425,17 +425,22 @@ public class PreDeliveryAccessoryService {
                         part -> part.partNumber().trim().toUpperCase(Locale.ROOT),
                         part -> part.quantityIssued() == null ? 0 : part.quantityIssued(),
                         Integer::sum));
-        Map<UUID, JobTask> accessoryTasks = jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
-                .filter(task -> task.getSourceRequestItemId() != null)
-                .collect(Collectors.toMap(JobTask::getSourceRequestItemId, task -> task, (first, ignored) -> first));
+        Map<UUID, List<JobTask>> accessoryTasksBySalesItem = jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
+                .filter(task -> !"CANCELLED".equalsIgnoreCase(task.getStatus()))
+                .filter(task -> task.getSourceSalesItemId() != null || task.getSourceRequestItemId() != null)
+                .collect(Collectors.groupingBy(task ->
+                        task.getSourceSalesItemId() != null
+                                ? task.getSourceSalesItemId()
+                                : task.getSourceRequestItemId()));
 
         boolean allMandatoryCompleted = true;
         for (PreDeliveryAccessoryItem item : items) {
             int issued = issuedByPartNumber.getOrDefault(
                     item.getPartNumber().trim().toUpperCase(Locale.ROOT), 0);
             item.setIssuedQuantity(issued);
-            JobTask task = accessoryTasks.get(item.getSalesItemId());
-            boolean completed = task != null && "FINISHED".equals(task.getStatus());
+            List<JobTask> linkedTasks = accessoryTasksBySalesItem.getOrDefault(item.getSalesItemId(), List.of());
+            boolean completed = !linkedTasks.isEmpty()
+                    && linkedTasks.stream().allMatch(task -> "FINISHED".equals(task.getStatus()));
             if (completed) {
                 item.setStatus("COMPLETED");
             } else if (issued > 0) {

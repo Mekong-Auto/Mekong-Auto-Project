@@ -77,7 +77,7 @@ public class JobTaskService {
     private static final List<String> RESOURCE_OCCUPYING_STATUSES =
             List.of("DISPATCHED", "IN_PROGRESS", "PAUSED");
     private static final Set<String> EDITABLE_JOB_CARD_STATUSES =
-            Set.of("INTAKE", "INSPECTING", "CUSTOMER_APPROVED", "IN_PROGRESS");
+            Set.of("INTAKE", "INSPECTING", "CUSTOMER_APPROVED", "IN_PROGRESS", "WAITING_PARTS");
     private static final Set<String> TASK_TYPES = Set.of("MAINTENANCE", "REPAIR", "DIAGNOSIS", "RECALL");
     private static final Set<String> APPROVAL_STATUSES =
             Set.of("NOT_REQUIRED", "PENDING_APPROVAL", "APPROVED", "REJECTED");
@@ -238,6 +238,7 @@ public class JobTaskService {
             task.setApprovalStatus(requestedApprovalStatus);
         }
         task.setSourceRequestItemId(request.sourceRequestItemId());
+        task.setSourceSalesItemId(request.sourceSalesItemId());
         task.setSourceReportItemId(request.reportItemId());
         task.setApprovalOrigin(request.approvalOrigin() == null || request.approvalOrigin().isBlank()
                 ? defaultApprovalOrigin(normalizedSourceType)
@@ -422,7 +423,7 @@ public class JobTaskService {
                     task.getId(), task.getJobCardId(), task.getBayId(), task.getTechnicianId(),
                     task.getTaskName(), task.getOperationCode(), task.getStandardLaborHours(),
                     task.getHourlyRate(), task.getStatus(), task.getTaskType(), task.getApprovalStatus(),
-                    task.getSourceType(), task.getSourceRequestItemId(), task.getNotes(),
+                    task.getSourceType(), task.getSourceRequestItemId(), task.getSourceSalesItemId(), task.getNotes(),
                     task.getStartedAt(), task.getFinishedAt(),
                     enriched == null ? null : enriched.getTechnicianName(),
                     enriched == null ? null : enriched.getBayNumber(),
@@ -728,11 +729,12 @@ public class JobTaskService {
         if (technician) {
             if (request == null || request.notes() == null || request.taskName() != null
                     || request.operationCode() != null || request.standardLaborHours() != null
-                    || request.billingParty() != null || request.sourceRequestItemId() != null) {
+                    || request.billingParty() != null || request.sourceRequestItemId() != null
+                    || request.sourceSalesItemId() != null) {
                 throw business(HttpStatus.BAD_REQUEST, "TECHNICIAN_NOTES_ONLY",
                         "Kỹ thuật viên chỉ được cập nhật ghi chú kết quả kiểm tra.");
             }
-            if (!Set.of("INTAKE", "INSPECTING", "IN_PROGRESS").contains(card.getStatus())) {
+            if (!Set.of("INTAKE", "INSPECTING", "IN_PROGRESS", "WAITING_PARTS").contains(card.getStatus())) {
                 throw business(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
                         "Chỉ có thể ghi kết quả khi Job Card đang tiếp nhận, kiểm tra hoặc thi công.");
             }
@@ -755,7 +757,8 @@ public class JobTaskService {
         }
         if (request == null || (request.taskName() == null && request.operationCode() == null
                 && request.standardLaborHours() == null && request.notes() == null
-                && request.billingParty() == null && request.sourceRequestItemId() == null)) {
+                && request.billingParty() == null && request.sourceRequestItemId() == null
+                && request.sourceSalesItemId() == null)) {
             throw business(HttpStatus.BAD_REQUEST, "JOB_TASK_UPDATE_EMPTY",
                     "Cần truyền ít nhất một trường cần cập nhật.");
         }
@@ -839,6 +842,11 @@ public class JobTaskService {
             changed |= updateField(card, task, "source_request_item_id", task.getSourceRequestItemId(),
                     request.sourceRequestItemId(), "Cập nhật liên kết hạng mục nguồn.", changedBy);
             task.setSourceRequestItemId(request.sourceRequestItemId());
+        }
+        if (request.sourceSalesItemId() != null) {
+            changed |= updateField(card, task, "source_sales_item_id", task.getSourceSalesItemId(),
+                    request.sourceSalesItemId(), "Cập nhật liên kết hạng mục phụ kiện Sales.", changedBy);
+            task.setSourceSalesItemId(request.sourceSalesItemId());
         }
         if (!changed) {
             return task;
