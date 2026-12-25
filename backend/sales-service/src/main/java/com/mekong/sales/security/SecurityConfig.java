@@ -65,6 +65,14 @@ public class SecurityConfig {
                                 "/api/v1/sales/me/contracts",
                                 "/api/v1/sales/me/contracts/*/progress")
                         .hasRole("CUSTOMER")
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                "/api/v1/sales/me/test-drive-requests",
+                                "/api/v1/sales/me/test-drive-requests/*/cancel")
+                        .hasRole("CUSTOMER")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/sales/me/test-drive-requests",
+                                "/api/v1/sales/me/test-drive-requests/*")
+                        .hasRole("CUSTOMER")
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 "/api/v1/sales/registration-expenses",
                                 "/api/v1/sales/registration-expenses/*",
@@ -158,6 +166,17 @@ public class SecurityConfig {
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.PATCH,
                                 "/api/v1/sales/quotations", "/api/v1/sales/quotations/**")
+                        .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.PATCH,
+                                "/api/v1/sales/test-drive-requests/*/assignment")
+                        .hasRole("SALES_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/sales/test-drive-requests",
+                                "/api/v1/sales/test-drive-requests/*")
+                        .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                "/api/v1/sales/test-drive-requests/*/confirm",
+                                "/api/v1/sales/test-drive-requests/*/reject")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
                         .requestMatchers(request -> "GET".equals(request.getMethod())
                                 && (request.getContextPath() + "/api/v1/sales/test-drives").equals(request.getRequestURI())

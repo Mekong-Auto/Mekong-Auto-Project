@@ -150,7 +150,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(DataAccessException.class)
     public ResponseEntity<ApiErrorResponse> database(DataAccessException exception, HttpServletRequest request) {
-        if (request.getRequestURI().startsWith("/api/v1/sales/test-drives") && TestDriveException.isLockTimeout(exception)) {
+        if (isTestDrivePath(request) && TestDriveException.isLockTimeout(exception)) {
             return testDrive(TestDriveException.lockTimeout(), request);
         }
         return response(503, "DATABASE_UNAVAILABLE", "Database is unavailable", Map.of(), request);
@@ -170,7 +170,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResponse> unexpected(Exception exception, HttpServletRequest request) {
-        if (request.getRequestURI().startsWith("/api/v1/sales/test-drives") && TestDriveException.isLockTimeout(exception)) {
+        if (isTestDrivePath(request) && TestDriveException.isLockTimeout(exception)) {
             return testDrive(TestDriveException.lockTimeout(), request);
         }
         if (exception instanceof ErrorResponse error) {
@@ -184,6 +184,13 @@ public class GlobalExceptionHandler {
         log.error("Unhandled sales-service exception class={} location={} message={}",
                 exception.getClass().getName(), topFrame, sanitize(exception.getMessage()));
         return response(500, "INTERNAL_ERROR", "An unexpected error occurred", Map.of(), request);
+    }
+
+    private static boolean isTestDrivePath(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        return uri.startsWith("/api/v1/sales/test-drives")
+                || uri.startsWith("/api/v1/sales/test-drive-requests")
+                || uri.startsWith("/api/v1/sales/me/test-drive-requests");
     }
 
     private static String sanitize(String message) {
