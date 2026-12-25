@@ -255,3 +255,93 @@ def test_training_frame_uses_signed_at_and_drops_leakage_columns() -> None:
 
     assert not (set(features) & LEAKAGE_COLUMNS)
     assert frame["converted"].tolist() == [1, 0, 0]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"budget_min": True},
+        {"budget_min": 0, "budget_max": False},
+        {"budget_min": None, "budget_max": None, "budget_ratio": True},
+        {"budget_min": [500_000_000]},
+    ],
+)
+def test_rejects_boolean_and_non_scalar_budget_fields(overrides: dict) -> None:
+    response = client.post("/api/ai/lead-score", json=v1_payload(**overrides))
+    assert response.status_code == 422, response.text
+    assert isinstance(response.json()["detail"], list)
+
+
+def test_rejects_budget_ratio_above_one() -> None:
+    payload = {
+        "lead_id": "LEAD-RATIO-GT-1",
+        "source": "WEBSITE",
+        "interested_model_id": "1",
+        "budget_min": None,
+        "budget_max": 800_000_000.0,
+        "budget_ratio": 1.5,
+    }
+    response = client.post("/api/ai/lead-score", json=payload)
+    assert response.status_code == 422, response.text
+    assert isinstance(response.json()["detail"], list)
+
+
+def test_http_exception_preserves_structured_422_and_message_substrings() -> None:
+    empty_resp = client.post("/api/ai/lead-score", json={})
+    assert empty_resp.status_code == 422
+    assert isinstance(empty_resp.json()["detail"], list)
+
+    nan_resp = client.post(
+        "/api/ai/lead-score",
+        content='{"lead_id":"L-NAN","source":"WEBSITE","interested_model_id":"1","budget_min":NaN}',
+        headers={"Content-Type": "application/json"},
+    )
+    assert nan_resp.status_code == 422
+    detail = nan_resp.json()["detail"]
+    assert isinstance(detail, list)
+    assert detail[0]["input"] is None
+
+    for source_name in ("finance", "info_channel", "maintenance"):
+        bad_src_resp = client.post("/api/ai/lead-score", json=v1_payload(source=source_name))
+        assert bad_src_resp.status_code == 400
+        assert f"'{source_name}'" in bad_src_resp.json()["detail"]
+
+    arr_nan_resp = client.post(
+        "/api/ai/lead-score",
+        content="[NaN]",
+        headers={"Content-Type": "application/json"},
+    )
+    assert arr_nan_resp.status_code == 422
+    assert isinstance(arr_nan_resp.json()["detail"], list)
+
+
+@pytest.mark.parametrize(
+    "raw_prob,expected_prob,expected_level",
+    [
+        (0.69996, 0.7, "HOT"),
+        (0.39996, 0.4, "WARM"),
+    ],
+)
+def test_level_matches_rounded_probability_at_threshold_boundary(
+    raw_prob: float, expected_prob: float, expected_level: str
+) -> None:
+    import numpy as np
+
+    from app.api.schemas import LeadScoreRequest
+    from app.services.lead_scoring_service import LeadScoringService
+
+    class _StubPipeline:
+        named_steps: dict = {}
+
+        def predict_proba(self, _df):
+            return np.array([[1.0 - raw_prob, raw_prob]])
+
+    service = LeadScoringService.__new__(LeadScoringService)
+    service.model_path = "stub"
+    service.model = _StubPipeline()
+
+    result = service.predict(
+        LeadScoreRequest(lead_id="LEAD-BOUNDARY", source="WEBSITE", interested_model_id="1")
+    )
+    assert result.probability == expected_prob
+    assert result.level == expected_level

@@ -163,7 +163,7 @@ cd ai-service
 .\.venv312\Scripts\python.exe -m compileall -q app src tests
 .\.venv312\Scripts\pytest.exe tests/ -q
 ```
-Kỳ vọng: **40 passed** (phủ health/readiness, 7 nguồn gồm `FACEBOOK`, 8 dòng xe `1–8`, trường hợp thiếu budget/dates `null`, chống leakage khi gửi payload v1 và mã lỗi `400`/`422`).
+Kỳ vọng: **57 passed** (phủ health/readiness, 7 nguồn gồm `FACEBOOK`, 8 dòng xe `1–8`, trường hợp thiếu budget/dates `null`, chống leakage khi gửi payload v1, validation chặt kiểu boolean/`budget_ratio`/legacy và mã lỗi `400`/`422`).
 
 ### 8.2 Test tay local với PowerShell
 Khởi động `ai-service` theo Mục 5.3 (cổng `8000`), sau đó chạy ở terminal khác:
@@ -191,7 +191,7 @@ Import thư mục `../postman/collections/MekongAuto_AI_LeadScoring/` và chạy
 ### 8.4 Kiểm thử tích hợp với `sales-service`
 - **Unit/Integration test phía Sales (mock AI HTTP):**
   ```powershell
-  mvn -B -pl backend/sales-service -am test -Dtest=LeadScoringClientTest,LeadScoringConfigTest,LeadServiceTest,LeadControllerIntegrationTest
+  mvn -B -f backend/pom.xml -pl sales-service -am test "-Dtest=LeadScoringClientTest,LeadScoringConfigTest,LeadRescoringServiceTest,LeadServiceTest,LeadControllerIntegrationTest"
   ```
 - **Smoke E2E sống (`sales-service` ↔ `ai-service`):** bật `SALES_AI_SCORING_ENABLED=true`, trỏ `AI_SERVICE_URL` về `ai-service:8000` (hoặc `localhost:8000`), kiểm tra đủ 3 kịch bản:
   1. Tạo Lead `FACEBOOK` + dòng xe `4–8` + trống ngân sách → lưu `aiScoringStatus=SCORED`, `aiModelVersion=rf-clean-v2`.

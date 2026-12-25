@@ -1,17 +1,21 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import time
 from contextlib import asynccontextmanager
+from typing import Any
 
 import sklearn
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from app.api.schemas import LeadScoreRequest, LeadScoreResponse
-from app.config import MODEL_PATH, MODEL_VERSION
+from app.api.schemas import LeadScoreRequest, LeadScoreResponse, LegacyLeadScoreRequest
+from app.config import MODEL_PATH, MODEL_VERSION, level_from_probability
 from app.services.lead_scoring_service import LeadScoringService
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -75,19 +79,13 @@ def _coerce_legacy_payload(payload: dict) -> LeadScoreRequest:
     return LeadScoreRequest(**normalized_payload)
 
 
-def _legacy_score(payload: dict) -> float:
-    budget_range = float(payload.get("budget_range", 0.0))
-    interaction_count = int(payload.get("interaction_count", 0))
-    days_since_last_contact = int(payload.get("days_since_last_contact", 0))
-    test_drive_completed = bool(payload.get("test_drive_completed", False))
-    has_trade_in_car = bool(payload.get("has_trade_in_car", False))
-
+def _legacy_score(payload: LegacyLeadScoreRequest) -> float:
     score = 0.15
-    score += min(0.32, budget_range / 3_000_000_000)
-    score += 0.18 if test_drive_completed else 0.0
-    score += min(0.22, interaction_count * 0.04)
-    score += 0.12 if has_trade_in_car else 0.0
-    score -= min(0.25, days_since_last_contact * 0.015)
+    score += min(0.32, payload.budget_range / 3_000_000_000)
+    score += 0.18 if payload.test_drive_completed else 0.0
+    score += min(0.22, payload.interaction_count * 0.04)
+    score += 0.12 if payload.has_trade_in_car else 0.0
+    score -= min(0.25, payload.days_since_last_contact * 0.015)
     return max(0.0, min(score, 1.0))
 
 
@@ -151,23 +149,47 @@ def score_lead(payload: dict) -> LeadScoreResponse:
 
 @app.post("/api/v1/ai/lead-scoring", response_model=LeadScoreResponse)
 def score_legacy_lead(payload: dict) -> LeadScoreResponse:
-    probability = _legacy_score(payload)
-    if probability >= 0.70:
-        level = "HOT"
-    elif probability >= 0.40:
-        level = "WARM"
-    else:
-        level = "COLD"
+    try:
+        normalized = LegacyLeadScoreRequest(**payload)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=exc.errors(include_url=False, include_context=False),
+        ) from exc
+
+    probability = round(_legacy_score(normalized), 4)
+    level = level_from_probability(probability)
     return LeadScoreResponse(
-        lead_id=str(payload.get("lead_id", "LEGACY-LEAD")),
-        probability=round(probability, 4),
+        lead_id=normalized.lead_id or "LEGACY-LEAD",
+        probability=probability,
         level=level,
         model_version=MODEL_VERSION,
     )
 
 
+def _sanitize_json_value(value: Any) -> Any:
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {key: _sanitize_json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_sanitize_json_value(item) for item in value]
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_exception_handler(_, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=422,
+        content={"detail": jsonable_encoder(_sanitize_json_value(exc.errors()))},
+    )
+
+
 @app.exception_handler(HTTPException)
 async def http_exception_handler(_, exc: HTTPException):
-    detail = str(exc.detail).replace("nan", "null").replace("inf", "null")
-    return JSONResponse(status_code=exc.status_code, content={"detail": detail})
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": jsonable_encoder(_sanitize_json_value(exc.detail))},
+        headers=exc.headers,
+    )
 
