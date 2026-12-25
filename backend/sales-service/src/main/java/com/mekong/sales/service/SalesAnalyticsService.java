@@ -6,8 +6,10 @@ import com.mekong.sales.dto.response.ApiResponse;
 import com.mekong.sales.dto.response.LeadClassificationAnalyticsResponse;
 import com.mekong.sales.dto.response.LeadClassificationBucketResponse;
 import com.mekong.sales.dto.response.PaginationMeta;
+import com.mekong.sales.dto.response.SalesRevenueSummaryResponse;
 import com.mekong.sales.dto.response.StaffConversionItemResponse;
 import com.mekong.sales.entity.AiClassification;
+import com.mekong.sales.repository.ContractRepository;
 import com.mekong.sales.repository.SalesAnalyticsRepository;
 import com.mekong.sales.repository.SalesAnalyticsRepository.LeadClassificationRow;
 import com.mekong.sales.repository.SalesAnalyticsRepository.LeadCohortTotals;
@@ -21,6 +23,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -39,10 +42,15 @@ public class SalesAnalyticsService {
             AiClassification.HOT, AiClassification.WARM, AiClassification.COLD);
 
     private final SalesAnalyticsRepository repository;
+    private final ContractRepository contractRepository;
     private final CurrentActorProvider currentActorProvider;
 
-    public SalesAnalyticsService(SalesAnalyticsRepository repository, CurrentActorProvider currentActorProvider) {
+    public SalesAnalyticsService(
+            SalesAnalyticsRepository repository,
+            ContractRepository contractRepository,
+            CurrentActorProvider currentActorProvider) {
         this.repository = repository;
+        this.contractRepository = contractRepository;
         this.currentActorProvider = currentActorProvider;
     }
 
@@ -131,6 +139,59 @@ public class SalesAnalyticsService {
                 List.copyOf(buckets));
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public SalesRevenueSummaryResponse getRevenueSummary(AnalyticsRangeRequest request) {
+        requireRevenueReadAccess();
+        validateRange(request);
+
+        OffsetDateTime from = request.getFrom();
+        OffsetDateTime to = request.getTo();
+        List<Object[]> rows = contractRepository.aggregateRevenueByStatus(from, to);
+
+        long totalContracts = 0L;
+        long completedContracts = 0L;
+        BigDecimal totalContractValue = BigDecimal.ZERO;
+        BigDecimal totalPaidAmount = BigDecimal.ZERO;
+        Map<String, Long> contractsByStatus = new LinkedHashMap<>();
+        Map<String, BigDecimal> revenueByStatus = new LinkedHashMap<>();
+
+        for (Object[] row : rows) {
+            String status = String.valueOf(row[0]);
+            long count = ((Number) row[1]).longValue();
+            BigDecimal contractVal = toBigDecimal(row[2]);
+            BigDecimal paidVal = toBigDecimal(row[3]);
+
+            contractsByStatus.put(status, count);
+            revenueByStatus.put(status, paidVal);
+
+            if (!"CANCELLED".equals(status)) {
+                totalContracts += count;
+                totalContractValue = totalContractValue.add(contractVal);
+                totalPaidAmount = totalPaidAmount.add(paidVal);
+            }
+            if ("COMPLETED".equals(status) || "FULLY_PAID".equals(status)) {
+                completedContracts += count;
+            }
+        }
+
+        return new SalesRevenueSummaryResponse(
+                from.withOffsetSameInstant(ZoneOffset.UTC),
+                to.withOffsetSameInstant(ZoneOffset.UTC),
+                totalContracts,
+                completedContracts,
+                totalContractValue,
+                totalPaidAmount,
+                contractsByStatus,
+                revenueByStatus);
+    }
+
+    private static BigDecimal toBigDecimal(Object value) {
+        if (value == null) {
+            return BigDecimal.ZERO;
+        }
+        return value instanceof BigDecimal bd ? bd : new BigDecimal(value.toString());
+    }
+
     static BigDecimal computeRate(long closed, long total) {
         if (total <= 0) {
             return null;
@@ -144,6 +205,16 @@ public class SalesAnalyticsService {
         CurrentActor actor = currentActorProvider.current();
         if (!actor.roles().contains("SALES_MANAGER") && !actor.roles().contains("GENERAL_MANAGER")) {
             throw new AccessDeniedException("Analytics access is restricted to SALES_MANAGER and GENERAL_MANAGER");
+        }
+    }
+
+    private void requireRevenueReadAccess() {
+        CurrentActor actor = currentActorProvider.current();
+        if (!actor.roles().contains("SALES_MANAGER")
+                && !actor.roles().contains("GENERAL_MANAGER")
+                && !actor.roles().contains("SYSTEM_ADMIN")) {
+            throw new AccessDeniedException(
+                    "Revenue summary access is restricted to SALES_MANAGER, GENERAL_MANAGER, and SYSTEM_ADMIN");
         }
     }
 

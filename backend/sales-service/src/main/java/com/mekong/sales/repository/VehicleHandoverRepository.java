@@ -3,6 +3,8 @@ package com.mekong.sales.repository;
 import com.mekong.sales.entity.VehicleHandover;
 import jakarta.persistence.LockModeType;
 import java.time.OffsetDateTime;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -63,4 +65,12 @@ public interface VehicleHandoverRepository extends JpaRepository<VehicleHandover
               and h.status = com.mekong.sales.entity.HandoverStatus.COMPLETED
             """)
     Optional<WorkshopDeliveryProjection> findCompletedWorkshopDeliveryById(@Param("handoverId") UUID handoverId);
+
+    @Query("""
+            select distinct h.vin
+            from VehicleHandover h
+            where h.vin in :vins
+              and h.status = com.mekong.sales.entity.HandoverStatus.COMPLETED
+            """)
+    List<String> findCompletedVinsByVinIn(@Param("vins") Collection<String> vins);
 }

@@ -1,12 +1,19 @@
-import { useEffect, useState } from 'react';
-import { Outlet } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useState } from 'react';
+import { Outlet, useLocation } from 'react-router-dom';
 import { StaffSidebar } from './StaffSidebar';
 import { StaffHeader } from './StaffHeader';
 import { CommandPalette } from './CommandPalette';
 
 export function StaffLayout() {
+  const { pathname } = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+
+  useLayoutEffect(() => {
+    if (pathname.startsWith('/staff/parts/')) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, [pathname]);
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {

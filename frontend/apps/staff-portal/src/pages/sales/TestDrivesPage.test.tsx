@@ -2,8 +2,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { TestDrivesPage } from './TestDrivesPage';
-import { SalesApiError } from '../../features/sales/services/sales-api';
+import { TestDrivesPage } from '@mekong/sales/pages/TestDrivesPage';
+import { SalesApiError } from '@mekong/sales/features/services/sales-api';
 
 const mockHooks = vi.hoisted(() => ({
   auth: {
@@ -150,7 +150,7 @@ const mockHooks = vi.hoisted(() => ({
 }));
 
 vi.mock('@mekong/auth', () => ({ useAuth: () => mockHooks.auth }));
-vi.mock('../../features/sales/hooks/use-lead-workflows', () => ({
+vi.mock('@mekong/sales/features/hooks/use-lead-workflows', () => ({
   useTestDrives: () => mockHooks.appointments,
   useCreateTestDrive: () => mockHooks.createMutation,
   usePatchTestDrive: () => mockHooks.patchMutation,
@@ -158,7 +158,7 @@ vi.mock('../../features/sales/hooks/use-lead-workflows', () => ({
   useUpdateTestDriveStatus: () => mockHooks.statusMutation,
   useUpdateTestDriveFeedback: () => mockHooks.feedbackMutation,
 }));
-vi.mock('../../features/sales/hooks/use-leads', () => ({
+vi.mock('@mekong/sales/features/hooks/use-leads', () => ({
   useLeadAssignees: () => mockHooks.assignees,
   useLeadMetrics: () => mockHooks.leads,
 }));
