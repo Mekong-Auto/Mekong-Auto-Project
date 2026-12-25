@@ -102,7 +102,7 @@ import java.util.regex.Pattern;
 public class JobCardService {
     private static final List<String> LIST_ACTIVE_STATUSES = List.of(
             "DRAFT", "INTAKE", "INSPECTING", "QUOTED", "CUSTOMER_APPROVED",
-            "IN_PROGRESS", "QC_PENDING", "QC_PASSED", "PAYMENT_PENDING");
+            "IN_PROGRESS", "WAITING_PARTS", "QC_PENDING", "QC_PASSED", "PAYMENT_PENDING");
     private static final int LIST_RECENT_DAYS = 30;
     private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final Pattern COMBINING_DIACRITICAL_MARKS = Pattern.compile("\\p{M}+");
@@ -2256,6 +2256,9 @@ public class JobCardService {
         if (!packageConsentTransition && !policyPreapproval) {
             validateTransition(jobCard.getStatus(), normalizedStatus);
         }
+        if ("CANCELLED".equals(normalizedStatus)) {
+            return cancel(id, "Hủy phiếu sửa chữa từ trạng thái chờ phụ tùng.", changedBy);
+        }
         if ("QUOTED".equals(normalizedStatus)
                 && ("INSPECTING".equals(jobCard.getStatus())
                         || "GENERAL_REPAIR".equals(jobCard.getServiceType())
@@ -2271,12 +2274,14 @@ public class JobCardService {
         if ("INSPECTION_COMPLETED".equals(normalizedStatus)) {
             validateInspectionCompletion(jobCard);
         }
-        if ("CUSTOMER_APPROVED".equals(jobCard.getStatus()) && "IN_PROGRESS".equals(normalizedStatus)) {
+        if (Set.of("CUSTOMER_APPROVED", "WAITING_PARTS").contains(jobCard.getStatus())
+                && "IN_PROGRESS".equals(normalizedStatus)) {
             boolean assignedAtVehicleLevel = jobCard.getLeadTechnicianId() != null
                     || jobCard.getHelperTechnicianId() != null;
-            boolean hasDispatchedTask = jobTaskRepository.findByJobCardId(id).stream()
-                    .anyMatch(task -> "DISPATCHED".equals(task.getStatus()));
-            if (!assignedAtVehicleLevel && !hasDispatchedTask) {
+            boolean hasDispatchedOrActiveTask = jobTaskRepository.findByJobCardId(id).stream()
+                    .anyMatch(task -> Set.of("DISPATCHED", "IN_PROGRESS", "PAUSED", "FINISHED")
+                            .contains(task.getStatus()));
+            if (!assignedAtVehicleLevel && jobCard.getStartTime() == null && !hasDispatchedOrActiveTask) {
                 throw new BusinessException(HttpStatus.CONFLICT, "DISPATCH_REQUIRED",
                         "Cần phân công kỹ thuật viên/khoang trước khi bắt đầu thi công.");
             }
@@ -2456,7 +2461,8 @@ public class JobCardService {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "DISPATCH_TECHNICIANS_MUST_DIFFER",
                     "Kỹ thuật viên chính và phụ phải là hai người khác nhau.");
         }
-        if (!Set.of("INTAKE", "INSPECTING", "CUSTOMER_APPROVED", "IN_PROGRESS").contains(card.getStatus())) {
+        if (!Set.of("INTAKE", "INSPECTING", "CUSTOMER_APPROVED", "IN_PROGRESS", "WAITING_PARTS")
+                .contains(card.getStatus())) {
             throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
                     "Chỉ có thể điều phối Job Card đang tiếp nhận, đã duyệt hoặc đang thi công.");
         }
