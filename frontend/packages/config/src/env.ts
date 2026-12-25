@@ -29,3 +29,9 @@ export const env: FrontendEnv = {
     import.meta.env.VITE_ADMIN_PORTAL_URL || (import.meta.env.DEV ? 'http://localhost:5175' : '')
   ).trim(),
 };
+
+export const portalUrls = {
+  customer: env.customerPortalUrl,
+  staff: env.staffPortalUrl,
+  admin: env.adminPortalUrl,
+} as const;

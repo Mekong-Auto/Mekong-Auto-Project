@@ -29,7 +29,10 @@ public final class LeadSpecifications {
             if (request.getPriority() != null) predicates.add(builder.equal(root.get("priority"), request.getPriority()));
             if (request.getSource() != null) predicates.add(builder.equal(root.get("source"), request.getSource()));
             if (request.getCustomerId() != null) predicates.add(builder.equal(root.get("customerId"), request.getCustomerId()));
-            if (request.getAiClassification() != null) predicates.add(builder.equal(root.get("aiClassification"), request.getAiClassification()));
+            if (request.getAiClassification() != null) {
+                predicates.add(builder.equal(root.get("aiClassification"), request.getAiClassification()));
+                predicates.add(builder.equal(root.get("aiScoringStatus"), "SCORED"));
+            }
             if (request.isOverdue()) {
                 predicates.add(builder.isNotNull(root.get("nextFollowUpDate")));
                 predicates.add(builder.lessThan(root.<OffsetDateTime>get("nextFollowUpDate"), cutoff));

@@ -8,17 +8,14 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import joblib
-import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
-from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score, roc_auc_score
-from sklearn.model_selection import GridSearchCV, train_test_split
+from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from src.evaluation.evaluate import compute_metrics
+from src.evaluation.final_evaluation import build_preprocessor
 from src.features.build_features import build_training_frame, get_model_feature_columns
 
 DATA_DIR = PROJECT_ROOT / "data" / "processed"
@@ -27,48 +24,7 @@ MODEL_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def create_preprocessor(feature_columns: list[str]) -> ColumnTransformer:
-    numeric_features = [
-        col for col in feature_columns if pd.api.types.is_numeric_dtype(pd.Series(dtype="float64", name=col))
-    ]
-    # The above check is intentionally conservative; we explicitly keep numeric columns by name.
-    numeric_features = [
-        col for col in feature_columns
-        if col not in {"source", "interested_model_id", "lead_status", "ai_classification"}
-    ]
-    categorical_features = [
-        col for col in feature_columns
-        if col in {"source", "interested_model_id", "lead_status", "ai_classification"}
-    ]
-
-    transformers = []
-    if numeric_features:
-        transformers.append(
-            (
-                "num",
-                Pipeline(
-                    steps=[
-                        ("imputer", SimpleImputer(strategy="median")),
-                        ("scaler", StandardScaler()),
-                    ]
-                ),
-                numeric_features,
-            )
-        )
-    if categorical_features:
-        transformers.append(
-            (
-                "cat",
-                Pipeline(
-                    steps=[
-                        ("imputer", SimpleImputer(strategy="most_frequent")),
-                        ("onehot", OneHotEncoder(handle_unknown="ignore")),
-                    ]
-                ),
-                categorical_features,
-            )
-        )
-
-    return ColumnTransformer(transformers=transformers, remainder="drop")
+    return build_preprocessor(feature_columns)
 
 
 def make_pipeline(feature_columns: list[str], model_name: str = "logistic_regression") -> Pipeline:
@@ -130,9 +86,6 @@ def compare_before_after_feature_engineering() -> pd.DataFrame:
         "interested_model_id",
         "budget_min",
         "budget_max",
-        "lead_status",
-        "ai_score",
-        "ai_classification",
     ]
 
     engineered = build_training_frame(leads_df, contracts_df)

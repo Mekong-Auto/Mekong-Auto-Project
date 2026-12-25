@@ -65,6 +65,8 @@ class AuthServiceTest {
     @Mock
     private OtpService otpService;
     @Mock
+    private EmailService emailService;
+    @Mock
     private JwtTokenService jwtTokenService;
     @Mock
     private RefreshTokenService refreshTokenService;
@@ -88,6 +90,7 @@ class AuthServiceTest {
                 passwordPolicyService,
                 rateLimitService,
                 otpService,
+                emailService,
                 jwtTokenService,
                 refreshTokenService,
                 redisTemplate

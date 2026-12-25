@@ -1,0 +1,21 @@
+$kind: http-request
+name: '10 Vehicle - [GM REPORT] Tong hop 7 nhom kho va 3 nhom PDI'
+description: 'Kiểm tra báo cáo tổng hợp kho xe và PDI dành riêng cho GENERAL_MANAGER: trả đủ đúng 7 trạng thái kho và 3 trạng thái PDI.'
+url: '{{gateway_base_url}}/api/v1/vehicles/inventory/summary'
+method: GET
+headers:
+  Accept: application/json
+  Authorization: 'Bearer {{jwt_gm}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-10 - GM xem tổng hợp kho trả đủ 7 nhóm kho và 3 nhóm PDI (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var data = pm.response.json().data;
+          pm.expect(data.unit).to.eql('VIN');
+          pm.expect(data.totalVins).to.be.at.least(300);
+          pm.expect(Object.keys(data.byInventoryStatus).length).to.eql(7);
+          pm.expect(Object.keys(data.byPdiStatus).length).to.eql(3);
+      });
+    language: text/javascript
+order: 10000

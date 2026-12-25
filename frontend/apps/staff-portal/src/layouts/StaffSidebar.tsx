@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, LogOut, MapPin, X } from 'lucide-react';
-import { getRoleLabel, useAuth } from '@mekong/auth';
+import { getDefaultRouteForRoles, getRoleLabel, ROLE_DEFAULT_ROUTE, useAuth } from '@mekong/auth';
 import { NAV } from '../app/nav';
 import { useSidebarMode } from '../app/sidebar-theme';
 import { normalizeStaffRole } from '../shared/lib/roles';
@@ -22,9 +22,13 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
   const excludesViewer = (excludeRoles?: string[]) =>
     Boolean(excludeRoles?.some((role) => viewerRoles.has(normalizeStaffRole(role))));
 
+  const isPartsStaff =
+    getDefaultRouteForRoles(user?.roles ?? []) === ROLE_DEFAULT_ROUTE.WAREHOUSE_STAFF;
+
   const groups = NAV.filter((group) => matchesRoles(group.roles))
     .map((group) => ({
       ...group,
+      collapsible: isPartsStaff && group.id === 'parts' ? false : group.collapsible,
       items: group.items.filter(
         (item) =>
           (!item.permission || permissions.includes(item.permission)) &&
@@ -32,7 +36,12 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
           !excludesViewer(item.excludeRoles),
       ),
     }))
-    .filter((group) => group.items.length > 0);
+    .filter((group) => group.items.length > 0 && !(isPartsStaff && group.id === 'overview'));
+
+  if (isPartsStaff) {
+    const parts = groups.find((group) => group.id === 'parts');
+    parts?.items.sort((a, b) => Number(b.id === 'inventory') - Number(a.id === 'inventory'));
+  }
 
   const toggleGroup = (id: string) => {
     setCollapsedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -116,7 +125,8 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
                       onClick={onClose}
                       aria-current={active ? 'page' : undefined}
                       className={cn(
-                        'sidebar-link mb-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12.5px] font-bold transition-colors',
+                        'sidebar-link mb-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12.5px] font-bold',
+                        isPartsStaff && group.id === 'parts' ? 'transition-none' : 'transition-colors',
                         active && 'shadow-sm',
                       )}
                     >

@@ -53,6 +53,15 @@ public class SecurityConfig {
                                 "/api/v1/sales/analytics/lead-classification")
                         .hasAnyRole("SALES_MANAGER", "GENERAL_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/sales/analytics/revenue-summary")
+                        .hasAnyRole("SALES_MANAGER", "GENERAL_MANAGER", "SYSTEM_ADMIN")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/sales/reports/contract-revenue", "/api/v1/sales/reports/vehicle-margin")
+                        .hasAnyRole("SALES_MANAGER", "GENERAL_MANAGER", "SYSTEM_ADMIN")
+                        .requestMatchers(org.springframework.http.HttpMethod.PUT,
+                                "/api/v1/sales/contracts/*/vehicle-financials")
+                        .hasRole("FINANCE_CASHIER")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 "/api/v1/sales/me/contracts",
                                 "/api/v1/sales/me/contracts/*/progress")
                         .hasRole("CUSTOMER")
@@ -84,6 +93,10 @@ public class SecurityConfig {
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER", "GENERAL_MANAGER", "FINANCE_CASHIER")
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/sales/vin-reservations/*/extend").hasRole("SALES_MANAGER")
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                "/api/v1/sales/vehicle-commercial-status/batch")
+                        .hasAnyRole("VEHICLE_WAREHOUSE", "CAR_SALES_STAFF", "SALES_MANAGER",
+                                "GENERAL_MANAGER", "FINANCE_CASHIER", "SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/sales/vin-reservations", "/api/v1/sales/vin-reservations/*/cancel")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")

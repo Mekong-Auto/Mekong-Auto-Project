@@ -13,8 +13,8 @@ spring:
     log-request-details: false
   servlet:
     multipart:
-      max-file-size: 5MB
-      max-request-size: 6MB
+      max-file-size: 10MB
+      max-request-size: 11MB
   datasource:
     url: ${SALES_DB_URL}
     username: ${SALES_DB_USERNAME}
@@ -47,8 +47,8 @@ sales:
     enabled: ${SALES_AI_SCORING_ENABLED:true}
     base-url: ${AI_SERVICE_URL:http://ai-service:8000}
     connect-timeout-ms: ${SALES_AI_CONNECT_TIMEOUT_MS:500}
-    read-timeout-ms: ${SALES_AI_READ_TIMEOUT_MS:1500}
-    supported-model-ids: ${SALES_AI_SUPPORTED_MODEL_IDS:1,2,3}
+    read-timeout-ms: ${SALES_AI_READ_TIMEOUT_MS:3000}
+    supported-model-ids: ${SALES_AI_SUPPORTED_MODEL_IDS:1,2,3,4,5,6,7,8}
   features:
     test-drives-enabled: false
     quotations-enabled: false
@@ -61,6 +61,7 @@ sales:
     analytics-enabled: false
     customer-progress-enabled: false
     license-image-storage-enabled: ${SALES_LICENSE_IMAGE_STORAGE_ENABLED:false}
+    contract-document-storage-enabled: ${SALES_CONTRACT_DOCUMENT_STORAGE_ENABLED:false}
     promotions-enabled: false
   license-storage:
     endpoint: ${SALES_LICENSE_STORAGE_ENDPOINT:}

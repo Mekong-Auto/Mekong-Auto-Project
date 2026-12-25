@@ -25,8 +25,34 @@ scripts:
         _isFresh = Boolean(_pl && _pl.exp && (_pl.exp * 1000 > Date.now() + 60000));
       } catch (_e) { _isFresh = false; }
     }
+    function freeDemoTech(tok) {
+      var auth = 'Bearer ' + tok;
+      pm.request.headers.upsert({ key: 'Authorization', value: auth });
+      var wsBase = pm.collectionVariables.get('workshop_base_url') || 'http://localhost:8084';
+      var keepId = pm.collectionVariables.get('e2e_job_card_id') || '';
+      pm.sendRequest({
+        url: wsBase + '/api/v1/services/job-cards',
+        method: 'GET',
+        header: { Accept: 'application/json', Authorization: auth }
+      }, function (lErr, lRes) {
+        if (lErr || !lRes || lRes.code !== 200) return;
+        var openCards = (lRes.json() || []).filter(function (jc) {
+          return jc.id !== keepId && jc.status !== 'COMPLETED' && jc.status !== 'CLOSED' && jc.status !== 'CANCELLED';
+        });
+        var idx = 0;
+        var cancelNext = function () {
+          if (idx >= openCards.length) return;
+          pm.sendRequest({
+            url: wsBase + '/api/v1/services/job-cards/' + openCards[idx++].id + '/cancel?reason=e2e_free_tech',
+            method: 'PATCH',
+            header: { Accept: 'application/json', Authorization: auth }
+          }, cancelNext);
+        };
+        cancelNext();
+      });
+    }
     if (_isFresh) {
-      pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + _cached });
+      freeDemoTech(_cached);
     } else {
       pm.sendRequest({
         url: 'http://localhost:8080/api/v1/auth/internal/login',
@@ -38,7 +64,7 @@ scripts:
           var tok = res.json().data.accessToken;
           pm.collectionVariables.set(_cacheKey, tok);
           pm.collectionVariables.set(_tsKey, String(Date.now()));
-          pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + tok });
+          freeDemoTech(tok);
         }
       });
     }

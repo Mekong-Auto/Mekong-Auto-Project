@@ -46,7 +46,11 @@ scripts:
         pm.response.to.have.status(200);
         var arr = pm.response.json();
         pm.expect(arr).to.be.an('array').that.is.not.empty;
-        var active = arr.find(function (c) { return c.status === 'ACTIVE'; }) || arr[0];
+        var active = arr.find(function (c) { return c.status === 'ACTIVE' && String(c.campaignCode || '').indexOf('AIRBAG') !== -1; })
+            || arr.find(function (c) { return c.status === 'ACTIVE' && Number(c.affectedVehicleCount || c.totalVins || 0) >= 50; })
+            || arr.find(function (c) { return c.status === 'ACTIVE' && c.id === '8e03f91f-a000-42be-8e07-086ffc540169'; })
+            || arr.find(function (c) { return c.status === 'ACTIVE'; })
+            || arr[0];
         pm.expect(active.id).to.be.a('string').and.not.empty;
         pm.collectionVariables.set('sim_campaign_id', active.id);
     });

@@ -3,8 +3,10 @@ package com.mekong.sales;
 import com.mekong.sales.dto.request.AnalyticsRangeRequest;
 import com.mekong.sales.dto.request.StaffConversionRequest;
 import com.mekong.sales.entity.AiClassification;
+import com.mekong.sales.repository.ContractRepository;
 import com.mekong.sales.repository.SalesAnalyticsRepository;
 import com.mekong.sales.repository.SalesAnalyticsRepository.LeadClassificationRow;
+import com.mekong.sales.repository.SalesAnalyticsRepository.LeadCohortTotals;
 import com.mekong.sales.repository.SalesAnalyticsRepository.StaffConversionRow;
 import com.mekong.sales.security.CurrentActor;
 import com.mekong.sales.security.CurrentActorProvider;
@@ -31,14 +33,16 @@ class SalesAnalyticsServiceTest {
     private static final UUID STAFF_2 = UUID.fromString("11111111-1111-4111-8111-111111111105");
 
     private SalesAnalyticsRepository repository;
+    private ContractRepository contractRepository;
     private CurrentActorProvider actorProvider;
     private SalesAnalyticsService service;
 
     @BeforeEach
     void setup() {
         repository = mock(SalesAnalyticsRepository.class);
+        contractRepository = mock(ContractRepository.class);
         actorProvider = mock(CurrentActorProvider.class);
-        service = new SalesAnalyticsService(repository, actorProvider);
+        service = new SalesAnalyticsService(repository, contractRepository, actorProvider);
         when(actorProvider.current()).thenReturn(new CurrentActor(MANAGER_ID, Set.of("SALES_MANAGER")));
     }
 
@@ -103,6 +107,7 @@ class SalesAnalyticsServiceTest {
     @Test
     void leadClassificationAlwaysReturnsHotWarmColdInOrderAndNormalizesUtc() {
         var request = rangeRequest("2026-10-01T07:00:00+07:00", "2026-11-01T07:00:00+07:00");
+        when(repository.findLeadClassificationTotals(any(), any())).thenReturn(new LeadCohortTotals(3L, 0L, 2L, 1L));
         when(repository.findLeadClassification(any(), any())).thenReturn(List.of(
                 new LeadClassificationRow(AiClassification.COLD, 0L, 0L, 0L),
                 new LeadClassificationRow(AiClassification.HOT, 3L, 2L, 1L)));
@@ -112,6 +117,7 @@ class SalesAnalyticsServiceTest {
         assertEquals(OffsetDateTime.of(2026, 10, 1, 0, 0, 0, 0, ZoneOffset.UTC), response.from());
         assertEquals(OffsetDateTime.of(2026, 11, 1, 0, 0, 0, 0, ZoneOffset.UTC), response.to());
         assertEquals(3L, response.totalLeads());
+        assertEquals(0L, response.unscoredLeads());
         assertEquals(2L, response.totalClosedLeads());
         assertEquals(1L, response.totalHandedOverLeads());
         assertEquals(new BigDecimal("66.67"), response.overallConversionRate());
@@ -129,10 +135,12 @@ class SalesAnalyticsServiceTest {
     @Test
     void leadClassificationEmptyCohortReturnsNullRates() {
         var request = rangeRequest("2026-10-01T00:00:00Z", "2026-10-02T00:00:00Z");
+        when(repository.findLeadClassificationTotals(any(), any())).thenReturn(new LeadCohortTotals(0L, 0L, 0L, 0L));
         when(repository.findLeadClassification(any(), any())).thenReturn(List.of());
 
         var response = service.getLeadClassification(request);
         assertEquals(0L, response.totalLeads());
+        assertEquals(0L, response.unscoredLeads());
         assertNull(response.overallConversionRate());
         response.classifications().forEach(bucket -> {
             assertEquals(0L, bucket.totalLeads());
@@ -176,25 +184,28 @@ class SalesAnalyticsServiceTest {
     @Test
     void generalManagerCanReadAnalytics() {
         when(actorProvider.current()).thenReturn(new CurrentActor(UUID.randomUUID(), Set.of("GENERAL_MANAGER")));
+        when(repository.findLeadClassificationTotals(any(), any())).thenReturn(new LeadCohortTotals(0L, 0L, 0L, 0L));
         when(repository.findLeadClassification(any(), any())).thenReturn(List.of());
         var response = service.getLeadClassification(rangeRequest("2026-10-01T00:00:00Z", "2026-10-02T00:00:00Z"));
         assertEquals(3, response.classifications().size());
     }
 
     @Test
-    void repositoryExcludesNullStaffInStaffConversionAndIncludesAllLeadsInClassification() {
+    void repositoryExcludesNullStaffInStaffConversionAndFiltersScoredOnlyForBucketsWhileKeepingFullCohortTotals() {
         var em = mock(jakarta.persistence.EntityManager.class);
         var countQuery = mock(jakarta.persistence.Query.class);
         var listQuery = mock(jakarta.persistence.Query.class);
         var classQuery = mock(jakarta.persistence.Query.class);
+        var totalsQuery = mock(jakarta.persistence.Query.class);
         var sqlCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
 
         when(em.createNativeQuery(sqlCaptor.capture()))
-                .thenReturn(countQuery, listQuery, classQuery);
+                .thenReturn(countQuery, listQuery, classQuery, totalsQuery);
         when(countQuery.getSingleResult()).thenReturn(1L);
         UUID staffId = UUID.randomUUID();
         when(listQuery.getResultList()).thenReturn(List.<Object[]>of(new Object[]{staffId, 2L, 1L, 0L}));
-        when(classQuery.getResultList()).thenReturn(List.<Object[]>of(new Object[]{"COLD", 3L, 1L, 0L}));
+        when(classQuery.getResultList()).thenReturn(List.<Object[]>of(new Object[]{"COLD", 1L, 0L, 0L}));
+        when(totalsQuery.getSingleResult()).thenReturn(new Object[]{3L, 2L, 1L, 0L});
 
         var repo = new com.mekong.sales.repository.SalesAnalyticsRepository(em);
         var from = OffsetDateTime.parse("2026-10-01T00:00:00Z");
@@ -203,11 +214,16 @@ class SalesAnalyticsServiceTest {
         assertEquals(1L, repo.countStaffInCohort(from, to));
         assertEquals(1, repo.findStaffConversion(from, to, "salesStaffId", "asc", 10, 0).size());
         assertEquals(1, repo.findLeadClassification(from, to).size());
+        var totals = repo.findLeadClassificationTotals(from, to);
+        assertEquals(new LeadCohortTotals(3L, 2L, 1L, 0L), totals);
 
         List<String> executedSql = sqlCaptor.getAllValues();
         assertTrue(executedSql.get(0).contains("l.assigned_sales_staff_id IS NOT NULL"));
         assertTrue(executedSql.get(1).contains("l.assigned_sales_staff_id IS NOT NULL"));
         assertFalse(executedSql.get(2).contains("assigned_sales_staff_id IS NOT NULL"));
+        assertTrue(executedSql.get(2).contains("l.ai_scoring_status = 'SCORED'"));
+        assertFalse(executedSql.get(3).contains("assigned_sales_staff_id IS NOT NULL"));
+        assertTrue(executedSql.get(3).contains("l.ai_scoring_status <> 'SCORED'"));
     }
 
     @Test
@@ -220,11 +236,55 @@ class SalesAnalyticsServiceTest {
         assertEquals(0L, staffRes.meta().total());
         verify(repository, never()).findStaffConversion(any(), any(), any(), any(), anyInt(), anyLong());
 
+        when(repository.findLeadClassificationTotals(any(), any())).thenReturn(new LeadCohortTotals(4L, 0L, 1L, 0L));
         when(repository.findLeadClassification(any(), any())).thenReturn(List.of(
                 new LeadClassificationRow(AiClassification.WARM, 4L, 1L, 0L)));
         var classRes = service.getLeadClassification(rangeRequest("2026-10-01T00:00:00Z", "2026-10-02T00:00:00Z"));
         assertEquals(4L, classRes.totalLeads());
+        assertEquals(0L, classRes.unscoredLeads());
         assertEquals(new BigDecimal("25.00"), classRes.overallConversionRate());
+    }
+
+    @Test
+    void scoredColdZeroPointEntersColdBucketWhileFallbackColdZeroPointCountsOnlyAsUnscored() {
+        // 1 scored COLD (score=0.00, aiScoringStatus=SCORED, not closed) + 1 fallback 0.00/COLD (aiScoringStatus=UNAVAILABLE, closed)
+        when(repository.findLeadClassificationTotals(any(), any())).thenReturn(new LeadCohortTotals(2L, 1L, 1L, 0L));
+        when(repository.findLeadClassification(any(), any())).thenReturn(List.of(
+                new LeadClassificationRow(AiClassification.COLD, 1L, 0L, 0L)));
+
+        var response = service.getLeadClassification(rangeRequest("2026-10-01T00:00:00Z", "2026-10-02T00:00:00Z"));
+
+        assertEquals(2L, response.totalLeads());
+        assertEquals(1L, response.unscoredLeads());
+        assertEquals(1L, response.totalClosedLeads());
+        assertEquals(0L, response.totalHandedOverLeads());
+        assertEquals(new BigDecimal("50.00"), response.overallConversionRate());
+
+        long bucketSum = response.classifications().stream().mapToLong(b -> b.totalLeads()).sum();
+        assertEquals(1L, bucketSum);
+        assertEquals(1L, response.classifications().get(2).totalLeads()); // COLD = 1 (scored 0.00 only)
+        assertEquals(0L, response.classifications().get(2).closedLeads());
+        assertEquals(new BigDecimal("0.00"), response.classifications().get(2).conversionRate());
+    }
+
+    @Test
+    void cohortWithOnlyUnscoredLeadsKeepsAllThreeBucketsZeroWhileReportingCohortTotals() {
+        when(repository.findLeadClassificationTotals(any(), any())).thenReturn(new LeadCohortTotals(3L, 3L, 1L, 1L));
+        when(repository.findLeadClassification(any(), any())).thenReturn(List.of());
+
+        var response = service.getLeadClassification(rangeRequest("2026-10-01T00:00:00Z", "2026-10-02T00:00:00Z"));
+
+        assertEquals(3L, response.totalLeads());
+        assertEquals(3L, response.unscoredLeads());
+        assertEquals(1L, response.totalClosedLeads());
+        assertEquals(1L, response.totalHandedOverLeads());
+        assertEquals(new BigDecimal("33.33"), response.overallConversionRate());
+        response.classifications().forEach(bucket -> {
+            assertEquals(0L, bucket.totalLeads());
+            assertEquals(0L, bucket.closedLeads());
+            assertEquals(0L, bucket.handedOverLeads());
+            assertNull(bucket.conversionRate());
+        });
     }
 
     private static AnalyticsRangeRequest rangeRequest(String from, String to) {

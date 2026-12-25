@@ -8,6 +8,7 @@ public record LeadClassificationAnalyticsResponse(
         OffsetDateTime from,
         OffsetDateTime to,
         long totalLeads,
+        long unscoredLeads,
         long totalClosedLeads,
         long totalHandedOverLeads,
         BigDecimal overallConversionRate,

@@ -3,7 +3,7 @@ import type { AuthSession, CurrentUser } from '@mekong/types';
 import { setWorkshopAccessToken } from '@mekong/api-client';
 import { permissionsForRoles } from './permissions';
 import { getDefaultRouteForRoles } from './roles';
-import { logoutAllSessions, logoutWithSession, refreshWithCookie, type AuthPortalScope } from './auth-api';
+import { logoutAllSessions, logoutIdentitySession, refreshWithCookie, type AuthPortalScope } from './auth-api';
 
 interface AuthContextValue {
   session: AuthSession | null;
@@ -121,8 +121,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setWorkshopAccessToken(undefined);
     setSession(null);
 
-    if (current) {
-      await logoutWithSession(current);
+    if (current?.accessToken && !current.accessToken.startsWith('demo')) {
+      try {
+        await logoutIdentitySession(current);
+      } catch {
+        // Bỏ qua lỗi mạng khi đăng xuất cục bộ
+      }
     }
   }, [session]);
 

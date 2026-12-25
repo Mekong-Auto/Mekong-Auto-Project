@@ -44,6 +44,7 @@ public class TestDriveService {
     private final ObjectProvider<VehicleClient> vehicleClient;
     private final ObjectProvider<TestDriveLicenseImageService> licenseImages;
     private final ObjectProvider<SalesStaffDirectory> salesStaff;
+    private final ObjectProvider<LeadRescoringService> rescorer;
     private final EntityManager entityManager;
     private final TransactionTemplate writes;
     public TestDriveService(TestDriveRepository appointments, TestDriveLockRepository locks, LeadRepository leads,
@@ -59,17 +60,27 @@ public class TestDriveService {
         this(appointments, locks, leads, customers, actors, mapper, clock, properties, vehicleClient, licenseImages, null, entityManager, transactions);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
     public TestDriveService(TestDriveRepository appointments, TestDriveLockRepository locks, LeadRepository leads,
             CustomerRepository customers, CurrentActorProvider actors, TestDriveMapper mapper, Clock clock, TestDriveProperties properties,
             ObjectProvider<VehicleClient> vehicleClient, ObjectProvider<TestDriveLicenseImageService> licenseImages,
             ObjectProvider<SalesStaffDirectory> salesStaff,
+            EntityManager entityManager, PlatformTransactionManager transactions) {
+        this(appointments, locks, leads, customers, actors, mapper, clock, properties, vehicleClient, licenseImages,
+                salesStaff, null, entityManager, transactions);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public TestDriveService(TestDriveRepository appointments, TestDriveLockRepository locks, LeadRepository leads,
+            CustomerRepository customers, CurrentActorProvider actors, TestDriveMapper mapper, Clock clock, TestDriveProperties properties,
+            ObjectProvider<VehicleClient> vehicleClient, ObjectProvider<TestDriveLicenseImageService> licenseImages,
+            ObjectProvider<SalesStaffDirectory> salesStaff, ObjectProvider<LeadRescoringService> rescorer,
             EntityManager entityManager, PlatformTransactionManager transactions) {
         this.appointments = appointments; this.locks = locks; this.leads = leads; this.customers = customers;
         this.actors = actors; this.mapper = mapper; this.clock = clock; this.properties = properties;
         this.vehicleClient = vehicleClient;
         this.licenseImages = licenseImages;
         this.salesStaff = salesStaff;
+        this.rescorer = rescorer;
         this.entityManager = entityManager;
         writes = new TransactionTemplate(transactions);
         writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -211,6 +222,12 @@ public class TestDriveService {
             appointment.setStatus(request.getStatus());
             return responseWithoutVehicle(save(appointment));
         });
+        if (request.getStatus() == TestDriveStatus.COMPLETED && rescorer != null) {
+            LeadRescoringService service = rescorer.getIfAvailable();
+            if (service != null) {
+                service.rescore(updated.leadId());
+            }
+        }
         return enrichVehicle(updated);
     }
 

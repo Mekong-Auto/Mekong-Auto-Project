@@ -9,11 +9,11 @@ import {
   Wifi,
 } from 'lucide-react';
 import { Badge, Button, Card, CardHead, PageHeader, StatCard } from '@mekong/ui';
-import { useSalesReport } from '../../features/sales/hooks/use-sales-report';
-import { demoLeads } from '../../features/sales/data/demo-leads';
-import type { LeadResponse, LeadStatus, LeadTemperature } from '../../features/sales/types';
-import { resolveLeadAiDisplay } from '../../features/sales/lib/ai-scoring';
-import { SalesApiError } from '../../features/sales/services/leads';
+import { useSalesReport } from '@mekong/sales/features/hooks/use-sales-report';
+import { demoLeads } from '@mekong/sales/features/data/demo-leads';
+import type { LeadResponse, LeadStatus, LeadTemperature } from '@mekong/sales/features/types';
+import { resolveLeadAiDisplay } from '@mekong/sales/features/lib/ai-scoring';
+import { SalesApiError } from '@mekong/sales/features/services/leads';
 
 const STATUS_ROWS: { status: LeadStatus; label: string; color: string }[] = [
   { status: 'NEW', label: 'Mới', color: 'bg-brand-600' },

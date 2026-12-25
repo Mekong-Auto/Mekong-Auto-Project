@@ -1313,6 +1313,42 @@ class JobTaskServiceTest {
         assertEquals("TECHNICIAN_NOTES_ONLY", techBlockedSalesItem.getCode());
     }
 
+    @Test
+    void allowsCreateUpdateAndCancelTasksOnWaitingPartsCardAndBlocksOnCancelledCard() {
+        jobCard.setStatus("WAITING_PARTS");
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(jobTaskRepository.save(any(JobTask.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        JobTask created = jobTaskService.create(jobCardId, new com.mekong.workshop.dto.JobTaskCreateRequest(
+                "Lắp phụ kiện chờ hàng", null, new BigDecimal("1.0"),
+                new BigDecimal("250000"), "REPAIR", "NOT_REQUIRED",
+                "ADVISOR_ADDED", null), "service.advisor");
+        assertEquals("PENDING", created.getStatus());
+
+        JobTask updated = jobTaskService.update(jobCardId, taskId,
+                new com.mekong.workshop.dto.JobTaskUpdateRequest("Cập nhật khi chờ hàng", null, null, "Chờ phụ tùng"),
+                "service.advisor");
+        assertEquals("Cập nhật khi chờ hàng", updated.getTaskName());
+
+        JobTask cancelled = jobTaskService.cancel(jobCardId, taskId, "Khách đổi phụ kiện", "service.advisor");
+        assertEquals("CANCELLED", cancelled.getStatus());
+
+        jobCard.setStatus("CANCELLED");
+        BusinessException blockedCreate = assertThrows(BusinessException.class,
+                () -> jobTaskService.create(jobCardId, new com.mekong.workshop.dto.JobTaskCreateRequest(
+                        "Không được tạo", null, BigDecimal.ONE, BigDecimal.ZERO, "REPAIR",
+                        "NOT_REQUIRED", "ADVISOR_ADDED", null), "service.advisor"));
+        assertEquals(HttpStatus.CONFLICT, blockedCreate.getStatus());
+        assertEquals("JOB_CARD_TASKS_LOCKED", blockedCreate.getCode());
+
+        BusinessException blockedUpdate = assertThrows(BusinessException.class,
+                () -> jobTaskService.update(jobCardId, taskId,
+                        new com.mekong.workshop.dto.JobTaskUpdateRequest("Sửa", null, null, null),
+                        "service.advisor"));
+        assertEquals(HttpStatus.CONFLICT, blockedUpdate.getStatus());
+        assertEquals("JOB_CARD_TASKS_LOCKED", blockedUpdate.getCode());
+    }
+
     private UsernamePasswordAuthenticationToken foremanAuthentication() {
         return new UsernamePasswordAuthenticationToken("foreman.qc", "password",
                 List.of(new SimpleGrantedAuthority("ROLE_FOREMAN_QC")));

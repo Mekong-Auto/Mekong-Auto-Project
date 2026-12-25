@@ -1,8 +1,8 @@
 import { useParams } from 'react-router-dom';
 import { useAuth } from '@mekong/auth';
 import { Forbidden } from '../../app/guards';
-import { CustomerProfilePage } from './CustomerProfilePage';
-import { CustomersPage } from './CustomersPage';
+import { CustomerProfilePage } from '@mekong/sales/pages/CustomerProfilePage';
+import { CustomersPage } from '@mekong/sales/pages/CustomersPage';
 
 const CUSTOMER_ROLES = ['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER'];
 

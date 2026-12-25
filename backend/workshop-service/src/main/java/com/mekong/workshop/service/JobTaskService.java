@@ -77,7 +77,7 @@ public class JobTaskService {
     private static final List<String> RESOURCE_OCCUPYING_STATUSES =
             List.of("DISPATCHED", "IN_PROGRESS", "PAUSED");
     private static final Set<String> EDITABLE_JOB_CARD_STATUSES =
-            Set.of("INTAKE", "INSPECTING", "CUSTOMER_APPROVED", "IN_PROGRESS");
+            Set.of("INTAKE", "INSPECTING", "CUSTOMER_APPROVED", "IN_PROGRESS", "WAITING_PARTS");
     private static final Set<String> TASK_TYPES = Set.of("MAINTENANCE", "REPAIR", "DIAGNOSIS", "RECALL");
     private static final Set<String> APPROVAL_STATUSES =
             Set.of("NOT_REQUIRED", "PENDING_APPROVAL", "APPROVED", "REJECTED");
@@ -734,7 +734,7 @@ public class JobTaskService {
                 throw business(HttpStatus.BAD_REQUEST, "TECHNICIAN_NOTES_ONLY",
                         "Kỹ thuật viên chỉ được cập nhật ghi chú kết quả kiểm tra.");
             }
-            if (!Set.of("INTAKE", "INSPECTING", "IN_PROGRESS").contains(card.getStatus())) {
+            if (!Set.of("INTAKE", "INSPECTING", "IN_PROGRESS", "WAITING_PARTS").contains(card.getStatus())) {
                 throw business(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
                         "Chỉ có thể ghi kết quả khi Job Card đang tiếp nhận, kiểm tra hoặc thi công.");
             }
