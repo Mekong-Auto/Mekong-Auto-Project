@@ -15,6 +15,8 @@ import { InWorkshopPage } from '../pages/InWorkshopPage';
 import { WarrantyPage } from '../pages/WarrantyPage';
 import { ReviewPage } from '../pages/ReviewPage';
 import { GaragePage } from '../pages/GaragePage';
+import { MyContractsPage } from '../pages/MyContractsPage';
+import { CustomerContractProgressPage } from '../pages/CustomerContractProgressPage';
 import { PartOrdersPage } from '../pages/PartOrdersPage';
 import { WarrantyClaimsPage } from '../pages/WarrantyClaimsPage';
 import { LoginPage } from '../pages/LoginPage';
@@ -51,6 +53,8 @@ export const customerRoutes: RouteObject[] = [
   {
     element: <CustomerLayout />,
     children: [
+      { path: '/customer/contracts', element: <MyContractsPage /> },
+      { path: '/customer/contracts/:contractId/progress', element: <CustomerContractProgressPage /> },
       { path: '/customer/garage', element: <GaragePage /> },
       { path: '/customer/repair-tracking', element: <RepairTrackingPage /> },
       { path: '/customer/in-workshop', element: <InWorkshopPage /> },
