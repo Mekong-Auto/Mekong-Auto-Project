@@ -38,6 +38,7 @@ class VinReservationControllerIntegrationTest {
     @MockitoBean com.mekong.sales.repository.BankLoanDossierRepository bankLoanDossiers;
     @MockitoBean com.mekong.sales.repository.VehicleHandoverRepository handovers;
     @MockitoBean PreDeliveryAccessoryRequestRepository preDeliveryAccessoryRequests;
+    @MockitoBean com.mekong.sales.repository.CustomerTestDriveRequestRepository customerTestDriveRequests;
     @MockitoBean PreDeliveryAccessoryItemRepository preDeliveryAccessoryItems;
     @MockitoBean PreDeliveryAccessoryOperationRepository preDeliveryAccessoryOperations;
     @MockitoBean com.mekong.sales.repository.LeadActivityRepository leadActivities;
