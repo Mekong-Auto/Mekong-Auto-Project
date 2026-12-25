@@ -49,9 +49,25 @@ function RequireAdminRole({ roles, children }: { roles: Role[]; children: ReactN
   return <>{children}</>;
 }
 
+function ChangePasswordRoute() {
+  const { isAuthenticated, isInitializing, user } = useAuth();
+  if (isInitializing) return null;
+  if (!isAuthenticated || !user || getPortalForRoles(user.roles) !== 'admin') {
+    return <Navigate to="/login" replace />;
+  }
+  if (user.mustChangePassword) {
+    return <ChangePasswordPage />;
+  }
+  return (
+    <AdminLayout>
+      <ChangePasswordPage />
+    </AdminLayout>
+  );
+}
+
 const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
-  { path: '/change-password', element: <ChangePasswordPage /> },
+  { path: '/change-password', element: <ChangePasswordRoute /> },
   {
     path: '/admin',
     element: (

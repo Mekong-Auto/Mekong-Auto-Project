@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { PartSummaryDTO } from '@mekong/types';
 import { getParts, getPartDetailById, getPartImageUrl } from '../services/parts';
+import { loadPartCandidates, filterPartPage } from '../services/partsFilter';
 import { cn } from '../lib/cn';
 import { formatVND } from '../lib/format';
 import { Container, Eyebrow } from '../components/ui/Section';
@@ -44,17 +45,22 @@ const CAR_MODELS = [
 // Nhóm phụ tùng chuẩn hóa theo ngôn ngữ người dùng
 const PART_CATEGORIES = [
   { label: 'Tất cả danh mục', query: '' },
-  { label: 'Dầu nhớt & Nước làm mát', query: 'Dầu' },
+  { label: 'Dầu nhớt & Nước làm mát', query: 'Dầu', alternative: 'Nước làm mát' },
   { label: 'Má phanh & An toàn', query: 'phanh' },
   { label: 'Lọc gió & Lọc nhớt', query: 'Lọc' },
   { label: 'Bugi đánh lửa', query: 'Bugi' },
-  { label: 'Giảm xóc & Phuộc', query: 'Giảm xóc' },
+  { label: 'Giảm xóc & Phuộc', query: 'Giảm xóc', alternative: 'Phuộc' },
   { label: 'Bơm nước làm mát', query: 'Bơm' },
   { label: 'Gạt mưa silicon', query: 'Gạt mưa' },
   { label: 'Bóng đèn pha LED', query: 'Bóng đèn' },
   { label: 'Dây curoa', query: 'curoa' },
   { label: 'Ắc quy khô', query: 'Ắc quy' },
 ] as const;
+
+function categoryTerms(category: typeof PART_CATEGORIES[number]) {
+  if (!category.query) return [];
+  return 'alternative' in category ? [category.query, category.alternative] : [category.query];
+}
 
 export function PartsCatalogPage() {
   const [searchParams] = useSearchParams();
@@ -89,28 +95,70 @@ export function PartsCatalogPage() {
   const [orderPart, setOrderPart] = useState<PartSummaryDTO | null>(null);
   const [orderType, setOrderType] = useState<PartOrderType>('service');
 
-  // Ghép từ khóa tìm kiếm
-  const effectiveKeyword = useMemo(() => {
-    const tokens: string[] = [];
-    if (selectedModel !== 'Tất cả dòng xe') {
-      tokens.push(selectedModel);
-    }
-    const catObj = PART_CATEGORIES.find((c) => c.label === selectedCategory);
-    if (catObj && catObj.query) {
-      tokens.push(catObj.query);
-    }
-    if (keyword.trim()) {
-      tokens.push(keyword.trim());
-    }
-    return tokens.join(' ');
-  }, [selectedModel, selectedCategory, keyword]);
-
-  // Query dữ liệu phụ tùng trực tiếp từ Backend API (chỉ lấy phụ tùng Đang kinh doanh - ACTIVE)
-  const { data, isPending, isError, error, isFetching, refetch } = useQuery({
-    queryKey: ['customer-parts-catalog', effectiveKeyword, page, pageSize, sortOption],
-    queryFn: () => getParts({ keyword: effectiveKeyword, status: 'ACTIVE', page, size: pageSize, sort: sortOption }),
+  const model = selectedModel === CAR_MODELS[0] ? '' : selectedModel;
+  // Đếm theo dòng xe, độc lập với từ khóa và trang đang xem.
+  const modelParts = useQuery({
+    queryKey: ['customer-parts-model', model, sortOption],
+    queryFn: ({ signal }) => loadPartCandidates([`[${model}]`], sortOption, signal),
+    enabled: Boolean(model),
+    staleTime: 60000,
     retry: false,
   });
+  const allCounts = useQuery({
+    queryKey: ['customer-parts-category-counts'],
+    enabled: !model,
+    staleTime: 60000,
+    retry: false,
+    queryFn: ({ signal }) => Promise.all(PART_CATEGORIES.map(async cat => {
+      const terms = categoryTerms(cat);
+      if (terms.length > 1) {
+        // Một mã có thể khớp cả hai từ khóa.
+        return (await loadPartCandidates(terms, 'partNumber,asc', signal)).length;
+      }
+      return (await getParts({ keyword: cat.query, status: 'ACTIVE', size: 1 })).totalElements;
+    })),
+  });
+  const counts = useMemo(() => {
+    if (!model) return allCounts.data;
+    const items = modelParts.data;
+    if (!items) return undefined;
+    return PART_CATEGORIES.map(cat => filterPartPage(items, categoryTerms(cat), '', 0, 1).totalElements);
+  }, [model, modelParts.data, allCounts.data]);
+
+  const unavailable = selectedCategory !== PART_CATEGORIES[0].label
+    && counts?.[PART_CATEGORIES.findIndex(cat => cat.label === selectedCategory)] === 0;
+  const activeCategory = unavailable ? PART_CATEGORIES[0].label : selectedCategory;
+  useEffect(() => {
+    if (unavailable) {
+      setSelectedCategory(PART_CATEGORIES[0].label);
+      setPage(0);
+    }
+  }, [unavailable]);
+
+  const category = PART_CATEGORIES.find(cat => cat.label === activeCategory) ?? PART_CATEGORIES[0];
+  const terms = categoryTerms(category);
+  const search = keyword.trim();
+  const combined = terms.length > 1 || (terms.length > 0 && search !== '');
+  const directQuery = terms[0] ?? search;
+  const catalog = useQuery({
+    enabled: !model,
+    queryKey: combined
+      ? ['customer-parts-candidates', terms, sortOption]
+      : ['customer-parts-catalog', directQuery, page, pageSize, sortOption],
+    queryFn: async ({ signal }) => combined
+      ? loadPartCandidates(terms, sortOption, signal)
+      : getParts({ keyword: directQuery, status: 'ACTIVE', page, size: pageSize, sort: sortOption }),
+    retry: false,
+  });
+  const current = model ? modelParts : catalog;
+  const { isPending, isError, error, isFetching } = current;
+  const data = Array.isArray(current.data)
+    ? filterPartPage(current.data, terms, search, page, pageSize)
+    : current.data;
+  const refetch = () => {
+    if (!model) void allCounts.refetch();
+    void current.refetch();
+  };
 
   // Query chi tiết phụ tùng khi mở modal
   const { data: partDetail, isLoading: isLoadingDetail } = useQuery({
@@ -350,9 +398,12 @@ export function PartsCatalogPage() {
               <span className="mr-1 hidden items-center gap-1 text-[11px] font-bold tracking-wider text-muted uppercase sm:flex">
                 <Layers size={13} /> Nhóm:
               </span>
-              {PART_CATEGORIES.map((cat) => (
+              {PART_CATEGORIES.map((cat, index) => (
                 <button
                   key={cat.label}
+                  aria-pressed={activeCategory === cat.label}
+                  disabled={index > 0 && counts?.[index] === 0}
+                  title={index > 0 && counts?.[index] === 0 ? 'Chưa có sản phẩm cho lựa chọn này' : undefined}
                   type="button"
                   onClick={() => {
                     setSelectedCategory((prev) => (prev === cat.label && cat.label !== 'Tất cả danh mục' ? 'Tất cả danh mục' : cat.label));
@@ -360,13 +411,16 @@ export function PartsCatalogPage() {
                     scrollToCatalogTop();
                   }}
                   className={cn(
-                    'shrink-0 rounded-full px-3.5 py-1.5 text-[12px] font-medium transition-all',
-                    selectedCategory === cat.label
+                    'shrink-0 rounded-full px-3.5 py-1.5 text-[12px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45',
+                    activeCategory === cat.label
                       ? 'bg-ink text-white shadow-sm ring-1 ring-ink/20 font-bold'
                       : 'border border-line/80 bg-white text-muted hover:border-slate-300 hover:bg-slate-50 hover:text-ink',
                   )}
                 >
                   {cat.label}
+                  <span className="ml-1.5 inline-block min-w-5 rounded-full bg-current/10 px-1.5 text-[11px] font-semibold tabular-nums">
+                    {counts?.[index]?.toLocaleString('vi-VN') ?? (allCounts.isError && !model ? '—' : '…')}
+                  </span>
                 </button>
               ))}
             </div>
@@ -386,12 +440,12 @@ export function PartsCatalogPage() {
                 {data?.totalElements ? data.totalElements.toLocaleString('vi-VN') : 0}
               </span>{' '}
               linh kiện chính hãng
-              {(selectedModel !== 'Tất cả dòng xe' || selectedCategory !== 'Tất cả danh mục' || keyword.trim()) && (
+              {(selectedModel !== 'Tất cả dòng xe' || activeCategory !== 'Tất cả danh mục' || keyword.trim()) && (
                 <span className="ml-2 font-medium text-brand-600">
                   (Đang lọc:{' '}
                   {[
                     selectedModel !== 'Tất cả dòng xe' ? `Xe ${selectedModel}` : '',
-                    selectedCategory !== 'Tất cả danh mục' ? selectedCategory : '',
+                    activeCategory !== 'Tất cả danh mục' ? activeCategory : '',
                     keyword.trim() ? `"${keyword.trim()}"` : '',
                   ]
                     .filter(Boolean)

@@ -41,6 +41,30 @@ import {
 
 const COMMON_UNITS = ['Cái', 'Bộ', 'Cặp', 'Bình', 'Can', 'Sợi', 'Chai 1L', 'Can 4L', 'Lít'];
 
+function grossProfit(retailPrice: number, unitCost: number) {
+  // Giá thu tại quầy đã gồm VAT 8%. Chỉ làm tròn khi hiển thị.
+  return retailPrice / 1.08 - unitCost;
+}
+
+function PartProfit({ part }: { part: PartSummaryDTO }) {
+  const { data, isPending, isError } = useQuery({
+    queryKey: ['staff-part-detail', part.partId],
+    queryFn: () => fetchPartById(part.partId),
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+
+  if (isPending) return <div className="text-muted">Đang tải lãi…</div>;
+  if (isError || data?.unitCost == null) return <div className="text-muted">Lãi gộp —</div>;
+
+  const profit = grossProfit(part.retailPrice, data.unitCost);
+  return (
+    <div className={profit < 0 ? 'text-red-600' : 'text-emerald-700'}>
+      Lãi gộp {formatVND(profit)}
+    </div>
+  );
+}
+
 export function CatalogPage() {
   const queryClient = useQueryClient();
   const { canIssue } = usePartsPermissions();
@@ -457,7 +481,7 @@ export function CatalogPage() {
                 <th className="px-4 py-2.5">Mã SKU</th>
                 <th className="px-4 py-2.5">Tên phụ tùng & Dòng xe</th>
                 <th className="px-3 py-2.5">ĐVT</th>
-                <th className="px-4 py-2.5 text-right">Giá niêm yết</th>
+                <th className="px-4 py-2.5 text-right">Giá niêm yết<br />(gồm VAT 8%)</th>
                 <th className="px-4 py-2.5 text-center">Khả dụng</th>
                 <th className="px-4 py-2.5 text-center">Kho</th>
                 <th className="px-4 py-2.5 text-center">Kinh doanh</th>
@@ -495,8 +519,9 @@ export function CatalogPage() {
                       </span>
                     </td>
                     <td className="px-3 py-3 text-[12px] text-muted">{p.unit}</td>
-                    <td className="px-4 py-3 text-right text-[12.5px] font-bold tabular-nums text-ink">
+                    <td className="px-4 py-3 whitespace-nowrap text-right text-[12.5px] font-bold tabular-nums text-ink">
                       {formatVND(p.retailPrice)}
+                      <PartProfit part={p} />
                     </td>
                     <td className="px-4 py-3 text-center text-[12.5px] font-extrabold tabular-nums text-emerald-700">
                       {p.quantityAvailable}
@@ -1049,10 +1074,15 @@ export function CatalogPage() {
 
             <div className="mt-4 flex items-center justify-between rounded-xl bg-ink p-3.5 text-white">
               <div>
-                <span className="text-[11px] text-white/70">Giá bán lẻ niêm yết</span>
+                <span className="text-[11px] text-white/70">Giá niêm yết (gồm VAT 8%)</span>
                 <div className="text-lg font-bold">{formatVND(detail.retailPrice)}</div>
-                {detail.unitCost !== undefined && (
-                  <span className="text-[11px] text-white/70">Giá vốn WAC: {formatVND(detail.unitCost)}</span>
+                {detail.unitCost != null && (
+                  <>
+                    <div className="text-[11px] text-white/70">Giá vốn WAC: {formatVND(detail.unitCost)}</div>
+                    <div className="text-xs font-bold">
+                      Lãi gộp mỗi đơn vị: {formatVND(grossProfit(detail.retailPrice, detail.unitCost))}
+                    </div>
+                  </>
                 )}
               </div>
               <div className="text-right">
