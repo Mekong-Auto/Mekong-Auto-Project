@@ -40,8 +40,8 @@ import {
   ServiceProgressEvent,
   USE_MOCK_SOCKET,
 } from '../../services/socketService';
-import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
-import { RoleThemeProvider, useRoleTheme } from '../../theme/RoleThemeContext';
+import { AUTOMOTIVE, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT, type RoleThemePalette } from '../../theme/tokens';
+import { RoleThemeProvider, useRoleTheme, useThemedColors, useThemedStyles, type ThemedColors } from '../../theme/RoleThemeContext';
 import { useAppForeground } from '../../hooks/useAppForeground';
 import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
 import { StaffSecuritySettingsModal } from '../../components/StaffSecuritySettingsModal';
@@ -115,6 +115,8 @@ function normalizeTechSearch(value: string): string {
 
 function TechnicianWorkScreen() {
   const theme = useRoleTheme();
+  const COLORS = useThemedColors();
+  const styles = useThemedStyles(createStyles);
   const router = useRouter();
   const { showModal } = useLuxuryModal();
   const { showToast } = useToast();
@@ -1271,6 +1273,7 @@ function TechnicianWorkScreen() {
           data={displayedTasks}
           keyExtractor={(item) => item.task_id}
           renderItem={renderTaskCard}
+          extraData={theme.mode}
           ListHeaderComponent={listHeader}
           onLayout={onScrollViewLayout}
           onContentSizeChange={onContentSizeChange}
@@ -1358,9 +1361,9 @@ function TechnicianWorkScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              colors={[theme.primary]}
-              progressBackgroundColor={COLORS.white}
-              tintColor={theme.primary}
+              colors={[theme.interactiveAccent]}
+              progressBackgroundColor={theme.surface}
+              tintColor={theme.interactiveAccent}
               title="Đang làm mới tiến độ 25 khoang xưởng..."
               titleColor={theme.muted}
             />
@@ -1481,7 +1484,7 @@ function TechnicianWorkScreen() {
                       onPress={() => toggleTechTemplate(tpl)}
                       style={[
                         styles.templateChip,
-                        { backgroundColor: COLORS.white, borderColor: theme.line },
+                        { backgroundColor: theme.surface, borderColor: theme.line },
                         active && { backgroundColor: theme.soft, borderColor: theme.primary },
                       ]}
                     >
@@ -1571,8 +1574,8 @@ function TechnicianWorkScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: AUTOMOTIVE.canvas },
+const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: theme.canvas },
   toastBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1906,14 +1909,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.seaGlass,
   },
   techNotesBtnText: {
     fontFamily: FONTS.bold,
     fontSize: 12,
-    color: COLORS.peacock,
+    color: COLORS.peacockDark,
   },
   techNotesBody: {
     fontFamily: FONTS.medium,
@@ -1934,7 +1937,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
   },
   notesModalCard: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderRadius: RADIUS.modal,
     padding: SPACING.lg,
     gap: SPACING.md,
@@ -2279,17 +2282,17 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   techTabIconActive: {
-    backgroundColor: AUTOMOTIVE.midnight,
+    backgroundColor: theme.badgeBg,
   },
   techTabText: {
     textAlign: 'center',
     fontFamily: FONTS.medium,
     fontSize: 12,
     lineHeight: 16,
-    color: AUTOMOTIVE.steel,
+    color: theme.muted,
   },
   techTabTextActive: {
-    color: AUTOMOTIVE.midnight,
+    color: theme.ink,
     fontFamily: FONTS.bold,
   },
   canopyReloadBtn: {

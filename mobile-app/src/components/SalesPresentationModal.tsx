@@ -68,9 +68,9 @@ export function SalesPresentationModal({
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={[styles.screen, { backgroundColor: theme.canvas }]} accessibilityViewIsModal>
-        <View style={[styles.topBar, { borderBottomColor: theme.line }]}>
+        <View style={[styles.topBar, { backgroundColor: theme.surface, borderBottomColor: theme.line }]}>
           <View style={styles.topCopy}>
-            <Text style={[styles.topEyebrow, { color: theme.primary }]}>
+            <Text style={[styles.topEyebrow, { color: theme.interactiveAccent }]}>
               BẢNG CHÀO GIÁ KHÁCH HÀNG · MEKONG AUTO 3S
             </Text>
             <Text style={[styles.topTitle, { color: theme.ink }]} numberOfLines={1}>
@@ -89,7 +89,7 @@ export function SalesPresentationModal({
 
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           {/* Vehicle Plinth Card */}
-          <View style={[styles.card, SHADOWS.card, { borderColor: theme.glassBorder }]}>
+          <View style={[styles.card, SHADOWS.card, { backgroundColor: theme.surface, borderColor: theme.glassBorder }]}>
             <View style={[styles.vehicleStage, { backgroundColor: theme.stage }]}>
               <Text style={[styles.modelTitle, { color: theme.ink }]}>{modelName}</Text>
               <Text style={[styles.variantSub, { color: theme.muted }]}>
@@ -115,8 +115,8 @@ export function SalesPresentationModal({
               >
                 <Defs>
                   <LinearGradient id="salesPresGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <Stop offset="0%" stopColor={theme.ink} />
-                    <Stop offset="100%" stopColor={theme.primary} />
+                    <Stop offset="0%" stopColor={theme.badgeBgEnd} />
+                    <Stop offset="100%" stopColor={theme.badgeBg} />
                   </LinearGradient>
                 </Defs>
                 <Rect x="0" y="0" width="340" height="104" fill="url(#salesPresGrad)" />
@@ -140,15 +140,15 @@ export function SalesPresentationModal({
             {/* Cost Proportion Breakdown */}
             <View style={styles.breakdownBox}>
               <View style={[styles.ratioTrack, { backgroundColor: theme.mist2 }]}>
-                {carPct > 0 && <View style={[styles.ratioSeg, { flex: carPct, backgroundColor: theme.primary }]} />}
+                {carPct > 0 && <View style={[styles.ratioSeg, { flex: carPct, backgroundColor: theme.interactiveAccent }]} />}
                 {regPct > 0 && <View style={[styles.ratioSeg, { flex: regPct, backgroundColor: theme.accent }]} />}
-                {insPct > 0 && <View style={[styles.ratioSeg, { flex: insPct, backgroundColor: COLORS.success }]} />}
+                {insPct > 0 && <View style={[styles.ratioSeg, { flex: insPct, backgroundColor: theme.success }]} />}
               </View>
 
               <View style={styles.breakdownRows}>
                 <View style={styles.breakdownRow}>
                   <View style={styles.breakdownLeft}>
-                    <View style={[styles.dot, { backgroundColor: theme.primary }]} />
+                    <View style={[styles.dot, { backgroundColor: theme.interactiveAccent }]} />
                     <Text style={[styles.rowLabel, { color: theme.muted }]}>Giá xe sau ưu đãi</Text>
                   </View>
                   <Text style={[styles.rowVal, { color: theme.ink }]}>{fmtVnd(netCarPrice)}</Text>
@@ -162,7 +162,7 @@ export function SalesPresentationModal({
                 </View>
                 <View style={styles.breakdownRow}>
                   <View style={styles.breakdownLeft}>
-                    <View style={[styles.dot, { backgroundColor: COLORS.success }]} />
+                    <View style={[styles.dot, { backgroundColor: theme.success }]} />
                     <Text style={[styles.rowLabel, { color: theme.muted }]}>Bảo hiểm vật chất dự tính</Text>
                   </View>
                   <Text style={[styles.rowVal, { color: theme.ink }]}>{fmtVnd(insuranceFee)}</Text>
@@ -172,7 +172,7 @@ export function SalesPresentationModal({
           </View>
 
           {/* Interactive Installment Calculator */}
-          <View style={[styles.card, SHADOWS.card, { borderColor: theme.glassBorder, padding: SPACING.lg, gap: SPACING.md }]}>
+          <View style={[styles.card, SHADOWS.card, { backgroundColor: theme.surface, borderColor: theme.glassBorder, padding: SPACING.lg, gap: SPACING.md }]}>
             <View style={styles.calcHeader}>
               <View style={[styles.calcIcon, { backgroundColor: theme.soft }]}>
                 <Ionicons name="calculator-outline" size={18} color={theme.primaryDark} accessible={false} />
@@ -267,7 +267,7 @@ export function SalesPresentationModal({
               </View>
               <View style={[styles.resultBox, { backgroundColor: theme.soft, borderColor: theme.border }]}>
                 <Text style={[styles.resultLabel, { color: theme.primaryDark }]}>Góp dự kiến / tháng</Text>
-                <Text style={[styles.resultValueHighlight, { color: theme.primary }]} maxFontSizeMultiplier={1.15}>
+                <Text style={[styles.resultValueHighlight, { color: theme.interactiveAccent }]} maxFontSizeMultiplier={1.15}>
                   {fmtVnd(installment.monthlyPayment)}
                 </Text>
                 <Text style={[styles.resultHint, { color: theme.primaryDark }]}>

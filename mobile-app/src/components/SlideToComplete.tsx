@@ -15,6 +15,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { useRoleTheme } from '../theme/RoleThemeContext';
 import { COLORS, FONTS, MOTION, RADIUS } from '../theme/tokens';
 import { hapticMedium, hapticSuccess } from '../utils/haptics';
 
@@ -39,6 +40,7 @@ export function SlideToComplete({
   disabled = false,
   onComplete,
 }: SlideToCompleteProps) {
+  const theme = useRoleTheme();
   const reduceMotion = useReducedMotion();
   const [trackWidth, setTrackWidth] = useState(0);
   const maxSlide = Math.max(0, trackWidth - KNOB_SIZE - TRACK_PAD * 2);
@@ -121,16 +123,17 @@ export function SlideToComplete({
         onPress={fireComplete}
         style={({ pressed }) => [
           styles.reducedBtn,
+          { backgroundColor: theme.isDark ? theme.successSoft : theme.successStrong, borderWidth: theme.isDark ? 1 : 0, borderColor: theme.successBg },
           (disabled || loading) && styles.disabled,
           pressed && { opacity: 0.85 },
         ]}
       >
         {loading ? (
-          <ActivityIndicator size="small" color={COLORS.white} />
+          <ActivityIndicator size="small" color={theme.isDark ? theme.success : COLORS.white} />
         ) : (
           <>
-            <Ionicons name="checkmark-done" size={18} color={COLORS.white} accessible={false} />
-            <Text style={styles.reducedBtnText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+            <Ionicons name="checkmark-done" size={18} color={theme.isDark ? theme.success : COLORS.white} accessible={false} />
+            <Text style={[styles.reducedBtnText, theme.isDark && { color: theme.success }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
               Hoàn thành hạng mục
             </Text>
           </>
@@ -141,7 +144,11 @@ export function SlideToComplete({
 
   return (
     <View
-      style={[styles.track, (disabled || loading) && styles.disabled]}
+      style={[
+        styles.track,
+        { backgroundColor: theme.successSoft, borderColor: theme.successBg },
+        (disabled || loading) && styles.disabled,
+      ]}
       onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
       accessible
       accessibilityRole="button"
@@ -154,17 +161,24 @@ export function SlideToComplete({
         }
       }}
     >
-      <Animated.View pointerEvents="none" style={[styles.fill, fillStyle]} />
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.fill,
+          { backgroundColor: theme.isDark ? theme.successBg : theme.successStrong },
+          fillStyle,
+        ]}
+      />
 
       <Animated.View pointerEvents="none" style={[styles.labelRow, labelStyle]}>
         {loading ? (
-          <ActivityIndicator size="small" color={COLORS.successStrong} />
+          <ActivityIndicator size="small" color={theme.success} />
         ) : (
           <>
-            <Text style={styles.labelText} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+            <Text style={[styles.labelText, { color: theme.success }]} numberOfLines={1} maxFontSizeMultiplier={1.15}>
               {label}
             </Text>
-            <Animated.Text style={[styles.chevrons, chevStyle]} accessible={false}>
+            <Animated.Text style={[styles.chevrons, { color: theme.success }, chevStyle]} accessible={false}>
               ›››
             </Animated.Text>
           </>
@@ -172,11 +186,11 @@ export function SlideToComplete({
       </Animated.View>
 
       <GestureDetector gesture={panGesture}>
-        <Animated.View style={[styles.knob, knobStyle]}>
+        <Animated.View style={[styles.knob, { backgroundColor: theme.surface }, knobStyle]}>
           {loading ? (
-            <ActivityIndicator size="small" color={COLORS.successStrong} />
+            <ActivityIndicator size="small" color={theme.success} />
           ) : (
-            <Ionicons name="checkmark-done" size={19} color={COLORS.successStrong} accessible={false} />
+            <Ionicons name="checkmark-done" size={19} color={theme.success} accessible={false} />
           )}
         </Animated.View>
       </GestureDetector>

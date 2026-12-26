@@ -138,3 +138,65 @@ export function clearAdvisorIntakeDraft(vin: string): void {
     // Ignore cleanup errors.
   }
 }
+
+export function countAdvisorIntakeDrafts(now = Date.now()): number {
+  try {
+    if (Platform.OS === 'web') {
+      const storage = globalThis.localStorage;
+      if (!storage) return 0;
+      const prefix = `${DRAFT_DIR_KEY}.`;
+      let count = 0;
+      for (let i = 0; i < storage.length; i += 1) {
+        const key = storage.key(i);
+        if (!key || !key.startsWith(prefix)) continue;
+        const vin = key.slice(prefix.length);
+        if (readAdvisorIntakeDraft(vin, now)) count += 1;
+      }
+      return count;
+    }
+    const directory = new Directory(Paths.document, DRAFT_DIR_KEY);
+    if (!directory.exists) return 0;
+    const entries = directory.list();
+    let count = 0;
+    for (const entry of entries) {
+      if (!(entry instanceof File) || !entry.name.endsWith('.json')) continue;
+      const vin = entry.name.slice(0, -5);
+      if (readAdvisorIntakeDraft(vin, now)) count += 1;
+    }
+    return count;
+  } catch {
+    return 0;
+  }
+}
+
+export function clearAllAdvisorIntakeDrafts(): number {
+  let cleared = 0;
+  try {
+    if (Platform.OS === 'web') {
+      const storage = globalThis.localStorage;
+      if (!storage) return 0;
+      const prefix = `${DRAFT_DIR_KEY}.`;
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < storage.length; i += 1) {
+        const key = storage.key(i);
+        if (key && key.startsWith(prefix)) keysToRemove.push(key);
+      }
+      for (const key of keysToRemove) {
+        storage.removeItem(key);
+        cleared += 1;
+      }
+      return cleared;
+    }
+    const directory = new Directory(Paths.document, DRAFT_DIR_KEY);
+    if (!directory.exists) return 0;
+    for (const entry of directory.list()) {
+      if (entry instanceof File && entry.name.endsWith('.json')) {
+        entry.delete();
+        cleared += 1;
+      }
+    }
+  } catch {
+    // Ignore cleanup errors.
+  }
+  return cleared;
+}

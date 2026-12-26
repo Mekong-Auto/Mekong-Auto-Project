@@ -54,12 +54,12 @@ export function CarWalkaroundDiagram({
   };
 
   const zoneFill = (id: CarWalkaroundZone['id']) =>
-    isSelected(id) ? theme.primary : theme.soft;
-  const zoneFillOpacity = (id: CarWalkaroundZone['id']) => (isSelected(id) ? 0.28 : 0.72);
+    isSelected(id) ? theme.interactiveAccent : theme.soft;
+  const zoneFillOpacity = (id: CarWalkaroundZone['id']) => (isSelected(id) ? 0.30 : 0.72);
   const zoneStroke = (id: CarWalkaroundZone['id']) =>
-    isSelected(id) ? theme.primary : theme.accent;
+    isSelected(id) ? theme.interactiveAccent : theme.accent;
   const badgeFill = (id: CarWalkaroundZone['id']) =>
-    isSelected(id) || countFor(id) > 0 ? theme.primary : theme.accent;
+    isSelected(id) || countFor(id) > 0 ? theme.primary : theme.accentDeep;
   const badgeText = (id: CarWalkaroundZone['id']) => {
     const count = countFor(id);
     if (count > 0) return String(count);
@@ -74,7 +74,7 @@ export function CarWalkaroundDiagram({
             <Ellipse cx="110" cy="132" rx="74" ry="110" fill={theme.mist2} />
             <Path
               d="M62 46 C62 24 82 14 110 14 C138 14 158 24 158 46 L163 206 C163 230 142 244 110 244 C78 244 57 230 57 206 Z"
-              fill={COLORS.white}
+              fill={theme.surface}
               stroke={theme.ink}
               strokeWidth="2.2"
             />
@@ -254,8 +254,8 @@ export function CarWalkaroundDiagram({
                   onPress={() => handleZonePress(z.id)}
                   style={[
                     styles.zoneChip,
-                    { backgroundColor: COLORS.white, borderColor: theme.line },
-                    selected && { backgroundColor: theme.soft, borderColor: theme.primary },
+                    { backgroundColor: theme.surface, borderColor: theme.line },
+                    selected && { backgroundColor: theme.soft, borderColor: theme.interactiveAccent },
                   ]}
                 >
                   <Ionicons

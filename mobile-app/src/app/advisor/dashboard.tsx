@@ -51,8 +51,8 @@ import {
   WorkshopHttpError,
   workshopIntakeService,
 } from '../../services/workshopIntakeService';
-import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
-import { RoleThemeProvider } from '../../theme/RoleThemeContext';
+import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT, type RoleThemePalette } from '../../theme/tokens';
+import { RoleThemeProvider, useRoleTheme, useThemedColors, useThemedStyles, type ThemedColors } from '../../theme/RoleThemeContext';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { useAppForeground } from '../../hooks/useAppForeground';
@@ -152,21 +152,32 @@ function formatIsoDateVi(value?: string | null): string | null {
   return value;
 }
 
-function savedCardBadgeStyle(status: string): { bg: string; text: string } {
+function savedCardBadgeStyle(status: string, c: ThemedColors = COLORS): { bg: string; text: string } {
   const upper = status.toUpperCase();
   if (upper === 'COMPLETED' || upper === 'CLOSED' || upper === 'QC_PASSED') {
-    return { bg: COLORS.successSoft, text: COLORS.successStrong };
+    return { bg: c.successSoft, text: c.successStrong };
   }
   if (upper === 'CANCELLED' || upper === 'REJECTED') {
-    return { bg: COLORS.errorSoft, text: COLORS.error };
+    return { bg: c.errorSoft, text: c.error };
   }
   if (upper === 'QUOTED' || upper === 'QC_PENDING' || upper === 'PAYMENT_PENDING') {
-    return { bg: COLORS.warningSoft, text: COLORS.warning };
+    return { bg: c.warningSoft, text: c.warning };
   }
-  return { bg: COLORS.seaGlassSoft, text: COLORS.peacockDark };
+  return { bg: c.seaGlassSoft, text: c.peacockDark };
 }
 
 export default function ServiceAdvisorIntakeScreen() {
+  return (
+    <RoleThemeProvider role="SERVICE_ADVISOR">
+      <ServiceAdvisorWorkScreen />
+    </RoleThemeProvider>
+  );
+}
+
+function ServiceAdvisorWorkScreen() {
+  const theme = useRoleTheme();
+  const COLORS = useThemedColors();
+  const styles = useThemedStyles(createStyles);
   const router = useRouter();
   const reducedMotion = useReducedMotion();
   const { showModal } = useLuxuryModal();
@@ -1095,8 +1106,7 @@ export default function ServiceAdvisorIntakeScreen() {
   const advisorCompactSubtitle = `${vehicle ? vehicle.license_plate : 'Chờ tra VIN'} · ${recallAlerts.length} triệu hồi`;
 
   return (
-    <RoleThemeProvider role="SERVICE_ADVISOR">
-      <SafeAreaView edges={['left', 'right']} style={styles.safeArea}>
+    <SafeAreaView edges={['left', 'right']} style={styles.safeArea}>
       <AutomotiveBackdrop scrollY={scrollY} refreshing={refreshing} />
       <StaffHeader
         onLogout={handleConfirmLogout}
@@ -1124,11 +1134,11 @@ export default function ServiceAdvisorIntakeScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={[COLORS.peacock]}
-            progressBackgroundColor={COLORS.white}
-            tintColor={COLORS.peacock}
+            colors={[theme.interactiveAccent]}
+            progressBackgroundColor={theme.surface}
+            tintColor={theme.interactiveAccent}
             title="Đang đồng bộ dữ liệu hồ sơ VIN..."
-            titleColor={COLORS.muted}
+            titleColor={theme.muted}
           />
         }
       >
@@ -1825,7 +1835,7 @@ export default function ServiceAdvisorIntakeScreen() {
                       SAVED_CARDS_PER_PAGE,
                   )
                   .map((card, rowIdx) => {
-                    const badge = savedCardBadgeStyle(card.status);
+                    const badge = savedCardBadgeStyle(card.status, COLORS);
                     const createdLabel = formatSavedCardTime(card.createdAt);
                     const billingLabel =
                       card.billingMode === 'RECALL'
@@ -2475,12 +2485,11 @@ export default function ServiceAdvisorIntakeScreen() {
         }}
       />
     </SafeAreaView>
-    </RoleThemeProvider>
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: AUTOMOTIVE.canvas },
+const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: theme.canvas },
   scrollContent: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: 40 },
 
   stepperBar: {
@@ -2562,7 +2571,7 @@ const styles = StyleSheet.create({
   },
   cardHeading: { flex: 1 },
   vinCountBadge: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: RADIUS.pill,
@@ -2600,7 +2609,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     minHeight: 50,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.line,
     borderRadius: RADIUS.md,
@@ -2651,7 +2660,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     minHeight: 44,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     paddingHorizontal: 11,
     paddingVertical: 7,
     borderRadius: RADIUS.pill,
@@ -2717,7 +2726,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.surfaceGlassBorder,
   },
   dossierStage: {
-    backgroundColor: AUTOMOTIVE.stage,
+    backgroundColor: theme.stage,
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.lg,
     paddingBottom: SPACING.md,
@@ -2730,7 +2739,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   dossierSpecTag: {
-    backgroundColor: 'rgba(255, 255, 255, 0.84)',
+    backgroundColor: theme.glassSoft,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: RADIUS.pill,
@@ -2815,7 +2824,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.line,
   },
@@ -3126,7 +3135,7 @@ const styles = StyleSheet.create({
   photoBtnOutline: {
     flex: 1,
     height: 46,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.borderInput,
     borderRadius: RADIUS.pill,
@@ -3492,17 +3501,17 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   advisorTabIconActive: {
-    backgroundColor: AUTOMOTIVE.midnight,
+    backgroundColor: theme.badgeBg,
   },
   advisorTabText: {
     textAlign: 'center',
     fontFamily: FONTS.medium,
     fontSize: 12,
     lineHeight: 16,
-    color: AUTOMOTIVE.steel,
+    color: theme.muted,
   },
   advisorTabTextActive: {
-    color: AUTOMOTIVE.midnight,
+    color: theme.ink,
     fontFamily: FONTS.bold,
   },
   warrantyStrip: {

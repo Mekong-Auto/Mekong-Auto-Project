@@ -125,13 +125,13 @@ export function StaffHeader({
 
   return (
     <Animated.View style={[styles.header, { paddingTop: insets.top }, collapsedShellStyle]}>
-      <StatusBar style="dark" />
+      <StatusBar style={theme.statusBarStyle} />
       <Animated.View pointerEvents="none" style={[styles.headerFrostedBg, { backgroundColor: theme.headerFrosted }, headerFrostedStyle]} />
       <View style={styles.headerInner}>
-        {/* Left slot: Full on-light logo crossfades into compact Mekong Emblem when collapsed */}
+        {/* Left slot: Full logo crossfades into compact Mekong Emblem when collapsed */}
         <View style={styles.leftSlot}>
           <Animated.View style={fullLogoStyle}>
-            <MekongBrand width={128} variant="light" />
+            <MekongBrand width={128} variant={theme.logoVariant} />
           </Animated.View>
           {hasCollapsible && (
             <Animated.View style={[styles.compactEmblemWrap, compactEmblemStyle]} pointerEvents="none">
@@ -189,7 +189,14 @@ export function StaffHeader({
                 color={theme.primaryDark}
                 accessible={false}
               />
-              {biometricActive && <View style={styles.securityActiveDot} />}
+              {biometricActive && (
+                <View
+                  style={[
+                    styles.securityActiveDot,
+                    { backgroundColor: theme.success, borderColor: theme.surface },
+                  ]}
+                />
+              )}
             </Pressable>
           )}
           <Pressable
@@ -362,19 +369,21 @@ export function StaffOverview({
             <View
               style={[
                 styles.statusPill,
-                isWarningStatus ? styles.statusPillWarning : styles.statusPillLive,
+                isWarningStatus
+                  ? { backgroundColor: theme.warningSoft, borderColor: theme.warningBg }
+                  : { backgroundColor: theme.successSoft, borderColor: theme.successBg },
               ]}
             >
               <View
                 style={[
                   styles.statusDot,
-                  { backgroundColor: isWarningStatus ? COLORS.warningBright : COLORS.success },
+                  { backgroundColor: isWarningStatus ? theme.warningBright : theme.success },
                 ]}
               />
               <Text
                 style={[
                   styles.statusText,
-                  { color: isWarningStatus ? COLORS.warning : COLORS.success },
+                  { color: isWarningStatus ? theme.warning : theme.success },
                 ]}
                 maxFontSizeMultiplier={MOTION.maxFontScale}
               >

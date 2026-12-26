@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import type { Lead } from '../types/database';
-import { COLORS, FONTS, MOTION, RADIUS, SPACING } from '../theme/tokens';
+import { COLORS, FONTS, MOTION, RADIUS, SPACING, type RoleThemePalette } from '../theme/tokens';
 import { useRoleTheme } from '../theme/RoleThemeContext';
 import { hapticSelection } from '../utils/haptics';
 import { MotionPressable } from './MotionPrimitives';
@@ -27,15 +27,15 @@ type SalesLeadPickerBarProps = {
   contextHint?: string;
 };
 
-function aiTierLabel(lead: Lead): { label: string; bg: string; color: string } | null {
+function aiTierLabel(lead: Lead, theme: RoleThemePalette): { label: string; bg: string; color: string } | null {
   if (!lead.ai_classification || lead.ai_score === null) return null;
   if (lead.ai_classification === 'HOT') {
-    return { label: `Nóng · ${lead.ai_score}đ`, bg: COLORS.errorSoft, color: COLORS.error };
+    return { label: `Nóng · ${lead.ai_score}đ`, bg: theme.errorSoft, color: theme.error };
   }
   if (lead.ai_classification === 'WARM') {
-    return { label: `Ấm · ${lead.ai_score}đ`, bg: COLORS.warningSoft, color: COLORS.warning };
+    return { label: `Ấm · ${lead.ai_score}đ`, bg: theme.warningSoft, color: theme.warning };
   }
-  return { label: `Lạnh · ${lead.ai_score}đ`, bg: COLORS.mist, color: COLORS.muted };
+  return { label: `Lạnh · ${lead.ai_score}đ`, bg: theme.mist, color: theme.muted };
 }
 
 export function SalesLeadPickerBar({
@@ -60,7 +60,7 @@ export function SalesLeadPickerBar({
     );
   }, [leads, query]);
 
-  const selectedTier = selectedLead ? aiTierLabel(selectedLead) : null;
+  const selectedTier = selectedLead ? aiTierLabel(selectedLead, theme) : null;
 
   return (
     <>
@@ -76,7 +76,7 @@ export function SalesLeadPickerBar({
           styles.bar,
           selectedLead
             ? { backgroundColor: theme.soft, borderColor: theme.accent }
-            : { backgroundColor: COLORS.warningSoft, borderColor: COLORS.warningBg },
+            : { backgroundColor: theme.warningSoft, borderColor: theme.warningBg },
         ]}
         onPress={() => {
           hapticSelection();
@@ -87,18 +87,18 @@ export function SalesLeadPickerBar({
         <View
           style={[
             styles.barIcon,
-            { backgroundColor: COLORS.white },
+            { backgroundColor: theme.surface },
           ]}
         >
           <Ionicons
             name={selectedLead ? 'person-circle-outline' : 'person-add-outline'}
             size={21}
-            color={selectedLead ? theme.primaryDark : COLORS.warning}
+            color={selectedLead ? theme.primaryDark : theme.warning}
             accessible={false}
           />
         </View>
         <View style={styles.barBody}>
-          <Text style={[styles.barCaption, { color: selectedLead ? theme.muted : COLORS.warning }]}>
+          <Text style={[styles.barCaption, { color: selectedLead ? theme.muted : theme.warning }]}>
             {selectedLead ? 'KHÁCH HÀNG ĐANG CHỌN' : 'CẦN CHỌN KHÁCH HÀNG'}
           </Text>
           <Text style={[styles.barName, { color: theme.ink }]} numberOfLines={1}>
@@ -125,7 +125,7 @@ export function SalesLeadPickerBar({
             </Text>
           ) : null}
         </View>
-        <View style={[styles.switchPill, { backgroundColor: COLORS.white, borderColor: theme.border }]}>
+        <View style={[styles.switchPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <Text style={[styles.switchPillText, { color: theme.primaryDark }]}>
             {selectedLead ? 'Đổi' : 'Chọn'}
           </Text>
@@ -141,7 +141,7 @@ export function SalesLeadPickerBar({
         onRequestClose={() => setOpen(false)}
       >
         <View style={[styles.modalScreen, { backgroundColor: theme.canvas }]} accessibilityViewIsModal>
-          <View style={[styles.modalHeader, { paddingTop: insets.top + SPACING.md, borderBottomColor: theme.border }]}>
+          <View style={[styles.modalHeader, { paddingTop: insets.top + SPACING.md, backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Đóng danh sách chọn khách hàng"
@@ -176,7 +176,7 @@ export function SalesLeadPickerBar({
           </View>
 
           <View style={styles.searchWrap}>
-            <View style={[styles.searchBox, { backgroundColor: COLORS.white, borderColor: theme.border }]}>
+            <View style={[styles.searchBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <Ionicons name="search-outline" size={18} color={theme.muted} accessible={false} />
               <TextInput
                 style={[styles.searchInput, { color: theme.ink }]}
@@ -207,7 +207,7 @@ export function SalesLeadPickerBar({
             showsVerticalScrollIndicator={false}
           >
             {filteredLeads.length === 0 ? (
-              <View style={[styles.emptyCard, { backgroundColor: COLORS.white, borderColor: theme.border }]}>
+              <View style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
                 <Text style={[styles.emptyTitle, { color: theme.ink }]}>
                   {leads.length === 0 ? 'Chưa có khách hàng tiềm năng' : 'Không tìm thấy khách hàng phù hợp'}
                 </Text>
@@ -234,7 +234,7 @@ export function SalesLeadPickerBar({
             ) : (
               filteredLeads.map((lead) => {
                 const active = selectedLead?.lead_id === lead.lead_id;
-                const tier = aiTierLabel(lead);
+                const tier = aiTierLabel(lead, theme);
                 return (
                   <TouchableOpacity
                     key={lead.lead_id}
@@ -243,7 +243,7 @@ export function SalesLeadPickerBar({
                     accessibilityState={{ selected: active }}
                     style={[
                       styles.leadRow,
-                      { backgroundColor: COLORS.white, borderColor: theme.line },
+                      { backgroundColor: theme.surface, borderColor: theme.line },
                       active && { backgroundColor: theme.soft, borderColor: theme.accent, borderWidth: 1.5 },
                     ]}
                     onPress={() => {
@@ -274,7 +274,7 @@ export function SalesLeadPickerBar({
                     <Ionicons
                       name={active ? 'checkmark-circle' : 'chevron-forward'}
                       size={20}
-                      color={active ? theme.primary : theme.muted}
+                      color={active ? theme.interactiveAccent : theme.muted}
                       accessible={false}
                     />
                   </TouchableOpacity>

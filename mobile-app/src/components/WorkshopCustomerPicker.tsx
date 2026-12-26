@@ -14,7 +14,8 @@ import {
   workshopIntakeService,
   type WorkshopCustomerDirectoryItem,
 } from '../services/workshopIntakeService';
-import { COLORS, FONTS, RADIUS, SPACING } from '../theme/tokens';
+import { FONTS, RADIUS, SPACING } from '../theme/tokens';
+import { useThemedColors, useThemedStyles, type ThemedColors } from '../theme/RoleThemeContext';
 import { hapticSelection } from '../utils/haptics';
 
 type WorkshopCustomerPickerProps = {
@@ -40,6 +41,8 @@ export function WorkshopCustomerPicker({
   disabled = false,
   onChangeCustomer,
 }: WorkshopCustomerPickerProps) {
+  const COLORS = useThemedColors();
+  const styles = useThemedStyles(createStyles);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -260,7 +263,7 @@ export function WorkshopCustomerPicker({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemedColors) => StyleSheet.create({
   wrap: { marginTop: SPACING.sm },
   fieldLabel: {
     fontFamily: FONTS.bold,
@@ -291,7 +294,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -313,7 +316,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     borderColor: COLORS.seaGlass,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
@@ -336,7 +339,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.line,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     gap: SPACING.sm,
   },
   searchRow: {

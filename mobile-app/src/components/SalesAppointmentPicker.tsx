@@ -61,11 +61,11 @@ export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
 
   return (
     <Modal transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={[styles.backdrop, { backgroundColor: theme.backdrop }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Đóng lịch lái thử" />
         <Animated.View
           entering={reducedMotion ? undefined : FadeInDown.duration(220).easing(Easing.out(Easing.cubic))}
-          style={styles.card}
+          style={[styles.card, { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border }]}
           accessibilityViewIsModal
         >
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -173,7 +173,7 @@ export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
               />
             </View>
             <Text style={[styles.hint, { color: theme.muted }]}>Showroom nhận lịch từ 08:00 đến trước 18:00.</Text>
-            {!!error && <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text>}
+            {!!error && <Text style={[styles.error, { color: theme.error }]} accessibilityLiveRegion="polite">{error}</Text>}
             <View style={styles.actions}>
               <TouchableOpacity style={[styles.action, styles.cancel, { backgroundColor: theme.mist, borderColor: theme.line }]} onPress={onClose} accessibilityRole="button">
                 <Text style={[styles.cancelText, { color: theme.ink }]}>Hủy</Text>

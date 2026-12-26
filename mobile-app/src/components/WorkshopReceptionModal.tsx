@@ -26,7 +26,8 @@ import {
 import { FUEL_LEVELS, fuelLabel, receptionItemTypeLabel, receptionStatusLabel } from '../utils/workshopDisplay';
 import { MotionPressable } from './MotionPrimitives';
 import { RoleSkeletonCard } from './RoleSkeletonCard';
-import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { useThemedColors, useThemedStyles, type ThemedColors } from '../theme/RoleThemeContext';
+import { FONTS, RADIUS, SPACING, TYPOGRAPHY, type RoleThemePalette } from '../theme/tokens';
 
 const EXTERIOR_ZONES = ['Cản trước', 'Cản sau', 'Sườn trái', 'Sườn phải', 'Mâm & Lốp', 'Kính & Đèn'];
 
@@ -47,6 +48,8 @@ export function WorkshopReceptionModal({
   onUpdated: (detail: WorkshopReceptionDetail) => void;
   onJobCardCreated: (card: WorkshopJobCard, receptionCode: string) => void;
 }) {
+  const COLORS = useThemedColors();
+  const styles = useThemedStyles(createStyles);
   const effectiveMinOdometer =
     minOdometer != null || defaultOdometer != null
       ? Math.max(minOdometer ?? 0, defaultOdometer ?? 0)
@@ -265,7 +268,7 @@ export function WorkshopReceptionModal({
             onPress={onClose}
             style={styles.iconButton}
           >
-            <Ionicons name="close" size={23} color={AUTOMOTIVE.midnight} />
+            <Ionicons name="close" size={23} color={COLORS.ink} />
           </Pressable>
           <View style={styles.headerText}>
             <Text accessibilityRole="header" style={styles.title}>
@@ -282,7 +285,7 @@ export function WorkshopReceptionModal({
             onPress={reloadDetail}
             style={styles.iconButton}
           >
-            <Ionicons name="refresh" size={19} color={AUTOMOTIVE.blue} />
+            <Ionicons name="refresh" size={19} color={COLORS.peacockDark} />
           </Pressable>
         </View>
 
@@ -669,17 +672,17 @@ export function WorkshopReceptionModal({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleSheet.create({
   fill: { flex: 1 },
-  screen: { flex: 1, backgroundColor: AUTOMOTIVE.canvas },
+  screen: { flex: 1, backgroundColor: theme.canvas },
   header: {
     padding: SPACING.md,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: AUTOMOTIVE.border,
+    borderBottomColor: theme.border,
   },
   headerText: { flex: 1 },
   iconButton: {
@@ -690,18 +693,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { ...TYPOGRAPHY.h2, color: AUTOMOTIVE.midnight },
-  secondary: { ...TYPOGRAPHY.caption, color: AUTOMOTIVE.steel },
+  title: { ...TYPOGRAPHY.h2, color: theme.ink },
+  secondary: { ...TYPOGRAPHY.caption, color: theme.muted },
   content: { padding: SPACING.lg, gap: SPACING.md, paddingBottom: 40 },
   panel: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: theme.border,
     padding: SPACING.lg,
     gap: SPACING.sm,
   },
-  sectionTitle: { ...TYPOGRAPHY.h3, color: AUTOMOTIVE.midnight },
+  sectionTitle: { ...TYPOGRAPHY.h3, color: theme.ink },
   label: { ...TYPOGRAPHY.bodyBold, color: COLORS.text, marginTop: SPACING.xs },
   helper: { ...TYPOGRAPHY.caption, color: COLORS.muted },
   itemTitle: { fontFamily: FONTS.bold, fontSize: 14, color: COLORS.text },

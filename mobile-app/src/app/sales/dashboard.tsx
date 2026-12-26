@@ -40,8 +40,8 @@ import {
 import { ApiRequestError, identitySession, USE_MOCK_API } from '../../services/axiosClient';
 import { biometricAuth } from '../../services/biometricAuth';
 import { SalesQuotationPromotions } from '../../components/SalesQuotationPromotions';
-import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
-import { RoleThemeProvider, useRoleTheme } from '../../theme/RoleThemeContext';
+import { AUTOMOTIVE, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT, type RoleThemePalette } from '../../theme/tokens';
+import { RoleThemeProvider, useRoleTheme, useThemedColors, useThemedStyles, type ThemedColors } from '../../theme/RoleThemeContext';
 import { useLuxuryModal, type LuxuryReceiptData } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
 import { useAppForeground } from '../../hooks/useAppForeground';
@@ -194,6 +194,8 @@ export default function SalesDashboardScreen() {
 
 function SalesWorkScreen() {
   const theme = useRoleTheme();
+  const COLORS = useThemedColors();
+  const styles = useThemedStyles(createStyles);
   const router = useRouter();
   const { showModal } = useLuxuryModal();
   const { showToast } = useToast();
@@ -1526,9 +1528,9 @@ function SalesWorkScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              colors={[theme.primary]}
-              progressBackgroundColor={COLORS.white}
-              tintColor={theme.primary}
+              colors={[theme.interactiveAccent]}
+              progressBackgroundColor={theme.surface}
+              tintColor={theme.interactiveAccent}
               title={showHistory ? 'Đang tải danh sách phiếu…' : 'Đang đồng bộ danh sách Lead và Kho VIN…'}
               titleColor={theme.muted}
             />
@@ -1881,7 +1883,7 @@ function SalesWorkScreen() {
                                 key={car.vin}
                                 style={[
                                   styles.testDriveChip,
-                                  { borderColor: theme.line, backgroundColor: COLORS.white },
+                                  { borderColor: theme.line, backgroundColor: theme.surface },
                                   active && { backgroundColor: theme.soft, borderColor: theme.accent },
                                 ]}
                                 accessibilityRole="button"
@@ -2358,8 +2360,8 @@ function SalesWorkScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: AUTOMOTIVE.canvas },
+const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: theme.canvas },
   featuredVehicle: {
     borderRadius: AUTOMOTIVE.panelRadius,
     overflow: 'hidden',
@@ -2372,14 +2374,14 @@ const styles = StyleSheet.create({
   featuredHeaderRow: {
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.lg,
-    backgroundColor: AUTOMOTIVE.stage,
+    backgroundColor: theme.stage,
   },
   featuredCopy: { gap: 3 },
   featuredLabel: {
     fontFamily: FONTS.bold,
     fontSize: 12,
     letterSpacing: 1.0,
-    color: COLORS.peacock,
+    color: COLORS.peacockDark,
   },
   featuredTitle: {
     fontFamily: FONTS.extraBold,
@@ -2397,7 +2399,7 @@ const styles = StyleSheet.create({
   },
   featuredStage: {
     alignItems: 'center',
-    backgroundColor: AUTOMOTIVE.stage,
+    backgroundColor: theme.stage,
     paddingHorizontal: SPACING.md,
     paddingTop: SPACING.xs,
     paddingBottom: SPACING.sm,
@@ -2488,9 +2490,9 @@ const styles = StyleSheet.create({
   tabBar: { flexDirection: 'row', paddingHorizontal: SPACING.xs, paddingVertical: SPACING.xs },
   tabItem: { flex: 1, minHeight: 58, gap: 3, paddingVertical: SPACING.xs, paddingHorizontal: 2, alignItems: 'center' },
   tabIcon: { minWidth: 44, minHeight: 32, alignItems: 'center', justifyContent: 'center', borderRadius: RADIUS.pill },
-  tabIconActive: { backgroundColor: AUTOMOTIVE.midnight },
-  tabText: { textAlign: 'center', fontFamily: FONTS.medium, fontSize: 12, lineHeight: 16, color: AUTOMOTIVE.steel },
-  tabTextActive: { color: AUTOMOTIVE.midnight, fontFamily: FONTS.bold },
+  tabIconActive: { backgroundColor: theme.badgeBg },
+  tabText: { textAlign: 'center', fontFamily: FONTS.medium, fontSize: 12, lineHeight: 16, color: theme.muted },
+  tabTextActive: { color: theme.ink, fontFamily: FONTS.bold },
   scrollContent: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: SPACING.xxl },
   card: {
     backgroundColor: COLORS.surfaceGlass,
@@ -2566,9 +2568,9 @@ const styles = StyleSheet.create({
   searchBarWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: AUTOMOTIVE.glass,
+    backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: theme.border,
     borderRadius: RADIUS.md,
     paddingHorizontal: 14,
     minHeight: 52,
@@ -2620,7 +2622,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.line,
     marginTop: SPACING.sm,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
   },
   leadRingLayout: {
     flexDirection: 'row',
@@ -2757,7 +2759,7 @@ const styles = StyleSheet.create({
   photoBtnOutline: {
     flex: 1,
     height: 44,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.borderInput,
     borderRadius: RADIUS.pill,
@@ -2836,7 +2838,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.semibold,
     fontSize: 12,
     lineHeight: 18,
-    color: AUTOMOTIVE.steel,
+    color: theme.muted,
     marginTop: SPACING.xs,
   },
   statusPill: {
@@ -2861,9 +2863,9 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.extraBold,
     fontSize: 22,
     lineHeight: 29,
-    color: AUTOMOTIVE.midnight,
+    color: theme.ink,
   },
-  carVariant: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20, color: AUTOMOTIVE.steel },
+  carVariant: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20, color: theme.muted },
   carSpecRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -2875,12 +2877,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: AUTOMOTIVE.canvas,
+    backgroundColor: theme.canvas,
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: theme.border,
   },
   colorSwatchDot: {
     width: 10,
@@ -2915,7 +2917,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.extraBold,
     fontSize: 19,
     lineHeight: 25,
-    color: AUTOMOTIVE.midnight,
+    color: theme.ink,
   },
   holdBtnRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm, marginTop: SPACING.md },
   holdBtn: {
@@ -2963,8 +2965,8 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
-    backgroundColor: AUTOMOTIVE.canvas,
+    borderColor: theme.border,
+    backgroundColor: theme.canvas,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -2990,9 +2992,9 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: theme.border,
     marginBottom: 8,
-    backgroundColor: AUTOMOTIVE.canvas,
+    backgroundColor: theme.canvas,
   },
   variantSelectBtnActive: {
     backgroundColor: COLORS.seaGlassSoft,
@@ -3003,7 +3005,7 @@ const styles = StyleSheet.create({
     width: 72,
     height: 44,
     borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.line,
   },
@@ -3127,7 +3129,7 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: RADIUS.md,
     borderWidth: 1,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
   },
   inlineTestDriveCopy: {
     flex: 1,

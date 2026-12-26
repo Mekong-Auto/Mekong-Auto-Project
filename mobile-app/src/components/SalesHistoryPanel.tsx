@@ -67,8 +67,8 @@ export function SalesHistoryPanel({
     return (
       <View style={[styles.panel, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
         <TouchableOpacity style={styles.inlineButton} onPress={() => selectRecord(null)} accessibilityRole="button">
-          <Ionicons name="chevron-back" size={18} color={theme.primary} />
-          <Text style={[styles.link, { color: theme.primary }]}>Về danh sách</Text>
+          <Ionicons name="chevron-back" size={18} color={theme.interactiveAccent} />
+          <Text style={[styles.link, { color: theme.interactiveAccent }]}>Về danh sách</Text>
         </TouchableOpacity>
         <Text style={[styles.title, { color: theme.ink }]} accessibilityRole="header">{detailTitle}</Text>
         <View style={styles.recordHeader}>
@@ -94,9 +94,9 @@ export function SalesHistoryPanel({
             accessibilityState={{ busy: openingLicense, disabled: openingLicense }}
           >
             {openingLicense
-              ? <ActivityIndicator size="small" color={theme.primary} />
-              : <Ionicons name="image-outline" size={18} color={theme.primary} />}
-            <Text style={[styles.link, { color: theme.primary }]}>{openingLicense ? 'Đang mở ảnh…' : 'Xem ảnh bằng lái'}</Text>
+              ? <ActivityIndicator size="small" color={theme.interactiveAccent} />
+              : <Ionicons name="image-outline" size={18} color={theme.interactiveAccent} />}
+            <Text style={[styles.link, { color: theme.interactiveAccent }]}>{openingLicense ? 'Đang mở ảnh…' : 'Xem ảnh bằng lái'}</Text>
           </TouchableOpacity>
         )}
         {licenseNotice && <Text style={[styles.caption, { color: theme.muted }]}>{licenseNotice}</Text>}
@@ -112,7 +112,7 @@ export function SalesHistoryPanel({
             accessibilityState={{ disabled: loading || submitting || Boolean(error), busy: submitting }}
           >
             {submitting && <ActivityIndicator size="small" color={theme.ink} />}
-            <Text style={[styles.link, { color: theme.primary }]}>Gửi duyệt báo giá</Text>
+            <Text style={[styles.link, { color: theme.interactiveAccent }]}>Gửi duyệt báo giá</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -132,7 +132,7 @@ export function SalesHistoryPanel({
         <>
           <Text style={[styles.caption, { color: theme.muted }]} accessibilityLiveRegion="polite">{error}</Text>
           <TouchableOpacity style={styles.inlineButton} onPress={onRetry} accessibilityRole="button">
-            <Text style={[styles.link, { color: theme.primary }]}>Thử lại</Text>
+            <Text style={[styles.link, { color: theme.interactiveAccent }]}>Thử lại</Text>
           </TouchableOpacity>
         </>
       ) : items.length === 0 ? (
@@ -207,7 +207,7 @@ export function SalesHistoryPanel({
               return (
                 <View key={bucketKey} style={styles.timelineGroup}>
                   <View style={styles.timelineGroupHeader}>
-                    <Text style={[styles.timelineGroupTitle, { color: bucketKey === 'TODAY' ? theme.primary : theme.muted }]}>
+                    <Text style={[styles.timelineGroupTitle, { color: bucketKey === 'TODAY' ? theme.interactiveAccent : theme.muted }]}>
                       {BUCKET_LABELS[bucketKey]}
                     </Text>
                     <Text style={[styles.timelineGroupCount, { color: theme.muted }]}>
@@ -223,7 +223,7 @@ export function SalesHistoryPanel({
                           <Text
                             style={[
                               styles.timelineTimeText,
-                              { color: isNext ? theme.primary : theme.ink },
+                              { color: isNext ? theme.interactiveAccent : theme.ink },
                             ]}
                           >
                             {meta?.timeLabel ?? '--:--'}
@@ -234,7 +234,7 @@ export function SalesHistoryPanel({
                             </Text>
                           )}
                           {isNext && (
-                            <Text style={[styles.timelineNextTag, { color: COLORS.successStrong }]}>
+                            <Text style={[styles.timelineNextTag, { color: theme.success }]}>
                               Sắp tới
                             </Text>
                           )}
@@ -245,8 +245,8 @@ export function SalesHistoryPanel({
                             style={[
                               styles.timelineDot,
                               isNext
-                                ? { backgroundColor: theme.primary, borderColor: theme.soft, borderWidth: 3 }
-                                : { backgroundColor: theme.accent, borderColor: COLORS.white, borderWidth: 1.5 },
+                                ? { backgroundColor: theme.interactiveAccent, borderColor: theme.soft, borderWidth: 3 }
+                                : { backgroundColor: theme.accent, borderColor: theme.surface, borderWidth: 1.5 },
                             ]}
                           />
                           {!isLast && (
@@ -258,7 +258,7 @@ export function SalesHistoryPanel({
                           style={[
                             styles.timelineCard,
                             {
-                              backgroundColor: isNext ? theme.soft : COLORS.white,
+                              backgroundColor: isNext ? theme.soft : theme.surface,
                               borderColor: isNext ? theme.accent : theme.border,
                             },
                           ]}
@@ -273,7 +273,7 @@ export function SalesHistoryPanel({
                                 <Text
                                   style={[
                                     styles.badge,
-                                    { color: theme.primaryDark, backgroundColor: isNext ? COLORS.white : theme.soft },
+                                    { color: theme.primaryDark, backgroundColor: isNext ? theme.surface : theme.soft },
                                   ]}
                                   maxFontSizeMultiplier={MOTION.maxFontScale}
                                 >

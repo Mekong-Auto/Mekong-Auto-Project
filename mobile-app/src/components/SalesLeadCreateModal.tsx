@@ -152,7 +152,7 @@ export function SalesLeadCreateModal({
       onRequestClose={handleClose}
     >
       <View style={[styles.screen, { backgroundColor: theme.canvas }]} accessibilityViewIsModal>
-        <View style={[styles.header, { paddingTop: insets.top + SPACING.md, borderBottomColor: theme.border }]}>
+        <View style={[styles.header, { paddingTop: insets.top + SPACING.md, backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Đóng biểu mẫu tạo Lead"
@@ -177,7 +177,7 @@ export function SalesLeadCreateModal({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <View style={[styles.panel, { borderColor: theme.border }]}>
+            <View style={[styles.panel, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <Text style={[styles.sectionTitle, { color: theme.ink }]}>Thông tin liên hệ</Text>
 
               <Text style={[styles.label, { color: theme.ink }]}>Họ và tên khách hàng *</Text>
@@ -233,7 +233,7 @@ export function SalesLeadCreateModal({
               />
             </View>
 
-            <View style={[styles.panel, { borderColor: theme.border }]}>
+            <View style={[styles.panel, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <Text style={[styles.sectionTitle, { color: theme.ink }]}>Nhu cầu & Chấm điểm AI</Text>
 
               <Text style={[styles.label, { color: theme.ink }]}>Dòng xe quan tâm *</Text>
@@ -323,9 +323,9 @@ export function SalesLeadCreateModal({
             </View>
 
             {error !== '' && (
-              <View style={styles.errorBox} accessibilityRole="alert" accessibilityLiveRegion="polite">
-                <Ionicons name="alert-circle-outline" size={16} color={COLORS.error} />
-                <Text style={styles.errorText}>{error}</Text>
+              <View style={[styles.errorBox, { backgroundColor: theme.errorSoft, borderColor: theme.errorBg }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
+                <Ionicons name="alert-circle-outline" size={16} color={theme.error} />
+                <Text style={[styles.errorText, { color: theme.error }]}>{error}</Text>
               </View>
             )}
 

@@ -3,7 +3,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { useRoleTheme } from '../theme/RoleThemeContext';
-import { COLORS, FONTS } from '../theme/tokens';
+import { FONTS } from '../theme/tokens';
 
 export interface AiScoreRingProps {
   score?: number | null;
@@ -24,10 +24,10 @@ export function AiScoreRing({ score, classification, size = 46 }: AiScoreRingPro
     !hasScore
       ? { stroke: theme.border, track: theme.mist2, fill: theme.mist, text: theme.muted }
       : classification === 'HOT'
-      ? { stroke: COLORS.error, track: COLORS.errorBg, fill: COLORS.errorSoft, text: COLORS.error }
+      ? { stroke: theme.error, track: theme.errorBg, fill: theme.errorSoft, text: theme.error }
       : classification === 'WARM'
-      ? { stroke: COLORS.warning, track: COLORS.warningBg, fill: COLORS.warningSoft, text: COLORS.warning }
-      : { stroke: theme.primary, track: theme.border, fill: theme.soft, text: theme.primaryDark };
+      ? { stroke: theme.warning, track: theme.warningBg, fill: theme.warningSoft, text: theme.warning }
+      : { stroke: theme.interactiveAccent, track: theme.border, fill: theme.soft, text: theme.primaryDark };
 
   const strokeWidth = 4;
   const radius = (size - strokeWidth) / 2;

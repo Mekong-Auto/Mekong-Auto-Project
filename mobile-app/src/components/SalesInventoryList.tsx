@@ -15,7 +15,6 @@ import Animated, { type ScrollHandlerProcessed, type SharedValue } from 'react-n
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 import {
   AUTOMOTIVE,
-  COLORS,
   FONTS,
   HIT_SLOP,
   MOTION,
@@ -24,6 +23,7 @@ import {
   SPACING,
   STAFF_CONTENT,
   TYPOGRAPHY,
+  type RoleThemePalette,
 } from '../theme/tokens';
 import type { Lead, VehicleInventoryItem, VehicleInventoryStatus, VinReservation } from '../types/database';
 import type { SalesQuotationRecord } from '../services/salesService';
@@ -33,7 +33,7 @@ import { MotionPressable } from './MotionPrimitives';
 import { useCanopyScrollSlack } from './StaffShell';
 import { VehicleThumbnail } from './VehicleThumbnail';
 import { SalesLeadPickerBar } from './SalesLeadPickerBar';
-import { useRoleTheme } from '../theme/RoleThemeContext';
+import { useRoleTheme, useThemedColors, useThemedStyles, type ThemedColors } from '../theme/RoleThemeContext';
 import { useToast } from './LiquidToast';
 import { RoleSkeletonCard } from './RoleSkeletonCard';
 import { copyOrShareStaffText } from '../utils/staffQuickActions';
@@ -77,7 +77,10 @@ const formatInventoryStatusVi = (status: VehicleInventoryStatus): string => {
   }
 };
 
-const formatPdiStatusVi = (status: VehicleInventoryItem['pdi_status']): { label: string; color: string; bg: string } => {
+const formatPdiStatusVi = (
+  status: VehicleInventoryItem['pdi_status'],
+  COLORS: ThemedColors,
+): { label: string; color: string; bg: string } => {
   switch (status) {
     case 'PASSED':
       return { label: 'PDI đạt', color: COLORS.success, bg: COLORS.successSoft };
@@ -177,6 +180,8 @@ export function SalesInventoryList({
   onScroll,
 }: SalesInventoryListProps) {
   const theme = useRoleTheme();
+  const COLORS = useThemedColors();
+  const styles = useThemedStyles(createStyles);
   const { showToast } = useToast();
   const [reservationsExpanded, setReservationsExpanded] = useState(true);
   const [statusFilter, setStatusFilter] = useState<InventoryQuickFilter>('ALL');
@@ -293,7 +298,7 @@ export function SalesInventoryList({
         : isContracted
         ? 'Đã ký hợp đồng'
         : formatInventoryStatusVi(isHeld ? 'HOLD' : car.status);
-      const pdiInfo = formatPdiStatusVi(car.pdi_status);
+      const pdiInfo = formatPdiStatusVi(car.pdi_status, COLORS);
       const hasListedPrice = typeof car.listed_price === 'number' && car.listed_price > 0;
 
       return (
@@ -427,7 +432,7 @@ export function SalesInventoryList({
         </View>
       );
     },
-    [heldUntil, onHoldVin, showDevConflictSimulator, showToast, theme, unavailableVins, useMockApi, workingVin],
+    [COLORS, heldUntil, onHoldVin, showDevConflictSimulator, showToast, styles, theme, unavailableVins, useMockApi, workingVin],
   );
 
   const listHeader = (
@@ -641,7 +646,7 @@ export function SalesInventoryList({
                 }}
                 style={[
                   styles.quickFilterChip,
-                  { backgroundColor: COLORS.white, borderColor: theme.line },
+                  { backgroundColor: theme.surface, borderColor: theme.line },
                   active && { backgroundColor: theme.primary, borderColor: theme.primary },
                 ]}
               >
@@ -708,6 +713,7 @@ export function SalesInventoryList({
       data={inventoryError ? [] : filteredInventory}
       keyExtractor={(item) => item.vin}
       renderItem={renderItem}
+      extraData={theme.mode}
       ListHeaderComponent={listHeader}
       ListEmptyComponent={listEmpty}
       ListFooterComponent={spacerHeight > 0 ? <View style={{ height: spacerHeight }} /> : undefined}
@@ -727,9 +733,9 @@ export function SalesInventoryList({
         <RefreshControl
           refreshing={refreshing}
           onRefresh={onRefresh}
-          colors={[theme.primary]}
-          progressBackgroundColor={COLORS.white}
-          tintColor={theme.primary}
+          colors={[theme.interactiveAccent]}
+          progressBackgroundColor={theme.surface}
+          tintColor={theme.interactiveAccent}
           title="Đang đồng bộ danh sách kho VIN…"
           titleColor={theme.muted}
         />
@@ -738,7 +744,7 @@ export function SalesInventoryList({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleSheet.create({
   scrollContent: {
     ...STAFF_CONTENT,
     padding: SPACING.lg,
@@ -787,7 +793,7 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     ...TYPOGRAPHY.h2,
-    color: AUTOMOTIVE.midnight,
+    color: theme.ink,
     marginBottom: SPACING.xs,
   },
   subHint: {
@@ -807,9 +813,9 @@ const styles = StyleSheet.create({
   searchBarWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: AUTOMOTIVE.glass,
+    backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: theme.border,
     borderRadius: RADIUS.md,
     paddingHorizontal: 14,
     minHeight: 50,
@@ -849,7 +855,7 @@ const styles = StyleSheet.create({
     ...SHADOWS.card,
   },
   vinStage: {
-    backgroundColor: AUTOMOTIVE.stage,
+    backgroundColor: theme.stage,
     paddingHorizontal: SPACING.md,
     paddingTop: SPACING.md,
     paddingBottom: SPACING.sm,
@@ -865,7 +871,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.85)',
+    backgroundColor: theme.glassSoft,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: RADIUS.pill,
@@ -883,7 +889,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: RADIUS.pill,
@@ -1071,9 +1077,9 @@ const styles = StyleSheet.create({
     minHeight: 52,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: theme.border,
     marginBottom: 8,
-    backgroundColor: AUTOMOTIVE.canvas,
+    backgroundColor: theme.canvas,
   },
   variantSelectText: {
     fontFamily: FONTS.bold,

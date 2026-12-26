@@ -313,3 +313,115 @@ test('staffQuickActions computes installment estimates, schedule timeline bucket
   assert.equal(quick.staffInitials('Nguyễn Văn Minh'), 'NM');
   assert.equal(quick.staffInitials('tech'), 'TE');
 });
+
+test('Day, Dusk, and Night (Idea 1) design tokens meet >= 4.5:1 WCAG contrast across all 3 roles', () => {
+  const { ROLE_THEMES_BY_MODE } = load('theme/tokens.ts', (name) => {
+    if (name === 'react-native') return { Platform: { select: (obj) => obj.default ?? obj.ios } };
+    return {};
+  });
+
+  function relativeLuminance(hex) {
+    const clean = hex.replace('#', '');
+    const rgb = [0, 2, 4].map((i) => {
+      const c = parseInt(clean.slice(i, i + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  }
+  function contrastRatio(fg, bg) {
+    const l1 = relativeLuminance(fg);
+    const l2 = relativeLuminance(bg);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  }
+
+  // Exact Idea 1 Advisor Night tokens approved by user
+  const advNight = ROLE_THEMES_BY_MODE.night.SERVICE_ADVISOR;
+  assert.equal(advNight.canvas, '#0E1315');
+  assert.equal(advNight.surface, '#1A2225');
+  assert.equal(advNight.border, '#2E3B40');
+  assert.equal(advNight.badgeBg, '#0F4C55');
+  assert.equal(advNight.ink, '#E8EEF0');
+  assert.equal(advNight.muted, '#9DACB2');
+  assert.equal(advNight.interactiveAccent, '#5CD3E3');
+  assert.equal(advNight.success, '#4FD69C');
+  assert.equal(advNight.error, '#FF9C8C');
+  assert.equal(advNight.errorSoft, '#3A201E');
+
+  for (const mode of ['day', 'dusk', 'night']) {
+    for (const role of ['SERVICE_ADVISOR', 'TECHNICIAN', 'CAR_SALES_STAFF']) {
+      const t = ROLE_THEMES_BY_MODE[mode][role];
+      const checks = [
+        ['ink on canvas', t.ink, t.canvas],
+        ['ink on surface', t.ink, t.surface],
+        ['muted on canvas', t.muted, t.canvas],
+        ['muted on surface', t.muted, t.surface],
+        ['badgeInk on badgeBg', t.badgeInk, t.badgeBg],
+        ['onPrimary on primary', t.onPrimary, t.primary],
+        ['interactiveAccent on surface', t.interactiveAccent, t.surface],
+        ['interactiveAccent on soft', t.interactiveAccent, t.soft],
+        ['success on surface', t.success, t.surface],
+        ['success on successSoft', t.success, t.successSoft],
+        ['error on surface', t.error, t.surface],
+        ['error on errorSoft', t.error, t.errorSoft],
+        ['warning on warningSoft', t.warning, t.warningSoft],
+      ];
+      for (const [label, fg, bg] of checks) {
+        const ratio = contrastRatio(fg, bg);
+        assert.ok(
+          ratio >= 4.5,
+          `${mode}/${role} ${label} (${fg} on ${bg}) contrast ${ratio.toFixed(2)}:1 < 4.5:1`,
+        );
+      }
+    }
+  }
+});
+
+test('staffPreferences persists Day/Dusk/Night, haptic/sound, text scale, and device mode cleanly', () => {
+  const store = new Map();
+  const prefsMod = load(
+    'services/staffPreferences.ts',
+    (name) => {
+      if (name === 'react-native') return { Platform: { OS: 'web' } };
+      if (name === 'expo-file-system') return {};
+      return {};
+    },
+    {
+      localStorage: {
+        getItem: (k) => store.get(k) ?? null,
+        setItem: (k, v) => store.set(k, v),
+        removeItem: (k) => store.delete(k),
+      },
+    },
+  );
+
+  let transitions = 0;
+  let lastMode = '';
+  const unsub = prefsMod.subscribeThemeTransition((_seq, mode) => {
+    transitions += 1;
+    lastMode = mode;
+  });
+
+  assert.equal(prefsMod.getStaffPreferencesSnapshot().themeMode, 'day');
+  prefsMod.setThemeModePreference('dusk');
+  assert.equal(transitions, 1);
+  assert.equal(lastMode, 'dusk');
+  prefsMod.setThemeModePreference('night');
+  assert.equal(transitions, 2);
+  assert.equal(lastMode, 'night');
+
+  prefsMod.updateStaffPreferences({
+    hapticAndSoundEnabled: false,
+    textScaleMode: 'large',
+    deviceMode: 'shared',
+  });
+  unsub();
+
+  // Reload from persisted storage
+  prefsMod.resetStaffPreferencesCacheForTests();
+  const reloaded = prefsMod.getStaffPreferencesSnapshot();
+  assert.equal(reloaded.themeMode, 'night');
+  assert.equal(reloaded.hapticAndSoundEnabled, false);
+  assert.equal(reloaded.textScaleMode, 'large');
+  assert.equal(reloaded.deviceMode, 'shared');
+  assert.equal(prefsMod.textScaleMultiplierFor(reloaded.textScaleMode), 1.12);
+});

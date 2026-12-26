@@ -3,8 +3,8 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { workshopIntakeService, type WorkshopJobCard, type WorkshopServiceQuotation } from '../services/workshopIntakeService';
-import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SPACING, TYPOGRAPHY } from '../theme/tokens';
-import { useRoleTheme } from '../theme/RoleThemeContext';
+import { FONTS, MOTION, RADIUS, SPACING, TYPOGRAPHY, type RoleThemePalette } from '../theme/tokens';
+import { useRoleTheme, useThemedColors, useThemedStyles, type ThemedColors } from '../theme/RoleThemeContext';
 import { EmptyStateCard } from './EmptyStateCard';
 import { useToast } from './LiquidToast';
 import { MotionPressable } from './MotionPrimitives';
@@ -21,7 +21,7 @@ const statusLabel: Record<string, string> = {
 };
 const labelForStatus = (status: string) => Object.hasOwn(statusLabel, status) ? statusLabel[status] : status;
 
-function statusTone(status: string): { bg: string; color: string; stepIndex: number } {
+function statusTone(status: string, COLORS: ThemedColors): { bg: string; color: string; stepIndex: number } {
   switch (status) {
     case 'APPROVED':
     case 'PARTIALLY_APPROVED':
@@ -49,6 +49,8 @@ export function WorkshopQuotationsScreen({ card, onClose }: {
   onClose: () => void;
 }) {
   const theme = useRoleTheme();
+  const COLORS = useThemedColors();
+  const styles = useThemedStyles(createStyles);
   const { showToast } = useToast();
   const [result, setResult] = useState<LoadResult>({ state: 'loading' });
   const [request, setRequest] = useState(0);
@@ -115,7 +117,7 @@ export function WorkshopQuotationsScreen({ card, onClose }: {
         <View style={styles.header}>
           <Pressable accessibilityRole="button" accessibilityLabel={selected ? 'Về danh sách báo giá' : 'Đóng báo giá dịch vụ'}
             onPress={goBack} style={styles.iconButton}>
-            <Ionicons name={selected ? 'chevron-back' : 'close'} size={23} color={AUTOMOTIVE.midnight} />
+            <Ionicons name={selected ? 'chevron-back' : 'close'} size={23} color={theme.ink} />
           </Pressable>
           <View style={styles.headerText}>
             <Text accessibilityRole="header" style={styles.title}>{selected ? 'Chi tiết báo giá' : 'Báo giá dịch vụ'}</Text>
@@ -151,7 +153,7 @@ export function WorkshopQuotationsScreen({ card, onClose }: {
             />
           )}
           {result.state === 'loaded' && !selected && result.quotes.map((quote) => {
-            const tone = statusTone(quote.status);
+            const tone = statusTone(quote.status, COLORS);
             return (
               <Pressable key={quote.id} accessibilityRole="button" onPress={() => setSelectedId(quote.id)}
                 style={({ pressed }) => [styles.panel, styles.listRow, { borderColor: theme.line }, pressed && styles.pressed]}>
@@ -162,7 +164,7 @@ export function WorkshopQuotationsScreen({ card, onClose }: {
                   </View>
                 </View>
                 <Text style={[styles.amount, styles.tabularAmount]}>{money.format(quote.grandTotal)}</Text>
-                <Ionicons name="chevron-forward" size={17} color={AUTOMOTIVE.steel} />
+                <Ionicons name="chevron-forward" size={17} color={theme.muted} />
               </Pressable>
             );
           })}
@@ -191,6 +193,8 @@ function QuotationDetail({
   sendError: string | null;
   onSend?: () => void;
 }) {
+  const COLORS = useThemedColors();
+  const styles = useThemedStyles(createStyles);
   const dates = [
     ['Lập báo giá', formatDate(quote.createdAt)],
     ['Gửi khách', formatDate(quote.sentAt)],
@@ -198,7 +202,7 @@ function QuotationDetail({
     ['Khách từ chối', formatDate(quote.customerRejectedAt)],
     ['Giữ phụ tùng', formatDate(quote.partsReservedAt)],
   ] as const;
-  const tone = statusTone(quote.status);
+  const tone = statusTone(quote.status, COLORS);
   const labor = Math.max(0, quote.totalLaborCost || 0);
   const parts = Math.max(0, quote.totalPartsCost || 0);
   const inspection = Math.max(0, quote.totalInspectionFee ?? 0);
@@ -370,19 +374,20 @@ function QuotationDetail({
 }
 
 function DetailRow({ label, value }: { label: string; value: string }) {
+  const styles = useThemedStyles(createStyles);
   return <View style={styles.detailRow}><Text style={styles.secondary}>{label}</Text><Text style={styles.amount}>{value}</Text></View>;
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: AUTOMOTIVE.canvas },
+const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: theme.canvas },
   header: {
     padding: SPACING.md,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: AUTOMOTIVE.border,
+    borderBottomColor: theme.border,
   },
   headerText: { flex: 1 },
   iconButton: {
@@ -395,16 +400,16 @@ const styles = StyleSheet.create({
   },
   content: { gap: SPACING.md, padding: SPACING.lg },
   loadingWrap: { alignItems: 'center', justifyContent: 'center', paddingVertical: SPACING.xxl, gap: SPACING.sm },
-  title: { ...TYPOGRAPHY.h2, color: AUTOMOTIVE.midnight },
-  subtitle: { ...TYPOGRAPHY.bodyBold, color: AUTOMOTIVE.midnight },
-  secondary: { ...TYPOGRAPHY.caption, color: AUTOMOTIVE.steel },
-  amount: { ...TYPOGRAPHY.bodyBold, color: AUTOMOTIVE.midnight, textAlign: 'right', flexShrink: 1 },
-  panel: { backgroundColor: COLORS.white, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: AUTOMOTIVE.border,
+  title: { ...TYPOGRAPHY.h2, color: theme.ink },
+  subtitle: { ...TYPOGRAPHY.bodyBold, color: theme.ink },
+  secondary: { ...TYPOGRAPHY.caption, color: theme.muted },
+  amount: { ...TYPOGRAPHY.bodyBold, color: theme.ink, textAlign: 'right', flexShrink: 1 },
+  panel: { backgroundColor: COLORS.surface, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: theme.border,
     padding: SPACING.lg, gap: SPACING.md },
   listRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center' },
   detailRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: SPACING.md },
-  partRow: { borderTopWidth: 1, borderColor: AUTOMOTIVE.border, paddingTop: SPACING.sm },
-  pressed: { backgroundColor: AUTOMOTIVE.active },
+  partRow: { borderTopWidth: 1, borderColor: theme.border, paddingTop: SPACING.sm },
+  pressed: { backgroundColor: theme.softActive },
   sendErrorText: { ...TYPOGRAPHY.caption, color: COLORS.error },
   sendButton: {
     marginTop: SPACING.xs,

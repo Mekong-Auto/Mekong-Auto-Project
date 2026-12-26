@@ -11,7 +11,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import { useActiveRoleTheme } from '../theme/RoleThemeContext';
+import { FONTS, MOTION, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
 import { hapticError, hapticLight, hapticSuccess } from '../utils/haptics';
 
 export type ToastTone = 'success' | 'info' | 'warning' | 'error';
@@ -39,41 +40,15 @@ export function useToast(): LiquidToastContextValue {
   return useContext(LiquidToastContext);
 }
 
-const TONE_META: Record<
-  ToastTone,
-  { icon: keyof typeof Ionicons.glyphMap; dot: string; bg: string; border: string; text: string }
-> = {
-  success: {
-    icon: 'checkmark-circle',
-    dot: COLORS.success,
-    bg: 'rgba(255, 255, 255, 0.94)',
-    border: 'rgba(21, 122, 94, 0.28)',
-    text: COLORS.ink,
-  },
-  info: {
-    icon: 'information-circle',
-    dot: COLORS.peacock,
-    bg: 'rgba(255, 255, 255, 0.94)',
-    border: 'rgba(0, 95, 105, 0.26)',
-    text: COLORS.ink,
-  },
-  warning: {
-    icon: 'alert-circle',
-    dot: COLORS.warning,
-    bg: 'rgba(255, 252, 246, 0.96)',
-    border: 'rgba(138, 90, 32, 0.30)',
-    text: COLORS.ink,
-  },
-  error: {
-    icon: 'close-circle',
-    dot: COLORS.error,
-    bg: 'rgba(254, 248, 246, 0.96)',
-    border: 'rgba(181, 62, 40, 0.32)',
-    text: COLORS.errorDark,
-  },
+const TONE_ICON: Record<ToastTone, keyof typeof Ionicons.glyphMap> = {
+  success: 'checkmark-circle',
+  info: 'information-circle',
+  warning: 'alert-circle',
+  error: 'close-circle',
 };
 
 export function LiquidToastProvider({ children }: { children: React.ReactNode }) {
+  const roleTheme = useActiveRoleTheme();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   const [toast, setToast] = useState<ToastPayload | null>(null);
@@ -145,7 +120,25 @@ export function LiquidToastProvider({ children }: { children: React.ReactNode })
 
   const value = useMemo(() => ({ showToast, hideToast }), [hideToast, showToast]);
   const useNativeGlass = Platform.OS === 'ios' && isLiquidGlassAvailable();
-  const meta = toast ? TONE_META[toast.tone] : TONE_META.info;
+  const tone = toast?.tone ?? 'info';
+  const dotColor =
+    tone === 'success'
+      ? roleTheme.success
+      : tone === 'error'
+      ? roleTheme.error
+      : tone === 'warning'
+      ? roleTheme.warning
+      : roleTheme.interactiveAccent;
+  const borderColor =
+    tone === 'success'
+      ? roleTheme.successBg
+      : tone === 'error'
+      ? roleTheme.errorBg
+      : tone === 'warning'
+      ? roleTheme.warningBg
+      : roleTheme.border;
+  const textColor = tone === 'error' ? roleTheme.errorDark : roleTheme.ink;
+  const pillBg = roleTheme.surface;
 
   return (
     <LiquidToastContext.Provider value={value}>
@@ -165,24 +158,24 @@ export function LiquidToastProvider({ children }: { children: React.ReactNode })
                 styles.pill,
                 SHADOWS.floating,
                 !useNativeGlass && {
-                  backgroundColor: meta.bg,
-                  borderColor: meta.border,
+                  backgroundColor: pillBg,
+                  borderColor,
                 },
-                useNativeGlass && { borderColor: meta.border },
+                useNativeGlass && { borderColor },
               ]}
             >
               {useNativeGlass && (
                 <GlassView
                   pointerEvents="none"
-                  colorScheme="light"
+                  colorScheme={roleTheme.isDark ? 'dark' : 'light'}
                   glassEffectStyle="regular"
-                  tintColor="rgba(255, 255, 255, 0.65)"
+                  tintColor={roleTheme.isDark ? 'rgba(26, 34, 37, 0.72)' : 'rgba(255, 255, 255, 0.65)'}
                   style={StyleSheet.absoluteFill}
                 />
               )}
-              <Ionicons name={meta.icon} size={18} color={meta.dot} accessible={false} />
+              <Ionicons name={TONE_ICON[tone]} size={18} color={dotColor} accessible={false} />
               <Text
-                style={[styles.text, { color: meta.text }]}
+                style={[styles.text, { color: textColor }]}
                 numberOfLines={2}
                 maxFontSizeMultiplier={MOTION.maxFontScale}
               >

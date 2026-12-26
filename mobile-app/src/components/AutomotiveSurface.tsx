@@ -151,7 +151,7 @@ export function AutomotiveBackdrop(_props: {
   const roadGradId = `jadeRoadGrad-${uid}`;
 
   return (
-    <View pointerEvents="none" style={styles.backdrop}>
+    <View pointerEvents="none" style={[styles.backdrop, { backgroundColor: theme.canvas }]}>
       <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice">
         <Defs>
           <LinearGradient id={bgId} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -206,7 +206,8 @@ export function AutomotiveBackdrop(_props: {
 }
 
 export function VehicleStage({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
-  return <View style={[styles.vehicleStage, style]}>{children}</View>;
+  const theme = useRoleTheme();
+  return <View style={[styles.vehicleStage, { backgroundColor: theme.stage }, style]}>{children}</View>;
 }
 
 /**
@@ -992,9 +993,9 @@ export function AnimatedDockTabs<T extends string>({
         {useNativeGlass ? (
           <GlassView
             pointerEvents="none"
-            colorScheme="light"
+            colorScheme={theme.isDark ? 'dark' : 'light'}
             glassEffectStyle="clear"
-            tintColor="rgba(235, 249, 250, 0.14)"
+            tintColor={theme.isDark ? 'rgba(20, 27, 30, 0.36)' : 'rgba(235, 249, 250, 0.14)'}
             style={styles.dockNativeShell}
           />
         ) : (
@@ -1002,15 +1003,23 @@ export function AnimatedDockTabs<T extends string>({
             pointerEvents="none"
             style={[
               styles.dockOpticalShell,
-              reduceTransparency && styles.dockSolidFallback,
+              theme.isDark && {
+                backgroundColor: theme.dockGlassBg,
+                borderColor: theme.border,
+                boxShadow: 'inset 0 1px 1px rgba(255, 255, 255, 0.08), inset 0 -1px 1px rgba(0, 0, 0, 0.35)',
+              },
+              reduceTransparency && [
+                styles.dockSolidFallback,
+                { backgroundColor: theme.surface, borderColor: theme.border },
+              ],
             ]}
           >
             {useOpticalGlass && (
               <Svg width="100%" height="100%" viewBox="0 0 360 66" preserveAspectRatio="none">
                 <Defs>
                   <LinearGradient id={`dockShellGrad-${dockUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                    <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.60" />
-                    <Stop offset="100%" stopColor={theme.dockPillEnd} stopOpacity="0.38" />
+                    <Stop offset="0%" stopColor={theme.isDark ? theme.surface : '#FFFFFF'} stopOpacity={theme.isDark ? '0.88' : '0.60'} />
+                    <Stop offset="100%" stopColor={theme.dockPillEnd} stopOpacity={theme.isDark ? '0.78' : '0.38'} />
                   </LinearGradient>
                 </Defs>
                 <Rect x="0" y="0" width="360" height="66" fill={`url(#dockShellGrad-${dockUid})`} />
@@ -1060,7 +1069,7 @@ export function AnimatedDockTabs<T extends string>({
                 <GlassView
                   pointerEvents="none"
                   isInteractive
-                  colorScheme="light"
+                  colorScheme={theme.isDark ? 'dark' : 'light'}
                   glassEffectStyle="clear"
                   style={styles.bubbleNativeGlass}
                 />
@@ -1074,6 +1083,11 @@ export function AnimatedDockTabs<T extends string>({
                 pointerEvents="none"
                 style={[
                   styles.bubbleOpticalBody,
+                  theme.isDark && {
+                    backgroundColor: theme.softActive,
+                    borderColor: theme.dockLensBorder,
+                    boxShadow: 'inset 0 1px 1.5px rgba(255, 255, 255, 0.14), inset 0 -1px 1.5px rgba(0, 0, 0, 0.35)',
+                  },
                   reduceTransparency && [
                     styles.bubbleSolidFallback,
                     { backgroundColor: theme.softActive, borderColor: theme.border },
@@ -1092,9 +1106,9 @@ export function AnimatedDockTabs<T extends string>({
                     >
                       <Defs>
                         <LinearGradient id={`dockRestSheen-${dockUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
-                          <Stop offset="34%" stopColor="#FFFFFF" stopOpacity="0.16" />
-                          <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.28" />
+                          <Stop offset="0%" stopColor={theme.dockBubbleTop} stopOpacity={theme.isDark ? '0.92' : '0.88'} />
+                          <Stop offset="34%" stopColor={theme.dockBubbleBot} stopOpacity={theme.isDark ? '0.52' : '0.16'} />
+                          <Stop offset="100%" stopColor={theme.dockBubbleBot} stopOpacity={theme.isDark ? '0.74' : '0.28'} />
                         </LinearGradient>
                       </Defs>
                       <Rect x="0" y="0" width="120" height="56" fill={`url(#dockRestSheen-${dockUid})`} />
@@ -1829,7 +1843,16 @@ export function SlidingSegmentControl<T extends string>({
     <GestureDetector gesture={panGesture}>
       <View
         accessibilityRole="tablist"
-        style={[styles.segmentTrack, { borderRadius: trackRadius }, style]}
+        style={[
+          styles.segmentTrack,
+          { borderRadius: trackRadius },
+          theme.isDark && {
+            backgroundColor: theme.segmentTrackBg,
+            borderColor: theme.border,
+            boxShadow: '0 4px 14px rgba(0, 0, 0, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.06)',
+          },
+          style,
+        ]}
         onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
       >
         {/* Subtle vertical porcelain hairlines between adjacent unselected slots */}
@@ -1889,7 +1912,7 @@ export function SlidingSegmentControl<T extends string>({
                 <GlassView
                   pointerEvents="none"
                   isInteractive
-                  colorScheme="light"
+                  colorScheme={theme.isDark ? 'dark' : 'light'}
                   glassEffectStyle="clear"
                   style={[styles.segmentNativeGlass, { borderRadius: bubbleRadius }]}
                 />
@@ -1908,6 +1931,11 @@ export function SlidingSegmentControl<T extends string>({
                 style={[
                   styles.segmentOpticalBubble,
                   { borderRadius: bubbleRadius },
+                  theme.isDark && {
+                    backgroundColor: theme.softActive,
+                    borderColor: theme.dockLensBorder,
+                    boxShadow: 'inset 0 1px 1.5px rgba(255, 255, 255, 0.14), inset 0 -1px 1.5px rgba(0, 0, 0, 0.32)',
+                  },
                   reduceTransparency && [
                     styles.segmentSolidFallback,
                     { backgroundColor: theme.softActive, borderColor: theme.border },
@@ -1926,9 +1954,9 @@ export function SlidingSegmentControl<T extends string>({
                     >
                       <Defs>
                         <LinearGradient id={`segRestSheen-${gradUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                          <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
-                          <Stop offset="34%" stopColor="#FFFFFF" stopOpacity="0.16" />
-                          <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.28" />
+                          <Stop offset="0%" stopColor={theme.dockBubbleTop} stopOpacity={theme.isDark ? '0.92' : '0.88'} />
+                          <Stop offset="34%" stopColor={theme.dockBubbleBot} stopOpacity={theme.isDark ? '0.52' : '0.16'} />
+                          <Stop offset="100%" stopColor={theme.dockBubbleBot} stopOpacity={theme.isDark ? '0.74' : '0.28'} />
                         </LinearGradient>
                       </Defs>
                       <Rect x="0" y="0" width="160" height="54" fill={`url(#segRestSheen-${gradUid})`} />

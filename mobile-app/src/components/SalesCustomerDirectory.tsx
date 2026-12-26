@@ -73,7 +73,7 @@ function DirectoryStatus({
       <Text style={[styles.support, { color: theme.muted }]}>{state.message}</Text>
       {state.retryable && (
         <Pressable accessibilityRole="button" style={styles.textButton} onPress={onRetry}>
-          <Text style={[styles.link, { color: theme.primary }]}>Thử lại</Text>
+          <Text style={[styles.link, { color: theme.interactiveAccent }]}>Thử lại</Text>
         </Pressable>
       )}
     </View>
@@ -108,7 +108,7 @@ function CustomerResults({
       )}
       {customers.length === 0 && text !== '' && (
         <Pressable accessibilityRole="button" style={styles.textButton} onPress={onClear}>
-          <Text style={[styles.link, { color: theme.primary }]}>Xem tất cả khách hàng</Text>
+          <Text style={[styles.link, { color: theme.interactiveAccent }]}>Xem tất cả khách hàng</Text>
         </Pressable>
       )}
       {customers.map((customer) => (
@@ -152,8 +152,8 @@ function CustomerDetail({
   return (
     <>
       <Pressable accessibilityRole="button" accessibilityLabel="Về danh sách khách hàng" style={styles.textButton} onPress={onBack}>
-        <Ionicons name="chevron-back" size={18} color={theme.primaryDark} />
-        <Text style={[styles.link, { color: theme.primary }]}>Về danh sách</Text>
+        <Ionicons name="chevron-back" size={18} color={theme.interactiveAccent} />
+        <Text style={[styles.link, { color: theme.interactiveAccent }]}>Về danh sách</Text>
       </Pressable>
       {result.status === 'ready' ? (
         <View style={[styles.panel, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>

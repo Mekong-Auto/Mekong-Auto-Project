@@ -25,7 +25,8 @@ import Animated, {
 import type { CustomerVehicle, RecallAlert } from '../types/database';
 import { recallRemedyLabel } from '../utils/workshopDisplay';
 import { hapticSelection, hapticWarning } from '../utils/haptics';
-import { COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import { FONTS, MOTION, RADIUS, SHADOWS, SPACING, type RoleThemePalette } from '../theme/tokens';
+import { useThemedColors, useThemedStyles, type ThemedColors } from '../theme/RoleThemeContext';
 
 export type RecallPanelItem = Pick<
   RecallAlert,
@@ -35,6 +36,7 @@ export type RecallPanelItem = Pick<
 type ScrollViewHandle = React.ComponentRef<typeof ScrollView>;
 
 function RecallDot({ active }: { active: boolean }) {
+  const styles = useThemedStyles(createStyles);
   const reducedMotion = useReducedMotion();
   const dotStyle = useAnimatedStyle(() => {
     const targetWidth = active ? 20 : 6;
@@ -63,6 +65,8 @@ export function WorkshopRecallCarousel({
   autoAttachedInDemo: boolean;
   onInspect: (index: number) => void;
 }) {
+  const COLORS = useThemedColors();
+  const styles = useThemedStyles(createStyles);
   const reducedMotion = useReducedMotion();
   const pagerRef = useRef<ScrollViewHandle>(null);
   const [cardWidth, setCardWidth] = useState(0);
@@ -261,6 +265,8 @@ export function WorkshopRecallModal({
   onClose: () => void;
   onStartIntake: () => void;
 }) {
+  const COLORS = useThemedColors();
+  const styles = useThemedStyles(createStyles);
   const reducedMotion = useReducedMotion();
   const { width, height } = useWindowDimensions();
   const pagerRef = useRef<ScrollViewHandle>(null);
@@ -638,7 +644,7 @@ export function WorkshopRecallModal({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleSheet.create({
   carouselShell: {
     backgroundColor: COLORS.warningSoft,
     borderWidth: 1,
@@ -740,7 +746,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderTopWidth: 1,
     borderTopColor: COLORS.warningBg,
-    backgroundColor: 'rgba(230, 207, 175, 0.34)',
+    backgroundColor: theme.isDark ? 'rgba(86, 64, 31, 0.34)' : 'rgba(230, 207, 175, 0.34)',
   },
   arrowBtn: {
     width: 36,
@@ -748,7 +754,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.warningBg,
   },
@@ -786,8 +792,10 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.backdrop,
   },
   modalCard: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderRadius: 24,
+    borderWidth: 1,
+    borderColor: COLORS.line,
     padding: 20,
     ...SHADOWS.card,
   },

@@ -14,7 +14,8 @@ import {
   type WorkshopVehicleLifecycle,
   type WorkshopVehicleLifecycleEvent,
 } from '../services/workshopIntakeService';
-import { COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import { FONTS, MOTION, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import { useThemedColors, useThemedStyles, type ThemedColors } from '../theme/RoleThemeContext';
 import { hapticSelection } from '../utils/haptics';
 import {
   lifecycleEventDisplayTitle,
@@ -32,13 +33,13 @@ type EventVisual = {
 
 const DEFAULT_PREVIEW_COUNT = 4;
 
-function visualForEventType(eventType?: string | null): EventVisual {
+function visualForEventType(eventType: string | null | undefined, COLORS: ThemedColors): EventVisual {
   const key = (eventType ?? '').trim().toUpperCase();
   switch (key) {
     case 'RECALL_CAMPAIGN':
       return { icon: 'warning-outline', color: COLORS.error, bg: COLORS.errorSoft };
     case 'JOB_CARD':
-      return { icon: 'construct-outline', color: COLORS.peacock, bg: COLORS.seaGlassSoft };
+      return { icon: 'construct-outline', color: COLORS.peacockDark, bg: COLORS.seaGlassSoft };
     case 'WARRANTY_CLAIM':
       return { icon: 'shield-checkmark-outline', color: COLORS.successStrong, bg: COLORS.successSoft };
     case 'WARRANTY_RETURNED_PART':
@@ -56,7 +57,7 @@ function visualForEventType(eventType?: string | null): EventVisual {
   }
 }
 
-function statusPillTone(status?: string | null): { bg: string; text: string } {
+function statusPillTone(status: string | null | undefined, COLORS: ThemedColors): { bg: string; text: string } {
   const key = (status ?? '').trim().toUpperCase();
   if (
     key === 'COMPLETED' ||
@@ -128,6 +129,8 @@ export function WorkshopVehicleLifecycleCard({
   disabled = false,
   onOpenJobCard,
 }: WorkshopVehicleLifecycleCardProps) {
+  const COLORS = useThemedColors();
+  const styles = useThemedStyles(createStyles);
   const [selectedType, setSelectedType] = useState<string>('ALL');
   const [expanded, setExpanded] = useState(false);
 
@@ -267,9 +270,9 @@ export function WorkshopVehicleLifecycleCard({
 
           <View style={styles.timelineList}>
             {visibleEvents.map((event: WorkshopVehicleLifecycleEvent, index: number) => {
-              const visual = visualForEventType(event.eventType);
+              const visual = visualForEventType(event.eventType, COLORS);
               const statusText = lifecycleEventStatusLabel(event.eventType, event.status);
-              const statusTone = statusPillTone(event.status);
+              const statusTone = statusPillTone(event.status, COLORS);
               const occurredText = formatOccurredAtVi(event.occurredAt);
               const displayTitle = lifecycleEventDisplayTitle(event);
               const { summary, chips } = lifecycleEventHighlights(event);
@@ -408,7 +411,7 @@ export function WorkshopVehicleLifecycleCard({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemedColors) => StyleSheet.create({
   card: {
     backgroundColor: COLORS.surfaceGlass,
     borderRadius: RADIUS.xl,
