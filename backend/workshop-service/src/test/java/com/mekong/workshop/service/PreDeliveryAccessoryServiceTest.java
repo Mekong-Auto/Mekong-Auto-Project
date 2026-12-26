@@ -786,6 +786,98 @@ class PreDeliveryAccessoryServiceTest {
         assertEquals("PRE_DELIVERY_ACCESSORY_LOCKED", cancelled.getCode());
     }
 
+    @Test
+    void cancelDuringWaitingPartsAndReceivedBackorderReleasesHoldsAndCancelsLinkedJobCardAndTasks() {
+        service.put(REQUEST_ID, uuid(90).toString(), payload(1, "AG-WP-CANCEL"));
+        PreDeliveryAccessoryRequest request = requests.get(REQUEST_ID);
+        request.setJobCardId(JOB_CARD_ID);
+        PreDeliveryAccessoryItem item = currentItem();
+        items.put(itemKey(REQUEST_ID, 1), new ArrayList<>(List.of(item)));
+
+        JobCard card = new JobCard();
+        card.setId(JOB_CARD_ID);
+        card.setVin("VIN123");
+        card.setStatus("WAITING_PARTS");
+        JobTask openTask = linkedSalesTask(uuid(91), SALES_ITEM_ID, "PENDING");
+        openTask.setTechnicianId(uuid(92));
+        openTask.setBayId((short) 3);
+
+        when(jobCardRepository.findById(JOB_CARD_ID)).thenReturn(Optional.of(card));
+        when(jobCardRepository.findByIdForUpdate(JOB_CARD_ID)).thenReturn(Optional.of(card));
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID)).thenReturn(List.of(openTask));
+        com.mekong.workshop.repository.JobCardStatusHistoryRepository historyRepo =
+                org.mockito.Mockito.mock(com.mekong.workshop.repository.JobCardStatusHistoryRepository.class);
+        service.setJobCardStatusHistoryRepository(historyRepo);
+        when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of());
+        org.mockito.Mockito.doReturn(new PartsBackorderHoldReleaseResponse(JOB_CARD_ID, "RELEASED", 2,
+                        java.time.LocalDateTime.now(), "ok", null, List.of()))
+                .when(partsClient).releaseBackorderHolds(any(), any());
+        when(partsClient.getBackorders(JOB_CARD_ID)).thenReturn(List.of(backorder("RECEIVED")));
+
+        WorkshopSummarySnapshot result = service.cancel(REQUEST_ID, uuid(93).toString(),
+                new PreDeliveryAccessoryCancelRequest(1, "Khách hủy phụ kiện khi đang chờ hàng"));
+
+        assertEquals("CANCELLED", result.cancellation().outcome());
+        assertEquals("CANCELLED", result.executionStatus());
+        assertEquals(List.of(), result.confirmation().shortageItems());
+        assertEquals("CANCELLED", card.getStatus());
+        assertEquals("CANCELLED", openTask.getStatus());
+        assertEquals(null, openTask.getTechnicianId());
+        assertEquals(null, openTask.getBayId());
+        verify(jobCardRepository).save(card);
+        verify(jobTaskRepository).saveAll(any());
+        verify(historyRepo).save(any(com.mekong.workshop.entity.JobCardStatusHistory.class));
+    }
+
+    @Test
+    void syncExecutionClearsStaleShortageItemsWhenPartsIssuedOrJobCardCompleted() {
+        service.put(REQUEST_ID, uuid(94).toString(), payload(1, "AG-CLEAR-SHORTAGE"));
+        when(partsClient.getPartCatalogItem("PT-1")).thenReturn(new PartsCatalogItemDTO(
+                PART_ID, "PT-1", "Phim cách nhiệt 3M", new BigDecimal("1500000"), "ACTIVE"));
+        service.evaluatePricing(REQUEST_ID);
+
+        JobCard jobCard = new JobCard();
+        jobCard.setId(JOB_CARD_ID);
+        jobCard.setVin("VIN123");
+        jobCard.setStatus("WAITING_PARTS");
+        when(jobCardRepository.findById(JOB_CARD_ID)).thenReturn(Optional.of(jobCard));
+        when(jobCardRepository.findByIdForUpdate(JOB_CARD_ID)).thenReturn(Optional.of(jobCard));
+        when(jobTaskRepository.findByJobCardId(JOB_CARD_ID)).thenReturn(List.of());
+        when(qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(JOB_CARD_ID)).thenReturn(List.of());
+        service.confirm(REQUEST_ID, new PreDeliveryAccessoryConfirmRequest(JOB_CARD_ID, null, null, "ok", null), ACTOR_ID);
+
+        OffsetDateTime eta = OffsetDateTime.parse("2026-12-28T10:00:00+07:00");
+        service.updateScheduleOrShortage(REQUEST_ID, new PreDeliveryAccessoryScheduleShortageRequest(
+                null, null, "Thiếu hàng", eta,
+                List.of(new PreDeliveryAccessoryScheduleShortageRequest.ShortageItemRequest(
+                        "PT-1", "Phim cách nhiệt 3M", 2, eta))));
+
+        // Hàng đã về & đã xuất kho đủ 2 bộ, Job Card chuyển IN_PROGRESS -> tự xóa shortageItems & partsEta
+        jobCard.setStatus("IN_PROGRESS");
+        when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of(
+                new PartsJobCardItemResponse(uuid(95), JOB_CARD_ID, PART_ID, "PT-1", "Phim cách nhiệt 3M", 2, 2, "ISSUED")));
+        WorkshopSummarySnapshot afterIssue = service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+
+        assertEquals("IN_PROGRESS", afterIssue.executionStatus());
+        assertEquals(List.of(), afterIssue.confirmation().shortageItems());
+        assertEquals(null, afterIssue.confirmation().partsEta());
+
+        // Kiểm tra thêm trường hợp Job Card hoàn tất (COMPLETED) cũng phải dọn sạch shortageItems & partsEta
+        service.updateScheduleOrShortage(REQUEST_ID, new PreDeliveryAccessoryScheduleShortageRequest(
+                null, null, "Báo thiếu tạm", eta,
+                List.of(new PreDeliveryAccessoryScheduleShortageRequest.ShortageItemRequest(
+                        "PT-1", "Phim cách nhiệt 3M", 1, eta))));
+        jobCard.setStatus("COMPLETED");
+        when(partsClient.getJobCardParts(JOB_CARD_ID)).thenReturn(List.of());
+        WorkshopSummarySnapshot afterCompleted = service.syncExecution(
+                REQUEST_ID, new PreDeliveryAccessorySyncRequest(JOB_CARD_ID));
+
+        assertEquals("COMPLETED", afterCompleted.executionStatus());
+        assertEquals(List.of(), afterCompleted.confirmation().shortageItems());
+        assertEquals(null, afterCompleted.confirmation().partsEta());
+    }
+
     private PreDeliveryAccessoryPutRequest payload(int version, String agreementReference) {
         List<PreDeliveryWorkItemsHasher.WorkItemHashInput> hashItems = List.of(
                 new PreDeliveryWorkItemsHasher.WorkItemHashInput(SALES_ITEM_ID, "PT-1", 2, true));
