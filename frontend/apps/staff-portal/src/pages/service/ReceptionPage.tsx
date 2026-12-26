@@ -368,15 +368,26 @@ function addonApprovalLabel(item: StaffReceptionItem, packageReception: boolean)
   return 'Đã huỷ';
 }
 
+function hasPreliminaryDiagnosisRecord(reception: StaffReception | null | undefined): boolean {
+  if (!reception) return false;
+  return Boolean(
+    reception.diagnosedAt ||
+      reception.preliminarySymptoms ||
+      reception.preliminaryFindings ||
+      reception.preliminaryChecks?.length,
+  );
+}
+
 function receptionInspectionSelection(reception: StaffReception | null | undefined): InspectionSelection {
   const parsed = parseInspectionSelection(reception?.checkInNote);
   if (!reception) return parsed;
+  // BE trả trường cấu trúc (kể cả null sau khi xoá); chỉ fallback note nếu API cũ hoàn toàn không có trường.
+  if (reception.inspectionPackageCode === undefined) return parsed;
   const packageCode = reception.inspectionPackageCode?.trim().toUpperCase();
-  if (!packageCode) return parsed;
   return {
     ...parsed,
-    isInspection: true,
-    packageCode,
+    isInspection: Boolean(packageCode),
+    packageCode: packageCode || undefined,
     systems: (reception.inspectionSystemCodes ?? []).map((code) => code.trim().toUpperCase()).filter(Boolean),
   };
 }
@@ -403,8 +414,12 @@ function reconstructHandoverSheet(
   meta: FlowMeta,
   catalog: InspectionCatalog,
 ): HandoverSheetData {
+  const hasStructuredPrediag = hasPreliminaryDiagnosisRecord(reception);
+  const hasPrediagValues = Boolean(
+    reception.preliminarySymptoms || reception.preliminaryFindings || reception.preliminaryChecks?.length,
+  );
   const pkg = inspectionPackageOf(
-    meta.inspectionPackage ?? reception.inspectionPackageCode,
+    reception.inspectionPackageCode ?? meta.inspectionPackage,
     catalog,
   );
   const safetyNote = reception.safetyNote?.trim() || null;
@@ -434,26 +449,27 @@ function reconstructHandoverSheet(
           discountNote: describeInspectionDiscount(pkg.repairDiscount),
           groupNames: inspectionGroupsFor(
             pkg,
-            meta.inspectionSystems ?? reception.inspectionSystemCodes ?? [],
+            reception.inspectionSystemCodes?.length
+              ? reception.inspectionSystemCodes
+              : (meta.inspectionSystems ?? reception.inspectionSystemCodes ?? []),
             catalog,
           ).map((group) => group.name),
           fee: card.inspectionFeePayable ?? meta.inspectionFee ?? pkg.price,
         }
       : null,
-    prediagnosis:
-      reception.preliminarySymptoms || reception.preliminaryFindings || reception.preliminaryChecks?.length
+    prediagnosis: hasPrediagValues
+      ? {
+          symptoms: reception.preliminarySymptoms ?? '',
+          checks: reception.preliminaryChecks ?? [],
+          findings: reception.preliminaryFindings ?? '',
+        }
+      : !hasStructuredPrediag && (meta.prediagSymptoms || meta.prediagFindings || meta.prediagChecks?.length)
         ? {
-            symptoms: reception.preliminarySymptoms ?? '',
-            checks: reception.preliminaryChecks ?? [],
-            findings: reception.preliminaryFindings ?? '',
+            symptoms: meta.prediagSymptoms ?? '',
+            checks: meta.prediagChecks ?? [],
+            findings: meta.prediagFindings ?? '',
           }
-        : meta.prediagSymptoms || meta.prediagFindings || meta.prediagChecks?.length
-          ? {
-              symptoms: meta.prediagSymptoms ?? '',
-              checks: meta.prediagChecks ?? [],
-              findings: meta.prediagFindings ?? '',
-            }
-          : null,
+        : null,
     verification: meta.verifyBranch
       ? {
           branchLabel: VERIFY_BRANCH_LABEL[meta.verifyBranch],
@@ -789,9 +805,12 @@ function openConflictFromError(error: unknown): OpenConflict | null {
 export function ReceptionPage() {
   const { user } = useAuth();
   const { catalog: inspectionCatalog } = useInspectionCatalog();
-  const canOverrideWarranty = user?.roles.some((role) =>
-    ['SYSTEM_ADMIN', 'GENERAL_MANAGER'].includes(role.replace(/^ROLE_/i, '').toUpperCase()),
-  ) ?? false;
+  const canOverrideWarranty =
+    user?.roles.some((role) =>
+      ['MANAGER', 'GM', 'ADMIN', 'SERVICE_MANAGER', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'].includes(
+        role.replace(/^ROLE_/i, '').toUpperCase(),
+      ),
+    ) ?? false;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
@@ -1020,9 +1039,23 @@ export function ReceptionPage() {
     setHandoverSheet(null);
     setHandoverSheetOpen(false);
     setReceiveForm(EMPTY_RECEIVE);
+    setItemForm(EMPTY_ITEM);
+    setDiagnosisDrafts({});
+    setPhotoFiles([]);
+    setPhotoError(null);
+    setCancelItemTarget(null);
+    setCancelItemReason('');
+    setCancelReceptionOpen(false);
+    setCancelReceptionReason('');
+    setVehicleOpen(false);
+    setActionError('');
+    setOpenConflict(null);
     const notedSymptoms = reception ? receptionInspectionSelection(reception).body : '';
+    const structuredPrediag = hasPreliminaryDiagnosisRecord(reception);
     setPrediag({
-      symptoms: reception?.preliminarySymptoms?.trim() || notedSymptoms,
+      symptoms: structuredPrediag
+        ? (reception?.preliminarySymptoms?.trim() ?? '')
+        : reception?.preliminarySymptoms?.trim() || notedSymptoms,
       checks: reception?.preliminaryChecks ?? [],
       findings: reception?.preliminaryFindings?.trim() ?? '',
     });
@@ -1218,6 +1251,15 @@ export function ReceptionPage() {
         });
         applyReception(next);
       }
+    } else if (
+      !packageCode &&
+      (Boolean(next.inspectionPackageCode?.trim()) || (next.inspectionSystemCodes?.length ?? 0) > 0)
+    ) {
+      next = await updateStaffReceptionInspectionSelection(receptionId, {
+        inspectionPackageCode: null,
+        systemCodes: [],
+      });
+      applyReception(next);
     }
     const symptoms = prediag.symptoms.trim();
     const findings = prediag.findings.trim();
@@ -1226,10 +1268,10 @@ export function ReceptionPage() {
       symptoms !== (next.preliminarySymptoms ?? '').trim() ||
       findings !== (next.preliminaryFindings ?? '').trim() ||
       checks.join('|') !== (next.preliminaryChecks ?? []).join('|');
-    if ((symptoms || findings || checks.length > 0) && diagnosisChanged) {
+    if (diagnosisChanged && (hasPreliminaryDiagnosisRecord(next) || symptoms || findings || checks.length > 0)) {
       next = await updateStaffReceptionPreliminaryDiagnosis(receptionId, {
-        ...(symptoms ? { symptoms } : {}),
-        ...(findings ? { findings } : {}),
+        symptoms,
+        findings,
         checks,
       });
       applyReception(next);
@@ -1828,13 +1870,21 @@ export function ReceptionPage() {
     [receiveForm.checklist, receiveExtraEntries],
   );
 
+  const activeReceptionItems = useMemo(
+    () => (reception?.items ?? []).filter((item) => item.approvalStatus !== 'CANCELLED'),
+    [reception?.items],
+  );
+  // BE ReceptionService.receive chặn RECEPTION_ITEM_REQUIRED cho mọi phiếu chưa có hạng mục active.
+  const missingVerifyReceptionItem = activeReceptionItems.length === 0;
+
   const canReceive =
     receiveForm.handedOverBy.trim().length > 0 &&
     receiveForm.odometer.trim().length > 0 &&
     Number(receiveForm.odometer) >= 0 &&
     receiveChecklist.length > 0 &&
     (!receiveForm.safetyWarningFlag || receiveForm.safetyNote.trim().length > 0) &&
-    receiveForm.customerAcknowledged;
+    receiveForm.customerAcknowledged &&
+    !missingVerifyReceptionItem;
 
   const submitReceive = () => {
     if (!canReceive) return;
@@ -2919,6 +2969,23 @@ export function ReceptionPage() {
                       </>
                     ) : reception.status === 'CHECKING' ? (
                       <>
+                        {missingVerifyReceptionItem ? (
+                          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11.5px] leading-relaxed text-amber-900">
+                            <p className="font-extrabold">
+                              Chưa thể chốt tiếp nhận — phiếu chưa có hạng mục (RECEPTION_ITEM_REQUIRED).
+                            </p>
+                            <p className="mt-1">
+                              BE yêu cầu ít nhất một hạng mục không bị hủy trước khi chốt tiếp nhận. Quay lại bước
+                              «Gói &amp; hạng mục» để thêm hạng mục khách trả/xác minh trước; việc 0đ theo chính sách
+                              bảo hành/triệu hồi chỉ được tạo sau khi bàn giao xưởng.
+                            </p>
+                            <div className="mt-2">
+                              <Button size="sm" variant="outline" onClick={() => setReceptionStep(1)}>
+                                Quay lại thêm hạng mục
+                              </Button>
+                            </div>
+                          </div>
+                        ) : null}
                         <div className="grid gap-3 sm:grid-cols-2">
                           <Field label="Người bàn giao xe" required>
                             <Input
@@ -3058,7 +3125,9 @@ export function ReceptionPage() {
                         </div>
                         {!canReceive ? (
                           <p className="text-[10.5px] font-semibold text-amber-700">
-                            Thiếu thông tin bắt buộc để chốt tiếp nhận.
+                            {missingVerifyReceptionItem
+                              ? 'Chưa có hạng mục trên phiếu — xem hướng dẫn RECEPTION_ITEM_REQUIRED ở trên.'
+                              : 'Thiếu thông tin bắt buộc để chốt tiếp nhận.'}
                           </p>
                         ) : null}
                         <div className="flex flex-wrap gap-2">
@@ -3655,7 +3724,7 @@ export function ReceptionPage() {
                         : isPackageReception
                           ? 'Không có hạng mục phát sinh ngoài gói. Gói bảo dưỡng chạy đúng phạm vi khách đã chọn.'
                           : isVerifyReception
-                            ? 'Không có hạng mục khách tự trả. Việc theo chính sách do xưởng tạo khi bàn giao.'
+                            ? 'Chưa có hạng mục khách tự trả. BE yêu cầu ít nhất một hạng mục không bị hủy trước khi chốt tiếp nhận — thêm hạng mục bên dưới nếu khách có việc riêng; việc 0đ theo chính sách được tạo sau khi bàn giao.'
                             : 'Chưa có hạng mục. Thêm bên dưới hoặc tạo từ gói/thao tác khi đặt lịch.'}
                     </p>
                   ) : (

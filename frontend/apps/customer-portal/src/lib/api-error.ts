@@ -32,6 +32,10 @@ const CODE_MESSAGES: Record<string, string> = {
     'Hạng mục phí kiểm tra chưa áp dụng cho dòng xe đã chọn. Vui lòng liên hệ xưởng để được tư vấn.',
   INVALID_SERVICE_TYPE:
     'Loại dịch vụ không khớp với hạng mục đã chọn. Vui lòng kiểm tra lại thông tin đặt lịch.',
+  VEHICLE_ACCESS_FORBIDDEN:
+    'Xe này không thuộc quyền sở hữu của tài khoản hiện tại nên bạn không thể xem hồ sơ chi tiết.',
+  INVALID_DATE_FORMAT: 'Định dạng ngày không hợp lệ. Vui lòng chọn lại theo định dạng YYYY-MM-DD.',
+  INVALID_DATE_RANGE: 'Khoảng ngày lọc không hợp lệ (ngày bắt đầu phải nhỏ hơn hoặc bằng ngày kết thúc).',
 };
 
 export function getApiErrorCode(error: unknown): string | undefined {

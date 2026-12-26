@@ -149,7 +149,8 @@ describe('Quyết toán & giao xe — FE-WS-06', () => {
 
     expect(await screen.findByText('Hóa đơn INV-001 (BE trả về)')).toBeTruthy();
     expect(screen.getAllByText(/1\.080\.000/).length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: /Ghi nhận đã thu tiền \(mô phỏng\)/i })).toBeTruthy();
+    expect(screen.getAllByText(/Finance xác minh khi bàn giao/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /Ghi nhận đã thu tiền/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /Lập hóa đơn quyết toán/i })).toBeNull();
     expect(screen.getByText(/Đã lập hóa đơn INV-001/)).toBeTruthy();
   });
@@ -166,20 +167,18 @@ describe('Quyết toán & giao xe — FE-WS-06', () => {
     expect(screen.getByRole('button', { name: /Lập hóa đơn quyết toán/i })).toBeTruthy();
   });
 
-  it('chỉ cho bàn giao khi PAYMENT_PENDING, đã đủ checklist và đủ điều kiện thanh toán; thành công cập nhật COMPLETED và khóa thao tác', async () => {
+  it('chỉ cho bàn giao khi PAYMENT_PENDING và đủ checklist; thành công cập nhật COMPLETED và khóa thao tác', async () => {
     jobs = [job({ status: 'PAYMENT_PENDING' })];
     renderPage('/staff/service/handover?jobCardId=job-1');
 
     await screen.findByText(/JC-HO-01 · VIN12345678901234/);
     const handoverButton = screen.getByRole('button', { name: /Xác nhận bàn giao/i });
     expect(handoverButton).toHaveProperty('disabled', true);
-    expect(screen.getByText(/Mô phỏng ghi nhận đủ tiền trong phiên/)).toBeTruthy();
+    expect(screen.getByText(/FE không tự ghi nhận thanh toán/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Ghi nhận đã thu tiền/i })).toBeNull();
 
     for (const item of CHECKLIST) fireEvent.click(screen.getByRole('button', { name: checklistMatcher(item) }));
-    // Đủ checklist nhưng chưa ghi nhận thanh toán → vẫn khóa.
-    expect(handoverButton).toHaveProperty('disabled', true);
-
-    fireEvent.click(screen.getByRole('button', { name: /Ghi nhận đã thu tiền \(mô phỏng\)/i }));
+    // Đủ checklist → gọi BE bàn giao; hóa đơn > 0đ do workshop-service xác minh với Finance.
     expect(handoverButton).toHaveProperty('disabled', false);
 
     fireEvent.click(handoverButton);
@@ -192,6 +191,21 @@ describe('Quyết toán & giao xe — FE-WS-06', () => {
     }
   });
 
+  it('bàn giao thất bại khi Finance chưa xác nhận hoặc không kết nối được thì giữ PAYMENT_PENDING và hiện lỗi', async () => {
+    jobs = [job({ status: 'PAYMENT_PENDING' })];
+    api.handoverStaffJobCard.mockRejectedValue(new Error('Hóa đơn dịch vụ chưa được xác nhận thanh toán đủ bên Finance.'));
+    renderPage('/staff/service/handover?jobCardId=job-1');
+
+    await screen.findByText(/JC-HO-01 · VIN12345678901234/);
+    for (const item of CHECKLIST) fireEvent.click(screen.getByRole('button', { name: checklistMatcher(item) }));
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận bàn giao/i }));
+
+    expect(await screen.findByText('Hóa đơn dịch vụ chưa được xác nhận thanh toán đủ bên Finance.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Xác nhận bàn giao/i })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Đóng Job Card/i })).toBeNull();
+    expect(screen.getAllByText(/Finance xác minh khi bàn giao/).length).toBeGreaterThan(0);
+  });
+
   it('Job Card chính sách bảo hành: checkout 0đ, không thu khách, không cần xác nhận thanh toán', async () => {
     jobs = [job({ status: 'QC_PASSED', billingMode: 'WARRANTY_ONLY' })];
     api.listStaffJobTasks.mockResolvedValue([
@@ -201,6 +215,9 @@ describe('Quyết toán & giao xe — FE-WS-06', () => {
       jobs = jobs.map((item) => (item.id === id ? { ...item, status: 'PAYMENT_PENDING' } : item));
       return invoice({ invoiceNumber: 'INV-000', subtotal: 0, taxAmount: 0, totalAmount: 0 });
     });
+    api.getStaffJobCardInvoice.mockResolvedValue(
+      invoice({ invoiceNumber: 'INV-000', subtotal: 0, taxAmount: 0, totalAmount: 0 }),
+    );
     renderPage('/staff/service/handover?jobCardId=job-1');
 
     await screen.findByText(/JC-HO-01 · VIN12345678901234/);
@@ -211,7 +228,7 @@ describe('Quyết toán & giao xe — FE-WS-06', () => {
 
     expect(await screen.findByText('Hóa đơn INV-000 (BE trả về)')).toBeTruthy();
     expect(screen.getAllByText('Không thu khách').length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: /Ghi nhận đã thu tiền \(mô phỏng\)/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Ghi nhận đã thu tiền/i })).toBeNull();
 
     const handoverButton = screen.getByRole('button', { name: /Xác nhận bàn giao/i });
     expect(handoverButton).toHaveProperty('disabled', true);
@@ -219,15 +236,15 @@ describe('Quyết toán & giao xe — FE-WS-06', () => {
     expect(handoverButton).toHaveProperty('disabled', false);
   });
 
-  it('sau reload/deep-link ở PAYMENT_PENDING đọc lại hóa đơn từ BE và nhãn thu tiền là mô phỏng', async () => {
+  it('sau reload/deep-link ở PAYMENT_PENDING đọc lại hóa đơn từ BE và không tự ghi nhận thanh toán trên FE', async () => {
     jobs = [job({ status: 'PAYMENT_PENDING' })];
     renderPage('/staff/service/handover?jobCardId=job-1');
 
     await screen.findByText(/JC-HO-01 · VIN12345678901234/);
     expect(await screen.findByText('Hóa đơn INV-001 (BE trả về)')).toBeTruthy();
     expect(api.getStaffJobCardInvoice).toHaveBeenCalledWith('job-1');
-    expect(screen.getByText(/Mô phỏng ghi nhận đủ tiền trong phiên/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Ghi nhận đã thu tiền \(mô phỏng\)/i })).toBeTruthy();
+    expect(screen.getByText(/FE không tự ghi nhận thanh toán/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Ghi nhận đã thu tiền/i })).toBeNull();
   });
 
   it('isPolicyOnlyJob chỉ coi là chính sách chi trả khi có hạng mục policy và không còn hạng mục khách trả hợp lệ', () => {
@@ -259,5 +276,15 @@ describe('Quyết toán & giao xe — FE-WS-06', () => {
         [],
       ),
     ).toBe(true);
+  });
+
+  it('HIGH-3: Job Card CLOSED không gọi GET /invoice và hiển thị trạng thái đã đóng rõ ràng', async () => {
+    jobs = [job({ status: 'CLOSED' })];
+    api.listStaffQuotations.mockResolvedValue([]);
+    renderPage('/staff/service/handover?jobCardId=job-1');
+
+    await screen.findByText(/JC-HO-01 · VIN12345678901234/);
+    expect(await screen.findByText(/Hồ sơ đã quyết toán và đóng \(CLOSED\)/i)).toBeTruthy();
+    expect(api.getStaffJobCardInvoice).not.toHaveBeenCalled();
   });
 });

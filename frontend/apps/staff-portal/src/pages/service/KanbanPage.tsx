@@ -9,9 +9,11 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock3,
+  Flame,
   LayoutGrid,
   Power,
   RefreshCw,
+  Search,
   Timer,
   UserRound,
   Users,
@@ -50,6 +52,7 @@ const COLUMNS: Array<{ id: string; label: string; statuses: string[] }> = [
   { id: 'advisor', label: 'Cố vấn xử lý', statuses: ['INTAKE', 'INSPECTING', 'QUOTED'] },
   { id: 'queue', label: 'Chờ phân công', statuses: ['CUSTOMER_APPROVED'] },
   { id: 'working', label: 'Đang thi công', statuses: ['IN_PROGRESS'] },
+  { id: 'waiting_parts', label: 'Chờ phụ tùng', statuses: ['WAITING_PARTS'] },
   { id: 'qc', label: 'Chờ QC', statuses: ['QC_PENDING', 'QC_PASSED'] },
   { id: 'done', label: 'Hoàn tất', statuses: DONE_STATUSES },
 ];
@@ -58,6 +61,7 @@ const COLUMN_ACCENT: Record<string, string> = {
   advisor: 'bg-slate-400',
   queue: 'bg-brand-500',
   working: 'bg-amber-500',
+  waiting_parts: 'bg-red-500',
   qc: 'bg-emerald-500',
 };
 
@@ -167,23 +171,27 @@ function DoneJobRow({ job, onOpen }: { job: StaffJobCard; onOpen: () => void }) 
 /** BE đi tuần tự từng bước một (JobCardService.validateTransition); COMPLETED phải qua handover. */
 const NEXT_STATUS: Record<string, string> = {
   INTAKE: 'QUOTED',
+  INSPECTING: 'QUOTED',
   QUOTED: 'CUSTOMER_APPROVED',
   CUSTOMER_APPROVED: 'IN_PROGRESS',
   IN_PROGRESS: 'QC_PENDING',
+  WAITING_PARTS: 'IN_PROGRESS',
   QC_PENDING: 'QC_PASSED',
   QC_PASSED: 'PAYMENT_PENDING',
   PAYMENT_PENDING: 'COMPLETED',
   COMPLETED: 'CLOSED',
 };
 
-/** Kanban chỉ kéo bước vận hành vật lý; báo giá/khách duyệt/QC/thu tiền/bàn giao làm ở màn chuyên trách. */
-const DRAG_TRANSITIONS: Record<string, string> = {
-  CUSTOMER_APPROVED: 'IN_PROGRESS',
-  IN_PROGRESS: 'QC_PENDING',
+/** Kanban kéo bước vận hành vật lý, gồm luồng 2 chiều WAITING_PARTS; báo giá/QC đạt/thu tiền làm ở màn chuyên trách. */
+const DRAG_TRANSITIONS: Record<string, string[]> = {
+  CUSTOMER_APPROVED: ['IN_PROGRESS', 'WAITING_PARTS'],
+  IN_PROGRESS: ['WAITING_PARTS', 'QC_PENDING'],
+  WAITING_PARTS: ['IN_PROGRESS'],
 };
 
 const HANDLED_ELSEWHERE: Record<string, string> = {
   INTAKE: 'màn Job Card (kiểm tra, chốt hạng mục)',
+  INSPECTING: 'màn Job Card (hoàn tất kiểm tra)',
   QUOTED: 'màn Báo giá / Job Card',
   CUSTOMER_APPROVED: 'cổng khách hàng',
   QC_PASSED: 'màn QC',
@@ -219,6 +227,7 @@ const SERVICE_TYPE_LABEL: Record<string, string> = {
   GENERAL_REPAIR: 'Sửa chữa chung',
   BODY_PAINT: 'Đồng sơn',
   RECALL_SERVICE: 'Triệu hồi',
+  INSPECTION_PACKAGE: 'Gói kiểm tra',
   WARRANTY_CLAIM: 'Bảo hành',
 };
 
@@ -1473,6 +1482,8 @@ export function KanbanPage() {
   const [doneOpen, setDoneOpen] = useState(false);
   const [doneExpanded, setDoneExpanded] = useState(false);
   const [doneSearch, setDoneSearch] = useState('');
+  const [boardSearch, setBoardSearch] = useState('');
+  const [boardUrgentOnly, setBoardUrgentOnly] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -1602,34 +1613,47 @@ export function KanbanPage() {
     const job = jobs.find((item) => item.id === id);
     if (!job) return;
     const next = NEXT_STATUS[job.status];
-    const draggable = DRAG_TRANSITIONS[job.status];
-    if (draggable && column.statuses.includes(draggable)) {
-      // BE không chặn vào Thi công khi xe chưa được phân khoang/KTV — FE giữ chốt ở đây.
-      if (draggable === 'IN_PROGRESS' && !job.bayNumber && (job.technicianNames?.length ?? 0) === 0) {
+    const allowedTargets = DRAG_TRANSITIONS[job.status] ?? [];
+    const targetStatus = allowedTargets.find((candidate) => column.statuses.includes(candidate));
+    if (targetStatus) {
+      // Khớp BE JobCardService (409 DISPATCH_REQUIRED): chặn vào IN_PROGRESS khi chưa phân khoang/KTV và chưa start.
+      if (
+        targetStatus === 'IN_PROGRESS' &&
+        (job.status === 'CUSTOMER_APPROVED' || job.status === 'WAITING_PARTS') &&
+        !job.bayNumber &&
+        (job.technicianNames?.length ?? 0) === 0 &&
+        !job.startTime
+      ) {
         setError(`${job.jobCardNumber}: chưa phân khoang/KTV — mở Job Card phân công trước khi bắt đầu thi công.`);
         setFlash(null);
         return;
       }
-      moveMutation.mutate({ job, next: draggable });
+      moveMutation.mutate({ job, next: targetStatus });
       return;
     }
-    if (next && !draggable) {
+    if (next && allowedTargets.length === 0) {
       setError(
         `${job.jobCardNumber}: bước «${statusOf(next).label}» làm ở ${HANDLED_ELSEWHERE[next] ?? 'màn chuyên trách'}, không kéo trên bảng.`,
       );
       return;
     }
     setError(
-      next
-        ? `${job.jobCardNumber}: bước kế tiếp là "${statusOf(next).label}" — kéo sang cột tương ứng.`
-        : `${job.jobCardNumber} không còn bước chuyển trạng thái.`,
+      allowedTargets.length > 0
+        ? `${job.jobCardNumber}: chỉ kéo được sang ${allowedTargets.map((status) => `"${statusOf(status).label}"`).join(' hoặc ')}.`
+        : next
+          ? `${job.jobCardNumber}: bước kế tiếp là "${statusOf(next).label}" — kéo sang cột tương ứng.`
+          : `${job.jobCardNumber} không còn bước chuyển trạng thái.`,
     );
   };
 
   const selectedBay = bayDetail ? bayLabel.get(bayDetail) : undefined;
+  const bayOccupyingJobs = useMemo(
+    () => jobs.filter((job) => !DONE_STATUSES.includes(job.status) && job.status !== 'CANCELLED'),
+    [jobs],
+  );
   const bayJob = useMemo(
-    () => (bayDetail ? jobs.find((job) => job.bayNumber === bayDetail) : undefined),
-    [jobs, bayDetail],
+    () => (bayDetail ? bayOccupyingJobs.find((job) => job.bayNumber === bayDetail) : undefined),
+    [bayOccupyingJobs, bayDetail],
   );
 
   return (
@@ -1639,35 +1663,76 @@ export function KanbanPage() {
         title="Điều phối khoang"
         sub={
           canAssign
-            ? 'Kéo thẻ chỉ cho bước vận hành: đã duyệt → thi công → gửi QC. Báo giá, khách duyệt, QC đạt, thu tiền, bàn giao làm ở màn chuyên trách.'
+            ? 'Kéo thẻ cho bước vận hành: đã duyệt ↔ chờ phụ tùng ↔ thi công → gửi QC. Báo giá, khách duyệt, QC đạt, thu tiền, bàn giao làm ở màn chuyên trách.'
             : 'Theo dõi tiến độ theo khoang. Việc kéo thẻ/điều phối thuộc quản đốc xưởng.'
         }
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Segmented value={filter} onChange={setFilter} items={filterItems} />
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            void jobsQuery.refetch();
-            void baysQuery.refetch();
-            void techniciansQuery.refetch();
-            void technicianTasksQuery.refetch();
-          }}
-          disabled={
-            jobsQuery.isFetching ||
-            baysQuery.isFetching ||
-            techniciansQuery.isFetching ||
-            technicianTasksQuery.isFetching
-          }
-        >
-          <RefreshCw
-            size={14}
-            className={jobsQuery.isFetching || technicianTasksQuery.isFetching ? 'animate-spin' : undefined}
-          />{' '}
-          Làm mới
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-[240px] max-w-full">
+            <Search
+              size={13}
+              className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted"
+            />
+            <input
+              type="text"
+              value={boardSearch}
+              onChange={(event) => setBoardSearch(event.target.value)}
+              placeholder="Tìm VIN, mã lệnh, khách…"
+              aria-label="Tìm kiếm trên bảng điều phối"
+              className="h-8 w-full rounded-lg border border-line bg-white pr-7 pl-7.5 text-[11.5px] text-ink placeholder:text-muted/70 focus:border-ink focus:outline-none"
+            />
+            {boardSearch ? (
+              <button
+                type="button"
+                aria-label="Xóa tìm kiếm trên bảng"
+                onClick={() => setBoardSearch('')}
+                className="absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-muted transition-colors hover:bg-mist hover:text-ink"
+              >
+                <X size={12} />
+              </button>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            aria-pressed={boardUrgentOnly}
+            aria-label="Chỉ thẻ Gấp trên bảng"
+            title="Chỉ thẻ Gấp"
+            onClick={() => setBoardUrgentOnly((value) => !value)}
+            className={cn(
+              'inline-flex size-8 shrink-0 items-center justify-center rounded-lg border transition-colors',
+              boardUrgentOnly
+                ? 'border-red-200 bg-red-50 text-red-600'
+                : 'border-line bg-white text-muted hover:border-ink/25 hover:text-ink',
+            )}
+          >
+            <Flame size={13} />
+          </button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              void jobsQuery.refetch();
+              void baysQuery.refetch();
+              void techniciansQuery.refetch();
+              void technicianTasksQuery.refetch();
+            }}
+            disabled={
+              jobsQuery.isFetching ||
+              baysQuery.isFetching ||
+              techniciansQuery.isFetching ||
+              technicianTasksQuery.isFetching
+            }
+          >
+            <RefreshCw
+              size={14}
+              className={jobsQuery.isFetching || technicianTasksQuery.isFetching ? 'animate-spin' : undefined}
+            />{' '}
+            Làm mới
+          </Button>
+        </div>
       </div>
 
       {flash ? (
@@ -1694,7 +1759,7 @@ export function KanbanPage() {
         ) : (
           <div className="grid grid-cols-5 gap-1.5 p-3 sm:grid-cols-10 xl:grid-cols-[repeat(13,minmax(0,1fr))]">
             {bays.map((bay) => {
-              const job = jobs.find((item) => item.bayNumber === bay.bayNumber);
+              const job = bayOccupyingJobs.find((item) => item.bayNumber === bay.bayNumber);
               return (
                 <button
                   key={bay.id}
@@ -1739,7 +1804,29 @@ export function KanbanPage() {
       ) : (
         <div className="flex flex-col gap-3">
           <div className="grid auto-cols-[minmax(260px,1fr)] grid-flow-col gap-3 overflow-x-auto pb-2">
-            {activeColumns.map((column) => (
+            {activeColumns.map((column) => {
+              const query = boardSearch.trim().toLowerCase();
+              const visibleJobs = column.jobs.filter((job) => {
+                if (boardUrgentOnly && !isUrgentJob(job)) return false;
+                if (!query) return true;
+                const haystack = [
+                  job.jobCardNumber,
+                  job.vin,
+                  job.vehicleModel ?? '',
+                  job.customerName ?? '',
+                  job.licensePlate ?? '',
+                  job.advisorName ?? '',
+                  ...(job.technicianNames ?? []),
+                  jobOwnerLabel(job),
+                  SERVICE_TYPE_LABEL[job.serviceType] ?? job.serviceType,
+                  job.bayNumber ?? '',
+                ]
+                  .join(' ')
+                  .toLowerCase();
+                return haystack.includes(query);
+              });
+              const filtering = Boolean(query) || boardUrgentOnly;
+              return (
               <section
                 key={column.id}
                 data-kanban-column={column.id}
@@ -1760,8 +1847,11 @@ export function KanbanPage() {
                       {column.label}
                     </p>
                   </div>
-                  <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold text-muted tabular-nums">
-                    {column.jobs.length}
+                  <span
+                    className="rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold text-muted tabular-nums"
+                    title={filtering ? `${visibleJobs.length}/${column.jobs.length} thẻ khớp bộ lọc` : undefined}
+                  >
+                    {filtering ? `${visibleJobs.length}/${column.jobs.length}` : column.jobs.length}
                   </span>
                 </header>
 
@@ -1769,9 +1859,8 @@ export function KanbanPage() {
                   data-kanban-cards={column.id}
                   className="thin-scrollbar flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain pr-1"
                 >
-                  {column.jobs.map((job) => {
+                  {visibleJobs.map((job) => {
                     const status = statusOf(job.status);
-                    const urgent = isUrgentJob(job);
                     const technicianNames = job.technicianNames ?? [];
                     const flow = parseFlowMeta(job.initialSymptoms).meta;
                     const inspectionPkg = inspectionPackageOf(
@@ -1801,11 +1890,6 @@ export function KanbanPage() {
                           <Badge tone={status.tone} className="shrink-0 whitespace-nowrap">
                             {status.label}
                           </Badge>
-                          {urgent ? (
-                            <Badge tone="danger" className="shrink-0 whitespace-nowrap">
-                              Gấp
-                            </Badge>
-                          ) : null}
                           <span
                             className="min-w-0 flex-1 truncate text-right font-mono text-[10.5px] leading-4 text-muted"
                             title={job.jobCardNumber}
@@ -1898,10 +1982,7 @@ export function KanbanPage() {
                             </span>
                           </span>
                           <span
-                            className={cn(
-                              'inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums',
-                              urgent && 'font-bold text-red-600',
-                            )}
+                            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums"
                             title={job.promisedAt ? formatDateTime(job.promisedAt) : 'Chưa có giờ hẹn'}
                           >
                             <Clock3 size={11} className="shrink-0" />
@@ -1911,20 +1992,27 @@ export function KanbanPage() {
                       </article>
                     );
                   })}
-                  {column.jobs.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-line/80 px-2 py-8 text-center text-[11px] text-muted">
-                      {column.id === 'advisor'
-                        ? 'Cố vấn đang kiểm tra/chốt báo giá'
-                        : canAssign
-                          ? column.id === 'working' || column.id === 'qc'
-                            ? 'Kéo thẻ vào đây'
-                            : 'Không nhận kéo thả'
-                          : 'Không có xe'}
-                    </p>
+                  {visibleJobs.length === 0 ? (
+                    filtering && column.jobs.length > 0 ? (
+                      <p className="rounded-xl border border-dashed border-line/80 px-2 py-6 text-center text-[11px] text-muted">
+                        Không có thẻ khớp tìm kiếm.
+                      </p>
+                    ) : (
+                      <p className="rounded-xl border border-dashed border-line/80 px-2 py-8 text-center text-[11px] text-muted">
+                        {column.id === 'advisor'
+                          ? 'Cố vấn đang kiểm tra/chốt báo giá'
+                          : canAssign
+                            ? column.id === 'working' || column.id === 'waiting_parts' || column.id === 'qc'
+                              ? 'Kéo thẻ vào đây'
+                              : 'Không nhận kéo thả'
+                            : 'Không có xe'}
+                      </p>
+                    )
                   ) : null}
                 </div>
               </section>
-            ))}
+              );
+            })}
           </div>
 
           <section data-kanban-done>

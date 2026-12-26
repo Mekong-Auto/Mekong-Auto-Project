@@ -13,6 +13,7 @@ import {
   FileText,
   Gauge,
   Handshake,
+  History,
   Layers,
   LayoutDashboard,
   LayoutGrid,
@@ -36,7 +37,11 @@ export interface NavItem {
   icon: LucideIcon;
   permission?: Permission;
   roles?: string[];
+  /** Ẩn mục này khỏi các vai trò được liệt kê (dùng khi có nhóm menu riêng cho vai trò đó). */
+  excludeRoles?: string[];
   hint?: string;
+  /** Các route con vẫn thuộc mục menu này (ví dụ trang hồ sơ mở từ trong trang chính). */
+  activePaths?: string[];
 }
 
 export interface NavGroup {
@@ -44,6 +49,8 @@ export interface NavGroup {
   label: string;
   icon?: LucideIcon;
   collapsible?: boolean;
+  /** Chỉ hiển thị cả nhóm cho các vai trò này; bỏ trống = mọi vai trò. */
+  roles?: string[];
   items: NavItem[];
 }
 
@@ -52,6 +59,28 @@ export const NAV: NavGroup[] = [
     id: 'overview',
     label: 'Tổng quan',
     items: [{ id: 'dashboard', label: 'Bảng điều khiển', path: '/staff', icon: LayoutDashboard }],
+  },
+  {
+    id: 'technician',
+    label: 'Kỹ thuật viên',
+    icon: Wrench,
+    roles: ['TECHNICIAN'],
+    items: [
+      {
+        id: 'tasks',
+        label: 'Việc của tôi',
+        path: '/staff/service/tasks',
+        icon: Wrench,
+        permission: 'JOB_CARD_UPDATE',
+      },
+      {
+        id: 'job-cards',
+        label: 'Lệnh sửa chữa',
+        path: '/staff/service/job-cards',
+        icon: ClipboardList,
+        permission: 'JOB_CARD_VIEW',
+      },
+    ],
   },
   {
     id: 'sales',
@@ -112,11 +141,32 @@ export const NAV: NavGroup[] = [
     items: [
       { id: 'appointments', label: 'Lịch hẹn', path: '/staff/service/appointments', icon: CalendarCheck, permission: 'APPOINTMENT_VIEW' },
       { id: 'reception', label: 'Tiếp nhận xe', path: '/staff/service/reception', icon: ScanLine, permission: 'APPOINTMENT_MANAGE' },
-      { id: 'job-cards', label: 'Lệnh sửa chữa', path: '/staff/service/job-cards', icon: ClipboardList, permission: 'JOB_CARD_VIEW' },
+      {
+        id: 'job-cards',
+        label: 'Lệnh sửa chữa',
+        path: '/staff/service/job-cards',
+        icon: ClipboardList,
+        permission: 'JOB_CARD_VIEW',
+        excludeRoles: ['TECHNICIAN'],
+      },
       { id: 'quotations', label: 'Báo giá dịch vụ', path: '/staff/service/quotations', icon: FileText, permission: 'QUOTE_CREATE' },
       { id: 'maintenance', label: 'Bảo dưỡng mốc km', path: '/staff/service/maintenance', icon: Gauge, permission: 'MAINTENANCE_VIEW' },
-      { id: 'kanban', label: 'Điều phối 25 khoang', path: '/staff/service/kanban', icon: LayoutGrid, permission: 'JOB_CARD_VIEW' },
-      { id: 'tasks', label: 'Việc của tôi', path: '/staff/service/tasks', icon: Wrench, permission: 'JOB_CARD_UPDATE' },
+      {
+        id: 'kanban',
+        label: 'Điều phối 25 khoang',
+        path: '/staff/service/kanban',
+        icon: LayoutGrid,
+        permission: 'JOB_CARD_VIEW',
+        excludeRoles: ['TECHNICIAN'],
+      },
+      {
+        id: 'tasks',
+        label: 'Việc của tôi',
+        path: '/staff/service/tasks',
+        icon: Wrench,
+        permission: 'JOB_CARD_UPDATE',
+        excludeRoles: ['TECHNICIAN'],
+      },
       { id: 'qc', label: 'Kiểm định QC', path: '/staff/service/qc', icon: ShieldCheck, permission: 'QC_APPROVE' },
       { id: 'handover', label: 'Quyết toán & giao xe', path: '/staff/service/handover', icon: Handshake, permission: 'HANDOVER_MANAGE' },
       {
@@ -125,6 +175,66 @@ export const NAV: NavGroup[] = [
         path: '/staff/service/warranty',
         icon: BadgeCheck,
         roles: ['WARRANTY_SPECIALIST', 'SERVICE_ADVISOR', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'],
+        activePaths: ['/staff/service/warranty-claims'],
+      },
+      {
+        id: 'sales-delivery-sync',
+        label: 'Đồng bộ giao xe',
+        path: '/staff/service/sales-delivery-sync',
+        icon: ArrowLeftRight,
+        roles: ['SERVICE_ADVISOR', 'FOREMAN_QC', 'SERVICE_MANAGER', 'ADMIN', 'SYSTEM_ADMIN', 'GENERAL_MANAGER', 'MANAGER', 'GM'],
+      },
+      {
+        id: 'pre-delivery-accessories',
+        label: 'Phụ kiện trước giao xe',
+        path: '/staff/service/pre-delivery-accessories',
+        icon: PackageCheck,
+        roles: [
+          'CAR_SALES_STAFF',
+          'SALES_MANAGER',
+          'SERVICE_ADVISOR',
+          'FOREMAN_QC',
+          'ADMIN',
+          'SYSTEM_ADMIN',
+          'GENERAL_MANAGER',
+          'MANAGER',
+          'GM',
+          'SERVICE_MANAGER',
+        ],
+      },
+      {
+        id: 'workshop-analytics',
+        label: 'Báo cáo & SLA xưởng',
+        path: '/staff/service/analytics',
+        icon: BarChart3,
+        roles: [
+          'SERVICE_ADVISOR',
+          'FOREMAN_QC',
+          'WARRANTY_SPECIALIST',
+          'SERVICE_MANAGER',
+          'GENERAL_MANAGER',
+          'ADMIN',
+          'SYSTEM_ADMIN',
+          'MANAGER',
+          'GM',
+        ],
+      },
+      {
+        id: 'vehicle-lifecycle',
+        label: 'Hồ sơ VIN 360°',
+        path: '/staff/service/vehicle-lifecycle',
+        icon: History,
+        roles: [
+          'SERVICE_ADVISOR',
+          'FOREMAN_QC',
+          'WARRANTY_SPECIALIST',
+          'SERVICE_MANAGER',
+          'GENERAL_MANAGER',
+          'ADMIN',
+          'SYSTEM_ADMIN',
+          'MANAGER',
+          'GM',
+        ],
       },
     ],
   },

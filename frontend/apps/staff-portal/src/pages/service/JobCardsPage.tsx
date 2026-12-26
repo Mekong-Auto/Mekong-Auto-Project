@@ -13,14 +13,18 @@ import { PaginationBar, type PageSize } from '../../shared/components/pagination
 
 const STATUS_OPTIONS = [
   'INTAKE',
+  'INSPECTING',
   'QUOTED',
   'CUSTOMER_APPROVED',
   'IN_PROGRESS',
+  'WAITING_PARTS',
   'QC_PENDING',
   'QC_PASSED',
   'PAYMENT_PENDING',
+  'INSPECTION_COMPLETED',
   'COMPLETED',
   'CLOSED',
+  'CANCELLED',
 ];
 
 function VehicleCell({ job }: { job: StaffJobCard }) {

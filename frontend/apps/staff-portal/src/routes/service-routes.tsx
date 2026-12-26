@@ -10,11 +10,16 @@ import { KanbanPage } from '../pages/service/KanbanPage';
 import { MaintenancePage } from '../pages/service/MaintenancePage';
 import { QcPage } from '../pages/service/QcPage';
 import { QuotationsPage } from '../pages/service/QuotationsPage';
+import { PreDeliveryAccessoriesPage } from '../pages/service/PreDeliveryAccessoriesPage';
 import { RecallCampaignsPage } from '../pages/service/RecallCampaignsPage';
 import { ReceptionPage } from '../pages/service/ReceptionPage';
+import { SalesDeliverySyncPage } from '../pages/service/SalesDeliverySyncPage';
 import { TasksPage } from '../pages/service/TasksPage';
+import { VehicleLifecyclePage } from '../pages/service/VehicleLifecyclePage';
 import { WarrantyClaimsPage } from '../pages/service/WarrantyClaimsPage';
 import { WarrantyPage } from '../pages/service/WarrantyPage';
+import { WorkshopAnalyticsPage } from '../pages/service/WorkshopAnalyticsPage';
+import { WORKSHOP_REPORT_ROLES } from '../features/service/workflow/analytics-helpers';
 
 function withServiceBoundary(element: ReactNode): ReactNode {
   return <ServiceErrorBoundary>{element}</ServiceErrorBoundary>;
@@ -123,6 +128,62 @@ export const serviceRoutes: RouteObject[] = [
     element: withServiceBoundary(
       <RequireRole roles={['WARRANTY_SPECIALIST', 'SERVICE_ADVISOR', 'SYSTEM_ADMIN', 'GENERAL_MANAGER']}>
         <WarrantyPage />
+      </RequireRole>,
+    ),
+  },
+  {
+    path: 'service/sales-delivery-sync',
+    element: withServiceBoundary(
+      <RequireRole
+        roles={[
+          'SERVICE_ADVISOR',
+          'FOREMAN_QC',
+          'SERVICE_MANAGER',
+          'ADMIN',
+          'SYSTEM_ADMIN',
+          'GENERAL_MANAGER',
+          'MANAGER',
+          'GM',
+        ]}
+      >
+        <SalesDeliverySyncPage />
+      </RequireRole>,
+    ),
+  },
+  {
+    path: 'service/pre-delivery-accessories',
+    element: withServiceBoundary(
+      <RequireRole
+        roles={[
+          'CAR_SALES_STAFF',
+          'SALES_MANAGER',
+          'SERVICE_ADVISOR',
+          'FOREMAN_QC',
+          'ADMIN',
+          'SYSTEM_ADMIN',
+          'GENERAL_MANAGER',
+          'MANAGER',
+          'GM',
+          'SERVICE_MANAGER',
+        ]}
+      >
+        <PreDeliveryAccessoriesPage />
+      </RequireRole>,
+    ),
+  },
+  {
+    path: 'service/analytics',
+    element: withServiceBoundary(
+      <RequireRole roles={[...WORKSHOP_REPORT_ROLES]}>
+        <WorkshopAnalyticsPage />
+      </RequireRole>,
+    ),
+  },
+  {
+    path: 'service/vehicle-lifecycle',
+    element: withServiceBoundary(
+      <RequireRole roles={[...WORKSHOP_REPORT_ROLES]}>
+        <VehicleLifecyclePage />
       </RequireRole>,
     ),
   },

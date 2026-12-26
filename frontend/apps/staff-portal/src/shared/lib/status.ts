@@ -22,6 +22,7 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
   QUOTED: { label: 'Đã báo giá', tone: 'brand' },
   CUSTOMER_APPROVED: { label: 'Khách đã duyệt', tone: 'brand' },
   IN_PROGRESS: { label: 'Đang thi công', tone: 'warn' },
+  WAITING_PARTS: { label: 'Chờ phụ tùng', tone: 'danger' },
   QC_PENDING: { label: 'Chờ QC', tone: 'warn' },
   QC_PASSED: { label: 'QC đạt', tone: 'success' },
   PAYMENT_PENDING: { label: 'Chờ thanh toán', tone: 'danger' },
@@ -83,6 +84,7 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
 
   // Service quotation
   SENT_TO_CUSTOMER: { label: 'Chờ khách duyệt', tone: 'brand' },
+  PARTIALLY_APPROVED: { label: 'Khách duyệt một phần', tone: 'warn' },
   REJECTED: { label: 'Bị từ chối', tone: 'danger' },
 
   // Maintenance reminder

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Navigate, useRoutes, type RouteObject } from 'react-router-dom';
 import { portalUrls } from '@mekong/api-client';
 import { getDefaultRouteForRoles, getPortalForRoles, useAuth } from '@mekong/auth';
+import { normalizeStaffRole } from '../shared/lib/roles';
 import { StaffLayout } from '../layouts/StaffLayout';
 import { ChangePasswordPage } from '../pages/ChangePasswordPage';
 import { DashboardPage } from '../pages/DashboardPage';
@@ -34,9 +35,26 @@ function RequireStaffAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** Các vai trò thuộc xưởng/quản trị có dữ liệu trên DashboardPage (/staff). */
+const WORKSHOP_DASHBOARD_ROLES = new Set([
+  'SERVICE_ADVISOR',
+  'FOREMAN_QC',
+  'TECHNICIAN',
+  'ADMIN',
+  'SYSTEM_ADMIN',
+  'GENERAL_MANAGER',
+  'MANAGER',
+  'GM',
+  'SERVICE_MANAGER',
+]);
+
 function RoleHomeRedirect() {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
+  const hasWorkshopDashboard = user.roles.some((role) =>
+    WORKSHOP_DASHBOARD_ROLES.has(normalizeStaffRole(role)),
+  );
+  if (hasWorkshopDashboard) return <DashboardPage />;
   const target = user.defaultRoute ?? getDefaultRouteForRoles(user.roles);
   if (target === '/staff') return <DashboardPage />;
   return <Navigate to={target} replace />;

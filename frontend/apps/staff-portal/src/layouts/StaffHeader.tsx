@@ -1,23 +1,54 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Bell, ChevronRight, Menu, Search } from 'lucide-react';
+import { ChevronRight, Menu, Search } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { ALL_NAV_ITEMS, NAV } from '../app/nav';
 import { useSidebarMode } from '../app/sidebar-theme';
 import { staff } from '../data/mock';
+import { WorkshopSlaBell } from '../features/service/components/WorkshopSlaBell';
+import { normalizeStaffRole } from '../shared/lib/roles';
 import { cn } from '@mekong/ui';
 import { Kbd, Avatar } from '@mekong/ui';
 
-function useCrumbs() {
+function useCrumbs(userRoles?: string[]) {
   const { pathname } = useLocation();
-  const item = ALL_NAV_ITEMS.find((entry) => pathname === entry.path);
-  const group = NAV.find((entry) => entry.items.some((navItem) => navItem.path === pathname));
-  if (item && group) return [group.label, item.label];
-  const parent = ALL_NAV_ITEMS.find((entry) => pathname.startsWith(`${entry.path}/`) && entry.path !== '/staff');
-  if (parent) {
-    const parentGroup = NAV.find((entry) => entry.items.some((navItem) => navItem.path === parent.path));
-    return [parentGroup?.label ?? 'Mekong Auto', parent.label, 'Chi tiết'];
-  }
+  const viewerRoles = new Set((userRoles ?? []).map(normalizeStaffRole));
+  const matchesRoles = (roles?: string[]) =>
+    !roles || viewerRoles.size === 0 || roles.some((role) => viewerRoles.has(normalizeStaffRole(role)));
+  const excludesViewer = (excludeRoles?: string[]) =>
+    Boolean(excludeRoles?.some((role) => viewerRoles.has(normalizeStaffRole(role))));
+
+  const visibleGroups = NAV.filter((group) => matchesRoles(group.roles)).map((group) => ({
+    ...group,
+    items: group.items.filter(
+      (item) => matchesRoles(item.roles) && !excludesViewer(item.excludeRoles),
+    ),
+  }));
+  const visibleItems = visibleGroups.flatMap((group) =>
+    group.items.map((item) => ({ item, group })),
+  );
+
+  const exactMatch =
+    visibleItems.find(({ item }) => pathname === item.path || item.activePaths?.includes(pathname)) ??
+    (() => {
+      const item = ALL_NAV_ITEMS.find((entry) => pathname === entry.path);
+      const group = NAV.find((entry) => entry.items.some((navItem) => navItem.path === pathname));
+      return item && group ? { item, group } : undefined;
+    })();
+  if (exactMatch) return [exactMatch.group.label, exactMatch.item.label];
+
+  const parentMatch =
+    visibleItems.find(({ item }) => pathname.startsWith(`${item.path}/`) && item.path !== '/staff') ??
+    (() => {
+      const parent = ALL_NAV_ITEMS.find(
+        (entry) => pathname.startsWith(`${entry.path}/`) && entry.path !== '/staff',
+      );
+      if (!parent) return undefined;
+      const parentGroup = NAV.find((entry) => entry.items.some((navItem) => navItem.path === parent.path));
+      return parentGroup ? { item: parent, group: parentGroup } : undefined;
+    })();
+  if (parentMatch) return [parentMatch.group.label, parentMatch.item.label, 'Chi tiết'];
+
   return ['Mekong Auto', 'Staff Portal'];
 }
 
@@ -29,7 +60,7 @@ export function StaffHeader({
   onOpenPalette: () => void;
 }) {
   const { user } = useAuth();
-  const crumbs = useCrumbs();
+  const crumbs = useCrumbs(user?.roles);
   const [accountOpen, setAccountOpen] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
   const [sidebarMode, setSidebarMode] = useSidebarMode();
@@ -114,14 +145,7 @@ export function StaffHeader({
           Biên Hòa
         </Link>
 
-        <button
-          type="button"
-          aria-label="Thông báo"
-          className="relative grid size-9 place-items-center rounded-full border border-line bg-white text-ink hover:bg-mist"
-        >
-          <Bell size={15} />
-          <span className="absolute top-2 right-2.5 size-1.5 rounded-full bg-red-500" />
-        </button>
+        <WorkshopSlaBell />
 
         <div ref={accountRef} className="relative hidden sm:block">
           <button
