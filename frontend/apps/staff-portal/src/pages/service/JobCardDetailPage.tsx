@@ -479,9 +479,27 @@ export function JobCardDetailPage() {
     setStageView(null);
   }, [jobQuery.data?.status]);
 
-  // Hỗ trợ deep-link #inspection-flow từ DashboardPage/TasksPage: mở đúng bước Kiểm tra và cuộn tới neo.
+  const handledInspectionHashRef = useRef<string | null>(null);
+  const inspectionScrollTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (inspectionScrollTimerRef.current !== null) {
+        window.clearTimeout(inspectionScrollTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  // Hỗ trợ deep-link #inspection-flow từ DashboardPage/TasksPage: mở đúng bước Kiểm tra và cuộn tới neo đúng 1 lần.
   useEffect(() => {
-    if (location.hash !== '#inspection-flow' || !jobQuery.data) return;
+    if (location.hash !== '#inspection-flow') {
+      handledInspectionHashRef.current = null;
+      return;
+    }
+    if (!jobQuery.data) return;
+    const hashKey = `${id}:${location.hash}`;
+    if (handledInspectionHashRef.current === hashKey) return;
+    handledInspectionHashRef.current = hashKey;
     const currentJob = jobQuery.data;
     const parsedFlow = parseFlowMeta(currentJob.initialSymptoms);
     const mode: RequestMode =
@@ -495,10 +513,13 @@ export function JobCardDetailPage() {
     if (inspectIdx >= 0) {
       setStageView(inspectIdx);
     }
-    const timer = window.setTimeout(() => {
+    if (inspectionScrollTimerRef.current !== null) {
+      window.clearTimeout(inspectionScrollTimerRef.current);
+    }
+    inspectionScrollTimerRef.current = window.setTimeout(() => {
+      inspectionScrollTimerRef.current = null;
       document.getElementById('inspection-flow')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     }, 50);
-    return () => window.clearTimeout(timer);
   }, [location.hash, id, jobQuery.data, tasksQuery.data?.length]);
 
   const flashTimerRef = useRef<number | null>(null);

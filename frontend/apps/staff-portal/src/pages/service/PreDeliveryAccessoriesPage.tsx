@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type MutableRefObject, type ReactNode } from 'react';
 import { Link, useInRouterContext, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CarFront, CheckCircle2, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
@@ -144,14 +144,40 @@ function emptyVehicleForm(vin = '') {
   };
 }
 
-function RouterQuerySync({ onSalesRequestId }: { onSalesRequestId: (id: string) => void }) {
-  const [searchParams] = useSearchParams();
+function RouterQuerySync({
+  onSalesRequestId,
+  syncUrlRef,
+}: {
+  onSalesRequestId: (id: string) => void;
+  syncUrlRef: MutableRefObject<((id: string) => void) | null>;
+}) {
+  const [searchParams, setSearchParams] = useSearchParams();
   const candidate = searchParams.get('salesRequestId')?.trim() ?? '';
+  const callbackRef = useRef(onSalesRequestId);
+  callbackRef.current = onSalesRequestId;
+
+  useEffect(() => {
+    syncUrlRef.current = (nextId: string) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('salesRequestId', nextId);
+          return next;
+        },
+        { replace: true },
+      );
+    };
+    return () => {
+      syncUrlRef.current = null;
+    };
+  }, [setSearchParams, syncUrlRef]);
+
   useEffect(() => {
     if (UUID_RE.test(candidate)) {
-      onSalesRequestId(candidate);
+      callbackRef.current(candidate);
     }
-  }, [candidate, onSalesRequestId]);
+  }, [candidate]);
+
   return null;
 }
 
@@ -311,6 +337,11 @@ export function PreDeliveryAccessoriesPage() {
 
   const [lookupInput, setLookupInput] = useState(initialQueryId);
   const [activeId, setActiveId] = useState(initialQueryId);
+  const syncUrlRef = useRef<((id: string) => void) | null>(null);
+  const handleRouteSalesRequestId = useCallback((nextId: string) => {
+    setLookupInput(nextId);
+    setActiveId(nextId);
+  }, []);
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -438,6 +469,7 @@ export function PreDeliveryAccessoriesPage() {
       return;
     }
     setError(null);
+    syncUrlRef.current?.(id);
     if (id === activeId) {
       void snapshotQuery.refetch();
     } else {
@@ -634,12 +666,7 @@ export function PreDeliveryAccessoriesPage() {
   return (
     <div className="flex flex-col gap-5">
       {inRouter ? (
-        <RouterQuerySync
-          onSalesRequestId={(nextId) => {
-            setLookupInput(nextId);
-            setActiveId(nextId);
-          }}
-        />
+        <RouterQuerySync onSalesRequestId={handleRouteSalesRequestId} syncUrlRef={syncUrlRef} />
       ) : null}
       <PageHeader
         eyebrow="Xưởng dịch vụ · Phụ kiện trước bàn giao"

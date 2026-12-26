@@ -5,6 +5,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ApiError, type StaffPreDeliveryAccessorySnapshot } from '@mekong/api-client';
 import { PreDeliveryAccessoriesPage } from '../PreDeliveryAccessoriesPage';
 
@@ -313,5 +314,60 @@ describe('Phụ kiện trước giao xe — BE pre-delivery-accessories', () => 
       ),
     );
     expect(await screen.findByText(/Đã tạo hồ sơ xe VIN RL4BZ3CDX00000099/)).toBeTruthy();
+  });
+
+  it('PR243-V2 HIGH-1: mở từ deep-link ?salesRequestId= không khóa ô tra cứu, đồng bộ URL và không reset form khi gõ', async () => {
+    const SECOND_REQUEST_ID = '44444444-4444-4444-8444-444444444444';
+    api.getStaffPreDeliveryAccessory.mockImplementation(async (reqId: string) =>
+      snapshot({
+        salesRequestId: reqId,
+        vin: reqId === SECOND_REQUEST_ID ? 'VIN99999999999999' : 'VIN12345678901234',
+      }),
+    );
+
+    function LocationProbe() {
+      const loc = useLocation();
+      return <span data-testid="router-search">{loc.search}</span>;
+    }
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
+    });
+    render(
+      <MemoryRouter initialEntries={[`/staff/service/pre-delivery-accessories?salesRequestId=${REQUEST_ID}`]}>
+        <QueryClientProvider client={client}>
+          <Routes>
+            <Route
+              path="/staff/service/pre-delivery-accessories"
+              element={
+                <>
+                  <PreDeliveryAccessoriesPage />
+                  <LocationProbe />
+                </>
+              }
+            />
+          </Routes>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('VIN12345678901234')).toBeTruthy();
+    const input = screen.getByPlaceholderText('00000000-0000-4000-8000-000000000000') as HTMLInputElement;
+    expect(input.value).toBe(REQUEST_ID);
+
+    // Gõ giá trị mới vào ô tra cứu không bị RouterQuerySync ghi đè về UUID_A
+    fireEvent.change(input, { target: { value: SECOND_REQUEST_ID } });
+    expect(input.value).toBe(SECOND_REQUEST_ID);
+
+    // Tra cứu sang UUID_B cập nhật cả snapshot lẫn ?salesRequestId= trên URL
+    fireEvent.click(screen.getByRole('button', { name: /Tra cứu/i }));
+    expect(await screen.findByText('VIN99999999999999')).toBeTruthy();
+    expect(screen.getByTestId('router-search').textContent).toBe(`?salesRequestId=${SECOND_REQUEST_ID}`);
+
+    // Gõ vào form thao tác bên dưới không bị bật ngược về UUID_A hay xóa dữ liệu đang nhập
+    const reasonInput = screen.getByPlaceholderText('Không bắt buộc') as HTMLInputElement;
+    fireEvent.change(reasonInput, { target: { value: 'Giữ nguyên dữ liệu form' } });
+    expect(reasonInput.value).toBe('Giữ nguyên dữ liệu form');
+    expect(screen.getByText('VIN99999999999999')).toBeTruthy();
   });
 });

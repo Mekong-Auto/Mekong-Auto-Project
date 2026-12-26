@@ -221,4 +221,36 @@ describe('JobCardDetailPage — PR #243 regression fixes', () => {
     expect(api.listStaffServiceOperations).not.toHaveBeenCalled();
     expect(api.listStaffQuotations).not.toHaveBeenCalled();
   });
+
+  it('PR243-V2 MEDIUM-1: deep-link #inspection-flow chỉ nhảy tab Kiểm tra 1 lần, không kéo ngược khi jobQuery refetch', async () => {
+    api.getStaffJobCard.mockResolvedValue(job({ status: 'QUOTED' }));
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } },
+    });
+    render(
+      <MemoryRouter initialEntries={['/staff/service/job-cards/job-1#inspection-flow']}>
+        <QueryClientProvider client={client}>
+          <Routes>
+            <Route path="/staff/service/job-cards/:id" element={<JobCardDetailPage />} />
+          </Routes>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+
+    // Job ở QUOTED nhưng deep-link #inspection-flow mở đúng bước Kiểm tra ở lần đầu
+    expect(await screen.findByText('Kết quả kiểm tra của xưởng')).toBeTruthy();
+
+    // Người dùng chủ động bấm chuyển sang bước Báo giá trên thanh tiến trình
+    const quoteStepBtn = screen.getByRole('button', { name: /Báo giá.*Đang ở bước này/i });
+    fireEvent.click(quoteStepBtn);
+    await waitFor(() => expect(screen.queryByText('Kết quả kiểm tra của xưởng')).toBeNull());
+
+    // Giả lập jobQuery refetch trả object mới (cùng status QUOTED) trong khi location.hash vẫn là #inspection-flow
+    api.getStaffJobCard.mockResolvedValueOnce(job({ status: 'QUOTED', advisorName: 'Cố vấn cập nhật' }));
+    await client.invalidateQueries({ queryKey: ['staff-job-card', 'job-1'] });
+    await waitFor(() => expect(api.getStaffJobCard).toHaveBeenCalledTimes(2));
+
+    // Không bị ép quay ngược lại tab Kiểm tra
+    expect(screen.queryByText('Kết quả kiểm tra của xưởng')).toBeNull();
+  });
 });
