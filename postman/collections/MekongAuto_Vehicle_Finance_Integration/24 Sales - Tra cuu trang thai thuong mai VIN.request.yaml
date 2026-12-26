@@ -1,0 +1,25 @@
+$kind: http-request
+name: '24 Sales - Tra cuu trang thai thuong mai VIN hang loat (200)'
+description: 'Xác minh API mới PR #231: tra cứu trạng thái thương mại bán hàng theo danh sách VIN qua API Gateway.'
+url: '{{gateway_base_url}}/api/v1/sales/vehicle-commercial-status/batch'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: 'Bearer {{jwt_gm}}'
+body:
+  type: json
+  content: |-
+    {
+      "vins": ["{{sample_vin}}"]
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-24 - Tra cứu batch trạng thái thương mại VIN (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var body = pm.response.json();
+          pm.expect(body.data).to.be.an('array');
+      });
+    language: text/javascript
+order: 24000

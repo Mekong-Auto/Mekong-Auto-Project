@@ -53,9 +53,9 @@ postgres|UTF8
 
 ## 2. Cơ chế vận hành Sao lưu / Khôi phục tự động trên Azure & Windows
 
-- **Trên Azure Server Linux (`devops/scripts/backup-db-linux.sh` & `.github/workflows/ops-restore-drill.yml`):**
+- **Trên Azure Server Linux (`devops/scripts/backup-db-linux.sh` & `.github/workflows/db-backup.yml`):**
   - Cron tự động chạy lúc `23:30` mỗi tối (`Asia/Ho_Chi_Minh`), xuất nén `.sql.gz` chuẩn UTF-8 cho cả 6 CSDL kèm `SHA256SUMS` vào `/opt/mekong-auto/backups/<YYYYMMDD-HHMMSS>/` và xoay vòng giữ bản gần nhất.
-  - Có sẵn workflow `ops-restore-drill.yml` hỗ trợ kích hoạt diễn tập khôi phục 1 chạm trên GitHub Actions không làm gián đoạn dịch vụ đang chạy.
+  - Có sẵn workflow `db-backup.yml` hỗ trợ kích hoạt diễn tập khôi phục 1 chạm trên GitHub Actions không làm gián đoạn dịch vụ đang chạy.
 - **Trên máy phát triển Windows (`devops/scripts/backup-db.ps1` & `devops/scripts/restore-db.ps1`):**
   - Đã kiểm chứng từ đợt nền `01/12/2026` (`8,210.22 KB` dạng `.sql` chưa nén cho 6/6 CSDL, bao gồm cả luồng khôi phục độc lập lẫn luồng ghi đè trực tiếp `in-place` có `pg_terminate_backend` + `--clean --if-exists`).
   - Xuất tệp trực tiếp trong container Linux (`pg_dump --encoding=UTF8 -f /tmp/...`) rồi `docker cp` ra host Windows để tuyệt đối tránh lỗi UTF-16LE/BOM của PowerShell pipe `>`.

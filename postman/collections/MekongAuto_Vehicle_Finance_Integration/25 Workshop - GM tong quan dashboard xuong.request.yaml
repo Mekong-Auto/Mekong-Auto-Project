@@ -1,0 +1,18 @@
+$kind: http-request
+name: '25 Workshop - GM xem tong quan dashboard xuong (200)'
+description: 'Xác minh nâng cấp PR #228: GENERAL_MANAGER truy cập GET /api/v1/services/dashboard/summary qua API Gateway.'
+url: '{{gateway_base_url}}/api/v1/services/dashboard/summary'
+method: GET
+headers:
+  Accept: application/json
+  Authorization: 'Bearer {{jwt_gm}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-25 - GM đọc tổng quan Dashboard xưởng (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var body = pm.response.json();
+          pm.expect(body).to.be.an('object');
+      });
+    language: text/javascript
+order: 25000

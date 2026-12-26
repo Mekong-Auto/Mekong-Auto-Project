@@ -36,7 +36,9 @@ $AllServices = @(
     "identity-service",
     "parts-service",
     "sales-service",
+    "vehicle-service",
     "workshop-service",
+    "finance-service",
     "customer-portal",
     "staff-portal",
     "admin-portal",
@@ -168,7 +170,7 @@ try {
                         if ($f -like "ai-service/*" -and -not ($f -like "*.md")) {
                             [void]$changedServices.Add("ai-service")
                         } elseif ($f -eq "backend/pom.xml" -or $f -eq "backend/.dockerignore" -or ($f -like "backend/common-library/*" -and -not ($f -like "*.md"))) {
-                            foreach ($b in @("api-gateway", "identity-service", "parts-service", "sales-service", "workshop-service")) {
+                            foreach ($b in @("api-gateway", "identity-service", "parts-service", "sales-service", "vehicle-service", "workshop-service", "finance-service")) {
                                 [void]$changedServices.Add($b)
                             }
                         } elseif ($f -like "backend/api-gateway/*" -and -not ($f -like "*.md")) {
@@ -179,8 +181,12 @@ try {
                             [void]$changedServices.Add("parts-service")
                         } elseif ($f -like "backend/sales-service/*" -and -not ($f -like "*.md")) {
                             [void]$changedServices.Add("sales-service")
+                        } elseif ($f -like "backend/vehicle-service/*" -and -not ($f -like "*.md")) {
+                            [void]$changedServices.Add("vehicle-service")
                         } elseif ($f -like "backend/workshop-service/*" -and -not ($f -like "*.md")) {
                             [void]$changedServices.Add("workshop-service")
+                        } elseif ($f -like "backend/finance-service/*" -and -not ($f -like "*.md")) {
+                            [void]$changedServices.Add("finance-service")
                         } elseif (($f -like "frontend/*" -and -not ($f -like "*.md")) -or $f -eq "devops/docker/frontend.server.Dockerfile") {
                             [void]$changedServices.Add("customer-portal")
                             [void]$changedServices.Add("staff-portal")
@@ -232,7 +238,7 @@ try {
     $archivePaths.Add("Data Mekong-Auto/postgresql")
 
     if ($changedServices.Contains("ai-service")) { $archivePaths.Add("ai-service") }
-    if (@($changedList | Where-Object { $_ -in @("api-gateway", "identity-service", "parts-service", "sales-service", "workshop-service") }).Count -gt 0) {
+    if (@($changedList | Where-Object { $_ -in @("api-gateway", "identity-service", "parts-service", "sales-service", "vehicle-service", "workshop-service", "finance-service") }).Count -gt 0) {
         $archivePaths.Add("backend")
     }
     if ($changedServices.Contains("customer-portal") -or $changedServices.Contains("staff-portal") -or $changedServices.Contains("admin-portal")) {
