@@ -58,6 +58,7 @@ import { useRefresh } from '../../hooks/useRefresh';
 import { useAppForeground } from '../../hooks/useAppForeground';
 import { ImageViewer } from '../../components/ImageViewer';
 import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
+import { StaffSecuritySettingsModal } from '../../components/StaffSecuritySettingsModal';
 import {
   AutomotiveBackdrop,
   AnimatedDockTabs,
@@ -211,6 +212,19 @@ export default function ServiceAdvisorIntakeScreen() {
   const [showAllServiceHistory, setShowAllServiceHistory] = useState(false);
   const [vehicleLifecycle, setVehicleLifecycle] = useState<WorkshopVehicleLifecycle | null>(null);
   const [vehicleLifecycleError, setVehicleLifecycleError] = useState(false);
+  const [securityModalOpen, setSecurityModalOpen] = useState(false);
+  const [biometricActive, setBiometricActive] = useState(false);
+
+  useEffect(() => {
+    if (!USE_IDENTITY_WORKSHOP) return;
+    let active = true;
+    void biometricAuth.isEnrolledForRole('SERVICE_ADVISOR').then((enrolled) => {
+      if (active) setBiometricActive(enrolled);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [uploadProgress, setUploadProgress] = useState<IntakeUploadProgress | null>(null);
   const [intakeComplete, setIntakeComplete] = useState(false);
   const [restoredDraftLabel, setRestoredDraftLabel] = useState<string | null>(null);
@@ -1072,6 +1086,8 @@ export default function ServiceAdvisorIntakeScreen() {
       <AutomotiveBackdrop scrollY={scrollY} refreshing={refreshing} />
       <StaffHeader
         onLogout={handleConfirmLogout}
+        onOpenSecurity={() => setSecurityModalOpen(true)}
+        biometricActive={biometricActive}
         disabled={submitting || pickingPhoto || creatingVehicle}
         scrollY={scrollY}
         canopyHeight={canopyHeight}
@@ -2361,6 +2377,21 @@ export default function ServiceAdvisorIntakeScreen() {
           />
         );
       })()}
+      <StaffSecuritySettingsModal
+        visible={securityModalOpen}
+        role="SERVICE_ADVISOR"
+        identityMode={USE_IDENTITY_WORKSHOP}
+        onClose={() => setSecurityModalOpen(false)}
+        onStatusChange={setBiometricActive}
+        onQuickLock={() => {
+          workshopIntakeService.lockSession();
+          router.replace({ pathname: '/', params: { step: 'login' } });
+        }}
+        onSignOut={async () => {
+          await workshopIntakeService.signOut();
+          router.replace({ pathname: '/', params: { step: 'login' } });
+        }}
+      />
     </SafeAreaView>
     </RoleThemeProvider>
   );

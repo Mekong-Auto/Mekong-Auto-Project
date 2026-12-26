@@ -44,6 +44,7 @@ import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONT
 import { RoleThemeProvider, useRoleTheme } from '../../theme/RoleThemeContext';
 import { useAppForeground } from '../../hooks/useAppForeground';
 import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
+import { StaffSecuritySettingsModal } from '../../components/StaffSecuritySettingsModal';
 import {
   AutomotiveBackdrop,
   AnimatedDockTabs,
@@ -126,6 +127,19 @@ function TechnicianWorkScreen() {
     details: TechnicianJobTask[];
   }>();
   const [techTab, setTechTab] = useState<'ACTIVE' | 'HISTORY'>('ACTIVE');
+  const [securityModalOpen, setSecurityModalOpen] = useState(false);
+  const [biometricActive, setBiometricActive] = useState(false);
+
+  useEffect(() => {
+    if (!USE_IDENTITY_WORKSHOP) return;
+    let active = true;
+    void biometricAuth.isEnrolledForRole('TECHNICIAN').then((enrolled) => {
+      if (active) setBiometricActive(enrolled);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const dockBottomInset = useDockBottomInset();
   const scrollView = useRef<FlatList<TechnicianJobTask>>(null);
   const scrollY = useSharedValue(0);
@@ -1140,6 +1154,8 @@ function TechnicianWorkScreen() {
       <AutomotiveBackdrop scrollY={scrollY} refreshing={refreshing} />
       <StaffHeader
         onLogout={handleConfirmLogout}
+        onOpenSecurity={() => setSecurityModalOpen(true)}
+        biometricActive={biometricActive}
         disabled={updatingId !== null}
         scrollY={scrollY}
         canopyHeight={canopyHeight}
@@ -1380,6 +1396,23 @@ function TechnicianWorkScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+      <StaffSecuritySettingsModal
+        visible={securityModalOpen}
+        role="TECHNICIAN"
+        identityMode={USE_IDENTITY_WORKSHOP}
+        onClose={() => setSecurityModalOpen(false)}
+        onStatusChange={setBiometricActive}
+        onQuickLock={() => {
+          socketService.disconnect();
+          workshopTechnicianService.lockSession();
+          router.replace('/?step=login' as Href);
+        }}
+        onSignOut={async () => {
+          socketService.disconnect();
+          await workshopTechnicianService.signOut();
+          router.replace('/?step=login' as Href);
+        }}
+      />
     </SafeAreaView>
   );
 }

@@ -48,6 +48,8 @@ export function MekongBrand({
  */
 export function StaffHeader({
   onLogout,
+  onOpenSecurity,
+  biometricActive = false,
   disabled = false,
   scrollY,
   canopyHeight,
@@ -56,6 +58,8 @@ export function StaffHeader({
   rightAction,
 }: {
   onLogout: () => void;
+  onOpenSecurity?: () => void;
+  biometricActive?: boolean;
   disabled?: boolean;
   scrollY?: SharedValue<number>;
   canopyHeight?: SharedValue<number>;
@@ -140,7 +144,14 @@ export function StaffHeader({
 
         {/* Center slot: Collapses in cleanly with crisp Title + tabular KPI readout */}
         {hasCollapsible && (
-          <Animated.View style={[styles.compactCenter, compactCenterStyle]} pointerEvents="none">
+          <Animated.View
+            style={[
+              styles.compactCenter,
+              onOpenSecurity && styles.compactCenterWithSecurity,
+              compactCenterStyle,
+            ]}
+            pointerEvents="none"
+          >
             <Text style={[styles.compactTitle, { color: theme.ink }]} numberOfLines={1} maxFontSizeMultiplier={1.15}>
               {compactTitle}
             </Text>
@@ -152,9 +163,35 @@ export function StaffHeader({
           </Animated.View>
         )}
 
-        {/* Right slot: Optional quick action + clean Porcelain Logout pill */}
+        {/* Right slot: Optional quick action + Security settings button + clean Porcelain Logout pill */}
         <View style={styles.rightSlot}>
           {rightAction}
+          {onOpenSecurity && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={biometricActive ? 'Cài đặt bảo mật (Mở khóa nhanh đang bật)' : 'Cài đặt bảo mật'}
+              accessibilityState={{ disabled }}
+              disabled={disabled}
+              hitSlop={HIT_SLOP}
+              onPress={() => {
+                hapticLight();
+                onOpenSecurity();
+              }}
+              style={({ pressed }) => [
+                styles.securityBtn,
+                { backgroundColor: theme.glassSoft, borderColor: theme.glassBorder },
+                (pressed || disabled) && styles.dimmed,
+              ]}
+            >
+              <Ionicons
+                name={biometricActive ? 'shield-checkmark-outline' : 'settings-outline'}
+                size={17}
+                color={theme.primaryDark}
+                accessible={false}
+              />
+              {biometricActive && <View style={styles.securityActiveDot} />}
+            </Pressable>
+          )}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Đăng xuất"
@@ -414,6 +451,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  compactCenterWithSecurity: {
+    right: 146,
+  },
   compactTitle: {
     fontFamily: FONTS.extraBold,
     fontSize: 15,
@@ -446,6 +486,26 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceGlassSoft,
     borderWidth: 1,
     borderColor: COLORS.surfaceGlassBorder,
+  },
+  securityBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  securityActiveDot: {
+    position: 'absolute',
+    top: 7,
+    right: 7,
+    width: 8,
+    height: 8,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.success,
+    borderWidth: 1.5,
+    borderColor: COLORS.white,
   },
   dimmed: { opacity: 0.58 },
   logoutText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.peacockDark },

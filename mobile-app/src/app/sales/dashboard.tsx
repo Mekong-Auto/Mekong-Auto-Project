@@ -47,6 +47,7 @@ import { useRefresh } from '../../hooks/useRefresh';
 import { useAppForeground } from '../../hooks/useAppForeground';
 import { ImageViewer } from '../../components/ImageViewer';
 import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
+import { StaffSecuritySettingsModal } from '../../components/StaffSecuritySettingsModal';
 import {
   AutomotiveBackdrop,
   AnimatedDockTabs,
@@ -205,6 +206,19 @@ function SalesWorkScreen() {
     onCanopyHeightMeasured,
   } = useCanopyScrollSlack(canopyHeight, dockSlackBridge);
   const [activeTab, setActiveTab] = useState<SalesTab>('LEADS');
+  const [securityModalOpen, setSecurityModalOpen] = useState(false);
+  const [biometricActive, setBiometricActive] = useState(false);
+
+  useEffect(() => {
+    if (USE_MOCK_API) return;
+    let active = true;
+    void biometricAuth.isEnrolledForRole('CAR_SALES_STAFF').then((enrolled) => {
+      if (active) setBiometricActive(enrolled);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState<ReturnType<typeof salesService.getDemoSalesHistory>>({
     testDrives: [], quotations: [],
@@ -1417,6 +1431,8 @@ function SalesWorkScreen() {
       <AutomotiveBackdrop scrollY={scrollY} refreshing={refreshing} />
       <StaffHeader
         onLogout={handleConfirmLogout}
+        onOpenSecurity={() => setSecurityModalOpen(true)}
+        biometricActive={biometricActive}
         disabled={submittingTD}
         scrollY={scrollY}
         canopyHeight={canopyHeight}
@@ -2248,6 +2264,29 @@ function SalesWorkScreen() {
         title={licenseViewer?.title}
         cachePolicy="none"
         onClose={() => setLicenseViewer(null)}
+      />
+      <StaffSecuritySettingsModal
+        visible={securityModalOpen}
+        role="CAR_SALES_STAFF"
+        identityMode={!USE_MOCK_API}
+        onClose={() => setSecurityModalOpen(false)}
+        onStatusChange={setBiometricActive}
+        onQuickLock={() => {
+          cancelLicenseRead();
+          setLicensePhoto(null);
+          setLicenseViewer(null);
+          setSessionLicensePhotos({});
+          identitySession.lockSession();
+          router.replace('/?step=login' as Href);
+        }}
+        onSignOut={async () => {
+          cancelLicenseRead();
+          setLicensePhoto(null);
+          setLicenseViewer(null);
+          setSessionLicensePhotos({});
+          await identitySession.signOut();
+          router.replace('/?step=login' as Href);
+        }}
       />
     </SafeAreaView>
   );

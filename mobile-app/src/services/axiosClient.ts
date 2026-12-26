@@ -218,38 +218,72 @@ type IdentityTokens = {
   refreshToken: string;
   tokenType: string;
   expiresIn: number;
-  user: { id: string; roles: string[]; mustChangePassword?: boolean };
+  user: {
+    id: string;
+    username?: string;
+    displayName?: string;
+    roles: string[];
+    mustChangePassword?: boolean;
+  };
 };
 
 type StaffSession = {
   role: MobileStaffRole;
   tokens: IdentityTokens;
+  username?: string;
   expiresAt: number;
   refresh?: Promise<string>;
 };
 
 // Persist encrypted staff session into native SecureStore (iOS Keychain / Android Keystore)
-// so staff working an 8-hour shift aren't kicked to Login when the OS reclaims background RAM.
+// using a compact v2 record (~220 bytes — omits the large RS256 accessToken so Android never
+// hits the 2KB SecureStore limit and every cold/biometric restore validates via /refresh).
 const identityClient = create({ timeout: 12000 });
 let staffSession: StaffSession | undefined;
 
-type PersistedStaffSession = {
+type PersistedStaffSessionV2 = {
+  v: 2;
+  role: MobileStaffRole;
+  refreshToken: string;
+  userId: string;
+  username?: string;
+  roles: string[];
+  mustChangePassword?: boolean;
+};
+
+type LegacyPersistedStaffSession = {
   role: MobileStaffRole;
   tokens: IdentityTokens;
   expiresAt: number;
 };
 
-async function persistStaffSession(session: StaffSession): Promise<void> {
-  if (Platform.OS === 'web' || typeof SecureStore.setItemAsync !== 'function') return;
+type NormalizedPersistedSession = {
+  role: MobileStaffRole;
+  tokens: IdentityTokens;
+  username?: string;
+  expiresAt: number;
+};
+
+async function persistStaffSession(session: StaffSession): Promise<boolean> {
+  if (Platform.OS === 'web' || typeof SecureStore.setItemAsync !== 'function') return false;
   try {
-    const payload: PersistedStaffSession = {
+    const cleanUsername =
+      (typeof session.tokens.user.username === 'string' && session.tokens.user.username.trim()) ||
+      (typeof session.username === 'string' && session.username.trim()) ||
+      undefined;
+    const payload: PersistedStaffSessionV2 = {
+      v: 2,
       role: session.role,
-      tokens: session.tokens,
-      expiresAt: session.expiresAt,
+      refreshToken: session.tokens.refreshToken,
+      userId: session.tokens.user.id,
+      ...(cleanUsername ? { username: cleanUsername } : {}),
+      roles: session.tokens.user.roles,
+      ...(session.tokens.user.mustChangePassword ? { mustChangePassword: true } : {}),
     };
     await SecureStore.setItemAsync(STAFF_SESSION_KEY, JSON.stringify(payload));
+    return true;
   } catch {
-    // Keep session in memory if native Keychain/Keystore is unavailable.
+    return false;
   }
 }
 
@@ -263,23 +297,58 @@ async function clearPersistedStaffSession(): Promise<void> {
   }
 }
 
-async function readPersistedStaffSession(): Promise<PersistedStaffSession | null> {
+async function readPersistedStaffSession(): Promise<NormalizedPersistedSession | null> {
   if (Platform.OS === 'web' || typeof SecureStore.getItemAsync !== 'function') return null;
   try {
     const raw = await SecureStore.getItemAsync(STAFF_SESSION_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<PersistedStaffSession>;
+    const parsed = JSON.parse(raw) as Partial<PersistedStaffSessionV2 & LegacyPersistedStaffSession>;
+    if (!parsed || !['SERVICE_ADVISOR', 'TECHNICIAN', 'CAR_SALES_STAFF'].includes(String(parsed.role))) {
+      return null;
+    }
+
+    // Compact v2 format (refreshToken + minimal identity claims; always refreshes on restore)
     if (
-      !parsed ||
-      !['SERVICE_ADVISOR', 'TECHNICIAN', 'CAR_SALES_STAFF'].includes(String(parsed.role)) ||
-      typeof parsed.expiresAt !== 'number' ||
-      !Number.isFinite(parsed.expiresAt)
+      parsed.v === 2 &&
+      typeof parsed.refreshToken === 'string' &&
+      parsed.refreshToken.length > 0 &&
+      typeof parsed.userId === 'string' &&
+      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(parsed.userId) &&
+      Array.isArray(parsed.roles)
     ) {
+      const cleanUsername = typeof parsed.username === 'string' && parsed.username.trim()
+        ? parsed.username.trim()
+        : undefined;
+      return {
+        role: parsed.role as MobileStaffRole,
+        username: cleanUsername,
+        expiresAt: 0,
+        tokens: {
+          accessToken: '',
+          refreshToken: parsed.refreshToken,
+          tokenType: 'Bearer',
+          expiresIn: 0,
+          user: {
+            id: parsed.userId,
+            ...(cleanUsername ? { username: cleanUsername } : {}),
+            roles: parsed.roles.filter((r): r is string => typeof r === 'string'),
+            mustChangePassword: Boolean(parsed.mustChangePassword),
+          },
+        },
+      };
+    }
+
+    // Legacy v1 format fallback for seamless upgrade without forcing re-login
+    if (typeof parsed.expiresAt !== 'number' || !Number.isFinite(parsed.expiresAt)) {
       return null;
     }
     const tokens = requireIdentityTokens(parsed.tokens);
+    const cleanUsername = typeof tokens.user.username === 'string' && tokens.user.username.trim()
+      ? tokens.user.username.trim()
+      : undefined;
     return {
       role: parsed.role as MobileStaffRole,
+      username: cleanUsername,
       tokens,
       expiresAt: parsed.expiresAt,
     };
@@ -353,8 +422,9 @@ export type SessionRestoreResult =
 
 export const identitySession = {
   async signIn(identifier: string, password: string, allowedRoles: readonly MobileStaffRole[]) {
+    const cleanIdentifier = identifier.trim();
     const tokens = requireIdentityTokens(await identityRequest<IdentityTokens>('login', {
-      identifier: identifier.trim(), password, rememberMe: false,
+      identifier: cleanIdentifier, password, rememberMe: false,
     }));
     const role = allowedRoles.find((candidate) => hasStaffRole(tokens.user.roles, candidate));
     if (!role || tokens.user.mustChangePassword) {
@@ -363,9 +433,28 @@ export const identitySession = {
         ? 'Tài khoản cần đổi mật khẩu trên cổng nhân viên trước khi đăng nhập mobile.'
         : 'Tài khoản không có quyền vào vai trò đã chọn trên mobile.');
     }
-    staffSession = { role, tokens, expiresAt: Date.now() + tokens.expiresIn * 1000 };
+    const resolvedUsername =
+      (typeof tokens.user.username === 'string' && tokens.user.username.trim()) || cleanIdentifier.toLowerCase();
+    staffSession = {
+      role,
+      tokens,
+      username: resolvedUsername,
+      expiresAt: Date.now() + tokens.expiresIn * 1000,
+    };
     await persistStaffSession(staffSession);
     return role;
+  },
+
+  /**
+   * Ensures the current active in-RAM session for `role` is safely written into native
+   * SecureStore and readable back before enabling biometric quick-unlock.
+   */
+  async ensurePersistedSession(role: MobileStaffRole): Promise<boolean> {
+    const current = staffSession;
+    if (!current || current.role !== role) return false;
+    const saved = await persistStaffSession(current);
+    if (!saved) return false;
+    return identitySession.hasPersistedSession(role, current.tokens.user.id);
   },
 
   /**
@@ -412,6 +501,7 @@ export const identitySession = {
     const candidate: StaffSession = {
       role: persisted.role,
       tokens: persisted.tokens,
+      username: persisted.username,
       expiresAt: forceRefresh ? 0 : persisted.expiresAt,
     };
     staffSession = candidate;
@@ -460,6 +550,15 @@ export const identitySession = {
     return staffSession?.role === role ? staffSession.tokens.user.id.toLowerCase() : undefined;
   },
 
+  username(role: MobileStaffRole): string | undefined {
+    if (staffSession?.role !== role) return undefined;
+    return (
+      (typeof staffSession.tokens.user.username === 'string' && staffSession.tokens.user.username.trim()) ||
+      staffSession.username ||
+      undefined
+    );
+  },
+
   async accessToken(role?: MobileStaffRole): Promise<string> {
     const session = staffSession;
     if (!session || (role && session.role !== role)) throw new ApiRequestError('Vui lòng đăng nhập lại.', 401);
@@ -471,6 +570,9 @@ export const identitySession = {
         }));
         const sameUser = tokens.user.id.toLowerCase() === session.tokens.user.id.toLowerCase();
         session.tokens = tokens;
+        if (typeof tokens.user.username === 'string' && tokens.user.username.trim()) {
+          session.username = tokens.user.username.trim();
+        }
         session.expiresAt = Date.now() + tokens.expiresIn * 1000;
         if (staffSession !== session) throw new ApiRequestError('Phiên đăng nhập đã kết thúc.', 401);
         if (!sameUser || !hasStaffRole(tokens.user.roles, session.role) || tokens.user.mustChangePassword) {

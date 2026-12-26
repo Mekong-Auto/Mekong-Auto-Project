@@ -1175,14 +1175,21 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
       ? enrolledBiometric
       : null;
 
-  const handleBiometricUnlock = async () => {
-    if (signingIn || !visibleBiometric) return;
+  const otherRoleBiometric =
+    enrolledBiometric && loginRole && loginRole.role !== enrolledBiometric.role
+      ? enrolledBiometric
+      : null;
+
+  const handleBiometricUnlock = async (
+    targetProfile: (BiometricEnrollment & BiometricCapability) | null = visibleBiometric,
+  ) => {
+    if (signingIn || !targetProfile) return;
     Keyboard.dismiss();
     setFieldErrors({});
     setSigningIn(true);
     let authenticated = false;
     try {
-      const outcome = await biometricAuth.authenticateAndUnlock(visibleBiometric);
+      const outcome = await biometricAuth.authenticateAndUnlock(targetProfile);
       if (!outcome.ok) {
         if (outcome.reason === 'cancelled') return;
         if (outcome.reason === 'expired') {
@@ -1193,10 +1200,10 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
           type: 'error',
           title:
             outcome.reason === 'expired'
-              ? `Phiên ${visibleBiometric.label} đã hết hạn`
+              ? `Phiên ${targetProfile.label} đã hết hạn`
               : outcome.reason === 'offline'
               ? 'Không thể xác thực lúc này'
-              : `Chưa mở khóa được bằng ${visibleBiometric.label}`,
+              : `Chưa mở khóa được bằng ${targetProfile.label}`,
           message: outcome.message,
         });
         return;
@@ -1311,12 +1318,32 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                     username: cleanUser,
                     userId: currentUserId,
                     label: capability.label,
+                    afterModalClose: true,
                   });
                   if (res.ok) {
-                    const refreshedProfile = await biometricAuth.getEnrolledProfile();
-                    setEnrolledBiometric(refreshedProfile);
+                    setEnrolledBiometric(res.profile);
+                    await completeSignIn(destination.route);
+                    return;
                   }
-                  await completeSignIn(destination.route);
+                  if (res.cancelled) {
+                    await completeSignIn(destination.route);
+                    return;
+                  }
+                  showModal({
+                    type: 'error',
+                    title: `Chưa bật được ${capability.label}`,
+                    message: `${res.error ?? `Không thể kích hoạt ${capability.label} lúc này.`} Bạn vẫn có thể bật lại bất cứ lúc nào trong mục Cài đặt bảo mật ở góc trên màn hình.`,
+                    dismissable: false,
+                    actions: [
+                      {
+                        label: 'Tiếp tục vào ứng dụng',
+                        variant: 'primary',
+                        onPress: () => {
+                          void completeSignIn(destination.route);
+                        },
+                      },
+                    ],
+                  });
                 },
               },
             ],
@@ -1812,6 +1839,41 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                     </Text>
                   </TouchableOpacity>
                 </View>
+              )}
+
+              {otherRoleBiometric && (
+                <TouchableOpacity
+                  style={[
+                    styles.biometricOtherRoleBtn,
+                    {
+                      backgroundColor: ROLE_THEMES[otherRoleBiometric.role].soft,
+                      borderColor: ROLE_THEMES[otherRoleBiometric.role].border,
+                    },
+                  ]}
+                  disabled={signingIn}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Chuyển sang ${roleDisplayNameVi(otherRoleBiometric.role)} để mở khóa bằng ${otherRoleBiometric.label}`}
+                  onPress={() => {
+                    hapticSelection();
+                    setSelectedRole(otherRoleBiometric.role);
+                    void handleBiometricUnlock(otherRoleBiometric);
+                  }}
+                >
+                  <Ionicons
+                    name={otherRoleBiometric.icon}
+                    size={18}
+                    color={ROLE_THEMES[otherRoleBiometric.role].primaryDark}
+                    accessible={false}
+                  />
+                  <Text
+                    style={[
+                      styles.biometricOtherRoleText,
+                      { color: ROLE_THEMES[otherRoleBiometric.role].primaryDark },
+                    ]}
+                  >
+                    {otherRoleBiometric.label} đang gắn với {otherRoleBiometric.username} ({roleDisplayNameVi(otherRoleBiometric.role)}) · Chạm để mở khóa
+                  </Text>
+                </TouchableOpacity>
               )}
             </Animated.View>
 
@@ -2403,6 +2465,23 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.semibold,
     fontSize: 12.5,
     color: COLORS.muted,
+  },
+  biometricOtherRoleBtn: {
+    marginTop: 12,
+    minHeight: 46,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  biometricOtherRoleText: {
+    flex: 1,
+    fontFamily: FONTS.semibold,
+    fontSize: 12.5,
+    lineHeight: 18,
   },
 
   // --- Full-screen Signing-In Interstitial (Bright Porcelain Sea-Glass bridge into Dashboard) ---

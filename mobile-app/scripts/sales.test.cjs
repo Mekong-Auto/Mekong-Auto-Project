@@ -1354,3 +1354,142 @@ test('maps PR #231 vehicle-service salesStatus on fallback inventory and derives
   assert.equal(cars[3].has_active_reservation, undefined);
   assert.equal(cars[3].has_contract, undefined);
 });
+
+test('Android biometric uses compact v2 SecureStore without accessToken, passes Android prompt options, and keeps shift active on clearEnrollment', async () => {
+  const env = { EXPO_PUBLIC_API_BASE_URL: 'https://gateway.example.test/api/v1' };
+  const store = new Map();
+  let blockWrites = false;
+  const secureStore = {
+    getItemAsync: async (key) => store.get(key) ?? null,
+    setItemAsync: async (key, val) => {
+      if (blockWrites) throw new Error('KeyStore write error');
+      store.set(key, val);
+    },
+    deleteItemAsync: async (key) => { store.delete(key); },
+  };
+  const hugeAccessToken = `eyJhbGciOiJSUzI1NiJ9.${'A'.repeat(1800)}.sig`;
+  const axiosMod = loadAxiosModule(async (config) => {
+    if (config.url.endsWith('/login') || config.url.endsWith('/refresh')) {
+      return {
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+        data: {
+          data: {
+            accessToken: hugeAccessToken,
+            refreshToken: 'ref-android-compact',
+            expiresIn: 900,
+            tokenType: 'Bearer',
+            user: { id: staffId, username: 'service.advisor', roles: ['SERVICE_ADVISOR'] },
+          },
+        },
+      };
+    }
+    if (config.url.endsWith('/logout')) {
+      return { status: 200, statusText: 'OK', headers: {}, config, data: {} };
+    }
+    assert.fail(`Unexpected request ${config.url}`);
+  }, env, { platform: 'android', secureStore });
+
+  let supportedTypes = [1];
+  let authResult = { success: true };
+  let lastAuthOptions = null;
+  const loadAndroidBiometric = () => {
+    const filename = join(__dirname, '../src/services/biometricAuth.ts');
+    const { outputText } = ts.transpileModule(readFileSync(filename, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS },
+    });
+    const exports = {};
+    runInNewContext(outputText, {
+      exports,
+      setTimeout,
+      require: (name) => {
+        if (name === 'react-native') return { Platform: { OS: 'android' } };
+        if (name === 'expo-secure-store') return secureStore;
+        if (name === 'expo-local-authentication') {
+          return {
+            AuthenticationType: { FINGERPRINT: 1, FACIAL_RECOGNITION: 2 },
+            hasHardwareAsync: async () => true,
+            isEnrolledAsync: async () => true,
+            supportedAuthenticationTypesAsync: async () => supportedTypes,
+            authenticateAsync: async (opts) => {
+              lastAuthOptions = opts;
+              return authResult;
+            },
+          };
+        }
+        if (name === './axiosClient') return axiosMod;
+        assert.fail(`Unexpected import ${name}`);
+      },
+    }, { filename });
+    return exports.biometricAuth;
+  };
+
+  const biometricAuth = loadAndroidBiometric();
+  await axiosMod.identitySession.signIn('service.advisor', 'pw-123', ['SERVICE_ADVISOR']);
+  assert.equal(axiosMod.identitySession.username('SERVICE_ADVISOR'), 'service.advisor');
+
+  // Compact v2 SecureStore record omits the 1.8KB RS256 accessToken so Android never hits 2KB cap
+  const storedSessionRaw = store.get('mekong_auto_3s_staff_session_v1');
+  assert.ok(storedSessionRaw);
+  assert.equal(storedSessionRaw.includes(hugeAccessToken), false);
+  assert.ok(storedSessionRaw.length < 400);
+
+  // Android fingerprint-only reports Vân tay + androidFaceHint; dual sensors report Vân tay / Khuôn mặt
+  const fpCap = await biometricAuth.getCapability();
+  assert.equal(fpCap.label, 'Vân tay');
+  assert.match(fpCap.androidFaceHint ?? '', /Android/i);
+
+  supportedTypes = [1, 2];
+  const dualCap = await biometricAuth.getCapability();
+  assert.equal(dualCap.label, 'Vân tay / Khuôn mặt');
+  supportedTypes = [1];
+
+  // Cancelled & lockout errors return structured outcomes instead of silent failure
+  authResult = { success: false, error: 'user_cancel' };
+  const cancelledRes = await biometricAuth.enrollCurrentAccount({
+    role: 'SERVICE_ADVISOR',
+    username: 'service.advisor',
+    userId: staffId,
+  });
+  assert.equal(cancelledRes.ok, false);
+  assert.equal(cancelledRes.cancelled, true);
+
+  authResult = { success: false, error: 'lockout' };
+  const lockoutRes = await biometricAuth.enrollCurrentAccount({
+    role: 'SERVICE_ADVISOR',
+    username: 'service.advisor',
+    userId: staffId,
+  });
+  assert.equal(lockoutRes.ok, false);
+  assert.match(lockoutRes.error ?? '', /tạm khóa/i);
+
+  // SecureStore failure surfaces error and does not leave orphan enrollment
+  authResult = { success: true };
+  blockWrites = true;
+  const blockedRes = await biometricAuth.enrollCurrentAccount({
+    role: 'SERVICE_ADVISOR',
+    username: 'service.advisor',
+    userId: staffId,
+  });
+  assert.equal(blockedRes.ok, false);
+  assert.match(blockedRes.error ?? '', /phiên mã hóa/i);
+  blockWrites = false;
+
+  // Successful Android enrollment passes weak+no-confirm options and persists cleanly
+  const okEnroll = await biometricAuth.enrollCurrentAccount({
+    role: 'SERVICE_ADVISOR',
+    username: 'service.advisor',
+    userId: staffId,
+  });
+  assert.equal(okEnroll.ok, true);
+  assert.equal(lastAuthOptions?.biometricsSecurityLevel, 'weak');
+  assert.equal(lastAuthOptions?.requireConfirmation, false);
+  assert.match(lastAuthOptions?.promptSubtitle ?? '', /service\.advisor/);
+
+  // Toggling OFF inside Security Settings clears biometric binding while keeping active shift intact
+  await biometricAuth.clearEnrollment();
+  assert.equal(await biometricAuth.isEnrolledForRole('SERVICE_ADVISOR'), false);
+  assert.equal(axiosMod.identitySession.userId('SERVICE_ADVISOR'), staffId);
+});
