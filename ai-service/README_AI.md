@@ -163,7 +163,7 @@ cd ai-service
 .\.venv312\Scripts\python.exe -m compileall -q app src tests
 .\.venv312\Scripts\pytest.exe tests/ -q
 ```
-Kỳ vọng: **57 passed** (phủ health/readiness, 7 nguồn gồm `FACEBOOK`, 8 dòng xe `1–8`, trường hợp thiếu budget/dates `null`, chống leakage khi gửi payload v1, validation chặt kiểu boolean/`budget_ratio`/legacy và mã lỗi `400`/`422`).
+Kỳ vọng: **74 passed** (phủ health/readiness, 7 nguồn gồm `FACEBOOK`, 8 dòng xe `1–8`, trường hợp thiếu budget/dates `null`, chống leakage khi gửi payload v1, validation chặt kiểu boolean/`budget_ratio`/cận tràn số/ký tự điều khiển/legacy và mã lỗi `400`/`422`).
 
 ### 8.2 Test tay local với PowerShell
 Khởi động `ai-service` theo Mục 5.3 (cổng `8000`), sau đó chạy ở terminal khác:

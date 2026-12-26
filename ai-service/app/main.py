@@ -14,7 +14,12 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from app.api.schemas import LeadScoreRequest, LeadScoreResponse, LegacyLeadScoreRequest
+from app.api.schemas import (
+    MAX_DAYS_VALUE,
+    LeadScoreRequest,
+    LeadScoreResponse,
+    LegacyLeadScoreRequest,
+)
 from app.config import MODEL_PATH, MODEL_VERSION, level_from_probability
 from app.services.lead_scoring_service import LeadScoringService
 
@@ -56,25 +61,21 @@ def _coerce_legacy_payload(payload: dict) -> LeadScoreRequest:
     if "source" in payload or "interested_model_id" in payload or not (LEGACY_ONLY_KEYS & payload.keys()):
         return LeadScoreRequest(**payload)
 
-    budget_range = float(payload.get("budget_range", 0.0))
-    interaction_count = int(payload.get("interaction_count", 0))
-    days_since_last_contact = int(payload.get("days_since_last_contact", 0))
-    test_drive_completed = bool(payload.get("test_drive_completed", False))
-
-    budget_min = max(0.0, budget_range * 0.6)
-    budget_max = budget_range
+    legacy = LegacyLeadScoreRequest(**payload)
+    budget_min = max(0.0, legacy.budget_range * 0.6)
+    budget_max = legacy.budget_range
 
     normalized_payload = {
-        "lead_id": payload.get("lead_id", "LEGACY-LEAD"),
+        "lead_id": legacy.lead_id or "LEGACY-LEAD",
         "source": "Website",
-        "interested_model_id": "Model-A" if budget_range >= 500_000_000 else "Model-B",
+        "interested_model_id": "Model-A" if legacy.budget_range >= 500_000_000 else "Model-B",
         "budget_min": budget_min,
         "budget_max": budget_max,
-        "days_since_last_contact": days_since_last_contact,
-        "lead_age_days": max(7, interaction_count * 4 + 5),
-        "days_to_next_follow_up": max(0, 7 - interaction_count),
-        "has_test_drive": int(test_drive_completed),
-        "has_quotation": int(test_drive_completed),
+        "days_since_last_contact": legacy.days_since_last_contact,
+        "lead_age_days": max(7, min(MAX_DAYS_VALUE, legacy.interaction_count * 4 + 5)),
+        "days_to_next_follow_up": max(0, 7 - legacy.interaction_count),
+        "has_test_drive": int(legacy.test_drive_completed),
+        "has_quotation": int(legacy.test_drive_completed),
     }
     return LeadScoreRequest(**normalized_payload)
 
