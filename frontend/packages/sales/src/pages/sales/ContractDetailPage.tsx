@@ -503,17 +503,23 @@ export function ContractDetailPage() {
                   <p className="mt-1 text-[14px] font-black tabular-nums text-ink">{formatVND(total)}</p>
                 </div>
                 <div className="rounded-xl bg-emerald-50 p-3">
-                  <p className="text-[10px] font-bold text-emerald-800">Đã thanh toán (Theo ghi nhận của Sales)</p>
+                  <p className="text-[10px] font-bold text-emerald-800">Số dư ghi nhận tại Sales (paidAmount)</p>
                   <p className="mt-1 text-[14px] font-black tabular-nums text-emerald-800">{formatVND(paid)}</p>
                 </div>
                 <div className="rounded-xl bg-amber-50 p-3">
-                  <p className="text-[10px] font-bold text-amber-900">Còn phải thanh toán (Theo ghi nhận của Sales)</p>
+                  <p className="text-[10px] font-bold text-amber-900">Còn lại (theo Sales)</p>
                   <p className="mt-1 text-[14px] font-black tabular-nums text-amber-900">{formatVND(remaining)}</p>
                 </div>
               </div>
-              <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700">
-                Chưa có số dư Finance đã đối soát. Số đã thu và số còn lại hiển thị theo ghi nhận của Sales; giá trị paidAmount = 0 một mình không cho biết trạng thái tiền cọc.
-              </p>
+              <div
+                data-testid="finance-reconciliation-note"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700"
+              >
+                <span className="font-bold">Trạng thái đối soát Finance: </span>
+                {paid > 0
+                  ? `Sales đã ghi nhận ${formatVND(paid)}; trạng thái đối soát từng phiếu thu (PENDING/APPLIED) được quản lý tại màn Thu ngân Finance (màn chỉ đọc này không tự gọi sync-balance).`
+                  : 'Chưa có số dư Finance đã đối soát trên màn hợp đồng. Số liệu trên đây là số dư ghi nhận tại Sales (paidAmount = 0 một mình chưa phản ánh trạng thái thu cọc tại quầy thu ngân).'}
+              </div>
               <div>
                 <div className="mb-1.5 flex justify-between text-[10px] font-semibold text-muted">
                   <span>Tiến độ thanh toán</span><span>{Math.round(progress)}%</span>
@@ -759,7 +765,7 @@ export function ContractDetailPage() {
           <div><p className="font-bold">Khách hàng</p><p className="mt-1">{displayedCustomerName}</p><p>{displayedPhone}</p></div>
           <div><p className="font-bold">Xe</p><p className="mt-1">VIN: {contract.vin}</p><p>Mã báo giá: {contract.quotationId ?? '—'}</p></div>
           <div><p className="font-bold">Tình trạng ký</p><p className="mt-1">{signature.label} · {dateTime(contract.signedAt)}</p></div>
-          <div><p className="font-bold">Thanh toán (Theo ghi nhận của Sales)</p><p className="mt-1">{formatVND(paid)} / {formatVND(total)} · {paymentMethodLabels[contract.paymentMethodExpected]}</p><p className="text-[10px] text-muted">Chưa có số dư Finance đã đối soát</p></div>
+          <div><p className="font-bold">Số dư ghi nhận tại Sales (paidAmount)</p><p className="mt-1">{formatVND(paid)} / {formatVND(total)} · {paymentMethodLabels[contract.paymentMethodExpected]}</p><p className="text-[10px] text-muted">{paid > 0 ? 'Chi tiết đối soát phiếu thu xem tại Finance' : 'Chưa có số dư Finance đã đối soát'}</p></div>
         </div>
         {contract.items?.length ? (
           <table className="w-full border-collapse text-left text-[11px]">
@@ -769,9 +775,9 @@ export function ContractDetailPage() {
         ) : null}
         <div className="ml-auto mt-5 w-80 space-y-2 border-t border-slate-300 pt-3 text-[12px]">
           <div className="flex justify-between"><span>Tổng giá trị</span><strong>{formatVND(total)}</strong></div>
-          <div className="flex justify-between"><span>Đã thanh toán (Theo ghi nhận của Sales)</span><strong>{formatVND(paid)}</strong></div>
-          <div className="flex justify-between"><span>Còn phải thanh toán (Theo ghi nhận của Sales)</span><strong>{formatVND(remaining)}</strong></div>
-          <p className="pt-1 text-[10px] text-muted">Chưa có số dư Finance đã đối soát.</p>
+          <div className="flex justify-between"><span>Số dư ghi nhận tại Sales (paidAmount)</span><strong>{formatVND(paid)}</strong></div>
+          <div className="flex justify-between"><span>Còn lại (theo Sales)</span><strong>{formatVND(remaining)}</strong></div>
+          <p className="pt-1 text-[10px] text-muted">{paid > 0 ? 'Trạng thái đối soát phiếu thu xem tại màn Thu ngân Finance.' : 'Chưa có số dư Finance đã đối soát.'}</p>
         </div>
         <p className="mt-8 border-t border-dashed border-slate-300 pt-3 text-[10px] text-muted">
           Tài liệu này là bản tóm tắt dữ liệu hệ thống để in/lưu PDF, không thay thế hợp đồng pháp lý đã được phê duyệt.

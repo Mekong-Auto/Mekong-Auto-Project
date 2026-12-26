@@ -61,6 +61,7 @@ import {
   parseTestDriveDateAndTime,
 } from '../../features/sales/lib/test-drive-date-time';
 import { TestDriveManagerDashboard } from './TestDriveManagerDashboard';
+import { TestDriveRequestsView } from './TestDriveRequestsView';
 
 type Filter = 'ALL' | 'NO_FEEDBACK' | TestDriveStatus;
 type CalendarScale = 'DAY' | 'WEEK' | 'MONTH';
@@ -355,6 +356,9 @@ export function TestDrivesPage() {
   const [reassignStaffId, setReassignStaffId] = useState('');
   const [reassignNotice, setReassignNotice] = useState('');
   const [reassignClientError, setReassignClientError] = useState('');
+  const [activeTab, setActiveTab] = useState<'APPOINTMENTS' | 'REQUESTS'>(() =>
+    searchParams.get('tab') === 'requests' ? 'REQUESTS' : 'APPOINTMENTS',
+  );
   const routeLeadId = searchParams.get('leadId') ?? '';
   const isSalesManager = user?.roles.some((role) => role.replace(/^ROLE_/, '') === 'SALES_MANAGER') ?? false;
   const isManager =
@@ -743,11 +747,23 @@ export function TestDrivesPage() {
         eyebrow="Kinh doanh · Sales"
         title={isManager ? 'Quản lý lịch lái thử' : 'Lịch lái thử'}
         actions={
-          canWriteAppointments ? (
-            <Button onClick={openCreate} disabled={!apiReady}>
-            <Plus size={15} /> Đăng ký lịch mới
-            </Button>
-          ) : null
+          <div className="flex flex-wrap items-center gap-2">
+            {canWriteAppointments ? (
+              <Segmented
+                value={activeTab}
+                onChange={(value) => setActiveTab(value as 'APPOINTMENTS' | 'REQUESTS')}
+                items={[
+                  { id: 'APPOINTMENTS', label: 'Lịch lái thử' },
+                  { id: 'REQUESTS', label: 'Yêu cầu từ khách hàng' },
+                ]}
+              />
+            ) : null}
+            {canWriteAppointments && activeTab === 'APPOINTMENTS' ? (
+              <Button onClick={openCreate} disabled={!apiReady}>
+                <Plus size={15} /> Đăng ký lịch mới
+              </Button>
+            ) : null}
+          </div>
         }
       />
 
@@ -756,6 +772,18 @@ export function TestDrivesPage() {
           Lịch lái thử cần phiên đăng nhập Sales API hợp lệ. Vui lòng đăng nhập bằng tài khoản nhân viên.
         </p>
       ) : null}
+
+      {activeTab === 'REQUESTS' && canWriteAppointments ? (
+        <TestDriveRequestsView
+          apiReady={apiReady}
+          isSalesManager={isSalesManager}
+          canHandleRequests={canWriteAppointments}
+          staff={assigneesQuery.data ?? []}
+          leads={leads}
+          appointments={rows}
+        />
+      ) : (
+        <>
       {appointmentsQuery.isError ? (
         <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
           Không tải được lịch lái thử: {errorMessage(appointmentsQuery.error, 'Lỗi không xác định.')}
@@ -1690,6 +1718,8 @@ export function TestDrivesPage() {
           </div>
         ) : null}
       </Drawer>
+        </>
+      )}
     </div>
   );
 }

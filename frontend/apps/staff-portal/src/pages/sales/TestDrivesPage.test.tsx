@@ -157,6 +157,7 @@ vi.mock('@mekong/sales/features/hooks/use-lead-workflows', () => ({
   useUploadTestDriveLicenseImage: () => mockHooks.uploadMutation,
   useUpdateTestDriveStatus: () => mockHooks.statusMutation,
   useUpdateTestDriveFeedback: () => mockHooks.feedbackMutation,
+  useAssignTestDriveStaff: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null, reset: vi.fn() }),
 }));
 vi.mock('@mekong/sales/features/hooks/use-leads', () => ({
   useLeadAssignees: () => mockHooks.assignees,

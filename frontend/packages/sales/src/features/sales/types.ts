@@ -320,3 +320,65 @@ export interface LeadAssignmentResponse {
   reason: string | null;
   assignedAt: string;
 }
+
+export type CustomerTestDriveRequestStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'CANCELLED';
+
+export interface CustomerTestDriveRequestSalesResponse {
+  id: string;
+  requestCode: string;
+  customerUserId: string;
+  customerId: string | null;
+  contactFullName: string;
+  contactPhone: string;
+  contactEmail: string | null;
+  modelCode: string | null;
+  trimId: string;
+  trimName: string | null;
+  preferredStartAt: string;
+  preferredEndAt: string;
+  location: string;
+  note: string | null;
+  status: CustomerTestDriveRequestStatus;
+  assignedSalesStaffId: string | null;
+  assignedBy: string | null;
+  assignedAt: string | null;
+  handledBy: string | null;
+  handledAt: string | null;
+  rejectionReason: string | null;
+  cancellationReason: string | null;
+  appointmentId: string | null;
+  appointmentStatus: TestDriveStatus | null;
+  appointmentDate: string | null;
+  appointmentVin: string | null;
+  appointmentSalesStaffId: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SalesTestDriveRequestListFilters {
+  page?: number;
+  pageSize?: number;
+  status?: CustomerTestDriveRequestStatus | '';
+  assignedSalesStaffId?: string;
+  unassignedOnly?: boolean;
+}
+
+export interface AssignCustomerTestDriveRequest {
+  salesStaffId: string;
+}
+
+export type ConfirmCustomerTestDriveRequest =
+  | {
+      existingAppointmentId: string;
+    }
+  | {
+      leadId: string;
+      vin: string;
+      appointmentDate: string;
+      licenseImageUrl: string;
+    };
+
+export interface RejectCustomerTestDriveRequest {
+  reason: string;
+}
