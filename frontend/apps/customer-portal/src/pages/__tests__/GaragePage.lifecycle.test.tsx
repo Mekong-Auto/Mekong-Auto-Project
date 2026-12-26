@@ -79,6 +79,15 @@ beforeEach(() => {
         title: 'Lắp phụ kiện trước bàn giao',
         summary: 'Dán phim cách nhiệt 3M',
       },
+      {
+        eventType: 'APPOINTMENT',
+        occurredAt: '2026-12-19T09:00:00+07:00',
+        referenceId: 'appt-1',
+        referenceCode: 'APT-01',
+        status: 'CONFIRMED',
+        title: 'Lịch hẹn bảo dưỡng',
+        summary: 'Đã xác nhận',
+      },
     ],
   });
 });
@@ -96,6 +105,10 @@ describe('GaragePage — Hồ sơ vòng đời xe 360°', () => {
     expect(screen.getByText('Thay cảm biến ABS')).toBeTruthy();
     expect(screen.getByText('Chờ phụ tùng')).toBeTruthy();
     expect(screen.getByText('Lắp phụ kiện trước bàn giao')).toBeTruthy();
+    // HIGH-2: Sự kiện APPOINTMENT trỏ đúng /customer/appointments (không trỏ 404 /customer/my-bookings).
+    expect(screen.getByRole('link', { name: /Xem lịch hẹn/i }).getAttribute('href')).toBe(
+      '/customer/appointments',
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Phụ kiện trước giao (1)' }));
     expect(screen.getByText('Lắp phụ kiện trước bàn giao')).toBeTruthy();

@@ -36,25 +36,57 @@ interface MyTask {
 
 export function DashboardPage() {
   const { user } = useAuth();
-  const roles = (user?.roles ?? []).map((item) => (item.startsWith('ROLE_') ? item.slice(5) : item));
+  const roles = (user?.roles ?? []).map((item) => item.replace(/^ROLE_/i, '').toUpperCase());
   const role = roles[0];
+  const hasAnyRole = (allowed: string[]) => roles.some((item) => allowed.includes(item));
   const can = (permission: string) => user?.permissions.includes(permission) ?? false;
   const isTechnician = isTechnicianRole(user?.roles);
-  // BE mở /dashboard/summary cho cố vấn, quản đốc và các role quản trị (ADMIN, SYSTEM_ADMIN, GENERAL_MANAGER).
-  const canViewSummary = roles.some((item) =>
-    ['SERVICE_ADVISOR', 'FOREMAN_QC', 'ADMIN', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'].includes(item),
-  );
+  // Khớp 1:1 SecurityConfig.java để không bắn 403 khi role ngoài xưởng hoặc role quản trị mở Dashboard.
+  const canViewJobs =
+    !isTechnician &&
+    hasAnyRole([
+      'SERVICE_ADVISOR',
+      'FOREMAN_QC',
+      'WARRANTY_SPECIALIST',
+      'MANAGER',
+      'GM',
+      'ADMIN',
+      'SYSTEM_ADMIN',
+      'GENERAL_MANAGER',
+      'SERVICE_MANAGER',
+    ]);
+  const canViewBays =
+    !isTechnician &&
+    hasAnyRole([
+      'SERVICE_ADVISOR',
+      'FOREMAN_QC',
+      'MANAGER',
+      'GM',
+      'ADMIN',
+      'SYSTEM_ADMIN',
+      'GENERAL_MANAGER',
+      'SERVICE_MANAGER',
+    ]);
+  const canViewReminders = !isTechnician && hasAnyRole(['SERVICE_ADVISOR', 'FOREMAN_QC']);
+  const canViewSummary = hasAnyRole([
+    'SERVICE_ADVISOR',
+    'FOREMAN_QC',
+    'ADMIN',
+    'SYSTEM_ADMIN',
+    'GENERAL_MANAGER',
+    'SALES_MANAGER',
+  ]);
 
   const jobsQuery = useQuery({
     queryKey: ['staff-job-cards'],
     queryFn: () => listStaffJobCards(),
-    enabled: !isTechnician,
+    enabled: canViewJobs,
     staleTime: 30_000,
   });
   const baysQuery = useQuery({
     queryKey: ['staff-service-bays'],
     queryFn: () => getStaffServiceBays(),
-    enabled: !isTechnician,
+    enabled: canViewBays,
     staleTime: 30_000,
   });
   const technicianTasksQuery = useQuery({
@@ -67,7 +99,7 @@ export function DashboardPage() {
   const remindersQuery = useQuery({
     queryKey: ['staff-maintenance-reminders'],
     queryFn: () => listStaffMaintenanceReminders(),
-    enabled: !isTechnician,
+    enabled: canViewReminders,
     staleTime: 60_000,
   });
   const summaryQuery = useQuery({
@@ -221,7 +253,7 @@ export function DashboardPage() {
 
   const jobs = jobsQuery.data ?? [];
   const bays = [...(baysQuery.data ?? [])].sort((a, b) => a.id - b.id);
-  const loading = jobsQuery.isPending;
+  const loading = canViewJobs && jobsQuery.isPending;
 
   const openJobs = jobs.filter((job) => !['COMPLETED', 'CLOSED', 'CANCELLED'].includes(job.status));
   const inProgress = jobs.filter((job) => job.status === 'IN_PROGRESS').length;
@@ -357,8 +389,8 @@ export function DashboardPage() {
         />
         <StatCard
           label="Lấp đầy khoang"
-          value={baysQuery.isPending ? '—' : `${occupancy}%`}
-          hint={baysQuery.isPending ? 'Đang tải…' : `${busy} đang dùng · ${free} khoang trống`}
+          value={!canViewBays || baysQuery.isPending ? '—' : `${occupancy}%`}
+          hint={!canViewBays ? 'Không thuộc phạm vi xem khoang' : baysQuery.isPending ? 'Đang tải…' : `${busy} đang dùng · ${free} khoang trống`}
           icon={<Gauge size={15} />}
           tone="success"
         />
@@ -400,6 +432,7 @@ export function DashboardPage() {
             </div>
           </Card>
 
+          {canViewBays ? (
           <Card>
             <CardHead
               title={`Sơ đồ ${bays.length || 25} khoang`}
@@ -435,9 +468,11 @@ export function DashboardPage() {
               </p>
             </div>
           </Card>
+          ) : null}
         </div>
 
         <div className="flex flex-col gap-4">
+          {canViewReminders ? (
           <Card>
             <CardHead
               title="Nhắc bảo dưỡng"
@@ -476,6 +511,7 @@ export function DashboardPage() {
               )}
             </div>
           </Card>
+          ) : null}
 
           {canViewSummary ? (
             <Card>

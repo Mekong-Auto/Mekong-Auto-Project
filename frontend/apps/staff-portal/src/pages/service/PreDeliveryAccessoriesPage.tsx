@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useInRouterContext } from 'react-router-dom';
+import { Link, useInRouterContext, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CarFront, CheckCircle2, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { hasWorkshopReportAccess } from '../../features/service/workflow/analytics-helpers';
 import {
   cancelStaffPreDeliveryAccessory,
   confirmStaffPreDeliveryAccessory,
@@ -126,7 +127,43 @@ function Info({ label, value }: { label: string; value: string }) {
   );
 }
 
-function SnapshotDetails({ snapshot }: { snapshot: StaffPreDeliveryAccessorySnapshot }) {
+function emptyVehicleForm(vin = '') {
+  return {
+    vin,
+    customerId: '',
+    licensePlate: '',
+    brand: 'Toyota',
+    model: '',
+    productionYear: String(new Date().getFullYear()),
+    currentMileage: '0',
+    modelCode: '',
+    variant: '',
+    color: '',
+    customerName: '',
+    customerPhone: '',
+  };
+}
+
+function RouterQuerySync({ onSalesRequestId }: { onSalesRequestId: (id: string) => void }) {
+  const [searchParams] = useSearchParams();
+  const candidate = searchParams.get('salesRequestId')?.trim() ?? '';
+  useEffect(() => {
+    if (UUID_RE.test(candidate)) {
+      onSalesRequestId(candidate);
+    }
+  }, [candidate, onSalesRequestId]);
+  return null;
+}
+
+function SnapshotDetails({
+  snapshot,
+  canViewJobCard,
+  canViewLifecycle,
+}: {
+  snapshot: StaffPreDeliveryAccessorySnapshot;
+  canViewJobCard: boolean;
+  canViewLifecycle: boolean;
+}) {
   const confirmation = snapshot.confirmation;
   const pricing = snapshot.sourcedPricing;
   const cancellation = snapshot.cancellation;
@@ -139,6 +176,14 @@ function SnapshotDetails({ snapshot }: { snapshot: StaffPreDeliveryAccessorySnap
         : snapshot.executionStatus
           ? 'brand'
           : 'neutral';
+  const qcTone =
+    snapshot.qcStatus === 'PASSED'
+      ? 'success'
+      : snapshot.qcStatus === 'FAILED'
+        ? 'danger'
+        : snapshot.qcStatus === 'PENDING'
+          ? 'warn'
+          : 'neutral';
   return (
     <div className="flex flex-col gap-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -149,11 +194,11 @@ function SnapshotDetails({ snapshot }: { snapshot: StaffPreDeliveryAccessorySnap
           <Badge tone={executionTone}>
             Thực hiện: {snapshot.executionStatus ?? '—'}
           </Badge>
-          <Badge tone={snapshot.qcStatus ? 'success' : 'neutral'}>QC: {snapshot.qcStatus ?? '—'}</Badge>
+          <Badge tone={qcTone}>QC: {snapshot.qcStatus ?? '—'}</Badge>
           {cancellation ? <Badge tone="danger">Hủy: {cancellation.outcome ?? '—'}</Badge> : null}
         </div>
         <div className="flex flex-wrap gap-2 text-[11px] font-bold">
-          {snapshot.jobCardId ? (
+          {snapshot.jobCardId && canViewJobCard ? (
             <SafeLink
               to={`/staff/service/job-cards/${encodeURIComponent(snapshot.jobCardId)}`}
               className="text-brand-600 hover:underline"
@@ -161,7 +206,7 @@ function SnapshotDetails({ snapshot }: { snapshot: StaffPreDeliveryAccessorySnap
               Mở Job Card →
             </SafeLink>
           ) : null}
-          {snapshot.vin ? (
+          {snapshot.vin && canViewLifecycle ? (
             <SafeLink
               to={`/staff/service/vehicle-lifecycle?vin=${encodeURIComponent(snapshot.vin)}`}
               className="text-brand-600 hover:underline"
@@ -250,10 +295,13 @@ function SnapshotDetails({ snapshot }: { snapshot: StaffPreDeliveryAccessorySnap
 export function PreDeliveryAccessoriesPage() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const inRouter = useInRouterContext();
   const roleSet = new Set((user?.roles ?? []).map(normalizeRole));
   const canWorkshopAction = WORKSHOP_ACTION_ROLES.some((role) => roleSet.has(role));
   const canCreateCustomerVehicle = CUSTOMER_VEHICLE_CREATE_ROLES.some((role) => roleSet.has(role));
   const canCancel = SALES_CANCEL_ROLES.some((role) => roleSet.has(role));
+  const canViewJobCard = user?.permissions?.includes('JOB_CARD_VIEW') ?? canWorkshopAction;
+  const canViewLifecycle = hasWorkshopReportAccess(user?.roles);
 
   const initialQueryId = (() => {
     if (typeof window === 'undefined') return '';
@@ -286,20 +334,27 @@ export function PreDeliveryAccessoriesPage() {
   // Modal tạo hồ sơ xe mới trong xưởng (POST /customer-vehicles) trước khi tạo Job Card
   const [vehicleModalOpen, setVehicleModalOpen] = useState(false);
   const [vehicleError, setVehicleError] = useState<string | null>(null);
-  const [vehicleForm, setVehicleForm] = useState({
-    vin: '',
-    customerId: '',
-    licensePlate: '',
-    brand: 'Toyota',
-    model: '',
-    productionYear: String(new Date().getFullYear()),
-    currentMileage: '0',
-    modelCode: '',
-    variant: '',
-    color: '',
-    customerName: '',
-    customerPhone: '',
-  });
+  const [vehicleForm, setVehicleForm] = useState(() => emptyVehicleForm());
+
+  // Đổi yêu cầu phụ kiện thì đặt lại toàn bộ form thao tác cũ để tránh gửi nhầm syncJobCardId/dời lịch của đơn trước.
+  useEffect(() => {
+    setConfirmJobCardId('');
+    setConfirmStartAt('');
+    setConfirmCompletionAt('');
+    setConfirmReason('');
+    setConfirmNotes('');
+    setDecisionReason('');
+    setDecisionNotes('');
+    setSyncJobCardId('');
+    setCancelReason('');
+    setScheduleStartAt('');
+    setScheduleCompletionAt('');
+    setScheduleReason('');
+    setSchedulePartsEta('');
+    setShortageRows([]);
+    setFlash(null);
+    setError(null);
+  }, [activeId]);
 
   const snapshotQuery = useQuery({
     queryKey: ['staff-pre-delivery-accessory', activeId],
@@ -309,16 +364,11 @@ export function PreDeliveryAccessoriesPage() {
   });
   const snapshot = snapshotQuery.data;
 
-  useEffect(() => {
-    if (snapshot?.vin && !vehicleModalOpen) {
-      setVehicleForm((current) => (current.vin ? current : { ...current, vin: snapshot.vin ?? '' }));
-    }
-  }, [snapshot?.vin, vehicleModalOpen]);
-
   const createVehicleMutation = useMutation({
     mutationFn: (payload: CreateStaffCustomerVehiclePayload) => createStaffCustomerVehicle(payload),
     onSuccess: (created) => {
       setVehicleError(null);
+      setVehicleForm(emptyVehicleForm());
       setVehicleModalOpen(false);
       setError(null);
       setFlash(`Đã tạo hồ sơ xe VIN ${created.vin} trong xưởng — có thể mở Job Card ngay.`);
@@ -583,6 +633,14 @@ export function PreDeliveryAccessoriesPage() {
 
   return (
     <div className="flex flex-col gap-5">
+      {inRouter ? (
+        <RouterQuerySync
+          onSalesRequestId={(nextId) => {
+            setLookupInput(nextId);
+            setActiveId(nextId);
+          }}
+        />
+      ) : null}
       <PageHeader
         eyebrow="Xưởng dịch vụ · Phụ kiện trước bàn giao"
         title="Phụ kiện trước giao xe"
@@ -595,10 +653,7 @@ export function PreDeliveryAccessoriesPage() {
                 size="sm"
                 onClick={() => {
                   setVehicleError(null);
-                  setVehicleForm((current) => ({
-                    ...current,
-                    vin: snapshot?.vin ?? current.vin,
-                  }));
+                  setVehicleForm(emptyVehicleForm(snapshot?.vin ?? ''));
                   setVehicleModalOpen(true);
                 }}
               >
@@ -669,7 +724,11 @@ export function PreDeliveryAccessoriesPage() {
               {describeWorkshopError(snapshotQuery.error, 'Không tìm thấy yêu cầu phụ kiện trước giao xe.')}
             </p>
           ) : snapshot ? (
-            <SnapshotDetails snapshot={snapshot} />
+            <SnapshotDetails
+              snapshot={snapshot}
+              canViewJobCard={canViewJobCard}
+              canViewLifecycle={canViewLifecycle}
+            />
           ) : null}
         </Card>
       ) : null}

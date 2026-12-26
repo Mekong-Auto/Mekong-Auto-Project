@@ -1,4 +1,4 @@
-import { staffWorkshopHttp } from './http-client';
+import { ApiError, staffWorkshopHttp } from './http-client';
 
 /**
  * Type bám theo DTO/entity của workshop-service (2026-12-01).
@@ -2815,18 +2815,41 @@ export async function getStaffWorkshopKpiReport(
   return data;
 }
 
+async function unwrapBlobApiError(error: unknown): Promise<never> {
+  if (error instanceof ApiError && error.details instanceof Blob) {
+    try {
+      const text = await error.details.text();
+      const parsed = JSON.parse(text) as { message?: unknown; code?: unknown };
+      if (parsed && typeof parsed === 'object') {
+        const message =
+          typeof parsed.message === 'string' && parsed.message.trim()
+            ? parsed.message.trim()
+            : error.message;
+        throw new ApiError(error.status, message, parsed);
+      }
+    } catch (parseError) {
+      if (parseError instanceof ApiError) throw parseError;
+    }
+  }
+  throw error;
+}
+
 export async function exportStaffWorkshopKpiCsv(
   params: { fromDate?: string; toDate?: string; groupBy?: StaffWorkshopKpiGroupBy } = {},
 ): Promise<StaffCsvExportResult> {
-  const response = await staffWorkshopHttp.get<Blob>('/reports/kpi/export', {
-    params,
-    responseType: 'blob',
-    headers: { Accept: 'text/csv, application/json' },
-  });
-  return {
-    blob: response.data instanceof Blob ? response.data : new Blob([response.data], { type: 'text/csv;charset=utf-8' }),
-    filename: parseCsvFilename(response.headers, 'workshop-kpi.csv'),
-  };
+  try {
+    const response = await staffWorkshopHttp.get<Blob>('/reports/kpi/export', {
+      params,
+      responseType: 'blob',
+      headers: { Accept: 'text/csv, application/json' },
+    });
+    return {
+      blob: response.data instanceof Blob ? response.data : new Blob([response.data], { type: 'text/csv;charset=utf-8' }),
+      filename: parseCsvFilename(response.headers, 'workshop-kpi.csv'),
+    };
+  } catch (error) {
+    return unwrapBlobApiError(error);
+  }
 }
 
 export async function getStaffWorkshopSlaAlerts(): Promise<StaffWorkshopSlaAlerts> {
@@ -2846,13 +2869,17 @@ export async function getStaffWorkshopVehicleHistory(
 export async function exportStaffWorkshopVehicleHistoryCsv(
   params: Omit<StaffWorkshopVehicleHistoryParams, 'page' | 'size'> = {},
 ): Promise<StaffCsvExportResult> {
-  const response = await staffWorkshopHttp.get<Blob>('/reports/vehicle-history/export', {
-    params,
-    responseType: 'blob',
-    headers: { Accept: 'text/csv, application/json' },
-  });
-  return {
-    blob: response.data instanceof Blob ? response.data : new Blob([response.data], { type: 'text/csv;charset=utf-8' }),
-    filename: parseCsvFilename(response.headers, 'workshop-vehicle-history.csv'),
-  };
+  try {
+    const response = await staffWorkshopHttp.get<Blob>('/reports/vehicle-history/export', {
+      params,
+      responseType: 'blob',
+      headers: { Accept: 'text/csv, application/json' },
+    });
+    return {
+      blob: response.data instanceof Blob ? response.data : new Blob([response.data], { type: 'text/csv;charset=utf-8' }),
+      filename: parseCsvFilename(response.headers, 'workshop-vehicle-history.csv'),
+    };
+  } catch (error) {
+    return unwrapBlobApiError(error);
+  }
 }

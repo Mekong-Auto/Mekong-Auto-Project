@@ -16,6 +16,18 @@ const api = vi.hoisted(() => ({
   getStaffWorkshopSlaAlerts: vi.fn(),
 }));
 
+const authState = vi.hoisted(() => ({
+  user: {
+    id: 'u-sa',
+    roles: ['SERVICE_ADVISOR'],
+    permissions: ['JOB_CARD_VIEW', 'QUOTE_CREATE', 'WARRANTY_VIEW', 'RECALL_VIEW', 'APPOINTMENT_VIEW'],
+  },
+}));
+
+vi.mock('@mekong/auth', () => ({
+  useAuth: () => ({ user: authState.user }),
+}));
+
 vi.mock('@mekong/api-client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@mekong/api-client')>();
   return { ...actual, ...api };
@@ -39,6 +51,11 @@ const originalRevokeObjectURL = URL.revokeObjectURL;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  authState.user = {
+    id: 'u-sa',
+    roles: ['SERVICE_ADVISOR'],
+    permissions: ['JOB_CARD_VIEW', 'QUOTE_CREATE', 'WARRANTY_VIEW', 'RECALL_VIEW', 'APPOINTMENT_VIEW'],
+  };
   URL.createObjectURL = vi.fn(() => 'blob:mock-csv');
   URL.revokeObjectURL = vi.fn();
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
@@ -226,5 +243,53 @@ describe('WorkshopAnalyticsPage', () => {
 
     const actionLink = screen.getByRole('link', { name: /Mở xử lý/i });
     expect(actionLink.getAttribute('href')).toBe('/staff/service/job-cards/jc-overdue-1');
+  });
+
+  it('không nhân 100 các tỷ lệ KPI trong khoảng (0, 1] từ BE thang 0–100 (HIGH-4)', async () => {
+    api.getStaffWorkshopKpiReport.mockResolvedValueOnce({
+      fromDate: '2026-12-01T00:00:00+07:00',
+      toDate: '2026-12-25T23:59:59+07:00',
+      groupByApplied: 'DAY',
+      generatedAt: '2026-12-25T10:00:00+07:00',
+      qcQuality: {
+        totalQcInspections: 200,
+        passedQcInspections: 1,
+        failedQcInspections: 199,
+        firstTimeRightRate: 0.5,
+      },
+      capacityAndBottlenecks: {
+        activeBays: 100,
+        busyBays: 1,
+        availableBays: 99,
+        bayUtilizationRate: 1,
+        waitingPartsJobCards: 0,
+        waitingPartsPreDeliveryRequests: 0,
+      },
+      cycleTime: { completedJobCardsCount: 1, avgCycleTimeHours: 1.2 },
+      financialReconciliation: {
+        customerSettledRevenue: 0,
+        totalOemClaimsCount: 0,
+        totalOemClaimsAmount: 0,
+        oemClaimsByStatus: {},
+      },
+      trend: [],
+    });
+
+    renderPage();
+    expect(await screen.findByText('0.5%')).toBeTruthy();
+    expect(screen.getByText('1.0%')).toBeTruthy();
+  });
+
+  it('ẩn deep-link SLA Job Card khi role không có JOB_CARD_VIEW (Medium #5)', async () => {
+    authState.user = {
+      id: 'u-sysadmin',
+      roles: ['SYSTEM_ADMIN'],
+      permissions: ['USER_MANAGE', 'REPORT_VIEW', 'WARRANTY_VIEW'],
+    };
+    renderPage('/staff/service/analytics?tab=sla');
+    expect(await screen.findByText('JC-OVER-01')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Mở xử lý/i })?.getAttribute('href')).not.toBe(
+      '/staff/service/job-cards/jc-overdue-1',
+    );
   });
 });

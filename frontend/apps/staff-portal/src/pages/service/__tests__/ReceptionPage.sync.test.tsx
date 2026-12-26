@@ -163,6 +163,16 @@ describe('ReceptionPage — đồng bộ bản nháp lên BE trước khi chốt
       preliminaryFindings: 'Nghi cao su cân bằng',
       preliminaryChecks: ['Kiểm tra gầm'],
       diagnosedAt: '2026-12-18T08:10:00+07:00',
+      items: [
+        {
+          id: 'item-1',
+          itemType: 'REPAIR',
+          name: 'Kiểm tra gầm trước',
+          diagnosisStatus: 'NOT_STARTED',
+          approvalStatus: 'ACCEPTED',
+          repairAuthorized: true,
+        },
+      ],
     });
     api.getStaffReception.mockResolvedValue(current);
     const cleared = { ...current, preliminarySymptoms: '', preliminaryFindings: '', preliminaryChecks: [] };
@@ -199,6 +209,16 @@ describe('ReceptionPage — đồng bộ bản nháp lên BE trước khi chốt
     const current = reception({
       inspectionPackageCode: 'TOPIC',
       inspectionSystemCodes: ['BRAKE'],
+      items: [
+        {
+          id: 'item-1',
+          itemType: 'REPAIR',
+          name: 'Kiểm tra hệ thống phanh',
+          diagnosisStatus: 'NOT_STARTED',
+          approvalStatus: 'ACCEPTED',
+          repairAuthorized: true,
+        },
+      ],
     });
     api.getStaffReception.mockResolvedValue(current);
     const cleared = { ...current, inspectionPackageCode: null, inspectionSystemCodes: [] };

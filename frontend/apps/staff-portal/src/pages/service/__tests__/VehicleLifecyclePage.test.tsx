@@ -12,6 +12,18 @@ const api = vi.hoisted(() => ({
   getStaffVehicleLifecycle: vi.fn(),
 }));
 
+const authState = vi.hoisted(() => ({
+  user: {
+    id: 'u-sa',
+    roles: ['SERVICE_ADVISOR'],
+    permissions: ['JOB_CARD_VIEW', 'WARRANTY_VIEW', 'RECALL_VIEW', 'APPOINTMENT_VIEW'],
+  },
+}));
+
+vi.mock('@mekong/auth', () => ({
+  useAuth: () => ({ user: authState.user }),
+}));
+
 vi.mock('@mekong/api-client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@mekong/api-client')>();
   return { ...actual, ...api };
@@ -82,6 +94,11 @@ const sampleLifecycle = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  authState.user = {
+    id: 'u-sa',
+    roles: ['SERVICE_ADVISOR'],
+    permissions: ['JOB_CARD_VIEW', 'WARRANTY_VIEW', 'RECALL_VIEW', 'APPOINTMENT_VIEW'],
+  };
   api.getStaffVehicleLifecycle.mockResolvedValue(sampleLifecycle);
 });
 
@@ -122,5 +139,18 @@ describe('VehicleLifecyclePage (VIN 360°)', () => {
     expect(detailLink.getAttribute('href')).toBe(
       '/staff/service/pre-delivery-accessories?salesRequestId=req-pre-101',
     );
+  });
+
+  it('không gọi API khi đang sửa fromDate > toDate trước khi bấm tra cứu (Medium #4)', async () => {
+    renderPage(`/staff/service/vehicle-lifecycle?vin=${VALID_VIN}`);
+    await waitFor(() => expect(api.getStaffVehicleLifecycle).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(screen.getByLabelText(/Từ ngày/), { target: { value: '2026-12-25' } });
+    fireEvent.change(screen.getByLabelText(/Đến ngày/), { target: { value: '2026-12-20' } });
+    expect(api.getStaffVehicleLifecycle).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /Tra cứu VIN 360°/i }));
+    expect(await screen.findByText('Ngày bắt đầu không được lớn hơn ngày kết thúc.')).toBeTruthy();
+    expect(api.getStaffVehicleLifecycle).toHaveBeenCalledTimes(1);
   });
 });

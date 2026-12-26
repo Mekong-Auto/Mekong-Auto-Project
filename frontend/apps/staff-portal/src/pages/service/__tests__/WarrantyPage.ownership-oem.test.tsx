@@ -375,4 +375,52 @@ describe('WarrantyPage — nút OEM cho hồ sơ bảo hành', () => {
       expect(api.updateStaffWarrantyClaimStatus).toHaveBeenCalledWith(9, 'PAID', undefined),
     );
   });
+
+  it('HIGH-5 & Medium #7e: tra VIN lần 2 lỗi reset lookupVin tránh chuyển nhầm chủ cũ; thiếu số km không coi là đủ điều kiện bảo hành', async () => {
+    api.getStaffVehicle
+      .mockResolvedValueOnce(vehicle({ currentMileage: null, warrantyKmLimit: 100_000 }))
+      .mockRejectedValueOnce(new ApiError(404, 'Not Found'));
+    renderPage();
+
+    await lookupVin();
+    expect(await screen.findByText(/Không đủ điều kiện|Chưa cập nhật số km/)).toBeTruthy();
+    expect(screen.getByText('Lịch sử chuyển chủ sở hữu')).toBeTruthy();
+
+    const input = screen.getByPlaceholderText(/Nhập số VIN 17 ký tự/);
+    fireEvent.change(input, { target: { value: 'RL4BZ3CDX00000099' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tra cứu VIN' }));
+
+    await waitFor(() => expect(screen.queryByText('Lịch sử chuyển chủ sở hữu')).toBeNull());
+  });
+
+  it('HIGH-10 & EXTRA-5: GENERAL_MANAGER không gọi /recalls/check khi tra VIN, ẩn Mời VIN xử lý, và claim COMPLETED có nút chi trả/đóng', async () => {
+    authState.user = {
+      id: 'u-gm',
+      fullName: 'Giám đốc',
+      roles: ['GENERAL_MANAGER'],
+      permissions: [],
+    };
+    api.listStaffRecallCampaigns.mockResolvedValue([
+      {
+        id: 'camp-1',
+        campaignCode: 'R26',
+        title: 'Triệu hồi bơm xăng',
+        defaultTaskName: 'Thay bơm xăng',
+        status: 'ACTIVE',
+        createdAt: '2026-12-01T08:00:00+07:00',
+      },
+    ]);
+    api.listStaffWarrantyClaims.mockResolvedValue([
+      claim({ id: 15, status: 'COMPLETED', oemRef: 'OEM-15', approvedAmount: 900_000 }),
+    ]);
+
+    renderPage();
+    expect(await screen.findByText('OEM-15')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hãng đã chi trả (OEM)' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Mời VIN xử lý' })).toBeNull();
+
+    await lookupVin();
+    expect(await screen.findByText('Chính sách bảo hành')).toBeTruthy();
+    expect(api.checkStaffRecallByVin).not.toHaveBeenCalled();
+  });
 });

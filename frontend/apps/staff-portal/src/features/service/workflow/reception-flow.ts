@@ -566,6 +566,8 @@ export function stageIndex(params: {
     switch (params.status) {
       case 'INTAKE':
         return verifyAt;
+      case 'INSPECTING':
+        return indexOf('VERIFY') >= 0 ? indexOf('VERIFY') : verifyAt;
       case 'QUOTED':
       case 'CUSTOMER_APPROVED':
         // BE vẫn bắt đi qua chuỗi thương mại; với chính sách 0đ, FE gộp về bước xác minh.
@@ -593,6 +595,8 @@ export function stageIndex(params: {
     case 'INTAKE':
       if (!FLOW_LANE_META[params.lane].needsInspection) return indexOf('INTAKE');
       return params.diagnosisState === 'DONE' ? indexOf('QUOTED') : indexOf('INSPECTING');
+    case 'INSPECTING':
+      return FLOW_LANE_META[params.lane].needsInspection ? indexOf('INSPECTING') : indexOf('INTAKE');
     case 'QUOTED':
       return indexOf('QUOTED');
     case 'CUSTOMER_APPROVED':
@@ -728,7 +732,7 @@ export function quotationSendGuard(tasks: StaffJobTask[]): QuotationGuard {
 export function handoffChecklist(params: {
   job: Pick<
     StaffJobCard,
-    'intakeOdometer' | 'fuelLevel' | 'foremanId' | 'serviceAdvisorId' | 'intakePhotos'
+    'intakeOdometer' | 'fuelLevel' | 'foremanId' | 'serviceAdvisorId' | 'intakePhotos' | 'promisedAt'
   >;
   symptoms: string;
   meta: FlowMeta;
@@ -736,6 +740,7 @@ export function handoffChecklist(params: {
   lane: FlowLane;
 }): FlowCheck[] {
   const { job, symptoms, meta, tasks, lane } = params;
+  const promised = promisedAtOf(job, meta);
   const billable = customerPayTasks(tasks);
   const priced = billable.filter((task) => !isDiagnosisTask(task));
   const zeroLabor = zeroLaborTasks(tasks);
@@ -774,9 +779,9 @@ export function handoffChecklist(params: {
     {
       id: 'promised',
       label: 'Chốt giờ hẹn trả khách',
-      ok: Boolean(meta.promisedAt),
-      detail: meta.promisedAt ?? 'Chưa nhập',
-      hint: 'Quản đốc dùng để xếp khoang/KTV; PATCH Job Card hiện chưa nhận promisedAt nên FE giữ trong hồ sơ.',
+      ok: Boolean(promised),
+      detail: promised ?? 'Chưa nhập',
+      hint: 'Quản đốc dùng để xếp khoang/KTV; cập nhật qua "Sửa bàn giao / hẹn trả".',
     },
     {
       id: 'handoffNote',

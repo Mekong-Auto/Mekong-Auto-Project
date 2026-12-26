@@ -254,8 +254,8 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
   }, [meta.resolutionNote]);
 
   useEffect(() => {
-    if (meta.repairTasksAt) setTasksCreatedAt(meta.repairTasksAt);
-  }, [meta.repairTasksAt]);
+    setTasksCreatedAt(meta.repairTasksAt ?? '');
+  }, [meta.repairTasksAt, jobCardId]);
 
   const allResults = groups.flatMap((group) =>
     group.items.map((item) => rows[rowKey(group.code, item)] ?? emptyRow(group.code, item)),
@@ -298,6 +298,8 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
       'MANAGER',
       'GM',
     ]);
+  // BE chỉ cho SERVICE_ADVISOR và FOREMAN_QC gọi PATCH /job-cards/{id} & POST /job-cards/{id}/tasks.
+  const canPatchJobMeta = !props.viewerRoles || roleCan(['SERVICE_ADVISOR', 'FOREMAN_QC']);
   const reportAccepted = report ? Boolean(report.foremanAcceptedAt || report.status === 'ACCEPTED') : false;
   // Báo cáo BE là nguồn sự thật khi đã tải được; marker chỉ dùng cho bản ghi cũ chưa có báo cáo.
   const foremanAccepted = report ? reportAccepted : Boolean(meta.foremanAccepted);
@@ -308,20 +310,21 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
       ? report.canUpdateItems
       : !flowClosed && roleCan(ROLE_UPDATE_ITEMS);
   const canForemanAccept =
-    typeof report?.canForemanAccept === 'boolean'
+    (typeof report?.canForemanAccept === 'boolean'
       ? report.canForemanAccept
-      : !flowClosed && roleCan(ROLE_FOREMAN_ACCEPT);
+      : !flowClosed && roleCan(ROLE_FOREMAN_ACCEPT)) && (Boolean(report) || canPatchJobMeta);
   const canGenerateRepairTasks =
-    typeof report?.canGenerateRepairTasks === 'boolean'
+    (typeof report?.canGenerateRepairTasks === 'boolean'
       ? report.canGenerateRepairTasks
-      : !flowClosed && roleCan(ROLE_GENERATE_REPAIR);
+      : !flowClosed && roleCan(ROLE_GENERATE_REPAIR)) && canPatchJobMeta;
   const canCheckout =
-    typeof report?.canCheckout === 'boolean' ? report.canCheckout : !flowClosed && roleCan(ROLE_CHECKOUT);
+    (typeof report?.canCheckout === 'boolean' ? report.canCheckout : !flowClosed && roleCan(ROLE_CHECKOUT)) &&
+    canPatchJobMeta;
   const reportItemsEmpty = Boolean(report) && (report?.items.length ?? 0) === 0;
   const reportHasUnchecked = Boolean(report) && (report?.items ?? []).some((item) => reportStatusOf(item.status) === 'NOT_CHECKED');
   const reportIncomplete = reportItemsEmpty || reportHasUnchecked;
   const resultsLocked = flowClosed || resolution !== 'PENDING' || foremanAccepted || !canUpdateItems;
-  const decisionsLocked = flowClosed || resolution !== 'PENDING' || tasksCreated;
+  const decisionsLocked = flowClosed || resolution !== 'PENDING' || tasksCreated || !canPatchJobMeta;
   const enteredFee = Number(feeInput.replace(/[^\d]/g, ''));
   const feeOverridden =
     feeInput.trim() !== '' && Number.isFinite(enteredFee) && enteredFee !== resolvedQuote.payable;
@@ -510,7 +513,9 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
         }
       }
 
-      await props.onPatchMeta({ repairChoices: buildChoiceList() });
+      if (canPatchJobMeta) {
+        await props.onPatchMeta({ repairChoices: buildChoiceList() });
+      }
       return saved;
     },
     onSuccess: async (saved) => {
@@ -893,7 +898,7 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
                 ? `Khách đã chốt chỉ kiểm tra và hẹn sửa ngày khác${meta.resolutionNote ? ` — ${meta.resolutionNote}` : ''}. Kết quả được giữ nguyên.`
                 : 'Khách đã chốt chỉ kiểm tra — kết quả được giữ nguyên.'}
             </p>
-            {!flowClosed && !tasksCreated && !isTechnicianOnlyViewer ? (
+            {!flowClosed && !tasksCreated && !isTechnicianOnlyViewer && canPatchJobMeta ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -1210,7 +1215,7 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
                 className="w-40"
                 inputMode="numeric"
                 value={feeInput}
-                disabled={flowClosed || resolution === 'INSPECTION_ONLY'}
+                disabled={flowClosed || !canPatchJobMeta || resolution === 'INSPECTION_ONLY'}
                 onChange={(event) => setFeeInput(event.target.value)}
                 placeholder={String(resolvedQuote.payable)}
               />
@@ -1220,7 +1225,7 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
                 <Input
                   className="w-64"
                   value={feeReason}
-                  disabled={flowClosed || resolution === 'INSPECTION_ONLY'}
+                  disabled={flowClosed || !canPatchJobMeta || resolution === 'INSPECTION_ONLY'}
                   placeholder="VD: quản lý duyệt miễn phí cho khách quen"
                   onChange={(event) => setFeeReason(event.target.value)}
                 />
@@ -1229,7 +1234,7 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
             <Button
               size="sm"
               variant="outline"
-              disabled={flowClosed || resolution === 'INSPECTION_ONLY' || saveFeeMutation.isPending}
+              disabled={flowClosed || !canPatchJobMeta || resolution === 'INSPECTION_ONLY' || saveFeeMutation.isPending}
               onClick={() => saveFeeMutation.mutate()}
             >
               {saveFeeMutation.isPending ? 'Đang lưu…' : 'Lưu phí'}
@@ -1275,7 +1280,7 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
                       Xin lúc {formatDateTime(entry.requestedAt)}
                       {entry.decidedAt ? ` · chốt ${formatDateTime(entry.decidedAt)}` : ''}
                     </span>
-                    {entry.status === 'PENDING' ? (
+                    {entry.status === 'PENDING' && canPatchJobMeta ? (
                       <span className="ml-auto flex gap-1">
                         <Button
                           size="sm"
@@ -1300,6 +1305,7 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
               ))}
             </ul>
           ) : null}
+          {canPatchJobMeta ? (
           <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_140px_auto] sm:items-end">
             <Field label="Nội dung phát sinh">
               <Input
@@ -1327,6 +1333,7 @@ function InspectionFlowCardBody(props: InspectionFlowCardBodyProps) {
               <Plus size={12} /> {addAuthMutation.isPending ? 'Đang thêm…' : 'Xin ý khách'}
             </Button>
           </div>
+          ) : null}
         </div>
         ) : null}
       </div>

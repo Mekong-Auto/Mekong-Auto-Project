@@ -114,4 +114,52 @@ describe('RecallCampaignsPage — đồng bộ chiến dịch từ OEM', () => {
     ).toBeTruthy();
     expect(screen.getAllByText('Thay cụm cảm biến túi khí').length).toBeGreaterThan(0);
   });
+
+  it('HIGH-6 & EXTRA-1: click chip triệu hồi khớp cả theo campaignCode; phân quyền đúng Nhập chiến dịch và Mời/Tra VIN', async () => {
+    api.listStaffRecallCampaigns.mockResolvedValue([
+      campaign({ id: 'camp-1', campaignCode: 'R26', title: 'Chiến dịch 1' }),
+      campaign({ id: 'camp-2', campaignCode: 'RC-2026-99', title: 'Chiến dịch 2' }),
+    ]);
+    api.checkStaffRecallByVin.mockResolvedValue({
+      vin: 'RL4BZ3CDX00000010',
+      recallFound: true,
+      campaigns: [
+        {
+          id: 'RC-2026-99',
+          campaignCode: 'RC-2026-99',
+          title: 'Chiến dịch 2',
+          defaultTaskName: 'Thay bơm xăng',
+          status: 'ACTIVE',
+          createdAt: '',
+        },
+      ],
+    });
+    renderPage();
+    await screen.findAllByText('Chiến dịch 1');
+
+    // SERVICE_ADVISOR không thuộc CREATE_CAMPAIGN_ROLES nên không thấy Nhập chiến dịch.
+    expect(screen.queryByRole('button', { name: /Nhập chiến dịch/i })).toBeNull();
+
+    fireEvent.change(screen.getByPlaceholderText('17 ký tự VIN'), {
+      target: { value: 'RL4BZ3CDX00000010' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Kiểm tra$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /RC-2026-99/ }));
+
+    await waitFor(() => expect(api.listStaffRecallVins).toHaveBeenCalledWith('camp-2'));
+  });
+
+  it('EXTRA-1: GENERAL_MANAGER thấy Nhập chiến dịch nhưng không thấy Tra VIN theo chiến dịch và nút Mời', async () => {
+    authState.user = { id: 'u-gm', fullName: 'Giám đốc', roles: ['GENERAL_MANAGER'] };
+    api.listStaffRecallVins.mockResolvedValue([
+      { id: 'v1', vin: 'RL4BZ3CDX00000010', invited: false, resolved: false },
+    ]);
+    renderPage();
+    await screen.findAllByText('Thay cụm cảm biến túi khí');
+
+    expect(screen.getByRole('button', { name: /Nhập chiến dịch/i })).toBeTruthy();
+    expect(screen.queryByText('Tra VIN theo chiến dịch')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Mời tất cả chưa gửi/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Mời' })).toBeNull();
+  });
 });

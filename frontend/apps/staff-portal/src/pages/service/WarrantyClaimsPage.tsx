@@ -63,6 +63,9 @@ const DECISION_ROLES = [
   'GM',
 ];
 
+/** Quyền lập hồ sơ mới qua POST /warranty-claims theo SecurityConfig.java (không gồm GENERAL_MANAGER). */
+const CREATE_CLAIM_ROLES = ['ADMIN', 'SYSTEM_ADMIN', 'SERVICE_ADVISOR', 'WARRANTY_SPECIALIST'];
+
 /** Phụ tùng thu hồi: không gồm MANAGER/GM theo ma trận quyền BE. */
 const RETURNED_PART_ROLES = [
   'WARRANTY_SPECIALIST',
@@ -94,6 +97,7 @@ export function WarrantyClaimsPage() {
   const { user } = useAuth();
   const roleSet = new Set((user?.roles ?? []).map(normalizeRole));
   const canUpdateClaim = UPDATE_ROLES.some((role) => roleSet.has(role));
+  const canCreateClaim = CREATE_CLAIM_ROLES.some((role) => roleSet.has(role));
   const canApproveClaim = DECISION_ROLES.some((role) => roleSet.has(role));
   const canManageReturnedParts = RETURNED_PART_ROLES.some((role) => roleSet.has(role));
   const [filter, setFilter] = useState<Filter>('ALL');
@@ -102,12 +106,14 @@ export function WarrantyClaimsPage() {
   const [toDay, setToDay] = useState('');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [fromJobCardOpen, setFromJobCardOpen] = useState(false);
   const [jobCardClaimForm, setJobCardClaimForm] = useState(EMPTY_JOB_CARD_CLAIM_FORM);
   const [jobCardClaimError, setJobCardClaimError] = useState<string | null>(null);
   const [oemSubmitClaim, setOemSubmitClaim] = useState<StaffWarrantyClaim | null>(null);
   const [oemForm, setOemForm] = useState({ claimedAmount: '', notes: '' });
+  const [oemError, setOemError] = useState<string | null>(null);
   const [rejectClaim, setRejectClaim] = useState<StaffWarrantyClaim | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [rejectError, setRejectError] = useState<string | null>(null);
@@ -166,13 +172,14 @@ export function WarrantyClaimsPage() {
     onSuccess: (claim) => {
       void queryClient.invalidateQueries({ queryKey: ['staff-warranty-claims'] });
       setOemSubmitClaim(null);
+      setOemError(null);
       setOemForm({ claimedAmount: '', notes: '' });
       notify(
         `Đã gửi hồ sơ #${claim.id} sang hãng${claim.oemRef ? ` · mã OEM ${claim.oemRef}` : ''} → ${warrantyStatusOf(claim.status).label}.`,
       );
     },
     onError: (mutationError) => {
-      setError(describeWorkshopError(mutationError, 'Không gửi được hồ sơ sang hãng. Thử lại sau.'));
+      setOemError(describeWorkshopError(mutationError, 'Không gửi được hồ sơ sang hãng. Thử lại sau.'));
       setFlash(null);
     },
   });
@@ -197,6 +204,7 @@ export function WarrantyClaimsPage() {
 
   const openOemSubmitModal = (claim: StaffWarrantyClaim) => {
     setOemSubmitClaim(claim);
+    setOemError(null);
     setOemForm({
       claimedAmount:
         claim.claimedAmount != null
@@ -211,12 +219,13 @@ export function WarrantyClaimsPage() {
 
   const submitOemClaim = () => {
     if (!oemSubmitClaim) return;
+    setOemError(null);
     let claimedAmount: number | undefined;
     const rawAmount = oemForm.claimedAmount.trim().replace(/,/g, '');
     if (rawAmount) {
       const parsed = Number(rawAmount);
       if (!Number.isFinite(parsed) || parsed < 0) {
-        setError('Số tiền đề nghị bảo hành không hợp lệ (cần số không âm).');
+        setOemError('Số tiền đề nghị bảo hành không hợp lệ (cần số không âm).');
         setFlash(null);
         return;
       }
@@ -239,11 +248,14 @@ export function WarrantyClaimsPage() {
     onSuccess: (claim) => {
       void queryClient.invalidateQueries({ queryKey: ['staff-warranty-claims'] });
       setForm(EMPTY_FORM);
+      setCreateError(null);
       setCreateOpen(false);
       notify(`Đã lập hồ sơ #${claim.id} cho VIN ${claim.vin}.`);
     },
     onError: (mutationError) => {
-      setError(describeWorkshopError(mutationError, 'Không lập được hồ sơ. Kiểm tra VIN và hạn bảo hành.'));
+      setCreateError(
+        describeWorkshopError(mutationError, 'Không lập được hồ sơ. Kiểm tra VIN và hạn bảo hành.'),
+      );
       setFlash(null);
     },
   });
@@ -355,9 +367,16 @@ export function WarrantyClaimsPage() {
                 <Plus size={15} /> Lập từ Job Card
               </Button>
             ) : null}
-            <Button onClick={() => setCreateOpen(true)}>
-              <Plus size={15} /> Lập hồ sơ
-            </Button>
+            {canCreateClaim ? (
+              <Button
+                onClick={() => {
+                  setCreateError(null);
+                  setCreateOpen(true);
+                }}
+              >
+                <Plus size={15} /> Lập hồ sơ
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -562,7 +581,7 @@ export function WarrantyClaimsPage() {
                   <Send size={14} /> Gửi hãng (OEM)
                 </Button>
               ) : null}
-              {canApproveClaim && selected.status === 'APPROVED' ? (
+              {canApproveClaim && (selected.status === 'APPROVED' || selected.status === 'COMPLETED') ? (
                 hasOemRef(selected) ? (
                   <Button disabled={actionBusy} onClick={() => oemPayoutMutation.mutate(selected)}>
                     <CheckCircle2 size={14} /> Xác nhận hãng đã chi trả (OEM)
@@ -573,19 +592,23 @@ export function WarrantyClaimsPage() {
                   </Button>
                 )
               ) : null}
-              {canApproveClaim && selected.status === 'PAID' ? (
-                <Button disabled={actionBusy} onClick={() => updateStatus(selected, 'CLOSED')}>
+              {canApproveClaim && (selected.status === 'PAID' || selected.status === 'COMPLETED') ? (
+                <Button
+                  variant={selected.status === 'COMPLETED' ? 'outline' : 'primary'}
+                  disabled={actionBusy}
+                  onClick={() => updateStatus(selected, 'CLOSED')}
+                >
                   <CheckCircle2 size={14} /> Đóng hồ sơ
                 </Button>
               ) : null}
-              {['SUBMITTED', 'OPEN', 'PENDING_APPROVAL', 'APPROVED', 'PAID'].includes(selected.status) &&
+              {['SUBMITTED', 'OPEN', 'PENDING_APPROVAL', 'APPROVED', 'COMPLETED', 'PAID'].includes(selected.status) &&
               !canApproveClaim &&
               !(canUpdateClaim && (selected.status === 'SUBMITTED' || selected.status === 'OPEN')) ? (
                 <p className="text-[11px] font-semibold text-muted">
                   Chỉ chuyên viên/quản lý bảo hành được duyệt, gửi hãng, xác nhận chi trả hoặc đóng hồ sơ.
                 </p>
               ) : null}
-              {['REJECTED', 'COMPLETED', 'CLOSED', 'CANCELLED'].includes(selected.status) ? (
+              {['REJECTED', 'CLOSED', 'CANCELLED'].includes(selected.status) ? (
                 <p className="text-[11px] font-semibold text-muted">Hồ sơ đã ở trạng thái cuối, không còn thao tác chuyển trạng thái.</p>
               ) : null}
             </div>
@@ -683,6 +706,7 @@ export function WarrantyClaimsPage() {
             <div className="rounded-xl bg-mist p-3 text-[11.5px] text-ink-3">{selected.issueDescription ?? '-'}</div>
 
             <ReturnedPartsPanel
+              key={selected.id}
               claimId={selected.id}
               jobCardId={selected.jobCardId ?? undefined}
               canManage={canManageReturnedParts}
@@ -733,15 +757,29 @@ export function WarrantyClaimsPage() {
 
       <Modal
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          if (createMutation.isPending) return;
+          setCreateOpen(false);
+          setCreateError(null);
+        }}
         title="Lập hồ sơ bảo hành"
         footer={
           <>
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setCreateOpen(false);
+                setCreateError(null);
+              }}
+              disabled={createMutation.isPending}
+            >
               Hủy
             </Button>
             <Button
-              onClick={() => createMutation.mutate()}
+              onClick={() => {
+                setCreateError(null);
+                createMutation.mutate();
+              }}
               disabled={!form.vin.trim() || !form.issue.trim() || createMutation.isPending}
             >
               Tạo hồ sơ
@@ -772,6 +810,11 @@ export function WarrantyClaimsPage() {
               placeholder="Mô tả hiện tượng, điều kiện phát sinh."
             />
           </Field>
+          {createError ? (
+            <p role="alert" className="rounded-lg bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-700">
+              {createError}
+            </p>
+          ) : null}
         </div>
       </Modal>
 
@@ -866,11 +909,19 @@ export function WarrantyClaimsPage() {
         onClose={() => {
           if (oemSubmitMutation.isPending) return;
           setOemSubmitClaim(null);
+          setOemError(null);
         }}
         title={oemSubmitClaim ? `Gửi hãng bảo hành · WC-${oemSubmitClaim.id}` : ''}
         footer={
           <>
-            <Button variant="outline" onClick={() => setOemSubmitClaim(null)} disabled={oemSubmitMutation.isPending}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setOemSubmitClaim(null);
+                setOemError(null);
+              }}
+              disabled={oemSubmitMutation.isPending}
+            >
               Hủy
             </Button>
             <Button onClick={submitOemClaim} disabled={oemSubmitMutation.isPending}>
@@ -906,6 +957,11 @@ export function WarrantyClaimsPage() {
               placeholder="Thông tin bổ sung cho hãng (không bắt buộc)."
             />
           </Field>
+          {oemError ? (
+            <p role="alert" className="rounded-lg bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-700">
+              {oemError}
+            </p>
+          ) : null}
           <p className="text-[10.5px] leading-relaxed text-muted">
             Hãng trả về mã hồ sơ (oemRef) và trạng thái APPROVED / REJECTED / PENDING_APPROVAL. Nếu hãng không phản hồi hoặc
             dữ liệu không hợp lệ, hồ sơ giữ nguyên trạng thái cũ.

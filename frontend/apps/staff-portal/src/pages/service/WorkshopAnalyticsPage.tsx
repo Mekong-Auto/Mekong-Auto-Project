@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { useAuth } from '@mekong/auth';
 import {
   AlertTriangle,
   BarChart3,
@@ -80,8 +81,7 @@ const HISTORY_STATUS_OPTIONS = [
 function formatPercent(value?: number | null): string {
   if (value == null || !Number.isFinite(Number(value))) return '0%';
   const num = Number(value);
-  const pct = num <= 1 && num > 0 ? num * 100 : num;
-  return `${pct.toFixed(1)}%`;
+  return `${num.toFixed(1)}%`;
 }
 
 function formatDateTimeOrDash(value?: string | null): string {
@@ -97,13 +97,20 @@ function formatDurationMinutes(minutes?: number | null): string {
 }
 
 export function WorkshopAnalyticsPage() {
+  const { user } = useAuth();
+  const canViewJobCards = user?.permissions.includes('JOB_CARD_VIEW') ?? false;
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = ((): TabId => {
+  const tabFromUrl = ((): TabId => {
     const raw = searchParams.get('tab');
     return raw === 'history' || raw === 'sla' ? raw : 'kpi';
   })();
-  const [tab, setTab] = useState<TabId>(initialTab);
+  const [tab, setTab] = useState<TabId>(tabFromUrl);
   const [exportError, setExportError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTab(tabFromUrl);
+    setExportError(null);
+  }, [tabFromUrl]);
 
   // KPI filter state
   const [kpiFromDate, setKpiFromDate] = useState('');
@@ -151,17 +158,22 @@ export function WorkshopAnalyticsPage() {
     [historyFromDate, historyToDate, historyVin, historyStatus, historyServiceType, historyPage, historySize],
   );
 
+  const kpiDateRangeInvalid = Boolean(kpiFromDate && kpiToDate && kpiFromDate > kpiToDate);
+  const historyDateRangeInvalid = Boolean(
+    historyFromDate && historyToDate && historyFromDate > historyToDate,
+  );
+
   const kpiQuery = useQuery({
     queryKey: ['staff-workshop-kpi', kpiParams],
     queryFn: () => getStaffWorkshopKpiReport(kpiParams),
-    enabled: tab === 'kpi',
+    enabled: tab === 'kpi' && !kpiDateRangeInvalid,
     retry: false,
   });
 
   const historyQuery = useQuery({
     queryKey: ['staff-workshop-vehicle-history', historyParams],
     queryFn: () => getStaffWorkshopVehicleHistory(historyParams),
-    enabled: tab === 'history',
+    enabled: tab === 'history' && !historyDateRangeInvalid,
     retry: false,
   });
 
@@ -270,7 +282,7 @@ export function WorkshopAnalyticsPage() {
                   <Button
                     size="sm"
                     onClick={() => kpiExportMutation.mutate()}
-                    disabled={kpiExportMutation.isPending}
+                    disabled={kpiExportMutation.isPending || kpiDateRangeInvalid}
                   >
                     <Download size={13} /> {kpiExportMutation.isPending ? 'Đang xuất…' : 'Xuất CSV KPI'}
                   </Button>
@@ -296,6 +308,11 @@ export function WorkshopAnalyticsPage() {
                 </Select>
               </Field>
             </div>
+            {kpiDateRangeInvalid ? (
+              <p className="px-4 pb-3 text-[11.5px] font-semibold text-red-700">
+                Ngày bắt đầu không được lớn hơn ngày kết thúc.
+              </p>
+            ) : null}
           </Card>
 
           {kpiQuery.isPending ? (
@@ -437,7 +454,7 @@ export function WorkshopAnalyticsPage() {
                   <Button
                     size="sm"
                     onClick={() => historyExportMutation.mutate()}
-                    disabled={historyExportMutation.isPending}
+                    disabled={historyExportMutation.isPending || historyDateRangeInvalid}
                   >
                     <Download size={13} /> {historyExportMutation.isPending ? 'Đang xuất…' : 'Xuất CSV Nhật ký'}
                   </Button>
@@ -509,6 +526,11 @@ export function WorkshopAnalyticsPage() {
                 </Select>
               </Field>
             </div>
+            {historyDateRangeInvalid ? (
+              <p className="px-4 pb-3 text-[11.5px] font-semibold text-red-700">
+                Ngày bắt đầu không được lớn hơn ngày kết thúc.
+              </p>
+            ) : null}
           </Card>
 
           <Card>
@@ -536,12 +558,16 @@ export function WorkshopAnalyticsPage() {
                     header: 'Job Card',
                     render: (row) => (
                       <div>
-                        <Link
-                          to={`/staff/service/job-cards/${encodeURIComponent(row.jobCardId)}`}
-                          className="font-mono text-[11px] font-bold text-brand-600 hover:underline"
-                        >
-                          {row.jobCardCode}
-                        </Link>
+                        {canViewJobCards ? (
+                          <Link
+                            to={`/staff/service/job-cards/${encodeURIComponent(row.jobCardId)}`}
+                            className="font-mono text-[11px] font-bold text-brand-600 hover:underline"
+                          >
+                            {row.jobCardCode}
+                          </Link>
+                        ) : (
+                          <span className="font-mono text-[11px] font-bold text-ink">{row.jobCardCode}</span>
+                        )}
                         <p className="text-[10.5px] text-muted">{row.serviceType ?? '—'}</p>
                       </div>
                     ),
@@ -730,6 +756,7 @@ export function WorkshopAnalyticsPage() {
               <div className="divide-y divide-line/70">
                 {filteredAlerts.map((alert, idx) => {
                   const sev = slaSeverityBadge(alert.severity);
+                  const targetPath = slaAlertTargetPath(alert, user);
                   return (
                     <div
                       key={`${alert.alertType}-${alert.referenceId ?? idx}`}
@@ -756,12 +783,14 @@ export function WorkshopAnalyticsPage() {
                         </p>
                         {alert.reason ? <p className="mt-0.5 text-[11.5px] text-ink-3">{alert.reason}</p> : null}
                       </div>
-                      <Link
-                        to={slaAlertTargetPath(alert)}
-                        className="shrink-0 rounded-lg border border-line bg-white px-3 py-1.5 text-[11px] font-bold text-brand-600 hover:bg-mist"
-                      >
-                        Mở xử lý →
-                      </Link>
+                      {targetPath ? (
+                        <Link
+                          to={targetPath}
+                          className="shrink-0 rounded-lg border border-line bg-white px-3 py-1.5 text-[11px] font-bold text-brand-600 hover:bg-mist"
+                        >
+                          Mở xử lý →
+                        </Link>
+                      ) : null}
                     </div>
                   );
                 })}

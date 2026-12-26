@@ -212,8 +212,14 @@ describe('KanbanPage — bảng vận hành thu gọn Hoàn tất', () => {
     expect(screen.getByText('JC-COL-B')).toBeTruthy();
   });
 
-  it('hiển thị cột Chờ phụ tùng (WAITING_PARTS) và cho kéo hai chiều với Đang thi công', async () => {
-    const waitingJob = job({ id: 'wait-1', jobCardNumber: 'JC-WAIT-1', status: 'WAITING_PARTS' });
+  it('hiển thị cột Chờ phụ tùng (WAITING_PARTS) và cho kéo hai chiều với Đang thi công khi đã điều phối', async () => {
+    const waitingJob = job({
+      id: 'wait-1',
+      jobCardNumber: 'JC-WAIT-1',
+      status: 'WAITING_PARTS',
+      bayNumber: 'BAY-01',
+      technicianNames: ['Nguyễn Văn An'],
+    });
     const workingJob = job({ id: 'work-1', jobCardNumber: 'JC-WORK-1', status: 'IN_PROGRESS' });
     api.listStaffJobCards.mockResolvedValue([waitingJob, workingJob]);
     api.updateStaffJobCardStatus.mockResolvedValue({ ...waitingJob, status: 'IN_PROGRESS' });
@@ -237,5 +243,27 @@ describe('KanbanPage — bảng vận hành thu gọn Hoàn tất', () => {
       dataTransfer: { getData: () => 'work-1' },
     });
     await waitFor(() => expect(api.updateStaffJobCardStatus).toHaveBeenCalledWith('work-1', 'WAITING_PARTS'));
+  });
+
+  it('chặn kéo WAITING_PARTS -> IN_PROGRESS khi chưa phân khoang/KTV (tránh 409 DISPATCH_REQUIRED)', async () => {
+    const undispatchedWaiting = job({
+      id: 'wait-unassigned',
+      jobCardNumber: 'JC-WAIT-UNASSIGNED',
+      status: 'WAITING_PARTS',
+    });
+    api.listStaffJobCards.mockResolvedValue([undispatchedWaiting]);
+
+    renderPage();
+    expect(await screen.findByText('JC-WAIT-UNASSIGNED')).toBeTruthy();
+
+    const workingCol = document.querySelector('[data-kanban-column="working"]') as HTMLElement;
+    fireEvent.drop(workingCol, {
+      dataTransfer: { getData: () => 'wait-unassigned' },
+    });
+
+    expect(
+      await screen.findByText(/chưa phân khoang\/KTV — mở Job Card phân công trước khi bắt đầu thi công/i),
+    ).toBeTruthy();
+    expect(api.updateStaffJobCardStatus).not.toHaveBeenCalled();
   });
 });

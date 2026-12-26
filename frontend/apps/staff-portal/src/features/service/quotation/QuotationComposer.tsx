@@ -177,7 +177,15 @@ export function QuotationComposer({
       <div className="flex flex-col gap-4">
         {jobCardOptions.length > 1 ? (
           <Field label="Job Card" required>
-            <Select value={jobCardId} onChange={(event) => setJobCardId(event.target.value)}>
+            <Select
+              value={jobCardId}
+              onChange={(event) => {
+                const nextId = event.target.value;
+                setJobCardId(nextId);
+                setParts([emptyRow()]);
+                setError('');
+              }}
+            >
               {jobCardOptions.map((option) => (
                 <option key={option.id} value={option.id}>
                   {option.label}

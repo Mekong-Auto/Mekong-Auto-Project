@@ -276,7 +276,10 @@ export function ReturnedPartsPanel({ claimId, jobCardId, canManage, onNotify }: 
           <>
             <Button
               variant="outline"
-              onClick={() => setCreateOpen(false)}
+              onClick={() => {
+                setCreateOpen(false);
+                setLocalError(null);
+              }}
               disabled={createMutation.isPending}
             >
               Hủy
@@ -354,7 +357,10 @@ export function ReturnedPartsPanel({ claimId, jobCardId, canManage, onNotify }: 
           <>
             <Button
               variant="outline"
-              onClick={() => setEditingPart(null)}
+              onClick={() => {
+                setEditingPart(null);
+                setLocalError(null);
+              }}
               disabled={updateMutation.isPending}
             >
               Hủy

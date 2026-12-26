@@ -144,9 +144,11 @@ export function QuotationsPage() {
   });
 
   const drafts = rows.filter((row) => row.status === 'DRAFT').length;
-  const sending = rows.filter((row) => row.status === 'SENT_TO_CUSTOMER').length;
+  const sending = rows.filter(
+    (row) => row.status === 'SENT_TO_CUSTOMER' || row.status === 'PARTIALLY_APPROVED',
+  ).length;
   const approvedValue = rows
-    .filter((row) => row.status === 'APPROVED')
+    .filter((row) => row.status === 'APPROVED' || row.status === 'PARTIALLY_APPROVED')
     .reduce((sum, row) => sum + row.grandTotal, 0);
 
   const composerOptions = useMemo(() => {

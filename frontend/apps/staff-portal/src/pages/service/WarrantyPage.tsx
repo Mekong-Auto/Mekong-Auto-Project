@@ -47,6 +47,7 @@ interface VinPolicyResult {
   expiryDate?: string | null;
   kmLimit?: number | null;
   remainingKm?: number;
+  missingMileage?: boolean;
   policyName?: string;
 }
 
@@ -59,14 +60,13 @@ function buildWarrantySummary(vehicle: VehicleProfilePayload): VinPolicyResult {
     ? new Date(`${vehicle.warrantyEndDate}T23:59:59`).getTime() >= Date.now()
     : false;
   const hasKmLimit = typeof vehicle.warrantyKmLimit === 'number';
+  const hasMileage = typeof vehicle.currentMileage === 'number' && Number.isFinite(vehicle.currentMileage);
   const remainingKm =
-    hasKmLimit && typeof vehicle.currentMileage === 'number'
-      ? Math.max(0, (vehicle.warrantyKmLimit as number) - vehicle.currentMileage)
+    hasKmLimit && hasMileage
+      ? Math.max(0, (vehicle.warrantyKmLimit as number) - (vehicle.currentMileage as number))
       : undefined;
-  const withinKm =
-    !hasKmLimit ||
-    typeof vehicle.currentMileage !== 'number' ||
-    vehicle.currentMileage <= (vehicle.warrantyKmLimit as number);
+  // Khớp BE CURRENT_MILEAGE_REQUIRED: khi chính sách có hạn mức km mà xe thiếu số km hiện tại thì không đủ điều kiện.
+  const withinKm = !hasKmLimit || (hasMileage && (vehicle.currentMileage as number) <= (vehicle.warrantyKmLimit as number));
 
   return {
     vin: vehicle.vin,
@@ -74,6 +74,7 @@ function buildWarrantySummary(vehicle: VehicleProfilePayload): VinPolicyResult {
     expiryDate: vehicle.warrantyEndDate,
     kmLimit: vehicle.warrantyKmLimit,
     remainingKm,
+    missingMileage: hasKmLimit && !hasMileage,
     policyName: modelLabel || undefined,
   };
 }
@@ -101,6 +102,14 @@ export function WarrantyPage() {
         role.replace(/^ROLE_/i, '').toUpperCase(),
       ),
     ) ?? false;
+  // Khớp BE SecurityConfig: GET /recalls/check/** & POST /recalls/campaigns/*/invite không mở cho GENERAL_MANAGER.
+  const canCheckRecallByVin =
+    user?.roles.some((role) =>
+      ['ADMIN', 'SYSTEM_ADMIN', 'SERVICE_ADVISOR', 'FOREMAN_QC', 'WARRANTY_SPECIALIST'].includes(
+        role.replace(/^ROLE_/i, '').toUpperCase(),
+      ),
+    ) ?? false;
+  const canInviteRecall = canCheckRecallByVin;
   const [claims, setClaims] = useState<StaffWarrantyClaim[]>([]);
   const [campaigns, setCampaigns] = useState<StaffRecallCampaign[]>([]);
   const [vinQuery, setVinQuery] = useState('');
@@ -221,6 +230,7 @@ export function WarrantyPage() {
     if (!cleanVin) return;
     setError('');
     setFeedback('');
+    setLookupVin('');
     setPolicy(null);
     setRecallNotice('');
     setOwnershipHistory([]);
@@ -230,14 +240,14 @@ export function WarrantyPage() {
     try {
       const [vehicleResult, recallResult] = await Promise.allSettled([
         getStaffVehicle(cleanVin),
-        checkStaffRecallByVin(cleanVin),
+        canCheckRecallByVin ? checkStaffRecallByVin(cleanVin) : Promise.resolve(null),
       ]);
       if (vehicleResult.status === 'fulfilled') {
         setPolicy(buildWarrantySummary(vehicleResult.value));
         setLookupVin(cleanVin);
         if (canManageOwnership) void loadOwnershipHistory(cleanVin);
       }
-      if (recallResult.status === 'fulfilled') {
+      if (recallResult.status === 'fulfilled' && recallResult.value) {
         const recall = recallResult.value;
         const campCount = recall.campaigns?.length ?? 0;
         setRecallNotice(
@@ -246,9 +256,11 @@ export function WarrantyPage() {
             : `VIN ${cleanVin} hiện không có cảnh báo triệu hồi.`,
         );
       }
-      if (vehicleResult.status === 'rejected' && recallResult.status === 'rejected') {
+      if (vehicleResult.status === 'rejected' && (recallResult.status === 'rejected' || !canCheckRecallByVin)) {
         setError(
-          `Không tìm thấy thông tin bảo hành/triệu hồi cho VIN ${cleanVin} (vui lòng nhập đủ 17 ký tự hợp lệ).`,
+          canCheckRecallByVin
+            ? `Không tìm thấy thông tin bảo hành/triệu hồi cho VIN ${cleanVin} (vui lòng nhập đủ 17 ký tự hợp lệ).`
+            : describeWorkshopError(vehicleResult.reason, 'Không tìm thấy thông tin xe theo số VIN.'),
         );
       } else if (vehicleResult.status === 'rejected') {
         setError(describeWorkshopError(vehicleResult.reason, 'Không tìm thấy thông tin xe theo số VIN.'));
@@ -454,6 +466,11 @@ export function WarrantyPage() {
                 {typeof policy.remainingKm === 'number' && (
                   <p className="mt-1">Số km còn lại: {policy.remainingKm.toLocaleString('vi-VN')} km</p>
                 )}
+                {policy.missingMileage && (
+                  <p className="mt-1 text-xs font-medium text-amber-700">
+                    Thiếu số km hiện tại — cần cập nhật số km trước khi xác nhận bảo hành.
+                  </p>
+                )}
               </div>
             )}
             {recallNotice && (
@@ -634,7 +651,7 @@ export function WarrantyPage() {
                         </Button>
                       </div>
                     )}
-                    {canApproveClaim && claim.status === 'APPROVED' && (
+                    {canApproveClaim && (claim.status === 'APPROVED' || claim.status === 'COMPLETED') && (
                       <div className="mt-3 flex flex-wrap gap-2">
                         {hasOemRef(claim) ? (
                           <Button
@@ -654,6 +671,16 @@ export function WarrantyPage() {
                             {busyClaimId === claim.id ? 'Đang xác nhận…' : 'Xác nhận hãng đã chi trả'}
                           </Button>
                         )}
+                        {claim.status === 'COMPLETED' ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busyClaimId === claim.id}
+                            onClick={() => void handleUpdateClaimStatus(claim, 'CLOSED')}
+                          >
+                            Đóng hồ sơ
+                          </Button>
+                        ) : null}
                       </div>
                     )}
                     {canApproveClaim && ACTIONABLE_STATUSES.has(claim.status) && (
@@ -705,11 +732,13 @@ export function WarrantyPage() {
                     <Badge tone="warn">{camp.status ?? 'ACTIVE'}</Badge>
                   </div>
                   {camp.description && <p className="mt-1 text-ink-2">{camp.description}</p>}
-                  <div className="mt-3">
-                    <Button size="sm" variant="outline" onClick={() => void handleInviteRecall(camp.id)}>
-                      <Send size={13} /> Mời VIN xử lý
-                    </Button>
-                  </div>
+                  {canInviteRecall ? (
+                    <div className="mt-3">
+                      <Button size="sm" variant="outline" onClick={() => void handleInviteRecall(camp.id)}>
+                        <Send size={13} /> Mời VIN xử lý
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>

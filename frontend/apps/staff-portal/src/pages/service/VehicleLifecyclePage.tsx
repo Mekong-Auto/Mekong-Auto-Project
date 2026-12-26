@@ -1,7 +1,8 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, CarFront, History, RefreshCw, Search, ShieldCheck } from 'lucide-react';
+import { useAuth } from '@mekong/auth';
 import {
   describeWorkshopError,
   getStaffVehicleLifecycle,
@@ -14,6 +15,7 @@ import {
   LIFECYCLE_EVENT_META,
   lifecycleEventLink,
   lifecycleEventMeta,
+  type ViewerAccess,
 } from '../../features/service/workflow/analytics-helpers';
 
 const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/i;
@@ -31,9 +33,9 @@ function formatDetailValue(value: unknown): string {
   }
 }
 
-function EventCard({ event }: { event: StaffVehicleLifecycleEvent }) {
+function EventCard({ event, viewer }: { event: StaffVehicleLifecycleEvent; viewer?: ViewerAccess | null }) {
   const meta = lifecycleEventMeta(event.eventType);
-  const link = lifecycleEventLink(event);
+  const link = lifecycleEventLink(event, viewer);
   const detailEntries = Object.entries(event.details ?? {}).filter(
     ([, val]) => val != null && val !== '' && (!Array.isArray(val) || val.length > 0),
   );
@@ -78,21 +80,34 @@ function EventCard({ event }: { event: StaffVehicleLifecycleEvent }) {
 }
 
 export function VehicleLifecyclePage() {
+  const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialVin = (searchParams.get('vin') ?? '').trim().toUpperCase();
-  const [vinInput, setVinInput] = useState(initialVin);
-  const [activeVin, setActiveVin] = useState(VIN_RE.test(initialVin) ? initialVin : '');
+  const urlVin = (searchParams.get('vin') ?? '').trim().toUpperCase();
+  const [vinInput, setVinInput] = useState(urlVin);
+  const [activeVin, setActiveVin] = useState(VIN_RE.test(urlVin) ? urlVin : '');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [appliedFromDate, setAppliedFromDate] = useState('');
+  const [appliedToDate, setAppliedToDate] = useState('');
   const [eventTypeFilter, setEventTypeFilter] = useState<string>('ALL');
   const [formError, setFormError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!urlVin) return;
+    setVinInput(urlVin);
+    if (VIN_RE.test(urlVin)) {
+      setActiveVin(urlVin);
+      setEventTypeFilter('ALL');
+      setFormError(null);
+    }
+  }, [urlVin]);
+
   const lifecycleQuery = useQuery({
-    queryKey: ['staff-vehicle-lifecycle', activeVin, fromDate, toDate],
+    queryKey: ['staff-vehicle-lifecycle', activeVin, appliedFromDate, appliedToDate],
     queryFn: () =>
       getStaffVehicleLifecycle(activeVin, {
-        ...(fromDate ? { fromDate } : {}),
-        ...(toDate ? { toDate } : {}),
+        ...(appliedFromDate ? { fromDate: appliedFromDate } : {}),
+        ...(appliedToDate ? { toDate: appliedToDate } : {}),
       }),
     enabled: Boolean(activeVin),
     retry: false,
@@ -110,8 +125,11 @@ export function VehicleLifecyclePage() {
       return;
     }
     setFormError(null);
+    const sameParams = cleaned === activeVin && fromDate === appliedFromDate && toDate === appliedToDate;
     setSearchParams({ vin: cleaned }, { replace: true });
-    if (cleaned === activeVin) {
+    setAppliedFromDate(fromDate);
+    setAppliedToDate(toDate);
+    if (sameParams) {
       void lifecycleQuery.refetch();
     } else {
       setActiveVin(cleaned);
@@ -297,7 +315,11 @@ export function VehicleLifecyclePage() {
                   </p>
                 ) : (
                   visibleEvents.map((item, index) => (
-                    <EventCard key={`${item.eventType}-${item.referenceId ?? index}-${index}`} event={item} />
+                    <EventCard
+                      key={`${item.eventType}-${item.referenceId ?? index}-${index}`}
+                      event={item}
+                      viewer={user}
+                    />
                   ))
                 )}
               </div>

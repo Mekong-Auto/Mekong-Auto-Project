@@ -43,21 +43,63 @@ export function slaSeverityBadge(severity: string): { label: string; tone: Tone 
   return { label: severity, tone: 'neutral' };
 }
 
-/** Tạo route điều hướng trực tiếp từ từng loại cảnh báo SLA sang màn hình xử lý tương ứng. */
-export function slaAlertTargetPath(alert: StaffWorkshopSlaAlertItem): string {
+export interface ViewerAccess {
+  roles?: string[] | null;
+  permissions?: string[] | null;
+}
+
+const PRE_DELIVERY_ROUTE_ROLES = [
+  'CAR_SALES_STAFF',
+  'SALES_MANAGER',
+  'SERVICE_ADVISOR',
+  'FOREMAN_QC',
+  'ADMIN',
+  'SYSTEM_ADMIN',
+  'GENERAL_MANAGER',
+  'MANAGER',
+  'GM',
+  'SERVICE_MANAGER',
+];
+
+function viewerHasPermission(viewer: ViewerAccess | undefined, permission: string): boolean {
+  if (!viewer) return true;
+  return (viewer.permissions ?? []).includes(permission);
+}
+
+function viewerHasAnyRole(viewer: ViewerAccess | undefined, allowedRoles: readonly string[]): boolean {
+  if (!viewer) return true;
+  const normalized = new Set((viewer.roles ?? []).map((role) => role.replace(/^ROLE_/i, '').toUpperCase()));
+  return allowedRoles.some((role) => normalized.has(role));
+}
+
+/** Tạo route điều hướng trực tiếp từ từng loại cảnh báo SLA sang màn hình xử lý tương ứng (lọc theo quyền nếu có viewer). */
+export function slaAlertTargetPath(alert: StaffWorkshopSlaAlertItem): string;
+export function slaAlertTargetPath(
+  alert: StaffWorkshopSlaAlertItem,
+  viewer: ViewerAccess | null | undefined,
+): string | null;
+export function slaAlertTargetPath(
+  alert: StaffWorkshopSlaAlertItem,
+  viewer?: ViewerAccess | null,
+): string | null {
   const ref = alert.referenceId?.trim();
+  const resolvedViewer = viewer ?? undefined;
   switch (alert.alertType) {
     case 'JOB_CARD_OVERDUE':
     case 'JOB_CARD_WAITING_PARTS':
+      if (!viewerHasPermission(resolvedViewer, 'JOB_CARD_VIEW')) return null;
       return ref ? `/staff/service/job-cards/${encodeURIComponent(ref)}` : '/staff/service/job-cards';
     case 'PRE_DELIVERY_WAITING_PARTS':
     case 'PRE_DELIVERY_OVERDUE':
+      if (!viewerHasAnyRole(resolvedViewer, PRE_DELIVERY_ROUTE_ROLES)) return null;
       return ref
         ? `/staff/service/pre-delivery-accessories?salesRequestId=${encodeURIComponent(ref)}`
         : '/staff/service/pre-delivery-accessories';
     case 'QUOTATION_PENDING_RESPONSE':
+      if (!viewerHasPermission(resolvedViewer, 'QUOTE_CREATE')) return null;
       return '/staff/service/quotations';
     case 'RETURNED_PART_PENDING_OVERDUE':
+      if (!viewerHasPermission(resolvedViewer, 'WARRANTY_VIEW')) return null;
       return '/staff/service/warranty-claims';
     default:
       return '/staff/service/analytics';
@@ -79,20 +121,29 @@ export function lifecycleEventMeta(eventType: string): { label: string; tone: To
   return LIFECYCLE_EVENT_META[eventType] ?? { label: eventType, tone: 'neutral' };
 }
 
-export function lifecycleEventLink(event: StaffVehicleLifecycleEvent): string | null {
+export function lifecycleEventLink(
+  event: StaffVehicleLifecycleEvent,
+  viewer?: ViewerAccess | null,
+): string | null {
   const ref = event.referenceId?.trim();
   if (!ref) return null;
+  const resolvedViewer = viewer ?? undefined;
   switch (event.eventType) {
     case 'JOB_CARD':
+      if (!viewerHasPermission(resolvedViewer, 'JOB_CARD_VIEW')) return null;
       return `/staff/service/job-cards/${encodeURIComponent(ref)}`;
     case 'PRE_DELIVERY_ACCESSORY':
+      if (!viewerHasAnyRole(resolvedViewer, PRE_DELIVERY_ROUTE_ROLES)) return null;
       return `/staff/service/pre-delivery-accessories?salesRequestId=${encodeURIComponent(ref)}`;
     case 'WARRANTY_CLAIM':
     case 'WARRANTY_RETURNED_PART':
+      if (!viewerHasPermission(resolvedViewer, 'WARRANTY_VIEW')) return null;
       return '/staff/service/warranty-claims';
     case 'RECALL_CAMPAIGN':
+      if (!viewerHasPermission(resolvedViewer, 'RECALL_VIEW')) return null;
       return '/staff/service/recalls';
     case 'APPOINTMENT':
+      if (!viewerHasPermission(resolvedViewer, 'APPOINTMENT_VIEW')) return null;
       return '/staff/service/appointments';
     default:
       return null;

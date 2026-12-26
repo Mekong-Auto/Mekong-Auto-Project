@@ -805,9 +805,12 @@ function openConflictFromError(error: unknown): OpenConflict | null {
 export function ReceptionPage() {
   const { user } = useAuth();
   const { catalog: inspectionCatalog } = useInspectionCatalog();
-  const canOverrideWarranty = user?.roles.some((role) =>
-    ['SYSTEM_ADMIN', 'GENERAL_MANAGER'].includes(role.replace(/^ROLE_/i, '').toUpperCase()),
-  ) ?? false;
+  const canOverrideWarranty =
+    user?.roles.some((role) =>
+      ['MANAGER', 'GM', 'ADMIN', 'SERVICE_MANAGER', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'].includes(
+        role.replace(/^ROLE_/i, '').toUpperCase(),
+      ),
+    ) ?? false;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
@@ -1036,6 +1039,17 @@ export function ReceptionPage() {
     setHandoverSheet(null);
     setHandoverSheetOpen(false);
     setReceiveForm(EMPTY_RECEIVE);
+    setItemForm(EMPTY_ITEM);
+    setDiagnosisDrafts({});
+    setPhotoFiles([]);
+    setPhotoError(null);
+    setCancelItemTarget(null);
+    setCancelItemReason('');
+    setCancelReceptionOpen(false);
+    setCancelReceptionReason('');
+    setVehicleOpen(false);
+    setActionError('');
+    setOpenConflict(null);
     const notedSymptoms = reception ? receptionInspectionSelection(reception).body : '';
     const structuredPrediag = hasPreliminaryDiagnosisRecord(reception);
     setPrediag({
@@ -1860,7 +1874,8 @@ export function ReceptionPage() {
     () => (reception?.items ?? []).filter((item) => item.approvalStatus !== 'CANCELLED'),
     [reception?.items],
   );
-  const missingVerifyReceptionItem = isVerifyReception && activeReceptionItems.length === 0;
+  // BE ReceptionService.receive chặn RECEPTION_ITEM_REQUIRED cho mọi phiếu chưa có hạng mục active.
+  const missingVerifyReceptionItem = activeReceptionItems.length === 0;
 
   const canReceive =
     receiveForm.handedOverBy.trim().length > 0 &&

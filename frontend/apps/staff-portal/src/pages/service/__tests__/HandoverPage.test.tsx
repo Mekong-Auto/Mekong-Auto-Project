@@ -277,4 +277,14 @@ describe('Quyết toán & giao xe — FE-WS-06', () => {
       ),
     ).toBe(true);
   });
+
+  it('HIGH-3: Job Card CLOSED không gọi GET /invoice và hiển thị trạng thái đã đóng rõ ràng', async () => {
+    jobs = [job({ status: 'CLOSED' })];
+    api.listStaffQuotations.mockResolvedValue([]);
+    renderPage('/staff/service/handover?jobCardId=job-1');
+
+    await screen.findByText(/JC-HO-01 · VIN12345678901234/);
+    expect(await screen.findByText(/Hồ sơ đã quyết toán và đóng \(CLOSED\)/i)).toBeTruthy();
+    expect(api.getStaffJobCardInvoice).not.toHaveBeenCalled();
+  });
 });

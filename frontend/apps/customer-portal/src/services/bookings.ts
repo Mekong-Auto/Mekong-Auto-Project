@@ -196,6 +196,7 @@ export interface MyVehicle {
   vin: string;
   brand?: string;
   model?: string;
+  modelCode?: string;
   variant?: string;
   licensePlate?: string;
   productionYear?: number;

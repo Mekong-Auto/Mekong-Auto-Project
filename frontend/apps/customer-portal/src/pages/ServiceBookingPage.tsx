@@ -258,7 +258,10 @@ export function ServiceBookingPage() {
 
   // Xưởng chỉ tiếp nhận các dòng xe trong danh mục hỗ trợ; ẩn xe không hỗ trợ khỏi gợi ý chọn nhanh.
   const supportedGarageVehicles = useMemo(
-    () => (myVehicles.data ?? []).filter((vehicle) => isSupportedVehicleModel(vehicle.model)),
+    () =>
+      (myVehicles.data ?? []).filter((vehicle) =>
+        isSupportedVehicleModel(vehicle.model, vehicle.modelCode),
+      ),
     [myVehicles.data],
   );
   const garagePageCount = Math.max(1, Math.ceil(supportedGarageVehicles.length / GARAGE_PAGE_SIZE));
@@ -729,7 +732,7 @@ export function ServiceBookingPage() {
                                     type="button"
                                     onClick={() => {
                                       setVin(vehicle.vin);
-                                      if (vehicle.licensePlate) setPlate(vehicle.licensePlate);
+                                      setPlate(vehicle.licensePlate?.trim() ?? '');
                                       setErrors((current) => ({ ...current, vin: '' }));
                                     }}
                                     className={cn(

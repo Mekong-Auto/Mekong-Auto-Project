@@ -80,4 +80,19 @@ describe('StaffRoutes — mục Bảng điều khiển (/staff)', () => {
     );
     expect(screen.getByText('Nội dung bảng điều khiển')).toBeTruthy();
   });
+
+  it('vai trò ngoài xưởng như CAR_SALES_STAFF tự chuyển hướng sang phân hệ của mình thay vì mở Dashboard xưởng (HIGH-1)', () => {
+    authState.user = {
+      ...authState.user,
+      roles: ['CAR_SALES_STAFF'],
+      permissions: ['LEAD_VIEW'],
+      defaultRoute: '/staff/sales/leads',
+    };
+    render(
+      <MemoryRouter initialEntries={['/staff']}>
+        <StaffRoutes />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByText('Nội dung bảng điều khiển')).toBeNull();
+  });
 });

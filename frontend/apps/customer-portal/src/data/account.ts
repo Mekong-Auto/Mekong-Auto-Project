@@ -83,7 +83,7 @@ export interface JobCardStage {
   at?: string;
 }
 
-export type JobTaskStatus = 'PENDING' | 'DISPATCHED' | 'IN_PROGRESS' | 'PAUSED' | 'FINISHED';
+export type JobTaskStatus = 'PENDING' | 'DISPATCHED' | 'IN_PROGRESS' | 'PAUSED' | 'FINISHED' | 'CANCELLED';
 
 export type JobTaskApprovalStatus =
   | 'NOT_REQUIRED'

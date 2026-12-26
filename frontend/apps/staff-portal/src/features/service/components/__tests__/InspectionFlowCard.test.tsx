@@ -553,6 +553,8 @@ describe('thẻ kiểm tra theo gói — chế độ kỹ thuật viên', () => 
     );
     expect(api.createStaffJobTask).not.toHaveBeenCalled();
     expect(api.updateStaffJobCardTask).not.toHaveBeenCalled();
+    // BLOCKER-2: TECHNICIAN không được gọi PATCH /job-cards/{id} (onPatchMeta) khi lưu kết quả.
+    expect(spies.patches).toHaveLength(0);
   });
 
   it('lưu kết quả vào task DIAGNOSIS có sẵn bằng PATCH notes, không gọi POST tạo task', async () => {
@@ -603,5 +605,82 @@ describe('thẻ kiểm tra theo gói — chế độ kỹ thuật viên', () => 
       }),
     );
     expect(api.createStaffJobTask).not.toHaveBeenCalled();
+  });
+
+  it('HIGH-9: reset tasksCreatedAt khi meta.repairTasksAt bị xoá (sau đổi gói kiểm tra)', async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const baseTasks = [
+      diagnosisTask(
+        't-brake',
+        'BRAKE',
+        'BRAKE|Độ dày má phanh, tình trạng đĩa phanh|NEEDS_WORK|Má trước còn 2mm|Má phanh trước; 1,5; 250.000',
+      ),
+    ];
+    const renderWithMeta = (meta: FlowMeta) => (
+      <QueryClientProvider client={client}>
+        <InspectionFlowCard
+          jobCardId="job-1"
+          status="INSPECTING"
+          packageCode="TOPIC"
+          systems={['BRAKE']}
+          tasks={baseTasks}
+          meta={meta}
+          viewerRoles={['SERVICE_ADVISOR']}
+          onReload={spies.onReload}
+          onNotify={spies.onNotify}
+          onPatchMeta={async (next) => {
+            spies.patches.push(next);
+          }}
+          onCompleteInspection={spies.onCompleteInspection}
+          onOpenQuotation={spies.onOpenQuotation}
+        />
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(
+      renderWithMeta({
+        foremanAccepted: true,
+        repairTasksAt: '2026-12-16T10:00:00+07:00',
+        repairChoices: [{ groupCode: 'BRAKE', item: 'Độ dày má phanh, tình trạng đĩa phanh', status: 'APPROVED' }],
+      }),
+    );
+
+    expect(screen.getByRole('button', { name: /Đã tạo hạng mục sửa/i })).toHaveProperty('disabled', true);
+
+    rerender(
+      renderWithMeta({
+        foremanAccepted: true,
+        repairTasksAt: undefined,
+        repairChoices: [{ groupCode: 'BRAKE', item: 'Độ dày má phanh, tình trạng đĩa phanh', status: 'APPROVED' }],
+      }),
+    );
+
+    const createAgain = await screen.findByRole('button', { name: /Tạo 1 hạng mục khách đã đồng ý/i });
+    expect(createAgain).toHaveProperty('disabled', false);
+  });
+
+  it('HIGH-10: GENERAL_MANAGER chỉ xem, không có nút ghi meta hay tạo hạng mục sửa', () => {
+    renderCard({
+      tasks: [
+        diagnosisTask(
+          't-brake',
+          'BRAKE',
+          'BRAKE|Độ dày má phanh, tình trạng đĩa phanh|NEEDS_WORK|Má trước còn 2mm|Má phanh trước; 1,5; 250.000',
+        ),
+      ],
+      initialMeta: {
+        foremanAccepted: true,
+        repairChoices: [{ groupCode: 'BRAKE', item: 'Độ dày má phanh, tình trạng đĩa phanh', status: 'APPROVED' }],
+      },
+      viewerRoles: ['GENERAL_MANAGER'],
+    });
+
+    expect(screen.getByRole('button', { name: /Tạo 1 hạng mục khách đã đồng ý/i })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: /Chốt chỉ kiểm tra/i })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: /Chốt đồng ý sửa/i })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: /Lưu phí/i })).toHaveProperty('disabled', true);
+    expect(screen.queryByRole('button', { name: /Xin ý khách/i })).toBeNull();
   });
 });

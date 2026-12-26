@@ -90,10 +90,12 @@ describe('DashboardPage — RBAC GET /dashboard/summary', () => {
       expect(screen.getByRole('link', { name: /Báo cáo KPI/i }).getAttribute('href')).toBe(
         '/staff/service/analytics',
       );
+      // HIGH-1: BE chỉ mở /maintenance-reminders cho SERVICE_ADVISOR và FOREMAN_QC.
+      expect(api.listStaffMaintenanceReminders).not.toHaveBeenCalled();
     },
   );
 
-  it('không gọi /dashboard/summary cho CAR_SALES_STAFF', async () => {
+  it('không gọi /dashboard/summary, /job-cards, /service-bays hay /maintenance-reminders cho CAR_SALES_STAFF (HIGH-1)', async () => {
     authState.user = {
       id: 'u-sales',
       displayName: 'Nhân viên kinh doanh',
@@ -104,6 +106,9 @@ describe('DashboardPage — RBAC GET /dashboard/summary', () => {
 
     expect(await screen.findByText(/Chào Nhân viên kinh doanh/i)).toBeTruthy();
     expect(api.getStaffDashboardSummary).not.toHaveBeenCalled();
+    expect(api.listStaffJobCards).not.toHaveBeenCalled();
+    expect(api.getStaffServiceBays).not.toHaveBeenCalled();
+    expect(api.listStaffMaintenanceReminders).not.toHaveBeenCalled();
     expect(screen.queryByText('Hiệu quả dịch vụ')).toBeNull();
   });
 });

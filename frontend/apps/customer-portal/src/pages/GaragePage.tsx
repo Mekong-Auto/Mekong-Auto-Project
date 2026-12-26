@@ -60,7 +60,7 @@ function customerEventLink(event: CustomerVehicleLifecycleEvent, vin: string): {
     case 'RECALL_CAMPAIGN':
       return { to: `/customer/warranty?vin=${encodeURIComponent(vin)}`, label: 'Mở sổ bảo hành' };
     case 'APPOINTMENT':
-      return { to: '/customer/my-bookings', label: 'Xem lịch hẹn' };
+      return { to: '/customer/appointments', label: 'Xem lịch hẹn' };
     default:
       return null;
   }
@@ -81,7 +81,9 @@ export function GaragePage() {
     storedVin && vehicles.some((vehicle) => vehicle.vin === storedVin)
       ? storedVin
       : (vehicles[0]?.vin ?? null);
-  const activeVin = selectedVin ?? fallbackVin;
+  const validSelectedVin =
+    selectedVin && vehicles.some((vehicle) => vehicle.vin === selectedVin) ? selectedVin : null;
+  const activeVin = validSelectedVin ?? fallbackVin;
 
   const lifecycleQuery = useQuery({
     queryKey: ['my-vehicle-lifecycle', activeVin ?? 'none'],

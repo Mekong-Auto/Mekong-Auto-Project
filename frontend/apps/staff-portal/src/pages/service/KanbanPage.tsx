@@ -171,6 +171,7 @@ function DoneJobRow({ job, onOpen }: { job: StaffJobCard; onOpen: () => void }) 
 /** BE đi tuần tự từng bước một (JobCardService.validateTransition); COMPLETED phải qua handover. */
 const NEXT_STATUS: Record<string, string> = {
   INTAKE: 'QUOTED',
+  INSPECTING: 'QUOTED',
   QUOTED: 'CUSTOMER_APPROVED',
   CUSTOMER_APPROVED: 'IN_PROGRESS',
   IN_PROGRESS: 'QC_PENDING',
@@ -190,6 +191,7 @@ const DRAG_TRANSITIONS: Record<string, string[]> = {
 
 const HANDLED_ELSEWHERE: Record<string, string> = {
   INTAKE: 'màn Job Card (kiểm tra, chốt hạng mục)',
+  INSPECTING: 'màn Job Card (hoàn tất kiểm tra)',
   QUOTED: 'màn Báo giá / Job Card',
   CUSTOMER_APPROVED: 'cổng khách hàng',
   QC_PASSED: 'màn QC',
@@ -1614,12 +1616,13 @@ export function KanbanPage() {
     const allowedTargets = DRAG_TRANSITIONS[job.status] ?? [];
     const targetStatus = allowedTargets.find((candidate) => column.statuses.includes(candidate));
     if (targetStatus) {
-      // BE không chặn vào Thi công khi xe chưa được phân khoang/KTV — FE giữ chốt ở đây.
+      // Khớp BE JobCardService (409 DISPATCH_REQUIRED): chặn vào IN_PROGRESS khi chưa phân khoang/KTV và chưa start.
       if (
         targetStatus === 'IN_PROGRESS' &&
-        job.status === 'CUSTOMER_APPROVED' &&
+        (job.status === 'CUSTOMER_APPROVED' || job.status === 'WAITING_PARTS') &&
         !job.bayNumber &&
-        (job.technicianNames?.length ?? 0) === 0
+        (job.technicianNames?.length ?? 0) === 0 &&
+        !job.startTime
       ) {
         setError(`${job.jobCardNumber}: chưa phân khoang/KTV — mở Job Card phân công trước khi bắt đầu thi công.`);
         setFlash(null);
@@ -1644,9 +1647,13 @@ export function KanbanPage() {
   };
 
   const selectedBay = bayDetail ? bayLabel.get(bayDetail) : undefined;
+  const bayOccupyingJobs = useMemo(
+    () => jobs.filter((job) => !DONE_STATUSES.includes(job.status) && job.status !== 'CANCELLED'),
+    [jobs],
+  );
   const bayJob = useMemo(
-    () => (bayDetail ? jobs.find((job) => job.bayNumber === bayDetail) : undefined),
-    [jobs, bayDetail],
+    () => (bayDetail ? bayOccupyingJobs.find((job) => job.bayNumber === bayDetail) : undefined),
+    [bayOccupyingJobs, bayDetail],
   );
 
   return (
@@ -1752,7 +1759,7 @@ export function KanbanPage() {
         ) : (
           <div className="grid grid-cols-5 gap-1.5 p-3 sm:grid-cols-10 xl:grid-cols-[repeat(13,minmax(0,1fr))]">
             {bays.map((bay) => {
-              const job = jobs.find((item) => item.bayNumber === bay.bayNumber);
+              const job = bayOccupyingJobs.find((item) => item.bayNumber === bay.bayNumber);
               return (
                 <button
                   key={bay.id}
@@ -1995,7 +2002,7 @@ export function KanbanPage() {
                         {column.id === 'advisor'
                           ? 'Cố vấn đang kiểm tra/chốt báo giá'
                           : canAssign
-                            ? column.id === 'working' || column.id === 'qc'
+                            ? column.id === 'working' || column.id === 'waiting_parts' || column.id === 'qc'
                               ? 'Kéo thẻ vào đây'
                               : 'Không nhận kéo thả'
                             : 'Không có xe'}

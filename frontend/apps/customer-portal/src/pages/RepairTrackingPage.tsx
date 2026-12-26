@@ -30,6 +30,7 @@ const taskStatusLabel: Record<string, string> = {
   IN_PROGRESS: 'Đang thực hiện',
   PAUSED: 'Tạm dừng',
   FINISHED: 'Hoàn thành',
+  CANCELLED: 'Đã huỷ',
 };
 
 type BadgeTone = 'brand' | 'success' | 'warning' | 'danger' | 'neutral';
@@ -74,9 +75,11 @@ export function RepairTrackingPage() {
     queryFn: () => getJobCard(vin!),
     enabled: Boolean(vin),
     retry: false,
-    // Khi xe đang sửa, chờ phụ tùng hoặc chờ QC, khách không cần F5: tự cập nhật mỗi 30 giây.
+    // Khi xe đang sửa, chờ phụ tùng hoặc chờ QC (dữ liệu thật từ API), tự cập nhật mỗi 30 giây.
     refetchInterval: (query) => {
-      const status = (query.state.data as { status?: string } | null)?.status;
+      const data = query.state.data as { status?: string; source?: string } | null | undefined;
+      if (data?.source !== 'api') return false;
+      const status = data.status;
       return status === 'IN_PROGRESS' || status === 'WAITING_PARTS' || status === 'QC_PENDING'
         ? 30_000
         : false;
@@ -257,9 +260,10 @@ export function RepairTrackingPage() {
               <span className="text-[11.5px] text-muted">
                 Cập nhật {formatDateTime(jobCard.updatedAt)}
               </span>
-              {jobCard.status === 'IN_PROGRESS' ||
-              jobCard.status === 'WAITING_PARTS' ||
-              jobCard.status === 'QC_PENDING' ? (
+              {jobCard.source === 'api' &&
+              (jobCard.status === 'IN_PROGRESS' ||
+                jobCard.status === 'WAITING_PARTS' ||
+                jobCard.status === 'QC_PENDING') ? (
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-brand-600">
                   <span className="relative flex size-1.5">
                     <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand-500 opacity-60" />
@@ -597,7 +601,11 @@ export function RepairTrackingPage() {
                 </div>
 
                 {needsApproval &&
-                !['COMPLETED', 'CLOSED', 'CANCELLED', 'PAYMENT_PENDING'].includes(jobCard.status) ? (
+                !['COMPLETED', 'CLOSED', 'CANCELLED', 'PAYMENT_PENDING', 'INSPECTION_COMPLETED'].includes(
+                  jobCard.status,
+                ) &&
+                task.status !== 'CANCELLED' &&
+                task.status !== 'FINISHED' ? (
                   rejectingTask === task.id ? (
                     <div className="mt-3 grid gap-2 rounded-2xl border border-line p-3">
                       <p className="text-[11.5px] font-semibold text-ink">
@@ -658,7 +666,12 @@ export function RepairTrackingPage() {
         {taskError ? <p className="mt-3 text-[11.5px] text-red-600">{taskError}</p> : null}
 
         <div className="mt-4 rounded-2xl bg-mist p-4 text-[12.5px] leading-relaxed text-muted">
-          {jobCard.tasks.some((task) => task.approvalStatus === 'PENDING_APPROVAL')
+          {jobCard.tasks.some(
+            (task) =>
+              task.approvalStatus === 'PENDING_APPROVAL' &&
+              task.status !== 'CANCELLED' &&
+              task.status !== 'FINISHED',
+          )
             ? 'Hạng mục đang chờ bạn duyệt sẽ được xưởng tạm giữ cho tới khi bạn đồng ý hoặc từ chối. '
             : ''}
           Bạn sẽ nhận thông báo khi xe chuyển sang bước nghiệm thu QC. Nếu cần thay đổi, hãy gọi cố vấn trước

@@ -51,15 +51,29 @@ const SYNC_OEM_ROLES = [
   'MANAGER',
   'GM',
 ];
+/** Quyền tạo chiến dịch triệu hồi theo SecurityConfig POST /recalls/campaigns. */
+const CREATE_CAMPAIGN_ROLES = ['ADMIN', 'SYSTEM_ADMIN', 'GENERAL_MANAGER', 'WARRANTY_SPECIALIST'];
+/** Quyền tra VIN triệu hồi và mời VIN xử lý theo SecurityConfig GET /recalls/check/** & POST /invite. */
+const INVITE_AND_CHECK_ROLES = [
+  'ADMIN',
+  'SYSTEM_ADMIN',
+  'SERVICE_ADVISOR',
+  'FOREMAN_QC',
+  'WARRANTY_SPECIALIST',
+];
 
 export function RecallCampaignsPage() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const canSyncOem = SYNC_OEM_ROLES.some((role) => hasStaffRole(user?.roles, role));
+  const canCreateCampaign = CREATE_CAMPAIGN_ROLES.some((role) => hasStaffRole(user?.roles, role));
+  const canInviteVins = INVITE_AND_CHECK_ROLES.some((role) => hasStaffRole(user?.roles, role));
+  const canCheckVin = INVITE_AND_CHECK_ROLES.some((role) => hasStaffRole(user?.roles, role));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<VinFilter>('ALL');
   const [query, setQuery] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +87,14 @@ export function RecallCampaignsPage() {
     staleTime: 60_000,
   });
   const campaigns = campaignsQuery.data ?? [];
-  const selected = campaigns.find((campaign) => campaign.id === selectedId) ?? campaigns[0] ?? null;
+  const selected =
+    campaigns.find(
+      (campaign) =>
+        campaign.id === selectedId ||
+        (selectedId != null && campaign.campaignCode.toUpperCase() === selectedId.toUpperCase()),
+    ) ??
+    campaigns[0] ??
+    null;
   const effectiveId = selected?.id ?? '';
 
   const vinsQuery = useQuery({
@@ -187,11 +208,14 @@ export function RecallCampaignsPage() {
       void queryClient.invalidateQueries({ queryKey: ['staff-recall-campaigns'] });
       setSelectedId(campaign.id);
       setForm(EMPTY_FORM);
+      setCreateError(null);
       setCreateOpen(false);
       notify(`Đã tạo chiến dịch ${campaign.campaignCode}.`);
     },
     onError: (mutationError) => {
-      setError(describeWorkshopError(mutationError, 'Không tạo được chiến dịch. Kiểm tra mã/tiêu đề/hạng mục.'));
+      setCreateError(
+        describeWorkshopError(mutationError, 'Không tạo được chiến dịch. Kiểm tra mã/tiêu đề/hạng mục.'),
+      );
       setFlash(null);
     },
   });
@@ -222,9 +246,16 @@ export function RecallCampaignsPage() {
                 {syncOemMutation.isPending ? 'Đang đồng bộ OEM…' : 'Đồng bộ từ hãng'}
               </Button>
             ) : null}
-            <Button onClick={() => setCreateOpen(true)}>
-              <Plus size={15} /> Nhập chiến dịch
-            </Button>
+            {canCreateCampaign ? (
+              <Button
+                onClick={() => {
+                  setCreateError(null);
+                  setCreateOpen(true);
+                }}
+              >
+                <Plus size={15} /> Nhập chiến dịch
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -240,6 +271,7 @@ export function RecallCampaignsPage() {
         </div>
       ) : null}
 
+      {canCheckVin ? (
       <Card className="p-4">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-extrabold tracking-wide text-muted uppercase">Tra VIN theo chiến dịch</span>
@@ -274,9 +306,23 @@ export function RecallCampaignsPage() {
           <div className="mt-2 flex flex-wrap gap-1.5">
             {vinResult.campaigns.map((campaign) => (
               <button
-                key={campaign.id}
+                key={`${campaign.id}-${campaign.campaignCode}`}
                 type="button"
-                onClick={() => setSelectedId(campaign.id)}
+                onClick={() => {
+                  const matched = campaigns.find(
+                    (item) =>
+                      item.id === campaign.id ||
+                      item.campaignCode.toUpperCase() === campaign.campaignCode.toUpperCase(),
+                  );
+                  if (matched) {
+                    setSelectedId(matched.id);
+                    setVinError('');
+                  } else {
+                    setVinError(
+                      `Chiến dịch ${campaign.campaignCode} chưa có trong danh sách nội bộ (có thể cần đồng bộ từ hãng).`,
+                    );
+                  }
+                }}
                 className="rounded-lg border border-line px-2.5 py-1 text-left text-[10.5px] transition-colors hover:border-ink/30"
               >
                 <span className="font-mono text-muted">{campaign.campaignCode}</span> ·{' '}
@@ -289,6 +335,7 @@ export function RecallCampaignsPage() {
           <p className="mt-2 text-[10.5px] text-muted">Xe không nằm trong danh sách VIN bị ảnh hưởng.</p>
         ) : null}
       </Card>
+      ) : null}
 
       <div className="grid gap-4 xl:grid-cols-[340px_minmax(0,1fr)]">
         <Card className="self-start">
@@ -363,13 +410,15 @@ export function RecallCampaignsPage() {
                 title="Danh sách VIN bị ảnh hưởng"
                 sub="Mời khách đưa xe vào xưởng; trạng thái xử lý theo Job Card."
                 action={
-                  <Button
-                    size="sm"
-                    onClick={() => inviteMutation.mutate(undefined)}
-                    disabled={inviteMutation.isPending || campaignVins.every((row) => row.invited)}
-                  >
-                    <Send size={12} /> Mời tất cả chưa gửi
-                  </Button>
+                  canInviteVins ? (
+                    <Button
+                      size="sm"
+                      onClick={() => inviteMutation.mutate(undefined)}
+                      disabled={inviteMutation.isPending || campaignVins.every((row) => row.invited)}
+                    >
+                      <Send size={12} /> Mời tất cả chưa gửi
+                    </Button>
+                  ) : undefined
                 }
               />
               <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
@@ -444,7 +493,7 @@ export function RecallCampaignsPage() {
                       header: '',
                       align: 'right',
                       render: (row) =>
-                        row.invited ? null : (
+                        !canInviteVins || row.invited ? null : (
                           <Button
                             size="sm"
                             variant="outline"
@@ -489,15 +538,29 @@ export function RecallCampaignsPage() {
 
       <Modal
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          if (createMutation.isPending) return;
+          setCreateOpen(false);
+          setCreateError(null);
+        }}
         title="Nhập chiến dịch triệu hồi"
         footer={
           <>
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setCreateOpen(false);
+                setCreateError(null);
+              }}
+              disabled={createMutation.isPending}
+            >
               Hủy
             </Button>
             <Button
-              onClick={() => createMutation.mutate()}
+              onClick={() => {
+                setCreateError(null);
+                createMutation.mutate();
+              }}
               disabled={!form.code || !form.title || !form.taskName || createMutation.isPending}
             >
               Tạo chiến dịch
@@ -545,6 +608,14 @@ export function RecallCampaignsPage() {
               className="font-mono text-[11px]"
             />
           </Field>
+          {createError ? (
+            <p
+              role="alert"
+              className="rounded-lg bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 sm:col-span-2"
+            >
+              {createError}
+            </p>
+          ) : null}
         </div>
       </Modal>
     </div>

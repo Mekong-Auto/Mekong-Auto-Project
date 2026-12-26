@@ -63,7 +63,7 @@ export function isPolicyOnlyJob(job: StaffJobCard, tasks: StaffJobTask[]): boole
 }
 
 function VehicleLabel({ job }: { job: StaffJobCard }) {
-  return <>{job.vehicleModel ?? 'Xe'}</>;
+  return <>{job.vehicleModel?.trim() || job.licensePlate?.trim() || job.jobCardNumber}</>;
 }
 
 export function HandoverPage() {
@@ -136,7 +136,7 @@ export function HandoverPage() {
     queryFn: () => getStaffJobCardInvoice(effectiveId),
     enabled:
       Boolean(effectiveId) &&
-      Boolean(selected && ['PAYMENT_PENDING', 'COMPLETED', 'CLOSED'].includes(selected.status)),
+      Boolean(selected && ['PAYMENT_PENDING', 'COMPLETED', 'INSPECTION_COMPLETED'].includes(selected.status)),
     retry: false,
   });
   const invoice = invoiceQuery.data;
@@ -292,6 +292,12 @@ export function HandoverPage() {
                     onClick={() => {
                       setStatusFilter(status);
                       setPage(1);
+                      setSelectedId(null);
+                      if (searchParams.has('jobCardId')) {
+                        const next = new URLSearchParams(searchParams);
+                        next.delete('jobCardId');
+                        setSearchParams(next, { replace: true });
+                      }
                     }}
                     className={cn(
                       'h-8 rounded-xl px-2 text-[11.5px] font-bold whitespace-nowrap transition-colors',
@@ -309,7 +315,7 @@ export function HandoverPage() {
               <p className="px-3 py-8 text-center text-[11.5px] text-muted">Đang tải…</p>
             ) : jobs.length === 0 ? (
               <p className="px-3 py-8 text-center text-[11.5px] text-muted">
-                Chưa có Job Card nào QC đạt. Hoàn tất QC trước khi quyết toán.
+                Chưa có Job Card nào ở trạng thái {statusOf(statusFilter).label.toLowerCase()}.
               </p>
             ) : (
               jobs.map((job) => {
@@ -395,7 +401,7 @@ export function HandoverPage() {
                     </>
                   ) : invoiceQuery.isPending &&
                     selected &&
-                    ['PAYMENT_PENDING', 'COMPLETED', 'CLOSED'].includes(selected.status) ? (
+                    ['PAYMENT_PENDING', 'COMPLETED', 'INSPECTION_COMPLETED'].includes(selected.status) ? (
                     <p className="text-[11.5px] text-muted">Đang tải hóa đơn đã lập…</p>
                   ) : currentQuotation ? (
                     <>
@@ -426,6 +432,10 @@ export function HandoverPage() {
                     </>
                   ) : quotationsQuery.isPending || tasksQuery.isPending ? (
                     <p className="text-[11.5px] text-muted">Đang tải báo giá…</p>
+                  ) : selected.status === 'CLOSED' ? (
+                    <p className="text-[11.5px] font-semibold text-ink-3">
+                      Hồ sơ đã quyết toán và đóng (CLOSED).
+                    </p>
                   ) : policyBilling && selected.status !== 'QC_PASSED' ? (
                     <p className="text-[11.5px] font-semibold text-emerald-700">
                       Chính sách chi trả — hóa đơn 0đ do BE phát hành khi checkout.

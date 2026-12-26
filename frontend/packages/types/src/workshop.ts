@@ -13,7 +13,7 @@ export type JobCardStatus =
   | 'CLOSED'
   | 'CANCELLED';
 
-export type JobTaskStatus = 'PENDING' | 'DISPATCHED' | 'IN_PROGRESS' | 'PAUSED' | 'FINISHED';
+export type JobTaskStatus = 'PENDING' | 'DISPATCHED' | 'IN_PROGRESS' | 'PAUSED' | 'FINISHED' | 'CANCELLED';
 
 export interface ServiceAppointment {
   id: string;

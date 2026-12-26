@@ -6,7 +6,12 @@ const http = vi.hoisted(() => ({
   patch: vi.fn(),
 }));
 
-vi.mock('./http-client', () => ({ staffWorkshopHttp: http }));
+vi.mock('./http-client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./http-client')>();
+  return { ...actual, staffWorkshopHttp: http };
+});
+
+import { ApiError } from './http-client';
 
 import {
   assignStaffJobTask,
@@ -738,5 +743,38 @@ describe('staff-workshop API client — FE-WS-01/02/03', () => {
       headers: { Accept: 'text/csv, application/json' },
     });
     expect(historyCsv.filename).toBe('workshop-vehicle-history-2026-12-18_2026-12-25.csv');
+  });
+
+  it('giải mã Blob JSON lỗi thành ApiError có code khi xuất CSV KPI hoặc lịch sử xe gặp 4xx', async () => {
+    const kpiBlob = new Blob(
+      [
+        JSON.stringify({
+          code: 'INVALID_DATE_RANGE_FOR_HOURLY_GROUP',
+          message: 'Nhóm theo giờ chỉ hỗ trợ tối đa 3 ngày.',
+        }),
+      ],
+      { type: 'application/json' },
+    );
+    http.get.mockRejectedValueOnce(new ApiError(400, 'Request failed with status code 400', kpiBlob));
+
+    await expect(exportStaffWorkshopKpiCsv({ groupBy: 'HOUR' })).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 400,
+      message: 'Nhóm theo giờ chỉ hỗ trợ tối đa 3 ngày.',
+      details: { code: 'INVALID_DATE_RANGE_FOR_HOURLY_GROUP' },
+    });
+
+    const historyBlob = new Blob(
+      [JSON.stringify({ code: 'INVALID_DATE_RANGE', message: 'Ngày bắt đầu không được sau ngày kết thúc.' })],
+      { type: 'application/json' },
+    );
+    http.get.mockRejectedValueOnce(new ApiError(400, 'Bad Request', historyBlob));
+
+    await expect(exportStaffWorkshopVehicleHistoryCsv({ fromDate: '2026-12-25', toDate: '2026-12-01' })).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 400,
+      message: 'Ngày bắt đầu không được sau ngày kết thúc.',
+      details: { code: 'INVALID_DATE_RANGE' },
+    });
   });
 });

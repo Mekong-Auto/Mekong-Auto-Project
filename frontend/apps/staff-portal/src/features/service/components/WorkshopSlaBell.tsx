@@ -17,8 +17,9 @@ import {
  * Chỉ gọi `/api/v1/services/reports/sla-alerts` với tập role nội bộ xưởng để tránh 403 cho role khác.
  */
 export function WorkshopSlaBell() {
-  const { user } = useAuth();
-  const canPollSla = hasWorkshopReportAccess(user?.roles);
+  const { user, session } = useAuth();
+  const isDemoSession = Boolean(session?.accessToken?.startsWith('demo'));
+  const canPollSla = hasWorkshopReportAccess(user?.roles) && !isDemoSession;
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -129,13 +130,9 @@ export function WorkshopSlaBell() {
             ) : (
               alerts.slice(0, 8).map((alert, idx) => {
                 const severity = slaSeverityBadge(alert.severity);
-                return (
-                  <Link
-                    key={`${alert.alertType}-${alert.referenceId ?? idx}`}
-                    to={slaAlertTargetPath(alert)}
-                    onClick={() => setOpen(false)}
-                    className="block px-3.5 py-2.5 transition-colors hover:bg-mist/70"
-                  >
+                const targetPath = slaAlertTargetPath(alert, user);
+                const content = (
+                  <>
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate text-[11.5px] font-bold text-ink">
                         {slaAlertTypeLabel(alert.alertType)}
@@ -149,6 +146,23 @@ export function WorkshopSlaBell() {
                     {alert.reason ? (
                       <p className="mt-0.5 line-clamp-2 text-[10.5px] text-ink-3">{alert.reason}</p>
                     ) : null}
+                  </>
+                );
+                if (!targetPath) {
+                  return (
+                    <div key={`${alert.alertType}-${alert.referenceId ?? idx}`} className="px-3.5 py-2.5">
+                      {content}
+                    </div>
+                  );
+                }
+                return (
+                  <Link
+                    key={`${alert.alertType}-${alert.referenceId ?? idx}`}
+                    to={targetPath}
+                    onClick={() => setOpen(false)}
+                    className="block px-3.5 py-2.5 transition-colors hover:bg-mist/70"
+                  >
+                    {content}
                   </Link>
                 );
               })

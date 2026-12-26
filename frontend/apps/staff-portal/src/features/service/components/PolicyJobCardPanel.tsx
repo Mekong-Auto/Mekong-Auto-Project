@@ -359,6 +359,7 @@ export function PolicyJobCardPanel({
         </div>
 
         <ReturnedPartsPanel
+          key={jobCardId}
           jobCardId={jobCardId}
           canManage={canManagePolicyParts}
           onNotify={onNotify}
