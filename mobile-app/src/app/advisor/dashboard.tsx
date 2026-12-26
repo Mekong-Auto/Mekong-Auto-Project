@@ -2619,7 +2619,7 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.lg,
   },
   recallDesc: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     color: COLORS.muted,
     fontSize: 12,
     lineHeight: 18,
@@ -2664,7 +2664,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.extraBold,
     fontSize: 24,
     lineHeight: 30,
-    letterSpacing: -0.65,
+    letterSpacing: -0.4,
     color: COLORS.ink,
     marginTop: SPACING.md,
   },
@@ -2831,7 +2831,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.errorSoft,
   },
   odoHelperText: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12,
     lineHeight: 17,
     color: COLORS.muted,
@@ -2862,7 +2862,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.lg,
     paddingHorizontal: 14,
     height: 50,
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 14,
     color: COLORS.text,
   },
@@ -3400,7 +3400,7 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
   },
   warrantyReason: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12,
     lineHeight: 17,
     color: COLORS.muted,
@@ -3506,7 +3506,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   historyServicesText: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12.5,
     lineHeight: 18,
     color: COLORS.ink3,

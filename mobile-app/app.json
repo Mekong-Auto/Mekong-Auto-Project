@@ -22,7 +22,7 @@
         "android.permission.USE_FINGERPRINT"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#D7F4F0",
+        "backgroundColor": "#005F69",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -38,9 +38,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#007B77",
+          "backgroundColor": "#005F69",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 156
+          "imageWidth": 176
         }
       ],
       "expo-secure-store",

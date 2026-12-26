@@ -691,7 +691,7 @@ const styles = StyleSheet.create({
     marginTop: 7,
   },
   bannerDesc: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     color: COLORS.muted,
     fontSize: 12.5,
     lineHeight: 18,
@@ -814,7 +814,7 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
   },
   modalSub: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12.5,
     lineHeight: 18,
     color: COLORS.muted,

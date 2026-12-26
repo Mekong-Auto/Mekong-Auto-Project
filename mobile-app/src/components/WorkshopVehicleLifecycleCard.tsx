@@ -46,7 +46,7 @@ function visualForEventType(eventType?: string | null): EventVisual {
     case 'APPOINTMENT':
       return { icon: 'calendar-outline', color: COLORS.peacockDark, bg: COLORS.seaGlassSoft };
     case 'PRE_DELIVERY_ACCESSORY':
-      return { icon: 'sparkles-outline', color: COLORS.accent, bg: COLORS.accentSoft };
+      return { icon: 'sparkles-outline', color: COLORS.accentDark, bg: COLORS.accentSoft };
     case 'SALES_DELIVERY_SYNC':
       return { icon: 'car-sport-outline', color: COLORS.success, bg: COLORS.successSoft };
     case 'OWNERSHIP_TRANSFER':
@@ -466,7 +466,7 @@ const styles = StyleSheet.create({
     color: COLORS.peacockDark,
   },
   subtitle: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12,
     color: COLORS.muted,
     marginTop: 2,
@@ -598,7 +598,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   eventSummary: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 13,
     color: COLORS.ink3,
     lineHeight: 18,

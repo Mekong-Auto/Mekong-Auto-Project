@@ -548,8 +548,8 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontFamily: FONTS.extraBold,
     fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -0.9,
+    lineHeight: 35,
+    letterSpacing: -0.45,
     color: COLORS.ink,
   },
   context: {

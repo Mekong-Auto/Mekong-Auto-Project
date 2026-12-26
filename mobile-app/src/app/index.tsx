@@ -461,7 +461,7 @@ function LiquidGlassRoleTray({
               <Ionicons
                 name="chevron-forward"
                 size={16}
-                color="#8CA1A5"
+                color="#5A7478"
                 accessible={false}
               />
             )}
@@ -1971,7 +1971,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.semibold,
     fontSize: 12,
     letterSpacing: 0.3,
-    color: 'rgba(11, 42, 47, 0.46)',
+    color: 'rgba(11, 42, 47, 0.70)',
   },
   welcomeHeadlineBlock: {
     marginTop: 22,
@@ -1979,8 +1979,8 @@ const styles = StyleSheet.create({
   welcomeHeadline: {
     fontFamily: FONTS.extraBold,
     fontSize: 33,
-    lineHeight: 38,
-    letterSpacing: -1.0,
+    lineHeight: 40,
+    letterSpacing: -0.5,
     color: COLORS.ink,
   },
   welcomeHeadlineCompact: {
@@ -2183,8 +2183,8 @@ const styles = StyleSheet.create({
   sheetHeading: {
     fontFamily: FONTS.extraBold,
     fontSize: 26,
-    lineHeight: 32,
-    letterSpacing: -0.6,
+    lineHeight: 33,
+    letterSpacing: -0.4,
     color: COLORS.ink,
   },
   sheetSub: {

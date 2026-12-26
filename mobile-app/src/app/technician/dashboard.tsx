@@ -1697,7 +1697,7 @@ const styles = StyleSheet.create({
     color: COLORS.text,
   },
   intakeGalleryHint: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12,
     color: COLORS.muted,
   },
@@ -1768,7 +1768,7 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
   },
   techNotesPlaceholder: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12,
     lineHeight: 17,
     color: COLORS.muted,
@@ -1907,7 +1907,7 @@ const styles = StyleSheet.create({
     marginTop: SPACING.md,
     paddingHorizontal: 4,
   },
-  timeText: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.muted },
+  timeText: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
   timeBold: { fontFamily: FONTS.bold, color: COLORS.text },
 
   actionRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
@@ -1999,7 +1999,7 @@ const styles = StyleSheet.create({
   },
   noticeText: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 20, color: COLORS.muted },
   emptyText: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     color: COLORS.muted,
     fontSize: 14,
     textAlign: 'center',

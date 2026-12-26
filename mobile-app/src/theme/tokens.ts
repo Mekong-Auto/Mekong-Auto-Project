@@ -7,7 +7,7 @@ import { Platform, ViewStyle } from 'react-native';
  *   60% Bright Porcelain Canvas : #F4F8F9 canvas · #FFFFFF cards · #E6F0F2 recessed trays · #DDE9EC hairlines
  *   22% Brand Cool Spectrum     : #005F69 Mekong Peacock (186°, AAA primary CTA) + #77B2BD Sea-Glass "N" (189°, gradient/tint/rim)
  *   12% Warm Brass Counterpoint : #9C6B3B Antique Brass · #F8F2EA wash · #DEC8B0 rim (Recall & Selected Lead)
- *    6% Functional Semantics    : #1C2022 Charcoal (Login & License Plate) · #157A5E Pine Emerald (Complete/Live) · #C4513A Terracotta (Hot/Alert)
+ *    6% Functional Semantics    : #1C2022 Charcoal (Login & License Plate) · #157A5E Pine Emerald (Complete/Live) · #B53E28 Terracotta (Hot/Alert)
  *   0% AI Navy / 0% Generic SaaS Blue
  */
 
@@ -58,7 +58,7 @@ export const COLORS = {
   white: '#FFFFFF',
   blue: '#005F69',
   bg: '#F4F8F9',
-  placeholder: '#637C80',
+  placeholder: '#506B70', // 5.44:1 AA+ on inputBg #F7FAFB for outdoor readability
   pillSurface: '#E6F0F2',
 
   surface: '#FFFFFF',
@@ -90,7 +90,8 @@ export const COLORS = {
   successBg: '#B7E4D5',
   successSoft: '#EAF9F4',
 
-  error: '#C4513A',
+  error: '#B53E28',       // 5.12:1 AA+ on errorSoft #FDF0ED · 5.70:1 on white
+  errorDark: '#A63622',   // 5.95:1 AA+ deep terracotta for compact alert badges
   errorBright: '#D6634B',
   errorBg: '#F0C5BC',
   errorSoft: '#FDF0ED',
@@ -172,14 +173,14 @@ export const TYPOGRAPHY = {
   hero: {
     fontFamily: FONTS.extraBold,
     fontSize: 32,
-    lineHeight: 38,
-    letterSpacing: -0.7,
+    lineHeight: 40,
+    letterSpacing: -0.45,
   },
   h1: {
     fontFamily: FONTS.extraBold,
     fontSize: 26,
-    lineHeight: 32,
-    letterSpacing: -0.5,
+    lineHeight: 33,
+    letterSpacing: -0.35,
   },
   h2: {
     fontFamily: FONTS.extraBold,

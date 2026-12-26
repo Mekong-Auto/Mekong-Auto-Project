@@ -619,7 +619,7 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
   },
   sectionDesc: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12.5,
     lineHeight: 18,
     marginTop: 4,
@@ -682,7 +682,7 @@ const styles = StyleSheet.create({
   },
   hintText: {
     flex: 1,
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12,
     lineHeight: 17,
   },
@@ -718,7 +718,7 @@ const styles = StyleSheet.create({
   },
   policyText: {
     flex: 1,
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12,
     lineHeight: 17,
   },
@@ -748,15 +748,14 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
   },
   sessionActionSub: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12,
     marginTop: 2,
   },
   signOutSub: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12,
     color: COLORS.error,
-    opacity: 0.85,
     marginTop: 2,
   },
 });

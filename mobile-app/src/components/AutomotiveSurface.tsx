@@ -2312,8 +2312,9 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
   },
   tabTextCompact: {
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 12,
+    lineHeight: 15,
+    letterSpacing: -0.2,
   },
   tabTextActive: {
     color: COLORS.peacockDark,

@@ -2319,7 +2319,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.extraBold,
     fontSize: 25,
     lineHeight: 31,
-    letterSpacing: -0.7,
+    letterSpacing: -0.4,
     color: COLORS.ink,
     marginTop: 2,
   },
@@ -2443,7 +2443,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   subHint: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12,
     color: COLORS.muted,
     marginBottom: SPACING.sm,
@@ -2817,7 +2817,7 @@ const styles = StyleSheet.create({
     borderTopColor: COLORS.line,
   },
   carPriceLabel: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12,
     color: COLORS.muted,
   },
@@ -2923,7 +2923,7 @@ const styles = StyleSheet.create({
     color: COLORS.text,
   },
   variantSelectSub: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12,
     color: COLORS.muted,
     marginTop: 2,
@@ -2975,7 +2975,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 6,
   },
-  summaryLabel: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.muted },
+  summaryLabel: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
   summaryVal: {
     fontFamily: FONTS.bold,
     fontSize: 12,
