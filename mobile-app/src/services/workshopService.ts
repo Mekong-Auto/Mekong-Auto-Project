@@ -22,6 +22,8 @@ export type TechnicianJobTask = JobTask & {
   mileage_at_intake?: number;
   fuel_level?: string;
   job_card_status?: string;
+  vehicle_model?: string;
+  customer_name?: string;
 };
 
 /**
@@ -340,6 +342,132 @@ export const workshopService = {
       bay_id: res.data.bayId ?? res.data.bay_id,
       bay_number: res.data.bayNumber ?? res.data.bay_number,
       technician_id: res.data.technicianId ?? res.data.technician_id,
+    };
+  },
+
+  async getWarrantyPolicy(vin: string, demo = USE_MOCK_API) {
+    if (!demo) return null;
+    const found = MOCK_VEHICLES[vin.trim().toUpperCase()];
+    const mileage = found?.current_mileage ?? 18500;
+    const kmLimit = 100000;
+    const kmRemaining = Math.max(0, kmLimit - mileage);
+    return {
+      eligible: kmRemaining > 0,
+      endDate: '2029-12-31',
+      kmLimit,
+      currentMileage: mileage,
+      kmRemaining,
+      reason: kmRemaining > 0
+        ? 'Xe còn trong thời hạn bảo hành 3 năm / 100.000 km chính hãng.'
+        : 'Xe đã vượt giới hạn km bảo hành tiêu chuẩn.',
+    };
+  },
+
+  async getVehicleServiceHistory(vin: string, demo = USE_MOCK_API) {
+    if (!demo) return [];
+    const upper = vin.trim().toUpperCase();
+    const found = MOCK_VEHICLES[upper];
+    if (!found) return [];
+    return [
+      {
+        jobCardId: `demo-hist-${upper.slice(-4)}`,
+        jobCardNumber: `JC-HIST-${upper.slice(-4)}`,
+        status: 'COMPLETED',
+        completedAt: '2026-10-15T09:30:00+07:00',
+        totalAmount: 1850000,
+        services: ['Bảo dưỡng định kỳ 10.000 km', 'Thay dầu động cơ & lọc dầu'],
+        intakeOdometer: Math.max(5000, found.current_mileage - 5000),
+        serviceType: 'PERIODIC_MAINTENANCE',
+        dealerName: 'Mekong Auto 3S',
+      },
+    ];
+  },
+
+  async getVehicleLifecycle(vin: string, demo = USE_MOCK_API) {
+    if (!demo) return null;
+    const upper = vin.trim().toUpperCase();
+    const found = MOCK_VEHICLES[upper];
+    if (!found) return null;
+    const recall = MOCK_RECALLS[upper];
+    const events = [
+      ...(recall
+        ? [
+            {
+              eventType: 'RECALL_CAMPAIGN' as const,
+              occurredAt: '2026-12-01T08:00:00+07:00',
+              referenceId: `demo-recall-${recall.campaign_id}`,
+              referenceCode: recall.campaign_code,
+              status: recall.is_serviced ? 'COMPLETED' : 'NOT_STARTED',
+              title: `Chiến dịch triệu hồi ${recall.campaign_code}`,
+              summary: `${recall.title} · ${recall.is_serviced ? 'Đã hoàn tất xử lý' : 'Chưa hoàn tất'}`,
+              metadata: { campaignCode: recall.campaign_code },
+              details: null,
+            },
+          ]
+        : []),
+      {
+        eventType: 'JOB_CARD' as const,
+        occurredAt: '2026-10-15T11:20:00+07:00',
+        referenceId: `demo-hist-${upper.slice(-4)}`,
+        referenceCode: `JC-HIST-${upper.slice(-4)}`,
+        status: 'COMPLETED',
+        title: `Lệnh sửa chữa JC-HIST-${upper.slice(-4)}`,
+        summary: 'Loại: PERIODIC_MAINTENANCE · Thanh toán: CUSTOMER · Trạng thái: COMPLETED',
+        metadata: {
+          serviceType: 'PERIODIC_MAINTENANCE',
+          billingMode: 'CUSTOMER',
+          intakeOdometer: Math.max(5000, found.current_mileage - 5000),
+          approvedQuotationTotal: 1850000,
+        },
+        details: {
+          bay: 'BAY-03',
+          bayName: 'Khoang BAY-03',
+          qcResult: 'PASSED',
+          technicianNames: ['KTV Nguyễn Minh Quân'],
+        },
+      },
+      {
+        eventType: 'APPOINTMENT' as const,
+        occurredAt: '2026-10-14T15:00:00+07:00',
+        referenceId: `demo-appt-${upper.slice(-4)}`,
+        referenceCode: `APT-${upper.slice(-4)}`,
+        status: 'ARRIVED',
+        title: 'Lịch hẹn dịch vụ (PERIODIC_MAINTENANCE)',
+        summary: 'Khách đặt lịch bảo dưỡng mốc 10.000 km tại xưởng Mekong Auto 3S.',
+        metadata: { serviceType: 'PERIODIC_MAINTENANCE' },
+        details: null,
+      },
+      {
+        eventType: 'PRE_DELIVERY_ACCESSORY' as const,
+        occurredAt: '2026-02-12T16:15:00+07:00',
+        referenceId: `demo-acc-${upper.slice(-4)}`,
+        referenceCode: `ACC-${upper.slice(-4)}`,
+        status: 'COMPLETED',
+        title: 'Lắp phụ kiện trước bàn giao',
+        summary: 'Phim cách nhiệt 3M, camera hành trình & thảm sàn 5D · Đã nghiệm thu QC.',
+        metadata: null,
+        details: null,
+      },
+      {
+        eventType: 'SALES_DELIVERY_SYNC' as const,
+        occurredAt: '2026-02-15T09:00:00+07:00',
+        referenceId: upper,
+        referenceCode: upper,
+        status: 'DELIVERED',
+        title: 'Tiếp nhận / đồng bộ bàn giao xe mới từ Sales',
+        summary: `Bàn giao xe ${found.brand} ${found.model} (${found.license_plate}) và kích hoạt bảo hành hãng.`,
+        metadata: null,
+        details: null,
+      },
+    ];
+    return {
+      generatedAt: '2026-12-24T17:00:00+07:00',
+      fromDate: null,
+      toDate: null,
+      sortOrder: 'DESC',
+      totalEvents: events.length,
+      deliveredAt: '2026-02-15',
+      events,
     };
   },
 };

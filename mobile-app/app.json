@@ -9,12 +9,16 @@
     "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "com.mekongauto.staff3s",
-      "icon": "./assets/images/icon.png"
+      "icon": "./assets/images/icon.png",
+      "infoPlist": {
+        "CADisableMinimumFrameDurationOnPhone": true,
+        "NSFaceIDUsageDescription": "Cho phép Mekong Auto 3S sử dụng Face ID để mở khóa nhanh phiên làm việc nhân viên."
+      }
     },
     "android": {
       "package": "com.mekongauto.staff3s",
       "adaptiveIcon": {
-        "backgroundColor": "#06181D",
+        "backgroundColor": "#D7F4F0",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -30,12 +34,18 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#06181D",
+          "backgroundColor": "#007B77",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 156
         }
       ],
       "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Cho phép Mekong Auto 3S sử dụng Face ID để mở khóa nhanh phiên làm việc nhân viên."
+        }
+      ],
       [
         "expo-camera",
         {

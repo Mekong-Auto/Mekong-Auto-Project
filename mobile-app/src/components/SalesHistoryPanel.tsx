@@ -6,6 +6,7 @@ import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, TYPOGRAPHY
 import { EmptyStateCard } from './EmptyStateCard';
 import type { LuxuryReceiptData } from './LuxuryModal';
 import { SkeletonBox } from './MotionPrimitives';
+import { useRoleTheme } from '../theme/RoleThemeContext';
 
 type HistoryItem = {
   receipt: LuxuryReceiptData;
@@ -36,6 +37,7 @@ const searchableText = (value: string) => value.toLowerCase().normalize('NFD')
 export function SalesHistoryPanel({
   title, detailTitle, emptyMessage, items, error, loading, submitting, onRetry, onNavigate,
 }: Props) {
+  const theme = useRoleTheme();
   const [query, setQuery] = useState('');
   const [openCode, setOpenCode] = useState<string | null>(null);
   const item = items.find(({ receipt }) => receipt.code === openCode);
@@ -49,24 +51,24 @@ export function SalesHistoryPanel({
   if (item) {
     const { receipt: detail, onOpenLicense, openingLicense, licenseNotice } = item;
     return (
-      <View style={styles.panel}>
+      <View style={[styles.panel, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
         <TouchableOpacity style={styles.inlineButton} onPress={() => selectRecord(null)} accessibilityRole="button">
-          <Ionicons name="chevron-back" size={18} color={COLORS.peacock} />
-          <Text style={styles.link}>Về danh sách</Text>
+          <Ionicons name="chevron-back" size={18} color={theme.primary} />
+          <Text style={[styles.link, { color: theme.primary }]}>Về danh sách</Text>
         </TouchableOpacity>
-        <Text style={styles.title} accessibilityRole="header">{detailTitle}</Text>
+        <Text style={[styles.title, { color: theme.ink }]} accessibilityRole="header">{detailTitle}</Text>
         <View style={styles.recordHeader}>
-          <Text selectable style={styles.code}>{detail.code}</Text>
-          {detail.badgeText && <Text style={styles.badge} maxFontSizeMultiplier={MOTION.maxFontScale}>{detail.badgeText}</Text>}
+          <Text selectable style={[styles.code, { color: theme.ink }]}>{detail.code}</Text>
+          {detail.badgeText && <Text style={[styles.badge, { color: theme.primaryDark, backgroundColor: theme.soft }]} maxFontSizeMultiplier={MOTION.maxFontScale}>{detail.badgeText}</Text>}
         </View>
-        <View style={styles.detailRow}>
-          <Text style={styles.detailLabel}>{detail.primaryLabel}</Text>
-          <Text style={styles.detailValue}>{detail.primaryValue}</Text>
+        <View style={[styles.detailRow, { borderTopColor: theme.line }]}>
+          <Text style={[styles.detailLabel, { color: theme.muted }]}>{detail.primaryLabel}</Text>
+          <Text style={[styles.detailValue, { color: theme.ink }]}>{detail.primaryValue}</Text>
         </View>
         {detail.rows.map((row) => (
-          <View key={row.label} style={styles.detailRow}>
-            <Text style={styles.detailLabel}>{row.label}</Text>
-            <Text style={[styles.detailValue, row.highlight && styles.highlight]}>{row.value}</Text>
+          <View key={row.label} style={[styles.detailRow, { borderTopColor: theme.line }]}>
+            <Text style={[styles.detailLabel, { color: theme.muted }]}>{row.label}</Text>
+            <Text style={[styles.detailValue, { color: theme.ink }, row.highlight && { color: theme.primaryDark, fontFamily: FONTS.bold }]}>{row.value}</Text>
           </View>
         ))}
         {onOpenLicense && (
@@ -78,13 +80,13 @@ export function SalesHistoryPanel({
             accessibilityState={{ busy: openingLicense, disabled: openingLicense }}
           >
             {openingLicense
-              ? <ActivityIndicator size="small" color={COLORS.peacock} />
-              : <Ionicons name="image-outline" size={18} color={COLORS.peacock} />}
-            <Text style={styles.link}>{openingLicense ? 'Đang mở ảnh…' : 'Xem ảnh bằng lái'}</Text>
+              ? <ActivityIndicator size="small" color={theme.primary} />
+              : <Ionicons name="image-outline" size={18} color={theme.primary} />}
+            <Text style={[styles.link, { color: theme.primary }]}>{openingLicense ? 'Đang mở ảnh…' : 'Xem ảnh bằng lái'}</Text>
           </TouchableOpacity>
         )}
-        {licenseNotice && <Text style={styles.caption}>{licenseNotice}</Text>}
-        {detail.timestamp && <Text style={styles.caption}>Tạo lúc {detail.timestamp}</Text>}
+        {licenseNotice && <Text style={[styles.caption, { color: theme.muted }]}>{licenseNotice}</Text>}
+        {detail.timestamp && <Text style={[styles.caption, { color: theme.muted }]}>Tạo lúc {detail.timestamp}</Text>}
         {item.promotionActions}
         {item.extraActions}
         {item.onSubmit && (
@@ -95,8 +97,8 @@ export function SalesHistoryPanel({
             accessibilityRole="button"
             accessibilityState={{ disabled: loading || submitting || Boolean(error), busy: submitting }}
           >
-            {submitting && <ActivityIndicator size="small" color={COLORS.ink} />}
-            <Text style={styles.link}>Gửi duyệt báo giá</Text>
+            {submitting && <ActivityIndicator size="small" color={theme.ink} />}
+            <Text style={[styles.link, { color: theme.primary }]}>Gửi duyệt báo giá</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -108,8 +110,8 @@ export function SalesHistoryPanel({
     searchableText(`${receipt.code} ${receipt.primaryValue} ${summary}`).includes(match)
   );
   return (
-    <View style={styles.panel}>
-      <Text style={styles.title} accessibilityRole="header">{title}</Text>
+    <View style={[styles.panel, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
+      <Text style={[styles.title, { color: theme.ink }]} accessibilityRole="header">{title}</Text>
       {loading ? (
         <View style={{ gap: SPACING.sm }} accessibilityRole="progressbar" accessibilityLabel="Đang tải lịch sử">
           <SkeletonBox height={52} radius={RADIUS.lg} />
@@ -118,9 +120,9 @@ export function SalesHistoryPanel({
         </View>
       ) : error ? (
         <>
-          <Text style={styles.caption} accessibilityLiveRegion="polite">{error}</Text>
+          <Text style={[styles.caption, { color: theme.muted }]} accessibilityLiveRegion="polite">{error}</Text>
           <TouchableOpacity style={styles.inlineButton} onPress={onRetry} accessibilityRole="button">
-            <Text style={styles.link}>Thử lại</Text>
+            <Text style={[styles.link, { color: theme.primary }]}>Thử lại</Text>
           </TouchableOpacity>
         </>
       ) : items.length === 0 ? (
@@ -133,32 +135,32 @@ export function SalesHistoryPanel({
       ) : (
         <>
           <TextInput
-            style={styles.search}
+            style={[styles.search, { backgroundColor: theme.canvas, color: theme.ink, borderColor: theme.border }]}
             value={query}
             onChangeText={setQuery}
             placeholder="Tìm tên khách hoặc mã phiếu"
-            placeholderTextColor={COLORS.placeholder}
+            placeholderTextColor={theme.muted}
             accessibilityLabel="Tìm tên khách hoặc mã phiếu"
             returnKeyType="search"
           />
-          {filtered.length === 0 && <Text style={styles.caption}>Không tìm thấy phiếu phù hợp.</Text>}
+          {filtered.length === 0 && <Text style={[styles.caption, { color: theme.muted }]}>Không tìm thấy phiếu phù hợp.</Text>}
           {filtered.map(({ receipt, summary }) => (
             <TouchableOpacity
               key={receipt.code}
-              style={styles.listItem}
+              style={[styles.listItem, { borderColor: theme.border }]}
               onPress={() => selectRecord(receipt.code)}
               accessibilityRole="button"
               accessibilityLabel={`Xem phiếu ${receipt.code} của ${receipt.primaryValue}`}
             >
               <View style={styles.itemContent}>
                 <View style={styles.recordHeader}>
-                  <Text style={styles.customer}>{receipt.primaryValue}</Text>
-                  {receipt.badgeText && <Text style={styles.badge} maxFontSizeMultiplier={MOTION.maxFontScale}>{receipt.badgeText}</Text>}
+                  <Text style={[styles.customer, { color: theme.ink }]}>{receipt.primaryValue}</Text>
+                  {receipt.badgeText && <Text style={[styles.badge, { color: theme.primaryDark, backgroundColor: theme.soft }]} maxFontSizeMultiplier={MOTION.maxFontScale}>{receipt.badgeText}</Text>}
                 </View>
-                <Text style={styles.caption}>{summary}</Text>
-                <Text style={styles.listCode}>{receipt.code}</Text>
+                <Text style={[styles.caption, { color: theme.muted }]}>{summary}</Text>
+                <Text style={[styles.listCode, { color: theme.muted }]}>{receipt.code}</Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={COLORS.muted} />
+              <Ionicons name="chevron-forward" size={18} color={theme.muted} />
             </TouchableOpacity>
           ))}
         </>
