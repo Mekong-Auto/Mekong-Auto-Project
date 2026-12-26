@@ -5,12 +5,18 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/tokens';
 import { EmptyStateCard } from './EmptyStateCard';
 import type { LuxuryReceiptData } from './LuxuryModal';
-import { SkeletonBox } from './MotionPrimitives';
+import { RoleSkeletonCard } from './RoleSkeletonCard';
 import { useRoleTheme } from '../theme/RoleThemeContext';
+import {
+  classifyScheduleBucket,
+  parseScheduleTimestamp,
+  type ScheduleBucket,
+} from '../utils/staffQuickActions';
 
 type HistoryItem = {
   receipt: LuxuryReceiptData;
   summary: string;
+  scheduledAt?: string | null;
   onOpenLicense?: () => void;
   openingLicense?: boolean;
   licenseNotice?: string;
@@ -27,19 +33,27 @@ type Props = {
   error: string | null;
   loading?: boolean;
   submitting?: boolean;
+  timelineMode?: boolean;
   onRetry: () => void;
   onNavigate: () => void;
+};
+
+const BUCKET_LABELS: Record<ScheduleBucket, string> = {
+  TODAY: 'Hôm nay',
+  UPCOMING: 'Sắp tới',
+  PAST: 'Đã qua',
 };
 
 const searchableText = (value: string) => value.toLowerCase().normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
 
 export function SalesHistoryPanel({
-  title, detailTitle, emptyMessage, items, error, loading, submitting, onRetry, onNavigate,
+  title, detailTitle, emptyMessage, items, error, loading, submitting, timelineMode = false, onRetry, onNavigate,
 }: Props) {
   const theme = useRoleTheme();
   const [query, setQuery] = useState('');
   const [openCode, setOpenCode] = useState<string | null>(null);
+  const [referenceNowMs] = useState(() => Date.now());
   const item = items.find(({ receipt }) => receipt.code === openCode);
 
   function selectRecord(code: string | null) {
@@ -113,11 +127,7 @@ export function SalesHistoryPanel({
     <View style={[styles.panel, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
       <Text style={[styles.title, { color: theme.ink }]} accessibilityRole="header">{title}</Text>
       {loading ? (
-        <View style={{ gap: SPACING.sm }} accessibilityRole="progressbar" accessibilityLabel="Đang tải lịch sử">
-          <SkeletonBox height={52} radius={RADIUS.lg} />
-          <SkeletonBox height={76} radius={RADIUS.lg} />
-          <SkeletonBox height={76} radius={RADIUS.lg} />
-        </View>
+        <RoleSkeletonCard variant="list" count={3} label="Đang tải lịch sử" />
       ) : error ? (
         <>
           <Text style={[styles.caption, { color: theme.muted }]} accessibilityLiveRegion="polite">{error}</Text>
@@ -144,7 +154,145 @@ export function SalesHistoryPanel({
             returnKeyType="search"
           />
           {filtered.length === 0 && <Text style={[styles.caption, { color: theme.muted }]}>Không tìm thấy phiếu phù hợp.</Text>}
-          {filtered.map(({ receipt, summary }) => (
+          {timelineMode ? (() => {
+            const parsed = filtered.map((entry) => {
+              const ts = parseScheduleTimestamp(entry.scheduledAt);
+              const meta = ts !== null ? classifyScheduleBucket(ts, referenceNowMs) : null;
+              return { entry, ts, meta };
+            });
+            const hasAnyDate = parsed.some((p) => p.ts !== null);
+            if (!hasAnyDate) {
+              return filtered.map(({ receipt, summary }) => (
+                <TouchableOpacity
+                  key={receipt.code}
+                  style={[styles.listItem, { borderColor: theme.border }]}
+                  onPress={() => selectRecord(receipt.code)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Xem phiếu ${receipt.code} của ${receipt.primaryValue}`}
+                >
+                  <View style={styles.itemContent}>
+                    <View style={styles.recordHeader}>
+                      <Text style={[styles.customer, { color: theme.ink }]}>{receipt.primaryValue}</Text>
+                      {receipt.badgeText && <Text style={[styles.badge, { color: theme.primaryDark, backgroundColor: theme.soft }]} maxFontSizeMultiplier={MOTION.maxFontScale}>{receipt.badgeText}</Text>}
+                    </View>
+                    <Text style={[styles.caption, { color: theme.muted }]}>{summary}</Text>
+                    <Text style={[styles.listCode, { color: theme.muted }]}>{receipt.code}</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={theme.muted} />
+                </TouchableOpacity>
+              ));
+            }
+
+            // Pick earliest upcoming candidate to highlight as "Sắp tới"
+            let nextCode: string | null = null;
+            let nextTs = Number.POSITIVE_INFINITY;
+            for (const p of parsed) {
+              if (p.ts !== null && p.meta?.isNextCandidate && p.ts < nextTs) {
+                nextTs = p.ts;
+                nextCode = p.entry.receipt.code;
+              }
+            }
+
+            const buckets: ScheduleBucket[] = ['TODAY', 'UPCOMING', 'PAST'];
+            return buckets.map((bucketKey) => {
+              const group = parsed
+                .filter((p) => (p.meta?.bucket ?? 'PAST') === bucketKey)
+                .sort((a, b) => {
+                  const ta = a.ts ?? 0;
+                  const tb = b.ts ?? 0;
+                  return bucketKey === 'PAST' ? tb - ta : ta - tb;
+                });
+              if (group.length === 0) return null;
+
+              return (
+                <View key={bucketKey} style={styles.timelineGroup}>
+                  <View style={styles.timelineGroupHeader}>
+                    <Text style={[styles.timelineGroupTitle, { color: bucketKey === 'TODAY' ? theme.primary : theme.muted }]}>
+                      {BUCKET_LABELS[bucketKey]}
+                    </Text>
+                    <Text style={[styles.timelineGroupCount, { color: theme.muted }]}>
+                      {group.length} lịch
+                    </Text>
+                  </View>
+                  {group.map(({ entry, meta }, idx) => {
+                    const isNext = entry.receipt.code === nextCode;
+                    const isLast = idx === group.length - 1;
+                    return (
+                      <View key={entry.receipt.code} style={styles.timelineRow}>
+                        <View style={styles.timelineTimeCol}>
+                          <Text
+                            style={[
+                              styles.timelineTimeText,
+                              { color: isNext ? theme.primary : theme.ink },
+                            ]}
+                          >
+                            {meta?.timeLabel ?? '--:--'}
+                          </Text>
+                          {bucketKey !== 'TODAY' && meta?.dateLabel && (
+                            <Text style={[styles.timelineDateText, { color: theme.muted }]}>
+                              {meta.dateLabel}
+                            </Text>
+                          )}
+                          {isNext && (
+                            <Text style={[styles.timelineNextTag, { color: COLORS.successStrong }]}>
+                              Sắp tới
+                            </Text>
+                          )}
+                        </View>
+
+                        <View style={styles.timelineAxisCol}>
+                          <View
+                            style={[
+                              styles.timelineDot,
+                              isNext
+                                ? { backgroundColor: theme.primary, borderColor: theme.soft, borderWidth: 3 }
+                                : { backgroundColor: theme.accent, borderColor: COLORS.white, borderWidth: 1.5 },
+                            ]}
+                          />
+                          {!isLast && (
+                            <View style={[styles.timelineLine, { backgroundColor: theme.border }]} />
+                          )}
+                        </View>
+
+                        <TouchableOpacity
+                          style={[
+                            styles.timelineCard,
+                            {
+                              backgroundColor: isNext ? theme.soft : COLORS.white,
+                              borderColor: isNext ? theme.accent : theme.border,
+                            },
+                          ]}
+                          onPress={() => selectRecord(entry.receipt.code)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Xem phiếu ${entry.receipt.code} của ${entry.receipt.primaryValue}`}
+                        >
+                          <View style={styles.itemContent}>
+                            <View style={styles.recordHeader}>
+                              <Text style={[styles.customer, { color: theme.ink }]}>{entry.receipt.primaryValue}</Text>
+                              {entry.receipt.badgeText && (
+                                <Text
+                                  style={[
+                                    styles.badge,
+                                    { color: theme.primaryDark, backgroundColor: isNext ? COLORS.white : theme.soft },
+                                  ]}
+                                  maxFontSizeMultiplier={MOTION.maxFontScale}
+                                >
+                                  {entry.receipt.badgeText}
+                                </Text>
+                              )}
+                            </View>
+                            <Text style={[styles.caption, { color: theme.muted }]}>{entry.summary}</Text>
+                            <Text style={[styles.listCode, { color: theme.muted }]}>{entry.receipt.code}</Text>
+                          </View>
+                          <Ionicons name="chevron-forward" size={16} color={theme.muted} />
+                        </TouchableOpacity>
+                      </View>
+                    );
+                  })}
+                </View>
+              );
+            });
+          })() : filtered.map(({ receipt, summary }) => (
             <TouchableOpacity
               key={receipt.code}
               style={[styles.listItem, { borderColor: theme.border }]}
@@ -205,4 +353,75 @@ const styles = StyleSheet.create({
   detailLabel: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 13 },
   detailValue: { color: COLORS.text, fontSize: 15, fontFamily: FONTS.semibold, },
   highlight: { color: COLORS.brand700, fontFamily: FONTS.bold },
+  timelineGroup: { gap: SPACING.sm },
+  timelineGroupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
+  },
+  timelineGroupTitle: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 12,
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+  },
+  timelineGroupCount: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
+  },
+  timelineRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 8,
+  },
+  timelineTimeCol: {
+    width: 50,
+    alignItems: 'flex-end',
+    paddingTop: 4,
+  },
+  timelineTimeText: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 13,
+    fontVariant: ['tabular-nums'],
+  },
+  timelineDateText: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
+    marginTop: 1,
+  },
+  timelineNextTag: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  timelineAxisCol: {
+    width: 14,
+    alignItems: 'center',
+  },
+  timelineDot: {
+    width: 12,
+    height: 12,
+    borderRadius: RADIUS.pill,
+    marginTop: 7,
+  },
+  timelineLine: {
+    width: 2,
+    flex: 1,
+    marginVertical: 4,
+    borderRadius: 1,
+  },
+  timelineCard: {
+    flex: 1,
+    minWidth: 0,
+    borderWidth: 1,
+    borderRadius: RADIUS.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    padding: SPACING.md,
+    marginBottom: 4,
+  },
 });

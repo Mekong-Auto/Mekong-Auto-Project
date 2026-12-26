@@ -55,7 +55,9 @@ import {
   useDockBottomInset,
 } from '../../components/AutomotiveSurface';
 import { useLuxuryModal } from '../../components/LuxuryModal';
+import { useToast } from '../../components/LiquidToast';
 import { ImageViewer } from '../../components/ImageViewer';
+import { SlideToComplete } from '../../components/SlideToComplete';
 import { WorkshopTaskPager } from '../../components/WorkshopTaskPager';
 import { TodaySummaryBar } from '../../components/TodaySummaryBar';
 import { DashboardSkeletonList, MotionPressable } from '../../components/MotionPrimitives';
@@ -115,6 +117,7 @@ function TechnicianWorkScreen() {
   const theme = useRoleTheme();
   const router = useRouter();
   const { showModal } = useLuxuryModal();
+  const { showToast } = useToast();
   const [tasks, setTasks] = useState<TechnicianJobTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -164,6 +167,7 @@ function TechnicianWorkScreen() {
   const [viewerTitle, setViewerTitle] = useState<string>('');
   const [notesTask, setNotesTask] = useState<TechnicianJobTask | null>(null);
   const [notesDraft, setNotesDraft] = useState<string>('');
+  const [notesGrade, setNotesGrade] = useState<'GOOD' | 'WATCH' | 'REPLACE' | null>(null);
   const [notesError, setNotesError] = useState<string>('');
   const [savingNotes, setSavingNotes] = useState<boolean>(false);
   const [expandedTaskIds, setExpandedTaskIds] = useState<Record<string, boolean>>({});
@@ -197,6 +201,41 @@ function TechnicianWorkScreen() {
     setNotesError('');
     setNotesTask(null);
     setNotesDraft('');
+    setNotesGrade(null);
+  };
+
+  const applyTechGradePrefix = (grade: 'GOOD' | 'WATCH' | 'REPLACE') => {
+    hapticSelection();
+    const labels: Record<'GOOD' | 'WATCH' | 'REPLACE', string> = {
+      GOOD: '[Đạt chuẩn]',
+      WATCH: '[Cần theo dõi]',
+      REPLACE: '[Khuyến nghị thay]',
+    };
+    const next = notesGrade === grade ? null : grade;
+    setNotesGrade(next);
+    setNotesDraft((prev) => {
+      const stripped = prev.replace(/^\[(Đạt chuẩn|Cần theo dõi|Khuyến nghị thay)\]\s*/i, '').trimStart();
+      if (!next) return stripped;
+      return stripped ? `${labels[next]} ${stripped}` : `${labels[next]} `;
+    });
+  };
+
+  const toggleTechTemplate = (tpl: string) => {
+    hapticSelection();
+    setNotesDraft((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return tpl;
+      if (trimmed.toLowerCase().includes(tpl.toLowerCase())) {
+        return trimmed
+          .split(/\s*;\s*/)
+          .filter((part) => part.toLowerCase() !== tpl.toLowerCase())
+          .join('; ');
+      }
+      if (/^\[(Đạt chuẩn|Cần theo dõi|Khuyến nghị thay)\]$/.test(trimmed)) {
+        return `${trimmed} ${tpl}`;
+      }
+      return `${trimmed.replace(/[;\s]+$/, '')}; ${tpl}`;
+    });
   };
 
   const handleSaveTaskNotes = async () => {
@@ -228,6 +267,8 @@ function TechnicianWorkScreen() {
       hapticSuccess();
       setNotesTask(null);
       setNotesDraft('');
+      setNotesGrade(null);
+      showToast('Đã lưu ghi chú kỹ thuật vào phiếu công việc', 'success');
     } catch (error) {
       setNotesError(error instanceof Error ? error.message : 'Không lưu được ghi chú kỹ thuật. Vui lòng thử lại.');
     } finally {
@@ -407,6 +448,12 @@ function TechnicianWorkScreen() {
       }
       await fetchTasks(false);
 
+      if (nextStatus === 'IN_PROGRESS') {
+        showToast(`Đang thực hiện: ${task.task_name}`, 'info');
+      } else if (nextStatus === 'PAUSED') {
+        showToast(`Đã tạm dừng: ${task.task_name}`, 'warning');
+      }
+
       if (nextStatus === 'FINISHED') {
         const pendingQc = !USE_WORKSHOP_TECH_API || updated.job_card_status === 'QC_PENDING';
         showModal({
@@ -554,7 +601,16 @@ function TechnicianWorkScreen() {
     } else {
       base = tasks.filter((task) => !isClosedOrCancelled(task.status));
     }
-    if (!normalizedSearch) return base;
+    if (!normalizedSearch) {
+      // #5 Pin IN_PROGRESS tasks to the top of active list for instant lift-side focus
+      if (techTab === 'ACTIVE' && filter === 'ALL') {
+        return [...base].sort((a, b) => {
+          const rank = (s: JobTaskStatus) => (s === 'IN_PROGRESS' ? 0 : s === 'PAUSED' ? 1 : 2);
+          return rank(a.status) - rank(b.status);
+        });
+      }
+      return base;
+    }
     return base.filter((task) => {
       const haystack = normalizeTechSearch(
         [
@@ -715,6 +771,26 @@ function TechnicianWorkScreen() {
           isHighlighted && { transform: [{ scale: newCardAnim }] },
         ]}
       >
+        {task.status === 'IN_PROGRESS' && (
+          <View style={[styles.focusBannerStrip, { backgroundColor: theme.soft, borderColor: theme.accent }]}>
+            <View style={styles.focusBannerLeft}>
+              <View style={[styles.focusLiveDot, { backgroundColor: COLORS.success }]} />
+              <Text style={[styles.focusBannerText, { color: theme.primaryDark }]} numberOfLines={1}>
+                TRỌNG TÂM ĐANG CHẠY · {bayLabel(task)}
+              </Text>
+            </View>
+            {task.started_at ? (
+              <Text style={[styles.focusBannerTime, { color: theme.ink }]} numberOfLines={1}>
+                Từ {task.started_at}
+              </Text>
+            ) : (
+              <Text style={[styles.focusBannerTime, { color: theme.ink }]} numberOfLines={1}>
+                {formatDurationClock(elapsedSeconds)}
+              </Text>
+            )}
+          </View>
+        )}
+
         <View style={styles.cardTopRow}>
           <View style={styles.bayIdentityGroup}>
             <View style={[styles.bayTag, { backgroundColor: theme.soft, borderColor: theme.accent }]}>
@@ -1017,28 +1093,20 @@ function TechnicianWorkScreen() {
               <>
                 <MotionPressable
                   haptic="light"
-                  style={{ flex: 1 }}
+                  style={{ flex: 0.9 }}
                   contentStyle={styles.pauseBtn}
                   accessibilityRole="button"
                   onPress={() => void handleStatusChange(task, 'PAUSED')}
                 >
+                  <Ionicons name="pause" size={14} color={COLORS.warning} accessible={false} />
                   <Text style={styles.pauseBtnText}>Tạm dừng</Text>
                 </MotionPressable>
-                <MotionPressable
-                  haptic="medium"
-                  style={{ flex: 1.5 }}
-                  contentStyle={styles.finishBtn}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    hapticSuccess();
-                    void handleStatusChange(task, 'FINISHED');
-                  }}
-                >
-                  <Ionicons name="checkmark" size={15} color={COLORS.white} accessible={false} />
-                  <Text style={styles.finishBtnText}>
-                    {USE_WORKSHOP_TECH_API ? 'Hoàn thành hạng mục' : 'Hoàn thành · Chuyển QC'}
-                  </Text>
-                </MotionPressable>
+                <SlideToComplete
+                  label={USE_WORKSHOP_TECH_API ? 'Trượt hoàn thành' : 'Trượt · Chuyển QC'}
+                  loading={isUpdating}
+                  disabled={updatingId !== null}
+                  onComplete={() => void handleStatusChange(task, 'FINISHED')}
+                />
               </>
             )}
           </View>
@@ -1349,6 +1417,92 @@ function TechnicianWorkScreen() {
               >
                 <Ionicons name="close" size={20} color={theme.ink} />
               </TouchableOpacity>
+            </View>
+
+            {/* #6 Condition Grade Selector + 1-Tap Technical Note Templates */}
+            <View style={styles.notesQuickSection}>
+              <Text style={[styles.notesQuickLabel, { color: theme.muted }]}>Mức đánh giá tình trạng</Text>
+              <View style={styles.gradeRow}>
+                {([
+                  { key: 'GOOD' as const, label: 'Đạt chuẩn', icon: 'checkmark-circle-outline' as const, bg: COLORS.successSoft, border: COLORS.success, color: COLORS.successStrong },
+                  { key: 'WATCH' as const, label: 'Theo dõi', icon: 'alert-circle-outline' as const, bg: COLORS.warningSoft, border: COLORS.warning, color: COLORS.warning },
+                  { key: 'REPLACE' as const, label: 'Nên thay', icon: 'warning-outline' as const, bg: COLORS.errorSoft, border: COLORS.error, color: COLORS.error },
+                ]).map((g) => {
+                  const active = notesGrade === g.key;
+                  return (
+                    <TouchableOpacity
+                      key={g.key}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active, disabled: savingNotes }}
+                      disabled={savingNotes}
+                      onPress={() => applyTechGradePrefix(g.key)}
+                      style={[
+                        styles.gradeChip,
+                        { backgroundColor: theme.mist, borderColor: theme.line },
+                        active && { backgroundColor: g.bg, borderColor: g.border, borderWidth: 1.5 },
+                      ]}
+                    >
+                      <Ionicons
+                        name={g.icon}
+                        size={14}
+                        color={active ? g.color : theme.muted}
+                        accessible={false}
+                      />
+                      <Text
+                        style={[
+                          styles.gradeChipText,
+                          { color: active ? g.color : theme.muted },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {g.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <Text style={[styles.notesQuickLabel, { color: theme.muted, marginTop: 4 }]}>Mẫu ghi nhanh 1 chạm</Text>
+              <View style={styles.templateWrap}>
+                {[
+                  'Đã thay dầu & lọc nhớt',
+                  'Má phanh còn tốt',
+                  'Cần báo cố vấn thay phụ tùng',
+                  'Đã chạy thử ổn định',
+                  'Đã vệ sinh khoang máy',
+                ].map((tpl) => {
+                  const active = notesDraft.toLowerCase().includes(tpl.toLowerCase());
+                  return (
+                    <TouchableOpacity
+                      key={tpl}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active, disabled: savingNotes }}
+                      disabled={savingNotes}
+                      onPress={() => toggleTechTemplate(tpl)}
+                      style={[
+                        styles.templateChip,
+                        { backgroundColor: COLORS.white, borderColor: theme.line },
+                        active && { backgroundColor: theme.soft, borderColor: theme.primary },
+                      ]}
+                    >
+                      <Ionicons
+                        name={active ? 'checkmark' : 'add'}
+                        size={13}
+                        color={active ? theme.primaryDark : theme.muted}
+                        accessible={false}
+                      />
+                      <Text
+                        style={[
+                          styles.templateChipText,
+                          { color: active ? theme.primaryDark : theme.muted },
+                        ]}
+                      >
+                        {tpl}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
             </View>
 
             <TextInput
@@ -1928,13 +2082,95 @@ const styles = StyleSheet.create({
   },
   pauseBtn: {
     flex: 1,
-    minHeight: 46,
+    minHeight: 50,
+    flexDirection: 'row',
+    gap: 5,
     borderWidth: 1.5,
     borderColor: COLORS.warningBright,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.pill,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: COLORS.warningSoft,
+    paddingHorizontal: 10,
+  },
+  focusBannerStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    marginBottom: SPACING.sm,
+  },
+  focusBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+    minWidth: 0,
+  },
+  focusLiveDot: {
+    width: 8,
+    height: 8,
+    borderRadius: RADIUS.pill,
+  },
+  focusBannerText: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 12,
+    letterSpacing: 0.4,
+    flexShrink: 1,
+  },
+  focusBannerTime: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
+  },
+  notesQuickSection: {
+    gap: 6,
+  },
+  notesQuickLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+  },
+  gradeRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  gradeChip: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 6,
+  },
+  gradeChipText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+  },
+  templateWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  templateChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 34,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+  },
+  templateChipText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
   },
   pauseBtnText: {
     fontFamily: FONTS.bold,

@@ -278,3 +278,38 @@ test('workshopDisplay formats 360° lifecycle event labels, statuses and JOB_CAR
   assert.ok(jobHighlights.chips.includes('QC đạt'));
   assert.ok(jobHighlights.chips.includes('KTV: KTV Nguyễn Minh Quân'));
 });
+
+test('staffQuickActions computes installment estimates, schedule timeline buckets, and staff badge initials', () => {
+  const quick = load('utils/staffQuickActions.ts', (name) => {
+    if (name === 'react-native') {
+      return {
+        Linking: { canOpenURL: async () => true, openURL: async () => {} },
+        Platform: { OS: 'ios' },
+        Share: { share: async () => ({}) },
+      };
+    }
+    return {};
+  });
+
+  // #8 Installment estimate math
+  const est = quick.calculateInstallmentEstimate(1_000_000_000, 30, 5, 0.085);
+  assert.equal(est.downPayment, 300_000_000);
+  assert.equal(est.loanAmount, 700_000_000);
+  assert.ok(est.monthlyPayment > 14_000_000 && est.monthlyPayment < 15_000_000);
+  assert.ok(est.totalInterest > 0);
+
+  // #13 Schedule timeline buckets (Asia/Ho_Chi_Minh)
+  const now = Date.parse('2026-12-27T09:00:00+07:00');
+  const todayTs = quick.parseScheduleTimestamp('2026-12-27T14:30:00+07:00');
+  const tomorrowTs = quick.parseScheduleTimestamp('2026-12-28T10:00:00+07:00');
+  const pastTs = quick.parseScheduleTimestamp('2026-12-25T08:15:00+07:00');
+  assert.equal(quick.classifyScheduleBucket(todayTs, now).bucket, 'TODAY');
+  assert.equal(quick.classifyScheduleBucket(todayTs, now).isNextCandidate, true);
+  assert.equal(quick.classifyScheduleBucket(tomorrowTs, now).bucket, 'UPCOMING');
+  assert.equal(quick.classifyScheduleBucket(pastTs, now).bucket, 'PAST');
+
+  // #14 Digital Staff Badge initials
+  assert.equal(quick.staffInitials('service.advisor'), 'SA');
+  assert.equal(quick.staffInitials('Nguyễn Văn Minh'), 'NM');
+  assert.equal(quick.staffInitials('tech'), 'TE');
+});

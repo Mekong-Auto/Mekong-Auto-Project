@@ -12,6 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { identitySession, type MobileStaffRole } from '../services/axiosClient';
 import {
@@ -23,6 +24,8 @@ import {
 import { useRoleTheme } from '../theme/RoleThemeContext';
 import { COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
 import { hapticError, hapticSelection, hapticSuccess } from '../utils/haptics';
+import { staffInitials } from '../utils/staffQuickActions';
+import { useToast } from './LiquidToast';
 
 export interface StaffSecuritySettingsModalProps {
   visible: boolean;
@@ -49,6 +52,7 @@ export function StaffSecuritySettingsModal({
   onStatusChange,
 }: StaffSecuritySettingsModalProps) {
   const theme = useRoleTheme();
+  const { showToast } = useToast();
   const [loading, setLoading] = useState(false);
   const [prevVisible, setPrevVisible] = useState(visible);
   const [working, setWorking] = useState(false);
@@ -127,6 +131,7 @@ export function StaffSecuritySettingsModal({
         hapticSuccess();
         setEnrolledProfile(res.profile);
         onStatusChange?.(true);
+        showToast(`Đã bật mở khóa nhanh bằng ${res.profile.label}`, 'success');
         setFeedback({
           tone: 'success',
           text: `Đã bật mở khóa nhanh bằng ${res.profile.label} cho ${res.profile.username}. Khi rời máy, chọn "Khóa nhanh" để mở lại bằng 1 chạm.`,
@@ -157,6 +162,7 @@ export function StaffSecuritySettingsModal({
       await biometricAuth.clearEnrollment();
       setEnrolledProfile(null);
       onStatusChange?.(false);
+      showToast(`Đã tắt ${biometricLabel} trên máy này`, 'info');
       setFeedback({
         tone: 'info',
         text: `Đã tắt ${biometricLabel} trên thiết bị này. Ca làm việc hiện tại của bạn vẫn tiếp tục bình thường.`,
@@ -257,6 +263,69 @@ export function StaffSecuritySettingsModal({
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
+            {/* #14 Digital Staff Badge */}
+            <View style={styles.staffBadgeCard}>
+              <Svg
+                pointerEvents="none"
+                width="100%"
+                height="100%"
+                viewBox="0 0 320 104"
+                preserveAspectRatio="none"
+                style={StyleSheet.absoluteFill}
+              >
+                <Defs>
+                  <LinearGradient id={`staffBadgeGrad-${theme.key}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                    <Stop offset="0%" stopColor={theme.primaryDark} />
+                    <Stop offset="65%" stopColor={theme.primary} />
+                    <Stop offset="100%" stopColor={theme.accentDeep} />
+                  </LinearGradient>
+                </Defs>
+                <Rect x="0" y="0" width="320" height="104" fill={`url(#staffBadgeGrad-${theme.key})`} />
+              </Svg>
+              <View style={styles.staffBadgeAvatar}>
+                <Text style={styles.staffBadgeInitials} maxFontSizeMultiplier={1.15}>
+                  {staffInitials(currentUsername)}
+                </Text>
+              </View>
+              <View style={styles.staffBadgeMeta}>
+                <Text
+                  style={styles.staffBadgeName}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={MOTION.maxFontScale}
+                >
+                  {currentUsername}
+                </Text>
+                <Text
+                  style={styles.staffBadgeRole}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={MOTION.maxFontScale}
+                >
+                  {roleDisplayNameVi(role)} · Mekong Auto 3S
+                </Text>
+                <View style={styles.staffBadgeStatusRow}>
+                  <View style={styles.staffConnPill}>
+                    <View
+                      style={[
+                        styles.staffConnDot,
+                        { backgroundColor: identityMode ? '#6EE7B7' : '#FCD34D' },
+                      ]}
+                    />
+                    <Text style={styles.staffConnText} maxFontSizeMultiplier={1.15}>
+                      {identityMode ? 'Kết nối hệ thống Live' : 'Chế độ dữ liệu mẫu'}
+                    </Text>
+                  </View>
+                  {isEnrolledForCurrent && (
+                    <View style={styles.staffConnPill}>
+                      <Ionicons name={biometricIcon} size={12} color={COLORS.white} accessible={false} />
+                      <Text style={styles.staffConnText} maxFontSizeMultiplier={1.15}>
+                        Đã bật
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              </View>
+            </View>
+
             {/* Card 1: Biometric Quick Unlock */}
             <View style={[styles.sectionCard, { backgroundColor: theme.mist, borderColor: theme.line }]}>
               <View style={styles.biometricTopRow}>
@@ -562,6 +631,71 @@ const styles = StyleSheet.create({
   },
   bodyScroll: {
     flexGrow: 0,
+  },
+  staffBadgeCard: {
+    borderRadius: RADIUS.lg,
+    overflow: 'hidden',
+    padding: SPACING.md,
+    marginBottom: SPACING.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+  },
+  staffBadgeAvatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.36)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  staffBadgeInitials: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 16,
+    color: COLORS.white,
+    letterSpacing: 0.4,
+  },
+  staffBadgeMeta: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  staffBadgeName: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 15,
+    color: COLORS.white,
+  },
+  staffBadgeRole: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    color: 'rgba(255, 255, 255, 0.88)',
+  },
+  staffBadgeStatusRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 4,
+  },
+  staffConnPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  staffConnDot: {
+    width: 7,
+    height: 7,
+    borderRadius: RADIUS.pill,
+  },
+  staffConnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.white,
   },
   sectionCard: {
     borderRadius: RADIUS.lg,

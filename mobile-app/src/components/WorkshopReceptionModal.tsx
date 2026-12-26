@@ -25,6 +25,7 @@ import {
 } from '../services/workshopIntakeService';
 import { FUEL_LEVELS, fuelLabel, receptionItemTypeLabel, receptionStatusLabel } from '../utils/workshopDisplay';
 import { MotionPressable } from './MotionPrimitives';
+import { RoleSkeletonCard } from './RoleSkeletonCard';
 import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SPACING, TYPOGRAPHY } from '../theme/tokens';
 
 const EXTERIOR_ZONES = ['Cản trước', 'Cản sau', 'Sườn trái', 'Sườn phải', 'Mâm & Lốp', 'Kính & Đèn'];
@@ -295,7 +296,7 @@ export function WorkshopReceptionModal({
             showsVerticalScrollIndicator={false}
           >
             {loading && !detail ? (
-              <ActivityIndicator size="large" color={COLORS.ink} style={{ marginTop: 32 }} />
+              <RoleSkeletonCard variant="card" count={2} label="Đang tải biên bản tiếp nhận" />
             ) : detail ? (
               <>
                 {error !== '' && (

@@ -63,6 +63,9 @@ import { SalesAppointmentPicker } from '../../components/SalesAppointmentPicker'
 import { SalesLeadCreateModal, type SalesLeadInitialValues } from '../../components/SalesLeadCreateModal';
 import { SalesLeadPickerBar } from '../../components/SalesLeadPickerBar';
 import { SalesTestDriveActions } from '../../components/SalesTestDriveActions';
+import { AiScoreRing } from '../../components/AiScoreRing';
+import { SalesPresentationModal } from '../../components/SalesPresentationModal';
+import { useToast } from '../../components/LiquidToast';
 import { SalesInventoryList, type VinHoldSelection } from '../../components/SalesInventoryList';
 import { TodaySummaryBar } from '../../components/TodaySummaryBar';
 import { DashboardSkeletonList, MotionPressable, StaggeredEntrance } from '../../components/MotionPrimitives';
@@ -193,6 +196,8 @@ function SalesWorkScreen() {
   const theme = useRoleTheme();
   const router = useRouter();
   const { showModal } = useLuxuryModal();
+  const { showToast } = useToast();
+  const [presentationOpen, setPresentationOpen] = useState(false);
   const dockBottomInset = useDockBottomInset();
   const scrollRef = useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
   const reducedMotion = useReducedMotion();
@@ -1551,12 +1556,14 @@ function SalesWorkScreen() {
               title={USE_MOCK_API ? 'Lịch lái thử đã đặt' : 'Lịch lái thử gần đây'}
               detailTitle="Chi tiết lịch lái thử"
               emptyMessage="Chưa có lịch lái thử nào cho tài khoản này."
+              timelineMode
               items={USE_MOCK_API
                 ? history.testDrives.map((drive) => {
                   const uri = sessionLicensePhotos[drive.appointment_id];
                   return {
                     receipt: driveReceipt(drive, drive.customer_name, drive.vehicle_name, undefined, drive.feedback_notes),
                     summary: formatSalesAppointment(drive.appointment_date),
+                    scheduledAt: drive.appointment_date,
                     onOpenLicense: uri ? () => setLicenseViewer({ uri, title: `Giấy phép lái xe • ${drive.customer_name}` }) : undefined,
                     licenseNotice: uri ? undefined : 'Ảnh chỉ xem được trong phiên đặt lịch.',
                     extraActions: (
@@ -1583,6 +1590,7 @@ function SalesWorkScreen() {
                   return {
                     receipt: driveReceipt(drive, customerName, vehicleName, licenseLabel, drive.feedback_notes),
                     summary: formatSalesAppointment(drive.appointment_date),
+                    scheduledAt: drive.appointment_date,
                     onOpenLicense: drive.has_license_image ? () => void openStoredLicense(drive) : undefined,
                     openingLicense: openingLicense === drive.appointment_id,
                     extraActions: (
@@ -1752,28 +1760,48 @@ function SalesWorkScreen() {
                             }
                           }}
                         >
-                          <View style={styles.leadTopRow}>
-                            <View style={styles.leadNameRow}>
-                              {isSelected && (
-                                <Ionicons
-                                  name="checkmark-circle"
-                                  size={16}
-                                  color={theme.primary}
-                                />
-                              )}
-                              <Text style={[styles.leadName, { color: theme.ink }]}>{lead.customer_name}</Text>
-                            </View>
-                            {renderAIBadge(lead)}
-                          </View>
+                          <View style={styles.leadRingLayout}>
+                            <AiScoreRing
+                              score={lead.ai_score}
+                              classification={
+                                lead.ai_classification === 'HOT' ||
+                                lead.ai_classification === 'WARM' ||
+                                lead.ai_classification === 'COLD'
+                                  ? lead.ai_classification
+                                  : null
+                              }
+                            />
+                            <View style={styles.leadInfoCol}>
+                              <View style={styles.leadTopRow}>
+                                <View style={styles.leadNameRow}>
+                                  {isSelected && (
+                                    <Ionicons
+                                      name="checkmark-circle"
+                                      size={16}
+                                      color={theme.primary}
+                                    />
+                                  )}
+                                  <Text style={[styles.leadName, { color: theme.ink }]} numberOfLines={1}>
+                                    {lead.customer_name}
+                                  </Text>
+                                </View>
+                                {renderAIBadge(lead)}
+                              </View>
 
-                          {lead.lead_code && (
-                            <Text style={[styles.leadCode, { color: theme.muted }]}>{lead.lead_code}</Text>
-                          )}
-                          <Text style={[styles.leadCar, { color: theme.ink }]}>{lead.interested_model_name}</Text>
-                          <Text style={[styles.leadStatusTag, { color: theme.muted }]}>
-                            {formatLeadStatusVi(lead.lead_status)}
-                            {lead.is_converted_customer === false ? ' · Chưa gắn hồ sơ KH' : ''}
-                          </Text>
+                              {lead.lead_code && (
+                                <Text style={[styles.leadCode, { color: theme.muted }]}>{lead.lead_code}</Text>
+                              )}
+                              <Text style={[styles.leadCar, { color: theme.ink }]}>{lead.interested_model_name}</Text>
+                              <Text style={[styles.leadStatusTag, { color: theme.muted }]}>
+                                {formatLeadStatusVi(lead.lead_status)}
+                                {lead.ai_classification === 'HOT'
+                                  ? ' · Ưu tiên liên hệ hôm nay'
+                                  : lead.is_converted_customer === false
+                                  ? ' · Chưa gắn hồ sơ KH'
+                                  : ''}
+                              </Text>
+                            </View>
+                          </View>
                         </TouchableOpacity>
                         {Boolean(lead.customer_phone) && (
                           <View style={[styles.leadQuickContactWrap, { borderTopColor: theme.line }]}>
@@ -2205,6 +2233,27 @@ function SalesWorkScreen() {
                 </View>
               </View>}
 
+              {validQuote && selectedVariantCar && (
+                <MotionPressable
+                  haptic="light"
+                  contentStyle={[
+                    styles.presentationBtn,
+                    { backgroundColor: theme.soft, borderColor: theme.accent },
+                  ]}
+                  onPress={() => {
+                    showToast('Đã mở chế độ Trình chiếu cho khách hàng', 'info', 1700);
+                    setPresentationOpen(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Mở chế độ trình chiếu báo giá và ước tính trả góp cho khách xem"
+                >
+                  <Ionicons name="easel-outline" size={16} color={theme.primaryDark} accessible={false} />
+                  <Text style={[styles.presentationBtnText, { color: theme.primaryDark }]}>
+                    Trình khách xem &amp; Tính trả góp
+                  </Text>
+                </MotionPressable>
+              )}
+
               <MotionPressable
                 haptic="medium"
                 contentStyle={[styles.primaryBtn, { backgroundColor: theme.primary }]}
@@ -2265,6 +2314,23 @@ function SalesWorkScreen() {
         cachePolicy="none"
         onClose={() => setLicenseViewer(null)}
       />
+      {selectedVariantCar && (
+        <SalesPresentationModal
+          visible={presentationOpen}
+          customerName={selectedLead?.customer_name}
+          modelName={selectedVariantCar.model_name}
+          variantName={selectedVariantCar.variant_name}
+          colorName={selectedVariantCar.color}
+          imageUrl={selectedVariantCar.image_url}
+          basePrice={basePrice}
+          discountAmount={discountAmount}
+          registrationFee={registrationFee}
+          insuranceFee={insuranceFee + (USE_MOCK_API ? PLATE_FEE : 0)}
+          totalRollingPrice={totalRollingPrice}
+          isDemoEstimate={USE_MOCK_API}
+          onClose={() => setPresentationOpen(false)}
+        />
+      )}
       <StaffSecuritySettingsModal
         visible={securityModalOpen}
         role="CAR_SALES_STAFF"
@@ -2555,6 +2621,30 @@ const styles = StyleSheet.create({
     borderColor: COLORS.line,
     marginTop: SPACING.sm,
     backgroundColor: COLORS.white,
+  },
+  leadRingLayout: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  leadInfoCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  presentationBtn: {
+    marginTop: SPACING.md,
+    minHeight: 46,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1.25,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: SPACING.lg,
+  },
+  presentationBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 13.5,
   },
   leadItemSelected: {
     borderColor: COLORS.accent,

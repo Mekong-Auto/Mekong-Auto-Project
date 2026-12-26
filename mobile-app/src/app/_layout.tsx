@@ -12,6 +12,7 @@ import { Manrope_500Medium } from '@expo-google-fonts/manrope/500Medium';
 import { Manrope_600SemiBold } from '@expo-google-fonts/manrope/600SemiBold';
 import { Manrope_700Bold } from '@expo-google-fonts/manrope/700Bold';
 import { Manrope_800ExtraBold } from '@expo-google-fonts/manrope/800ExtraBold';
+import { LiquidToastProvider } from '../components/LiquidToast';
 import { LuxuryModalProvider, useLuxuryModal } from '../components/LuxuryModal';
 import { NetworkStatusBanner } from '../components/NetworkStatusBanner';
 import { registerAuthSessionCallbacks } from '../services/axiosClient';
@@ -72,23 +73,25 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <StatusBar style="dark" />
-        <LuxuryModalProvider>
-          <AuthInterceptorBridge>
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                animation: 'fade',
-                contentStyle: { backgroundColor: COLORS.bg },
-              }}
-            >
-              <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: AUTOMOTIVE.authBackground } }} />
-              <Stack.Screen name="advisor/dashboard" />
-              <Stack.Screen name="technician/dashboard" />
-              <Stack.Screen name="sales/dashboard" />
-            </Stack>
-            <NetworkStatusBanner />
-          </AuthInterceptorBridge>
-        </LuxuryModalProvider>
+        <LiquidToastProvider>
+          <LuxuryModalProvider>
+            <AuthInterceptorBridge>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  animation: 'fade',
+                  contentStyle: { backgroundColor: COLORS.bg },
+                }}
+              >
+                <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: AUTOMOTIVE.authBackground } }} />
+                <Stack.Screen name="advisor/dashboard" />
+                <Stack.Screen name="technician/dashboard" />
+                <Stack.Screen name="sales/dashboard" />
+              </Stack>
+              <NetworkStatusBanner />
+            </AuthInterceptorBridge>
+          </LuxuryModalProvider>
+        </LiquidToastProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

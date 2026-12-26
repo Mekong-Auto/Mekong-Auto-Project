@@ -3,9 +3,12 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { workshopIntakeService, type WorkshopJobCard, type WorkshopServiceQuotation } from '../services/workshopIntakeService';
-import { AUTOMOTIVE, COLORS, RADIUS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { useRoleTheme } from '../theme/RoleThemeContext';
 import { EmptyStateCard } from './EmptyStateCard';
+import { useToast } from './LiquidToast';
 import { MotionPressable } from './MotionPrimitives';
+import { RoleSkeletonCard } from './RoleSkeletonCard';
 
 const money = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 2 });
 const dateTime = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
@@ -17,6 +20,20 @@ const statusLabel: Record<string, string> = {
   REJECTED: 'Khách từ chối',
 };
 const labelForStatus = (status: string) => Object.hasOwn(statusLabel, status) ? statusLabel[status] : status;
+
+function statusTone(status: string): { bg: string; color: string; stepIndex: number } {
+  switch (status) {
+    case 'APPROVED':
+    case 'PARTIALLY_APPROVED':
+      return { bg: COLORS.successSoft, color: COLORS.successStrong, stepIndex: 2 };
+    case 'SENT_TO_CUSTOMER':
+      return { bg: COLORS.seaGlassSoft, color: COLORS.peacockDark, stepIndex: 1 };
+    case 'REJECTED':
+      return { bg: COLORS.errorSoft, color: COLORS.error, stepIndex: 2 };
+    default:
+      return { bg: COLORS.warningSoft, color: COLORS.warning, stepIndex: 0 };
+  }
+}
 
 type LoadResult = { state: 'loading' } | { state: 'failed'; message: string }
   | { state: 'loaded'; quotes: WorkshopServiceQuotation[] };
@@ -31,6 +48,8 @@ export function WorkshopQuotationsScreen({ card, onClose }: {
   card: Pick<WorkshopJobCard, 'id' | 'jobCardNumber'>;
   onClose: () => void;
 }) {
+  const theme = useRoleTheme();
+  const { showToast } = useToast();
   const [result, setResult] = useState<LoadResult>({ state: 'loading' });
   const [request, setRequest] = useState(0);
   const [selectedId, setSelectedId] = useState<string>();
@@ -69,6 +88,7 @@ export function WorkshopQuotationsScreen({ card, onClose }: {
     setSendError(null);
     try {
       const updated = await workshopIntakeService.sendJobCardQuotation(quote.id, card.id);
+      showToast(`Đã gửi báo giá phiên bản ${updated.quotationVersion} cho khách hàng`, 'success');
       setResult((current) => {
         if (current.state !== 'loaded') return current;
         return {
@@ -108,10 +128,7 @@ export function WorkshopQuotationsScreen({ card, onClose }: {
         </View>
         <ScrollView key={selected?.id ?? 'list'} contentContainerStyle={styles.content}>
           {result.state === 'loading' && (
-            <View style={styles.loadingWrap}>
-              <ActivityIndicator accessibilityLabel="Đang tải báo giá" color={COLORS.peacock} />
-              <Text style={styles.secondary}>Đang tải danh sách báo giá từ Workshop…</Text>
-            </View>
+            <RoleSkeletonCard variant="quotation" count={2} label="Đang tải báo giá từ Workshop" />
           )}
           {result.state === 'failed' && (
             <EmptyStateCard
@@ -133,17 +150,22 @@ export function WorkshopQuotationsScreen({ card, onClose }: {
               onAction={reload}
             />
           )}
-          {result.state === 'loaded' && !selected && result.quotes.map((quote) => (
-            <Pressable key={quote.id} accessibilityRole="button" onPress={() => setSelectedId(quote.id)}
-              style={({ pressed }) => [styles.panel, styles.listRow, pressed && styles.pressed]}>
-              <View style={styles.headerText}>
-                <Text style={styles.subtitle}>Phiên bản {quote.quotationVersion}{quote.current ? ' · Hiện tại' : ''}</Text>
-                <Text style={styles.secondary}>{labelForStatus(quote.status)}</Text>
-              </View>
-              <Text style={styles.amount}>{money.format(quote.grandTotal)}</Text>
-              <Ionicons name="chevron-forward" size={17} color={AUTOMOTIVE.steel} />
-            </Pressable>
-          ))}
+          {result.state === 'loaded' && !selected && result.quotes.map((quote) => {
+            const tone = statusTone(quote.status);
+            return (
+              <Pressable key={quote.id} accessibilityRole="button" onPress={() => setSelectedId(quote.id)}
+                style={({ pressed }) => [styles.panel, styles.listRow, { borderColor: theme.line }, pressed && styles.pressed]}>
+                <View style={styles.headerText}>
+                  <Text style={styles.subtitle}>Phiên bản {quote.quotationVersion}{quote.current ? ' · Hiện tại' : ''}</Text>
+                  <View style={[styles.statusBadgeInline, { backgroundColor: tone.bg }]}>
+                    <Text style={[styles.statusBadgeText, { color: tone.color }]}>{labelForStatus(quote.status)}</Text>
+                  </View>
+                </View>
+                <Text style={[styles.amount, styles.tabularAmount]}>{money.format(quote.grandTotal)}</Text>
+                <Ionicons name="chevron-forward" size={17} color={AUTOMOTIVE.steel} />
+              </Pressable>
+            );
+          })}
           {selected && (
             <QuotationDetail
               quote={selected}
@@ -176,10 +198,115 @@ function QuotationDetail({
     ['Khách từ chối', formatDate(quote.customerRejectedAt)],
     ['Giữ phụ tùng', formatDate(quote.partsReservedAt)],
   ] as const;
+  const tone = statusTone(quote.status);
+  const labor = Math.max(0, quote.totalLaborCost || 0);
+  const parts = Math.max(0, quote.totalPartsCost || 0);
+  const inspection = Math.max(0, quote.totalInspectionFee ?? 0);
+  const tax = Math.max(0, quote.taxAmount || 0);
+  const sumParts = Math.max(1, labor + parts + inspection + tax);
+  const laborPct = Math.round((labor / sumParts) * 100);
+  const partsPct = Math.round((parts / sumParts) * 100);
+  const inspPct = Math.round((inspection / sumParts) * 100);
+  const taxPct = Math.max(0, 100 - laborPct - partsPct - inspPct);
+
+  const stepperItems = [
+    { key: 'created', label: 'Lập giá', done: Boolean(quote.createdAt) || tone.stepIndex >= 0 },
+    { key: 'sent', label: 'Gửi khách', done: Boolean(quote.sentAt) || tone.stepIndex >= 1 },
+    {
+      key: 'decision',
+      label: quote.status === 'REJECTED' ? 'Từ chối' : 'Khách duyệt',
+      done: Boolean(quote.customerApprovedAt || quote.customerRejectedAt) || tone.stepIndex >= 2,
+      rejected: quote.status === 'REJECTED',
+    },
+    { key: 'parts', label: 'Giữ PT', done: Boolean(quote.partsReservedAt) },
+  ];
+
   return (
     <>
+      {/* #2 Showroom Hero Total + Cost Breakdown Bar */}
       <View style={styles.panel}>
-        <Text style={styles.subtitle}>Phiên bản {quote.quotationVersion} · {labelForStatus(quote.status)}</Text>
+        <View style={styles.heroTopRow}>
+          <View style={styles.headerText}>
+            <Text style={styles.secondary}>Phiên bản {quote.quotationVersion}{quote.current ? ' · Hiện tại' : ''}</Text>
+            <Text style={[styles.heroTotal, styles.tabularAmount]} maxFontSizeMultiplier={1.2}>
+              {money.format(quote.grandTotal)}
+            </Text>
+          </View>
+          <View style={[styles.statusBadge, { backgroundColor: tone.bg }]}>
+            <Text style={[styles.statusBadgeText, { color: tone.color }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
+              {labelForStatus(quote.status)}
+            </Text>
+          </View>
+        </View>
+
+        {quote.grandTotal > 0 && (
+          <View style={styles.ratioBlock}>
+            <View style={styles.ratioTrack}>
+              {laborPct > 0 && <View style={[styles.ratioSegment, { flex: laborPct, backgroundColor: COLORS.peacock }]} />}
+              {partsPct > 0 && <View style={[styles.ratioSegment, { flex: partsPct, backgroundColor: COLORS.accent }]} />}
+              {inspPct > 0 && <View style={[styles.ratioSegment, { flex: inspPct, backgroundColor: COLORS.warningBright }]} />}
+              {taxPct > 0 && <View style={[styles.ratioSegment, { flex: taxPct, backgroundColor: COLORS.seaGlass }]} />}
+            </View>
+            <View style={styles.ratioLegendRow}>
+              <View style={styles.ratioLegendItem}>
+                <View style={[styles.ratioDot, { backgroundColor: COLORS.peacock }]} />
+                <Text style={styles.ratioLegendText}>Công {laborPct}%</Text>
+              </View>
+              <View style={styles.ratioLegendItem}>
+                <View style={[styles.ratioDot, { backgroundColor: COLORS.accent }]} />
+                <Text style={styles.ratioLegendText}>Phụ tùng {partsPct}%</Text>
+              </View>
+              {inspPct > 0 && (
+                <View style={styles.ratioLegendItem}>
+                  <View style={[styles.ratioDot, { backgroundColor: COLORS.warningBright }]} />
+                  <Text style={styles.ratioLegendText}>Kiểm tra {inspPct}%</Text>
+                </View>
+              )}
+              <View style={styles.ratioLegendItem}>
+                <View style={[styles.ratioDot, { backgroundColor: COLORS.seaGlass }]} />
+                <Text style={styles.ratioLegendText}>Thuế {taxPct}%</Text>
+              </View>
+            </View>
+          </View>
+        )}
+
+        <View style={styles.stepperRow}>
+          {stepperItems.map((step, idx) => (
+            <View key={step.key} style={styles.stepperCol}>
+              <View
+                style={[
+                  styles.stepperCircle,
+                  step.done && {
+                    backgroundColor: step.rejected ? COLORS.error : COLORS.peacock,
+                    borderColor: step.rejected ? COLORS.error : COLORS.peacock,
+                  },
+                ]}
+              >
+                {step.done ? (
+                  <Ionicons
+                    name={step.rejected ? 'close' : 'checkmark'}
+                    size={13}
+                    color={COLORS.white}
+                    accessible={false}
+                  />
+                ) : (
+                  <Text style={styles.stepperNum}>{idx + 1}</Text>
+                )}
+              </View>
+              <Text
+                style={[
+                  styles.stepperLabel,
+                  step.done && { color: step.rejected ? COLORS.error : COLORS.ink, fontFamily: FONTS.bold },
+                ]}
+                numberOfLines={1}
+              >
+                {step.label}
+              </Text>
+            </View>
+          ))}
+        </View>
+
+        <View style={styles.breakdownDivider} />
         <DetailRow label="Tiền công" value={money.format(quote.totalLaborCost)} />
         <DetailRow label="Phụ tùng" value={money.format(quote.totalPartsCost)} />
         {(quote.totalInspectionFee ?? 0) > 0 && (
@@ -292,4 +419,106 @@ const styles = StyleSheet.create({
   },
   sendButtonDisabled: { opacity: 0.65 },
   sendButtonText: { ...TYPOGRAPHY.bodyBold, color: COLORS.white },
+  tabularAmount: { fontVariant: ['tabular-nums'] },
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  heroTotal: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 25,
+    lineHeight: 31,
+    letterSpacing: -0.4,
+    color: COLORS.ink,
+    marginTop: 2,
+  },
+  statusBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+  },
+  statusBadgeInline: {
+    alignSelf: 'flex-start',
+    marginTop: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
+  },
+  statusBadgeText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+  },
+  ratioBlock: {
+    gap: 8,
+  },
+  ratioTrack: {
+    height: 10,
+    borderRadius: RADIUS.pill,
+    overflow: 'hidden',
+    flexDirection: 'row',
+    gap: 2,
+    backgroundColor: COLORS.mist2,
+  },
+  ratioSegment: {
+    height: '100%',
+  },
+  ratioLegendRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  ratioLegendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  ratioDot: {
+    width: 8,
+    height: 8,
+    borderRadius: RADIUS.pill,
+  },
+  ratioLegendText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    color: COLORS.muted,
+    fontVariant: ['tabular-nums'],
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 4,
+    paddingTop: 4,
+  },
+  stepperCol: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 5,
+  },
+  stepperCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.mist,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperNum: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.muted,
+  },
+  stepperLabel: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    color: COLORS.muted,
+    textAlign: 'center',
+  },
+  breakdownDivider: {
+    height: 1,
+    backgroundColor: COLORS.line,
+  },
 });

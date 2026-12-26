@@ -78,6 +78,10 @@ import { TodaySummaryBar } from '../../components/TodaySummaryBar';
 import { EmptyStateCard } from '../../components/EmptyStateCard';
 import { MotionPressable, StaggeredEntrance } from '../../components/MotionPrimitives';
 import { WorkshopCustomerPicker } from '../../components/WorkshopCustomerPicker';
+import { CarWalkaroundDiagram, type CarWalkaroundZone } from '../../components/CarWalkaroundDiagram';
+import { useToast } from '../../components/LiquidToast';
+import { RoleSkeletonCard } from '../../components/RoleSkeletonCard';
+import { copyOrShareStaffText } from '../../utils/staffQuickActions';
 import { WorkshopVehicleLifecycleCard } from '../../components/WorkshopVehicleLifecycleCard';
 import { hapticSelection } from '../../utils/haptics';
 import { detectVehicleBodyType, getBodyTypeLabelVi } from '../../utils/vehicleImage';
@@ -104,13 +108,22 @@ type ExtendedVehicle = CustomerVehicle & {
 const MILESTONES = [5000, 10000, 20000, 40000];
 const webVinScanner: BarcodeSettings = { barcodeTypes: ['qr'] };
 
-const BODY_ZONES = [
-  { id: 'FRONT', label: 'Cản trước', icon: 'car-outline' as const },
-  { id: 'REAR', label: 'Cản sau', icon: 'car-sport-outline' as const },
-  { id: 'LEFT', label: 'Sườn trái', icon: 'swap-horizontal-outline' as const },
-  { id: 'RIGHT', label: 'Sườn phải', icon: 'swap-horizontal-outline' as const },
-  { id: 'WHEEL', label: 'Mâm & Lốp', icon: 'disc-outline' as const },
+const BODY_ZONES: readonly CarWalkaroundZone[] = [
+  { id: 'FRONT', label: 'Cản trước', icon: 'car-outline' },
+  { id: 'REAR', label: 'Cản sau', icon: 'car-sport-outline' },
+  { id: 'LEFT', label: 'Sườn trái', icon: 'swap-horizontal-outline' },
+  { id: 'RIGHT', label: 'Sườn phải', icon: 'swap-horizontal-outline' },
+  { id: 'WHEEL', label: 'Mâm & Lốp', icon: 'disc-outline' },
 ];
+
+const QUICK_SYMPTOM_CHIPS = [
+  'Bảo dưỡng định kỳ',
+  'Kiểm tra phanh/lốp',
+  'Điều hòa yếu',
+  'Tiếng kêu gầm',
+  'Đèn báo lỗi',
+  'Rửa xe & hút bụi',
+] as const;
 
 const appointmentTime = new Intl.DateTimeFormat('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short',
@@ -157,6 +170,7 @@ export default function ServiceAdvisorIntakeScreen() {
   const router = useRouter();
   const reducedMotion = useReducedMotion();
   const { showModal } = useLuxuryModal();
+  const { showToast } = useToast();
   const [permission, requestPermission] = useCameraPermissions();
 
   const [vinInput, setVinInput] = useState(USE_WORKSHOP_INTAKE_API ? '' : WORKSHOP_SAMPLE_VINS.recall);
@@ -1310,7 +1324,24 @@ export default function ServiceAdvisorIntakeScreen() {
             <View style={[styles.dossierCard, SHADOWS.card]}>
               <View style={styles.dossierStage}>
                 <View style={styles.dossierTopBar}>
-                  <LicensePlateBadge plate={vehicle.license_plate} />
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`Sao chép biển số ${vehicle.license_plate}`}
+                    activeOpacity={0.82}
+                    onPress={async () => {
+                      const res = await copyOrShareStaffText(vehicle.license_plate, 'Biển số xe');
+                      if (res.ok) {
+                        showToast(
+                          res.mode === 'copied'
+                            ? `Đã sao chép biển số ${vehicle.license_plate}`
+                            : `Đã mở chia sẻ biển số ${vehicle.license_plate}`,
+                          'info',
+                        );
+                      }
+                    }}
+                  >
+                    <LicensePlateBadge plate={vehicle.license_plate} />
+                  </TouchableOpacity>
                   <View style={styles.dossierSpecTag}>
                     <Text style={styles.dossierSpecTagText} maxFontSizeMultiplier={MOTION.maxFontScale}>
                       SX {vehicle.production_year} · {getBodyTypeLabelVi(detectVehicleBodyType(vehicle.model))}
@@ -1334,10 +1365,33 @@ export default function ServiceAdvisorIntakeScreen() {
               </View>
 
               <View style={styles.dossierVinStrip}>
-                <Text style={styles.dossierVinLabel}>SỐ KHUNG (VIN)</Text>
-                <Text selectable style={styles.dossierVinValue} numberOfLines={1}>
-                  {vehicle.vin}
-                </Text>
+                <View style={styles.dossierVinCopyCol}>
+                  <Text style={styles.dossierVinLabel}>SỐ KHUNG (VIN)</Text>
+                  <Text selectable style={styles.dossierVinValue} numberOfLines={1}>
+                    {vehicle.vin}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.copyVinPill}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Sao chép số khung ${vehicle.vin}`}
+                  onPress={async () => {
+                    const res = await copyOrShareStaffText(vehicle.vin, 'Số khung VIN');
+                    if (res.ok) {
+                      showToast(
+                        res.mode === 'copied'
+                          ? `Đã sao chép VIN: ${vehicle.vin}`
+                          : `Đã mở chia sẻ VIN: ${vehicle.vin}`,
+                        'info',
+                      );
+                    } else {
+                      showToast(res.error, 'warning');
+                    }
+                  }}
+                >
+                  <Ionicons name="copy-outline" size={14} color={COLORS.peacockDark} accessible={false} />
+                  <Text style={styles.copyVinPillText}>Copy VIN</Text>
+                </TouchableOpacity>
               </View>
 
               <View style={styles.dossierBody}>
@@ -1524,6 +1578,10 @@ export default function ServiceAdvisorIntakeScreen() {
               onOpenJobCard={(cardId) => void openSavedCard(cardId)}
             />
           </StaggeredEntrance>
+        )}
+
+        {advisorTab === 'LOOKUP' && loading && !vehicle && (
+          <RoleSkeletonCard variant="card" count={2} label="Đang tra cứu hồ sơ xe theo số khung" />
         )}
 
         {advisorTab === 'LOOKUP' && !vehicle && !missingVin && !loading && (
@@ -2105,37 +2163,17 @@ export default function ServiceAdvisorIntakeScreen() {
               </Text>
             </View>
 
-            <View style={styles.zoneWrapRow}>
-              {BODY_ZONES.map((z) => {
-                const isZoneSelected = selectedZones.includes(z.label);
-                return (
-                  <TouchableOpacity
-                    key={z.id}
-                    accessibilityRole="checkbox" accessibilityState={{ checked: isZoneSelected, disabled: formLocked }}
-                    style={[
-                      styles.zoneChip,
-                      isZoneSelected && styles.zoneChipActive,
-                    ]}
-                    disabled={formLocked}
-                    onPress={() => handleToggleZone(z.label)}
-                  >
-                    <Ionicons
-                      name={z.icon}
-                      size={13}
-                      color={isZoneSelected ? COLORS.peacock : COLORS.muted}
-                    />
-                    <Text
-                      style={[
-                        styles.zoneChipText,
-                        isZoneSelected && styles.zoneChipTextActive,
-                      ]}
-                    >
-                      {z.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+            <CarWalkaroundDiagram
+              zones={BODY_ZONES}
+              selectedZones={selectedZones}
+              activeZoneLabel={activeZoneLabel}
+              photoCountByZone={photos.reduce<Record<string, number>>((acc, item) => {
+                acc[item.zone] = (acc[item.zone] ?? 0) + 1;
+                return acc;
+              }, {})}
+              disabled={formLocked}
+              onToggleZone={handleToggleZone}
+            />
 
             <View style={styles.photoActionRow}>
               <TouchableOpacity
@@ -2197,6 +2235,50 @@ export default function ServiceAdvisorIntakeScreen() {
             <Text style={styles.fieldLabel}>
               Yêu cầu khách hàng / Triệu chứng ban đầu *
             </Text>
+            <View style={styles.quickSymptomWrap}>
+              {QUICK_SYMPTOM_CHIPS.map((chip) => {
+                const active = initialSymptoms.toLowerCase().includes(chip.toLowerCase());
+                return (
+                  <TouchableOpacity
+                    key={chip}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active, disabled: formLocked }}
+                    disabled={formLocked}
+                    style={[styles.quickSymptomChip, active && styles.quickSymptomChipActive]}
+                    onPress={() => {
+                      hapticSelection();
+                      setInitialSymptoms((prev) => {
+                        const trimmed = prev.trim();
+                        if (!trimmed) return chip;
+                        if (trimmed.toLowerCase().includes(chip.toLowerCase())) {
+                          return trimmed
+                            .split(/\s*[;,]\s*/)
+                            .filter((part) => part.toLowerCase() !== chip.toLowerCase())
+                            .join('; ');
+                        }
+                        return `${trimmed.replace(/[;,\s]+$/, '')}; ${chip}`;
+                      });
+                    }}
+                  >
+                    <Ionicons
+                      name={active ? 'checkmark' : 'add'}
+                      size={13}
+                      color={active ? COLORS.peacockDark : COLORS.muted}
+                      accessible={false}
+                    />
+                    <Text
+                      style={[
+                        styles.quickSymptomChipText,
+                        active && styles.quickSymptomChipTextActive,
+                      ]}
+                      maxFontSizeMultiplier={MOTION.maxFontScale}
+                    >
+                      {chip}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
             <TextInput
               style={[styles.inputBox, styles.textArea]}
               multiline
@@ -2691,11 +2773,64 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: SPACING.sm,
     paddingHorizontal: SPACING.lg,
-    paddingVertical: 11,
+    paddingVertical: 10,
     backgroundColor: COLORS.surfaceSubtle,
     borderTopWidth: 1,
     borderBottomWidth: 1,
     borderColor: COLORS.line,
+  },
+  dossierVinCopyCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  copyVinPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 36,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderWidth: 1,
+    borderColor: COLORS.seaGlassBorder,
+  },
+  copyVinPillText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.peacockDark,
+  },
+  quickSymptomWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: SPACING.sm,
+  },
+  quickSymptomChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 36,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+  },
+  quickSymptomChipActive: {
+    backgroundColor: COLORS.seaGlassSoft,
+    borderColor: COLORS.peacock,
+  },
+  quickSymptomChipText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    color: COLORS.muted,
+  },
+  quickSymptomChipTextActive: {
+    color: COLORS.peacockDark,
+    fontFamily: FONTS.bold,
   },
   dossierVinLabel: {
     fontFamily: FONTS.bold,
