@@ -102,24 +102,36 @@ $redisOk = ($LASTEXITCODE -eq 0 -and ($redisOut -match "PONG"))
 $sw.Stop()
 Add-Result -Service "Redis 7" -Endpoint "localhost:6379" -Passed $redisOk -Detail "$redisOut" -DurationMs $sw.ElapsedMilliseconds
 
-# 3. MinIO Storage + Sales Private Bucket check (must block anonymous GET with 403)
+# 3. MinIO Storage + Sales Private Bucket check (must block anonymous GET with 403 on license-images & contracts)
 Test-HttpEndpoint -Name "MinIO Storage" -Url "http://localhost:9000/minio/health/live" -ExpectedCodes @(200)
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 $minioInitCode = docker inspect mekong-minio-init --format "{{.State.ExitCode}}" 2>$null
-$anonBlocked = $false
-$anonStatus = 0
+$anonBlockedLicense = $false
+$anonStatusLicense = 0
 try {
     $r = Invoke-WebRequest -Uri "http://localhost:9000/mekong-sales-private/sales/license-images/probe" -Method Get -TimeoutSec 5 -UseBasicParsing
-    $anonStatus = [int]$r.StatusCode
+    $anonStatusLicense = [int]$r.StatusCode
 }
 catch {
     if ($_.Exception.Response) {
-        $anonStatus = [int]$_.Exception.Response.StatusCode
-        $anonBlocked = ($anonStatus -eq 403)
+        $anonStatusLicense = [int]$_.Exception.Response.StatusCode
+        $anonBlockedLicense = ($anonStatusLicense -eq 403)
+    }
+}
+$anonBlockedContract = $false
+$anonStatusContract = 0
+try {
+    $r = Invoke-WebRequest -Uri "http://localhost:9000/mekong-sales-private/sales/contracts/probe" -Method Get -TimeoutSec 5 -UseBasicParsing
+    $anonStatusContract = [int]$r.StatusCode
+}
+catch {
+    if ($_.Exception.Response) {
+        $anonStatusContract = [int]$_.Exception.Response.StatusCode
+        $anonBlockedContract = ($anonStatusContract -eq 403)
     }
 }
 $sw.Stop()
-Add-Result -Service "MinIO Sales Private" -Endpoint "localhost:9000/mekong-sales-private" -Passed (($minioInitCode -eq "0") -and $anonBlocked) -Detail "minio-init=$minioInitCode, anonGET=HTTP $anonStatus (expect 403)" -DurationMs $sw.ElapsedMilliseconds
+Add-Result -Service "MinIO Sales Private" -Endpoint "localhost:9000/mekong-sales-private" -Passed (($minioInitCode -eq "0") -and $anonBlockedLicense -and $anonBlockedContract) -Detail "minio-init=$minioInitCode, license=HTTP $anonStatusLicense, contracts=HTTP $anonStatusContract (expect 403)" -DurationMs $sw.ElapsedMilliseconds
 
 # 4. Adminer Web UI
 Test-HttpEndpoint -Name "Adminer Web" -Url "http://localhost:8087/" -ExpectedCodes @(200)
@@ -197,6 +209,7 @@ $runningFrontends = docker ps --filter "name=mekong-customer-portal" --filter "s
 if ($IncludeFrontend -or $runningFrontends) {
     Test-HttpEndpoint -Name "Customer Portal" -Url "http://localhost:5173/" -ExpectedCodes @(200)
     Test-HttpEndpoint -Name "Staff Portal" -Url "http://localhost:5174/" -ExpectedCodes @(200)
+    Test-HttpEndpoint -Name "Admin Portal" -Url "http://localhost:5175/" -ExpectedCodes @(200)
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $noBasicPopup = $false
     $hdrDetail = ""

@@ -1,0 +1,19 @@
+$kind: http-request
+name: '28 Workshop - Canh bao diem nghen SLA xuong (200)'
+description: 'Xác minh API mới PR #223: GENERAL_MANAGER đọc danh sách cảnh báo điểm nghẽn SLA xưởng thời gian thực.'
+url: '{{gateway_base_url}}/api/v1/services/reports/sla-alerts'
+method: GET
+headers:
+  Accept: application/json
+  Authorization: 'Bearer {{jwt_gm}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-28 - GM đọc cảnh báo SLA xưởng (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var body = pm.response.json();
+          pm.expect(body).to.be.an('object');
+          pm.expect(body.alerts).to.be.an('array');
+      });
+    language: text/javascript
+order: 28000

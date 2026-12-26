@@ -527,7 +527,7 @@
     {
       "id": 20,
       "type": "row",
-      "title": "Áp lực CPU trên 6 Microservices Java/Python & Tầng DB/Network",
+      "title": "Áp lực CPU trên các Microservice Java/Python & Tầng DB/Network",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -557,7 +557,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (name) (rate(container_cpu_usage_seconds_total{name=~\"mekong-(api-gateway|identity-service|sales-service|parts-service|workshop-service|ai-service|caddy|postgres-17|redis)\"}[30s])) * 100",
+          "expr": "sum by (name) (rate(container_cpu_usage_seconds_total{name=~\"mekong-(api-gateway|identity-service|sales-service|vehicle-service|parts-service|workshop-service|finance-service|ai-service|caddy|postgres-17|redis)\"}[30s])) * 100",
           "legendFormat": "{{name}}",
           "refId": "A"
         }
