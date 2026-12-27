@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CustomersPage } from './CustomersPage';
+import { SalesNavigationProvider } from './sales-navigation';
 import type { CustomerResponse } from '../../features/sales/types';
 
 const auth = vi.hoisted(() => ({ role: 'ROLE_CAR_SALES_STAFF', token: 'sales-token' }));
@@ -23,18 +24,21 @@ const customer: CustomerResponse = {
   preferredContactMethod: 'PHONE', consentMarketing: false, createdAt: '2026-12-27T08:00:00Z', updatedAt: null,
 };
 
-function renderPage(demoOnly = false) {
+function renderPage(demoOnly = false, managerView = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const basePath = managerView ? '/admin/sales-manager' : '/staff/sales';
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/staff/sales/customers']}>
-        <CustomersPage demoOnly={demoOnly} />
+      <MemoryRouter initialEntries={[`${basePath}/customers`]}>
+        <SalesNavigationProvider value={basePath}>
+          <CustomersPage demoOnly={demoOnly} managerView={managerView} canManage={managerView} />
+        </SalesNavigationProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
-function mockSales(create: () => Promise<Response>) {
+function mockSales(create: () => Promise<Response>, listedCustomer = customer) {
   let created = false;
   const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
     const path = new URL(String(input)).pathname;
@@ -43,8 +47,8 @@ function mockSales(create: () => Promise<Response>) {
       created = result.ok;
       return result;
     }
-    if (path.endsWith('/customers') || path.endsWith('/leads')) {
-      const data = path.endsWith('/customers') && created ? [customer] : [];
+    if (path.endsWith('/customers') || path.endsWith('/leads') || path.endsWith('/leads/assignees')) {
+      const data = path.endsWith('/customers') && created ? [listedCustomer] : [];
       return Response.json({ data, meta: { page: 1, pageSize: 10, total: data.length, totalPages: 1 } });
     }
     throw new Error(`Unexpected API: ${path}`);
@@ -121,6 +125,25 @@ describe('Hồ sơ khách hàng của nhân viên Sales', () => {
     expect(screen.queryByText('Đã tạo khách hàng.')).toBeNull();
   });
 
+  it('quản lý Sales tạo được hồ sơ chưa phân công và mở hồ sơ trên cổng quản lý', async () => {
+    auth.role = 'ROLE_SALES_MANAGER';
+    const unassignedCustomer = { ...customer, salesStaffId: null };
+    const fetchMock = mockSales(async () => Response.json({ data: unassignedCustomer }, { status: 201 }), unassignedCustomer);
+    renderPage(false, true);
+    expect(screen.getByRole('heading', { name: 'Quản lý khách hàng' })).toBeDefined();
+    await screen.findByText('Không tìm thấy khách hàng phù hợp');
+
+    const dialog = openForm();
+    fireEvent.click(dialog.getByRole('button', { name: 'Lưu khách hàng' }));
+    expect(await screen.findByRole('cell', { name: /Nguyễn An/ })).toBeDefined();
+    expect(screen.getByRole('link', { name: 'Mở hồ sơ vừa tạo' }).getAttribute('href'))
+      .toBe('/admin/sales-manager/customers/customer-123');
+
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(String(post?.[0])).toBe('http://gateway.test/api/v1/sales/customers');
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ fullName: 'Nguyễn An', phone: '0900000123' });
+  });
+
   it('ẩn nút tạo ở chế độ minh họa và khi xem bằng vai trò Director', async () => {
     mockSales(async () => Response.json({ data: customer }, { status: 201 }));
     auth.token = 'demo.sales';
@@ -130,7 +153,7 @@ describe('Hồ sơ khách hàng của nhân viên Sales', () => {
 
     auth.token = 'sales-token';
     auth.role = 'GENERAL_MANAGER';
-    renderPage();
+    renderPage(false, true);
     await screen.findByText('Không tìm thấy khách hàng phù hợp');
     expect(screen.queryByRole('button', { name: 'Tạo khách hàng' })).toBeNull();
   });

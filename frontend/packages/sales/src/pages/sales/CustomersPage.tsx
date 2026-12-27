@@ -144,7 +144,7 @@ export function CustomersPage({
   const [created, setCreated] = useState<{ staffId: string; customerId: string }>();
   const canCreate = Boolean(
     !demoMode && user?.id &&
-    user.roles.some((role) => normalizeRole(role) === 'CAR_SALES_STAFF') &&
+    user.roles.map(normalizeRole).some((role) => role === 'CAR_SALES_STAFF' || role === 'SALES_MANAGER') &&
     session?.accessToken && !session.accessToken.startsWith('demo.'),
   );
   const deferredQuery = useDeferredValue(filters.q);

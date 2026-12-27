@@ -8,6 +8,8 @@ DECLARE
     v_normalized text;
     v_count integer;
     v_existing boolean;
+    v_has_registration_expenses boolean;
+    v_expected text;
 BEGIN
     IF current_database() <> 'mekong_finance' THEN
         RAISE EXCEPTION 'MIGRATION-029: wrong database, expected mekong_finance';
@@ -27,8 +29,9 @@ BEGIN
     v_normalized := regexp_replace(replace(replace(replace(v_definition,
         '::text[]',''),'::character varying',''),'::text',''),'[[:space:]()]','','g');
     v_existing := to_regclass('public.sales_receipt_links') IS NOT NULL;
+    v_has_registration_expenses := to_regclass('public.registration_expense_transactions') IS NOT NULL;
     IF NOT v_existing THEN
-        IF v_normalized IS DISTINCT FROM 'reference_type=ANYARRAY[''INVOICE'',''SALES_CONTRACT'',''JOB_CARD'']' THEN
+        IF v_has_registration_expenses OR v_normalized IS DISTINCT FROM 'reference_type=ANYARRAY[''INVOICE'',''SALES_CONTRACT'',''JOB_CARD'']' THEN
             RAISE EXCEPTION 'MIGRATION-029: unsupported legacy reference_type CHECK';
         END IF;
         EXECUTE format('ALTER TABLE public.transactions DROP CONSTRAINT %I',v_name);
@@ -54,7 +57,13 @@ BEGIN
         CREATE UNIQUE INDEX uq_sales_receipt_deposit ON public.sales_receipt_links(reservation_id) WHERE kind='DEPOSIT';
         CREATE INDEX ix_sales_receipt_contract ON public.sales_receipt_links(contract_id);
     ELSE
-        IF v_normalized IS DISTINCT FROM 'reference_type=ANYARRAY[''INVOICE'',''SALES_CONTRACT'',''JOB_CARD'',''SALES_RESERVATION'']' THEN
+        -- Preserve the exact validated CHECK installed by 053 on full bootstrap replay.
+        v_expected := CASE WHEN v_has_registration_expenses THEN
+            'reference_type=ANYARRAY[''INVOICE'',''SALES_CONTRACT'',''JOB_CARD'',''SALES_RESERVATION'',''REGISTRATION_EXPENSE'']'
+        ELSE
+            'reference_type=ANYARRAY[''INVOICE'',''SALES_CONTRACT'',''JOB_CARD'',''SALES_RESERVATION'']'
+        END;
+        IF v_normalized IS DISTINCT FROM v_expected THEN
             RAISE EXCEPTION 'MIGRATION-029: reference_type CHECK mismatch on replay';
         END IF;
     END IF;
