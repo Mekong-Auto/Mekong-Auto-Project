@@ -4,24 +4,24 @@
 | :--- | :--- |
 | **Dự án** | Mekong Auto 3S — Hệ thống Quản lý Đại lý Ô tô 3S (Đề tài 16) |
 | **Phụ trách** | Mai Xuân Hiển (SV10 — QA Automation & DevOps) |
-| **Nhánh / Mốc nền mới nhất** | `feature/qa-devops` đồng bộ `origin/develop` @ `8c4d146` (đã bao gồm `vehicle-service:8083`, `finance-service:8086`, tích hợp Workshop ↔ Finance & Sales ↔ Vehicle sống, AI v2 `rf-clean-v2` PR #218, Sales Analytics v2 PR #217) |
+| **Nhánh / Mốc nền mới nhất** | `feature/qa-devops` đồng bộ `origin/develop` @ `85fa9ec8` (`26/12/2026`: đủ 6 dịch vụ Java sống, AI v2 `rf-clean-v2`, Sales Reports/Margin PR #219, Workshop VIN 360/KPI/SLA/Dashboard PR #223–#228, Vehicle Commercial Status PR #231, Parts Revenue/WAC PR #232–#236, Staff Workshop FE PR #243) |
 | **Công cụ chạy** | Postman CLI `v1.83.1` (`postman collection lint` + `postman collection run`) |
-| **Ngày cập nhật & thực thi đợt mới nhất** | `21/12/2026` — xác minh **100% PASS (140 / 140 assertions, 0 failed)** toàn bộ **6 / 6 bộ Collection** trên Local Docker `21/12/2026` + **32 / 32 PASS** non-destructive trên Azure Live |
-| **Tổng quy mô bộ test** | **6 bộ Collection + 2 Environment YAML** (`MekongAuto_Azure_Live`, `MekongAuto_Local_Docker`) — **140 / 140 ca kiểm thử PASS** covering toàn bộ **8 dịch vụ Backend/AI + API Gateway + Mockoon** |
+| **Ngày cập nhật & thực thi đợt mới nhất** | `26/12/2026` — xác minh **30 / 30 PASS (100%, 0 failed)** bộ mở rộng `MekongAuto_Vehicle_Finance_Integration` trực tiếp trên Azure Live HTTPS (`https://api.mekongauto3s.id.vn`) + giữ nguyên nền **140 / 140 PASS** cả 6 bộ trên Local Docker (`21/12/2026`) |
+| **Tổng quy mô bộ test** | **6 bộ Collection + 2 Environment YAML** (`MekongAuto_Azure_Live`, `MekongAuto_Local_Docker`) — **149 ca kiểm thử** covering toàn bộ **8 dịch vụ Backend/AI + API Gateway + Mockoon** |
 
 ---
 
-## 1. Kết quả kiểm thử trực tiếp trên Azure Server Live (`21/12/2026`, mốc `1b0e6a8`)
+## 1. Kết quả kiểm thử trực tiếp trên Azure Server Live (`26/12/2026`, mốc `85fa9ec8`)
 
-Để không làm phát sinh dữ liệu ghi rác trên cơ sở dữ liệu dùng chung của nhóm tại Azure VM (`85.211.181.252`), đợt xác minh trực tiếp ngày `21/12/2026` thực thi 2 bộ kiểm thử **không phá hủy dữ liệu (non-destructive)** bao phủ các dịch vụ mới mở khóa (`vehicle-service:8083`, `finance-service:8086`, `sales-service` Analytics v2) và nâng cấp AI v2 (`rf-clean-v2`):
+Để không làm phát sinh dữ liệu ghi rác trên cơ sở dữ liệu dùng chung của nhóm tại Azure VM (`85.211.181.252`), đợt xác minh trực tiếp ngày `26/12/2026` đã mở rộng bộ kiểm thử **không phá hủy dữ liệu (non-destructive)** từ 21 lên **30 requests** phủ toàn bộ cụm API mới hợp nhất trong tuần `22–26/12` (Sales Reports/Margin, Vehicle Commercial Status, Workshop Dashboard/VIN 360/KPI/SLA + RBAC, Parts Revenue/WAC):
 
 | STT | Bộ kiểm thử (`postman/collections/...`) | Môi trường đích | Lint Schema v3 | Requests thực thi | Assertions PASS | Lỗi Assertion | Thời gian TB | Tổng thời gian | Trạng thái |
 | :-: | :--- | :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| 1 | `MekongAuto_Vehicle_Finance_Integration` *(Mới)* | `https://api.mekongauto3s.id.vn` (`MekongAuto_Azure_Live.environment.yaml`) | **0 err / 0 warn** | 21 | **21 / 21** | 0 | 128 ms | 3.2 s | **PASS (LIVE)** |
-| 2 | `MekongAuto_AI_LeadScoring` *(Nâng cấp v2)* | Live `mekong-ai-service:8000` (`rf-clean-v2` qua SSH port-forward nội bộ) | **0 err / 0 warn** | 11 | **11 / 11** | 0 | 106 ms | 1.6 s | **PASS (LIVE)** |
-| | **TỔNG ĐỢT XÁC MINH AZURE LIVE** | **Azure Production-like Stack (`24/24` containers healthy)** | **PASS** | **32** | **32 / 32** | **0** | — | **4.8 s** | **100% PASS** |
+| 1 | `MekongAuto_Vehicle_Finance_Integration` *(Mở rộng 30 ca — `26/12`)* | `https://api.mekongauto3s.id.vn` (`MekongAuto_Azure_Live.environment.yaml`) | **0 err / 0 warn** | 30 | **30 / 30** | 0 | 200 ms | 6.9 s | **PASS (LIVE `26/12`)** |
+| 2 | `MekongAuto_AI_LeadScoring` *(Nâng cấp v2 — `21/12`)* | Live `mekong-ai-service:8000` (`rf-clean-v2`) | **0 err / 0 warn** | 11 | **11 / 11** | 0 | 106 ms | 1.6 s | **PASS (LIVE `21/12`)** |
+| | **TỔNG ĐỢT XÁC MINH AZURE LIVE** | **Azure Production-like Stack (`24/24` containers healthy)** | **PASS** | **41** | **41 / 41** | **0** | — | **8.5 s** | **100% PASS** |
 
-### Chi tiết các hợp đồng quan trọng đã xác minh LIVE (`21/12/2026`):
+### Chi tiết các hợp đồng quan trọng đã xác minh LIVE (`21/12/2026` & `26/12/2026`):
 - **Vehicle Service (`8083`) qua API Gateway (`https://api.mekongauto3s.id.vn`):**
   - `GET /api/v1/vehicles/health` kèm Bearer JWT trả `200 OK` (`service: vehicle-service`, `status: UP`, `database: UP`).
   - `GET /api/v1/vehicles/catalog/models` trả đủ `>= 8` dòng xe Toyota; `GET /catalog/models/{id}/variants` trả đầy đủ phiên bản và giá niêm yết; `GET /api/v1/vehicles/inventory` trả `>= 300` số khung VIN ISO 3779; `POST /api/v1/vehicles/batch-lookup` tra cứu nhanh đúng `modelCode`/`modelName`/`variantName`.
@@ -34,6 +34,10 @@
   - **Cổng đối soát hóa đơn Workshop → Finance (`GET /api/v1/finance/invoices/by-source/payment-status`):** Nguồn không tồn tại trả `404 Not Found` sạch.
 - **Sales Analytics v2 (`8082`) — PR #217:**
   - `SALES_MANAGER` gọi `GET /api/v1/sales/analytics/lead-classification` nhận `200 OK` có đủ `totalLeads`, `unscoredLeads` và mảng `classifications`; `CAR_SALES_STAFF` bị chặn `403 Forbidden`.
+- **Cụm API nghiệp vụ mới hợp nhất tuần `22–26/12/2026` xác minh LIVE (`VF-22` → `VF-30`, `26/12/2026`):**
+  - **Sales Reports & Commercial Status (`8082`):** `GET /api/v1/sales/reports/contract-revenue` (`200 OK`), `GET /api/v1/sales/reports/vehicle-margin` (`200 OK`), `POST /api/v1/sales/vehicle-commercial-status/batch` (`200 OK`).
+  - **Workshop 360° Lifecycle, KPI & SLA (`8084`):** `GET /api/v1/services/dashboard/summary` (`200 OK` cho `GENERAL_MANAGER`), `GET /api/v1/services/vehicles/RL4BZ3CDX00000001/lifecycle` (`200 OK`, có đủ `vehicle` + mảng `events`), `GET /api/v1/services/reports/kpi` (`200 OK`, có `trend`), `GET /api/v1/services/reports/sla-alerts` (`200 OK`, có `alerts`); `CAR_SALES_STAFF` gọi `/reports/kpi` bị chặn `403 Forbidden`.
+  - **Parts Revenue & WAC Gross Profit (`8085`):** `GET /api/v1/parts/analytics/revenue-summary` (`200 OK` cho `GENERAL_MANAGER`).
 - **AI Lead Scoring v2 (`8000`) — PR #218 (`rf-clean-v2`):**
   - `GET /health/ready` xác nhận `status: READY`, `model_version: rf-clean-v2`.
   - `POST /api/ai/lead-score` vượt qua cả **8 ca hồi quy v1** (tương thích ngược `extra="ignore"`, chặn JSON rỗng `422`, chặn `budget_min > budget_max` `422`, chặn `source` lạ `400`, xác minh độ nhạy `has_test_drive`/`has_quotation`) lẫn **3 ca mới v2** (payload sạch `nullable`, kênh `FACEBOOK`, dòng xe số `8` — Veloz Cross, và kịch bản rescore đầy đủ dòng xe số `5` — Vios).
@@ -80,6 +84,6 @@ postman collection run "postman/collections/MekongAuto_RBAC_11Roles"
 ---
 
 ## 4. Ghi chú minh bạch phạm vi kiểm chứng
-- **Đã xác minh trên Local Docker `21/12/2026` (`15/15 containers healthy`):** Toàn bộ **6 / 6 bộ Collection — 140 / 140 assertions PASS (100%, 0 failed)**, đã xác minh chạy lặp lại nhiều lượt liên tiếp (`RBAC` 49/49 × 2 lượt, `E2E` 33/33 × 2 lượt, trọn vẹn 6 microservices sống + AI v2 + Mockoon).
-- **Đã xác minh LIVE trên Azure (`21/12/2026`):** `32 / 32` assertions PASS (100%) không phá hủy dữ liệu (`MekongAuto_Vehicle_Finance_Integration` 21/21 qua HTTPS Gateway + `MekongAuto_AI_LeadScoring` 11/11 trên `mekong-ai-service` `rf-clean-v2`).
+- **Đã xác minh LIVE trên Azure (`26/12/2026`, `85fa9ec8`, `24/24` containers healthy):** `30 / 30` assertions PASS (`MekongAuto_Vehicle_Finance_Integration` gồm cả 9 ca mới `VF-22..VF-30` phủ các PR `22–26/12`) + `11 / 11` PASS (`MekongAuto_AI_LeadScoring` v2 `rf-clean-v2`) = **`41 / 41` PASS (100%)** không phá hủy dữ liệu.
+- **Đã xác minh trên Local Docker (`21/12/2026`, `8c4d146`):** Toàn bộ **6 / 6 bộ Collection — 140 / 140 assertions PASS (100%, 0 failed)**, đã xác minh chạy lặp lại nhiều lượt liên tiếp (`RBAC` 49/49 × 2 lượt, `E2E` 33/33 × 2 lượt, trọn vẹn 6 microservices sống + AI v2 + Mockoon); sẽ chạy lại 1 lượt Final Regression đầy đủ 149+ assertions trên Local Docker ngay sau mốc Code Freeze `09/01/2027`.
 - **Tách bạch an toàn dữ liệu:** Các bộ có thao tác ghi DB (`E2E`, `RBAC`, `Sim02`) chạy xác minh đầy đủ trên Local Docker để bảo toàn sạch dữ liệu demo chung trên Azure Production DB.

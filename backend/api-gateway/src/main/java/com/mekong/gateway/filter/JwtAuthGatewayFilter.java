@@ -66,6 +66,11 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
             "/ws/service-progress"
     );
 
+    private static final Set<String> PUBLIC_GET_PATHS = Set.of(
+            "/api/v1/services/maintenance-packages",
+            "/api/v1/services/service-operations"
+    );
+
     private final ReactiveStringRedisTemplate redisTemplate;
     private final WebClient webClient;
     private final AtomicReference<JWKSet> cachedJwkSet = new AtomicReference<>();
@@ -98,7 +103,7 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
         }
 
         String path = request.getURI().getPath();
-        if (isPublicPath(path)) {
+        if (isPublicPath(path) || (request.getMethod() == HttpMethod.GET && PUBLIC_GET_PATHS.contains(path))) {
             return chain.filter(exchange.mutate().request(withoutTrustedHeaders(request)).build());
         }
 

@@ -258,6 +258,79 @@ class VehicleOwnershipTransferServiceTest {
         assertEquals("CONFLICT_OWNERSHIP_DIFF", syncCaptor.getValue().getSyncStatus());
     }
 
+    @Test
+    void salesDeliverySyncReconcileDoesNotFlagConflictWhenOwnershipHistoryConfirmsTransfer() {
+        CustomerVehicle vehicle = sampleVehicle();
+        vehicle.setCustomerId(NEW_OWNER_ID);
+        vehicle.setCustomerName("Trần Thị Bích Ngọc");
+        vehicle.setCustomerPhone("0919333444");
+
+        VehicleOwnershipHistory transferRecord = new VehicleOwnershipHistory();
+        transferRecord.setVin(VIN);
+        transferRecord.setFromCustomerId(OLD_OWNER_ID);
+        transferRecord.setToCustomerId(NEW_OWNER_ID);
+        transferRecord.setTransferredAt(OffsetDateTime.parse("2026-06-01T10:00:00+07:00"));
+
+        when(vehicleRepository.findByVinForUpdate(VIN)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.save(any(CustomerVehicle.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(historyRepository.findByVinOrderByTransferredAtDescCreatedAtDesc(VIN))
+                .thenReturn(List.of(transferRecord));
+
+        WorkshopDeliverySyncStateRepository syncStateRepo = mock(WorkshopDeliverySyncStateRepository.class);
+        when(syncStateRepo.findById(SalesDeliverySyncPersistenceService.SYNC_KEY)).thenReturn(Optional.empty());
+        when(syncStateRepo.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        WorkshopDeliverySyncRecordRepository syncRecordRepo = mock(WorkshopDeliverySyncRecordRepository.class);
+        when(syncRecordRepo.findById(any())).thenReturn(Optional.empty());
+        when(syncRecordRepo.save(any(WorkshopDeliverySyncRecord.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        WarrantyPolicyRepository policyRepo = mock(WarrantyPolicyRepository.class);
+        com.mekong.workshop.entity.WarrantyPolicy policy = new com.mekong.workshop.entity.WarrantyPolicy();
+        policy.setPolicyCode("WP-COROLLA-CROSS");
+        policy.setWarrantyMonths(36);
+        policy.setWarrantyKmLimit(100_000);
+        when(policyRepo.findByModelCodeIgnoreCaseAndActiveTrue("COROLLA-CROSS"))
+                .thenReturn(Optional.of(policy));
+
+        SalesDeliverySyncPersistenceService syncPersistenceService = new SalesDeliverySyncPersistenceService(
+                syncStateRepo, syncRecordRepo, vehicleRepository, policyRepo, "Toyota");
+        syncPersistenceService.setOwnershipHistoryRepository(historyRepository);
+
+        WorkshopDeliveryResponse originalContractDelivery = new WorkshopDeliveryResponse(
+                UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2"),
+                UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2"),
+                "COMPLETED",
+                VIN,
+                OffsetDateTime.parse("2026-01-15T09:00:00+07:00"),
+                15,
+                OffsetDateTime.parse("2026-12-19T11:00:00+07:00"),
+                new WorkshopDeliveryResponse.ContractBuyer(
+                        UUID.fromString("cccccccc-cccc-4ccc-8ccc-ccccccccccc1"),
+                        OLD_OWNER_ID,
+                        "Nguyễn Văn An",
+                        "0908111222"),
+                "60A-990.01",
+                new WorkshopDeliveryResponse.VehicleInfo(1, "COROLLA-CROSS", "Corolla Cross", 1, "1.8HEV"),
+                "BUYER_AT_HANDOVER_ONLY",
+                "NOT_AVAILABLE_IN_SALES");
+
+        SalesDeliverySyncPersistenceService.PageCounts counts = syncPersistenceService.persistPage(
+                List.of(originalContractDelivery), "FULL_RECONCILE", false);
+
+        assertEquals(0, counts.conflicts());
+        assertEquals(1, counts.updated());
+        assertEquals(NEW_OWNER_ID, vehicle.getCustomerId());
+        assertEquals("Trần Thị Bích Ngọc", vehicle.getCustomerName());
+        assertEquals("0919333444", vehicle.getCustomerPhone());
+
+        ArgumentCaptor<WorkshopDeliverySyncRecord> syncCaptor =
+                ArgumentCaptor.forClass(WorkshopDeliverySyncRecord.class);
+        verify(syncRecordRepo).save(syncCaptor.capture());
+        assertEquals("UPDATED", syncCaptor.getValue().getSyncStatus());
+    }
+
     private CustomerVehicle sampleVehicle() {
         CustomerVehicle vehicle = new CustomerVehicle();
         vehicle.setVin(VIN);

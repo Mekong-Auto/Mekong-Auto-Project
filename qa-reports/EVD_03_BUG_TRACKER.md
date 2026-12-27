@@ -5,14 +5,14 @@
 | **Dự án** | Mekong Auto 3S — Hệ thống Quản lý Đại lý Ô tô 3S (Đề tài 16) |
 | **Phụ trách QA** | Mai Xuân Hiển (SV10 — QA Automation & DevOps) |
 | **Kho bằng chứng GitHub Issues** | [Mekong-Auto/Mekong-Auto-Project/issues](https://github.com/Mekong-Auto/Mekong-Auto-Project/issues?q=is%3Aissue) |
-| **Mốc rà soát mã nguồn mới nhất** | `origin/develop` @ `1b0e6a8` (`21/12/2026`, sau khi gộp PR #216, #217, #218) |
-| **Tổng hợp trạng thái** | **51 GitHub Issues** → **45 ĐÃ ĐÓNG (`CLOSED & VERIFIED`, tỷ lệ 88.2%)** · **6 ĐANG MỞ (`OPEN`)** *(0 Blocker mở; 1 High, 3 Medium, 2 Low)* |
+| **Mốc rà soát mã nguồn mới nhất** | `origin/develop` @ `85fa9ec8` (`26/12/2026`, đồng bộ đầy đủ PR #216–#243) |
+| **Tổng hợp trạng thái** | **56 GitHub Issues** → **50 ĐÃ ĐÓNG (`CLOSED & VERIFIED`, tỷ lệ 89.3%)** · **6 ĐANG MỞ (`OPEN`)** *(0 Blocker mở; 1 High, 3 Medium, 2 Low)* |
 
 ---
 
-## 1. Bảng tổng hợp Bug ĐANG MỞ (`OPEN` — 6 Issues, xác nhận còn tồn tại trên `origin/develop` @ `1b0e6a8`)
+## 1. Bảng tổng hợp Bug ĐANG MỞ (`OPEN` — 6 Issues, xác nhận còn tồn tại trên `origin/develop` @ `85fa9ec8`)
 
-> Toàn bộ 6 lỗi dưới đây đã được đối chiếu trực tiếp trên mã nguồn `origin/develop` (`1b0e6a8`) ngày `21/12/2026` và giữ trạng thái **`OPEN`** để các thành viên phụ trách hoàn thiện trong đợt tiếp theo.
+> Toàn bộ 6 lỗi dưới đây đã được đối chiếu trực tiếp qua GitHub Issues API & mã nguồn `origin/develop` (`85fa9ec8`) ngày `26/12/2026` và giữ trạng thái **`OPEN`** để các thành viên xử lý trước mốc Code Freeze `09/01/2027`.
 
 | GitHub Issue | Mã lỗi | Mức độ | Phân hệ / Tệp chính | Phụ trách | Tóm tắt lỗi & Trạng thái hiện tại | Trạng thái |
 | :---: | :--- | :---: | :--- | :---: | :--- | :---: |
@@ -25,9 +25,19 @@
 
 ---
 
-## 2. Bảng tổng hợp Bug ĐÃ SỬA & NGHIỆM THU ĐÓNG (`CLOSED & VERIFIED` — 45 Issues)
+## 2. Bảng tổng hợp Bug ĐÃ SỬA & NGHIỆM THU ĐÓNG (`CLOSED & VERIFIED` — 50 Issues)
 
-### 2.1. Đợt 3 — Kiểm duyệt PR Tích hợp Vehicle, Finance, Mobile, Sales, AI v2 & Server HTTPS (10/12 – 21/12/2026 — 9 Issues mới đóng)
+### 2.0. Đợt 4 — Kiểm duyệt PR Tích hợp Phụ kiện Trước Giao, Admin 3S Dashboard, Parts Revenue/WAC & Staff Workshop FE (24/12 – 26/12/2026 — 5 Issues mới đóng)
+
+| GitHub Issue | Mã lỗi | Mức độ | Phân hệ | Phụ trách | Tóm tắt lỗi đã khắc phục | Bằng chứng xác minh (SV10) | Ngày đóng |
+| :---: | :--- | :---: | :--- | :---: | :--- | :--- | :---: |
+| [#244](https://github.com/Mekong-Auto/Mekong-Auto-Project/issues/244) | **`BUG-FE-42`** | **High** | Frontend Workshop (PR #243) | SV07 / FE | Deadlock điều phối `WAITING_PARTS`/`INSPECTING`, KTV lưu kiểm tra bị `403`, sai route/RBAC/DTO Workshop | Nghiệm thu bản sửa `ac62c77` & `a6d71d0`, merge PR #243 (`85fa9ec8`), Azure Live 24/24 healthy (`qa-verified`) | `26/12/2026` |
+| [#242](https://github.com/Mekong-Auto/Mekong-Auto-Project/issues/242) | **`BUG-WORKSHOP-41`** | **High** | `workshop-service` (PR #241) | SV04 | Chuyển `WAITING_PARTS -> CANCELLED` qua `/status` bỏ qua dọn dẹp tài nguyên và đường vòng vượt rào `DISPATCH_REQUIRED` | Nghiệm thu commit `f18ca02`, merge PR #241 (`17034a5`), Maven Workshop + Live API PASS (`qa-verified`) | `25/12/2026` |
+| [#237](https://github.com/Mekong-Auto/Mekong-Auto-Project/issues/237) | **`BUG-FE-40`** | **High** | Admin Portal / Parts (PR #236) | FE Admin / SV05 | Gọi API `customer-orders` và `counter-sales` gây `403` với `SALES_MANAGER` trên Dashboard 3S | Nghiệm thu commit `84f65d0`, merge PR #236 (`2074c30`), Postman `VF-30` Live PASS (`qa-verified`) | `24/12/2026` |
+| [#233](https://github.com/Mekong-Auto/Mekong-Auto-Project/issues/233) | **`BUG-BE-35`** | **Blocker** | Identity / Sales / DevOps (PR #232) | SV01 / FE | PR #232 xung đột 9 file nghiêm trọng, `EmailService` gây `503` mặc định và thiếu rule `SecurityConfig` | Nghiệm thu bản sửa PR #232 (`8be2d6a`), xác minh `EmailService` fallback an toàn & Azure deploy xanh (`qa-verified`) | `24/12/2026` |
+| [#229](https://github.com/Mekong-Auto/Mekong-Auto-Project/issues/229) | **`BUG-FE-39`** | **High** | Admin Portal (PR #226) | FE Admin | Ghi đè mất `AdminContractReviewQueue` của `SALES_MANAGER` và thiếu guard quyền/demo | Nghiệm thu commit `e8cad52`, merge PR #226 (`f1fe747`), build 3 portals & RBAC PASS (`qa-verified`) | `24/12/2026` |
+
+### 2.1. Đợt 3 — Kiểm duyệt PR Tích hợp Vehicle, Finance, Mobile, Sales, AI v2 & Server HTTPS (10/12 – 21/12/2026 — 9 Issues đã đóng)
 
 | GitHub Issue | Mã lỗi | Mức độ | Phân hệ | Phụ trách | Tóm tắt lỗi đã khắc phục | Bằng chứng xác minh (SV10) | Ngày đóng |
 | :---: | :--- | :---: | :--- | :---: | :--- | :--- | :---: |

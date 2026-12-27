@@ -255,3 +255,176 @@ def test_training_frame_uses_signed_at_and_drops_leakage_columns() -> None:
 
     assert not (set(features) & LEAKAGE_COLUMNS)
     assert frame["converted"].tolist() == [1, 0, 0]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"budget_min": True},
+        {"budget_min": 0, "budget_max": False},
+        {"budget_min": None, "budget_max": None, "budget_ratio": True},
+        {"budget_min": [500_000_000]},
+    ],
+)
+def test_rejects_boolean_and_non_scalar_budget_fields(overrides: dict) -> None:
+    response = client.post("/api/ai/lead-score", json=v1_payload(**overrides))
+    assert response.status_code == 422, response.text
+    assert isinstance(response.json()["detail"], list)
+
+
+def test_rejects_budget_ratio_above_one() -> None:
+    payload = {
+        "lead_id": "LEAD-RATIO-GT-1",
+        "source": "WEBSITE",
+        "interested_model_id": "1",
+        "budget_min": None,
+        "budget_max": 800_000_000.0,
+        "budget_ratio": 1.5,
+    }
+    response = client.post("/api/ai/lead-score", json=payload)
+    assert response.status_code == 422, response.text
+    assert isinstance(response.json()["detail"], list)
+
+
+def test_http_exception_preserves_structured_422_and_message_substrings() -> None:
+    empty_resp = client.post("/api/ai/lead-score", json={})
+    assert empty_resp.status_code == 422
+    assert isinstance(empty_resp.json()["detail"], list)
+
+    nan_resp = client.post(
+        "/api/ai/lead-score",
+        content='{"lead_id":"L-NAN","source":"WEBSITE","interested_model_id":"1","budget_min":NaN}',
+        headers={"Content-Type": "application/json"},
+    )
+    assert nan_resp.status_code == 422
+    detail = nan_resp.json()["detail"]
+    assert isinstance(detail, list)
+    assert detail[0]["input"] is None
+
+    for source_name in ("finance", "info_channel", "maintenance"):
+        bad_src_resp = client.post("/api/ai/lead-score", json=v1_payload(source=source_name))
+        assert bad_src_resp.status_code == 400
+        assert f"'{source_name}'" in bad_src_resp.json()["detail"]
+
+    arr_nan_resp = client.post(
+        "/api/ai/lead-score",
+        content="[NaN]",
+        headers={"Content-Type": "application/json"},
+    )
+    assert arr_nan_resp.status_code == 422
+    assert isinstance(arr_nan_resp.json()["detail"], list)
+
+
+@pytest.mark.parametrize(
+    "raw_prob,expected_prob,expected_level",
+    [
+        (0.69996, 0.7, "HOT"),
+        (0.39996, 0.4, "WARM"),
+    ],
+)
+def test_level_matches_rounded_probability_at_threshold_boundary(
+    raw_prob: float, expected_prob: float, expected_level: str
+) -> None:
+    import numpy as np
+
+    from app.api.schemas import LeadScoreRequest
+    from app.services.lead_scoring_service import LeadScoringService
+
+    class _StubPipeline:
+        named_steps: dict = {}
+
+        def predict_proba(self, _df):
+            return np.array([[1.0 - raw_prob, raw_prob]])
+
+    service = LeadScoringService.__new__(LeadScoringService)
+    service.model_path = "stub"
+    service.model = _StubPipeline()
+
+    result = service.predict(
+        LeadScoreRequest(lead_id="LEAD-BOUNDARY", source="WEBSITE", interested_model_id="1")
+    )
+    assert result.probability == expected_prob
+    assert result.level == expected_level
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"budget_min": 1e39, "budget_max": 1e40},
+        {"budget_max": 1e100},
+        {"days_since_last_contact": 10**40},
+        {"lead_age_days": 10**40},
+        {"days_to_next_follow_up": 10**40},
+    ],
+)
+def test_rejects_extreme_numeric_overflow_values(overrides: dict) -> None:
+    response = client.post("/api/ai/lead-score", json=v1_payload(**overrides))
+    assert response.status_code == 422, response.text
+    assert isinstance(response.json()["detail"], list)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"lead_id": "A" * 129},
+        {"lead_id": "LEAD-1\r\nFAKE_LOG"},
+        {"source": "WEBSITE\x00"},
+        {"interested_model_id": "1\n"},
+    ],
+)
+def test_rejects_oversized_and_control_char_text_fields(overrides: dict) -> None:
+    response = client.post("/api/ai/lead-score", json=v1_payload(**overrides))
+    assert response.status_code == 422, response.text
+    assert isinstance(response.json()["detail"], list)
+
+
+@pytest.mark.parametrize(
+    "legacy_payload",
+    [
+        {"lead_id": "L-B1", "budget_range": True},
+        {"lead_id": "L-B2", "budget_range": 500_000_000, "interaction_count": True},
+        {"lead_id": "L-B3", "budget_range": "not-a-float"},
+        {"lead_id": "L-B4", "budget_range": 1e100},
+    ],
+)
+def test_legacy_coercion_rejects_invalid_types_with_422(legacy_payload: dict) -> None:
+    response = client.post("/api/ai/lead-score", json=legacy_payload)
+    assert response.status_code == 422, response.text
+    assert isinstance(response.json()["detail"], list)
+
+
+def test_legacy_coercion_parses_false_string_boolean_correctly() -> None:
+    resp_str_false = client.post(
+        "/api/ai/lead-score",
+        json={"lead_id": "L-STR-F", "budget_range": 500_000_000, "test_drive_completed": "false"},
+    )
+    resp_bool_false = client.post(
+        "/api/ai/lead-score",
+        json={"lead_id": "L-BOOL-F", "budget_range": 500_000_000, "test_drive_completed": False},
+    )
+    assert resp_str_false.status_code == 200
+    assert resp_bool_false.status_code == 200
+    assert resp_str_false.json()["probability"] == resp_bool_false.json()["probability"]
+
+
+@pytest.mark.parametrize("model_id", ["\u0661", "+1"])
+def test_rejects_non_ascii_and_signed_numeric_model_ids(model_id: str) -> None:
+    response = client.post("/api/ai/lead-score", json=v1_payload(interested_model_id=model_id))
+    assert response.status_code == 400, response.text
+    assert "Unknown category" in response.json()["detail"]
+
+
+def test_config_rejects_inverted_thresholds(monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib
+
+    import app.config as cfg_mod
+
+    monkeypatch.setenv("HOT_THRESHOLD", "0.30")
+    monkeypatch.setenv("WARM_THRESHOLD", "0.60")
+    try:
+        with pytest.raises(RuntimeError, match="cannot exceed HOT_THRESHOLD"):
+            importlib.reload(cfg_mod)
+    finally:
+        monkeypatch.delenv("HOT_THRESHOLD", raising=False)
+        monkeypatch.delenv("WARM_THRESHOLD", raising=False)
+        importlib.reload(cfg_mod)

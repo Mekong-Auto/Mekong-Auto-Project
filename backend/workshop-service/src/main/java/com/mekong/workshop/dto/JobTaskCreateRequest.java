@@ -18,13 +18,14 @@ public record JobTaskCreateRequest(
         UUID reportItemId,
         @Size(max = 24) String approvalOrigin,
         @Size(max = 16) String billingParty,
-        UUID sourceRequestItemId) {
+        UUID sourceRequestItemId,
+        UUID sourceSalesItemId) {
 
     public JobTaskCreateRequest(
             String taskName, String operationCode, BigDecimal standardLaborHours, BigDecimal hourlyRate,
             String taskType, String approvalStatus, String sourceType, String notes) {
         this(taskName, operationCode, standardLaborHours, hourlyRate, taskType, approvalStatus,
-                sourceType, notes, null, null, null, null);
+                sourceType, notes, null, null, null, null, null);
     }
 
     public JobTaskCreateRequest(
@@ -32,7 +33,7 @@ public record JobTaskCreateRequest(
             String taskType, String approvalStatus, String sourceType, String notes,
             UUID reportItemId, String approvalOrigin) {
         this(taskName, operationCode, standardLaborHours, hourlyRate, taskType, approvalStatus,
-                sourceType, notes, reportItemId, approvalOrigin, null, null);
+                sourceType, notes, reportItemId, approvalOrigin, null, null, null);
     }
 
     public JobTaskCreateRequest(
@@ -40,6 +41,14 @@ public record JobTaskCreateRequest(
             String taskType, String approvalStatus, String sourceType, String notes,
             UUID reportItemId, String approvalOrigin, String billingParty) {
         this(taskName, operationCode, standardLaborHours, hourlyRate, taskType, approvalStatus,
-                sourceType, notes, reportItemId, approvalOrigin, billingParty, null);
+                sourceType, notes, reportItemId, approvalOrigin, billingParty, null, null);
+    }
+
+    public JobTaskCreateRequest(
+            String taskName, String operationCode, BigDecimal standardLaborHours, BigDecimal hourlyRate,
+            String taskType, String approvalStatus, String sourceType, String notes,
+            UUID reportItemId, String approvalOrigin, String billingParty, UUID sourceRequestItemId) {
+        this(taskName, operationCode, standardLaborHours, hourlyRate, taskType, approvalStatus,
+                sourceType, notes, reportItemId, approvalOrigin, billingParty, sourceRequestItemId, null);
     }
 }

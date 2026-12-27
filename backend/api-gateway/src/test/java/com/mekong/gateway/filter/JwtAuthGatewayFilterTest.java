@@ -89,6 +89,39 @@ class JwtAuthGatewayFilterTest {
     }
 
     @Test
+    void publicGetServicePriceCatalogsBypassAuthAndStripSpoofedHeaders() {
+        for (String path : List.of("/api/v1/services/maintenance-packages", "/api/v1/services/service-operations")) {
+            MockServerWebExchange exchange = MockServerWebExchange.from(
+                    MockServerHttpRequest.get(path + "?model=COROLLA-CROSS")
+                            .header("X-User-Id", "spoofed-id")
+                            .header("X-User-Roles", "ROLE_SYSTEM_ADMIN")
+                            .build()
+            );
+
+            GatewayFilterChain chain = ex -> {
+                assertThat(ex.getRequest().getHeaders().containsKey("X-User-Id")).isFalse();
+                assertThat(ex.getRequest().getHeaders().containsKey("X-User-Roles")).isFalse();
+                return Mono.empty();
+            };
+
+            filter.filter(exchange, chain).block();
+            assertThat(exchange.getResponse().getStatusCode()).isNull();
+        }
+    }
+
+    @Test
+    void writeToPublicGetServicePriceCatalogStillReturns401() {
+        for (String path : List.of("/api/v1/services/maintenance-packages", "/api/v1/services/service-operations")) {
+            MockServerWebExchange exchange = MockServerWebExchange.from(
+                    MockServerHttpRequest.post(path).build()
+            );
+
+            filter.filter(exchange, ex -> Mono.empty()).block();
+            assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        }
+    }
+
+    @Test
     void missingBearerTokenReturns401() {
         MockServerWebExchange exchange = MockServerWebExchange.from(
                 MockServerHttpRequest.get("/api/v1/sales/leads").build()

@@ -65,7 +65,8 @@ services:
       context: ../../mobile-app
       dockerfile: ../devops/docker/mobile-web.server.Dockerfile
       args:
-        EXPO_PUBLIC_USE_MOCK_API: ${MOBILE_WEB_USE_MOCK_API:-true}
-        EXPO_PUBLIC_USE_MOCK_SOCKET: ${MOBILE_WEB_USE_MOCK_SOCKET:-true}
-        EXPO_PUBLIC_API_BASE_URL: https://api.${BASE_DOMAIN:-mekongauto3s.id.vn}/api/v1
-        EXPO_PUBLIC_WS_URL: wss://api.${BASE_DOMAIN:-mekongauto3s.id.vn}/ws/service-progress
+        EXPO_PUBLIC_USE_MOCK_API: ${MOBILE_WEB_USE_MOCK_API:-false}
+        EXPO_PUBLIC_USE_MOCK_SOCKET: ${MOBILE_WEB_USE_MOCK_SOCKET:-false}
+        EXPO_PUBLIC_API_BASE_URL: https://app.${BASE_DOMAIN:-mekongauto3s.id.vn}/api/v1
+        EXPO_PUBLIC_WORKSHOP_SERVICE_URL: https://app.${BASE_DOMAIN:-mekongauto3s.id.vn}/api/v1
+        EXPO_PUBLIC_WS_URL: wss://app.${BASE_DOMAIN:-mekongauto3s.id.vn}/ws/service-progress

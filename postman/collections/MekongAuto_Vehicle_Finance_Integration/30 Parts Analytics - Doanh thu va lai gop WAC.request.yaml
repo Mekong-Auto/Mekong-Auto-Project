@@ -1,0 +1,18 @@
+$kind: http-request
+name: '30 Parts Analytics - GM xem doanh thu phu tung va lai gop WAC (200)'
+description: 'Xác minh API mới PR #232/#234/#236: GENERAL_MANAGER đọc báo cáo doanh thu phụ tùng và lãi gộp bình quân gia quyền WAC.'
+url: '{{gateway_base_url}}/api/v1/parts/analytics/revenue-summary'
+method: GET
+headers:
+  Accept: application/json
+  Authorization: 'Bearer {{jwt_gm}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-30 - GM đọc báo cáo doanh thu & lãi gộp WAC phụ tùng (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var body = pm.response.json();
+          pm.expect(body.data).to.be.an('object');
+      });
+    language: text/javascript
+order: 30000

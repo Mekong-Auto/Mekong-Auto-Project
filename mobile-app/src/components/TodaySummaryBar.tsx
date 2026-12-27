@@ -4,17 +4,10 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { COLORS, FONTS, MOTION, RADIUS, SPACING } from '../theme/tokens';
+import { useRoleTheme } from '../theme/RoleThemeContext';
 import { MotionPressable } from './MotionPrimitives';
 
 export type SummaryTone = 'brand' | 'success' | 'warning' | 'danger' | 'neutral';
-
-const TELEMETRY_DOT: Record<SummaryTone, string> = {
-  brand: COLORS.accent,       // Antique Brass (#9C6B3B)
-  success: COLORS.seaGlass,   // Sea-Glass "N" (#77B2BD) for calm operational cadence
-  warning: COLORS.warningBright,
-  danger: COLORS.error,       // Terracotta (#C4513A) for hot / recall
-  neutral: COLORS.muted,
-};
 
 export interface SummaryMetric {
   id: string;
@@ -40,13 +33,22 @@ export function TodaySummaryBar({
   heading?: string;
   metrics: SummaryMetric[];
 }) {
+  const theme = useRoleTheme();
   if (metrics.length === 0) return null;
+
+  const telemetryDot: Record<SummaryTone, string> = {
+    brand: theme.key === 'SERVICE_ADVISOR' ? COLORS.accent : theme.primary,
+    success: theme.accent,
+    warning: COLORS.warningBright,
+    danger: COLORS.error,
+    neutral: theme.muted,
+  };
 
   const [hero, ...secondary] = metrics;
   const heroTone = hero.tone ?? 'neutral';
-  const heroDotColor = TELEMETRY_DOT[heroTone];
-  const heroRailStart = heroTone === 'danger' ? COLORS.error : heroTone === 'warning' ? COLORS.warningBright : COLORS.peacock;
-  const heroRailEnd = heroTone === 'danger' ? COLORS.errorBright : heroTone === 'warning' ? COLORS.accentLight : COLORS.seaGlass;
+  const heroDotColor = telemetryDot[heroTone];
+  const heroRailStart = heroTone === 'danger' ? COLORS.error : heroTone === 'warning' ? COLORS.warningBright : theme.primary;
+  const heroRailEnd = heroTone === 'danger' ? COLORS.errorBright : heroTone === 'warning' ? COLORS.accentLight : theme.accent;
 
   const heroBody = (
     <View style={[styles.heroBlock, hero.active && styles.heroBlockActive]}>
@@ -55,6 +57,7 @@ export function TodaySummaryBar({
         <Text
           style={[
             styles.heroLabel,
+            { color: theme.ink3 },
             heroTone === 'danger' && { color: COLORS.error },
           ]}
           numberOfLines={1}
@@ -63,18 +66,18 @@ export function TodaySummaryBar({
           {hero.label}
         </Text>
       </View>
-      <Text style={styles.heroValue} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+      <Text style={[styles.heroValue, { color: theme.ink }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
         {hero.value}
       </Text>
       <View style={styles.heroIndicatorWrap} accessible={false}>
         <Svg width={36} height={3} viewBox="0 0 36 3">
           <Defs>
-            <LinearGradient id="kpiHeroRail" x1="0%" y1="0%" x2="100%" y2="0%">
+            <LinearGradient id={`kpiHeroRail-${theme.key}`} x1="0%" y1="0%" x2="100%" y2="0%">
               <Stop offset="0%" stopColor={heroRailStart} />
               <Stop offset="100%" stopColor={heroRailEnd} />
             </LinearGradient>
           </Defs>
-          <Rect x="0" y="0" width="36" height="3" rx="1.5" fill="url(#kpiHeroRail)" />
+          <Rect x="0" y="0" width="36" height="3" rx="1.5" fill={`url(#kpiHeroRail-${theme.key})`} />
         </Svg>
       </View>
     </View>
@@ -82,11 +85,16 @@ export function TodaySummaryBar({
 
   return (
     <View style={styles.wrap} accessibilityRole="summary">
-      <Text style={styles.heading} maxFontSizeMultiplier={MOTION.maxFontScale}>
+      <Text style={[styles.heading, { color: theme.muted }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
         {heading}
       </Text>
 
-      <View style={styles.telemetryCard}>
+      <View
+        style={[
+          styles.telemetryCard,
+          { backgroundColor: theme.glassSoft, borderColor: theme.glassBorder },
+        ]}
+      >
         <View style={styles.splitRow}>
           {/* Left Asymmetric Hero Anchor */}
           {hero.onPress ? (
@@ -113,22 +121,26 @@ export function TodaySummaryBar({
           {/* Vertical Architectural Divider + Secondary Telemetry Stack */}
           {secondary.length > 0 && (
             <>
-              <View style={styles.verticalDivider} />
+              <View style={[styles.verticalDivider, { backgroundColor: theme.dividerAlpha }]} />
               <View style={styles.secondaryCol}>
                 {secondary.map((metric, idx) => {
-                  const dotColor = TELEMETRY_DOT[metric.tone ?? 'neutral'];
+                  const dotColor = telemetryDot[metric.tone ?? 'neutral'];
                   const rowContent = (
                     <View
                       style={[
                         styles.secondaryRow,
-                        idx > 0 && styles.secondaryRowDivider,
+                        idx > 0 && [styles.secondaryRowDivider, { borderTopColor: theme.dividerHairline }],
                         metric.active && styles.secondaryRowActive,
                       ]}
                     >
                       <View style={styles.secondaryLeft}>
                         <View style={[styles.toneDot, { backgroundColor: dotColor }]} />
                         <Text
-                          style={[styles.secondaryLabel, metric.active && styles.secondaryLabelActive]}
+                          style={[
+                            styles.secondaryLabel,
+                            { color: theme.ink3 },
+                            metric.active && [styles.secondaryLabelActive, { color: theme.primary }],
+                          ]}
                           numberOfLines={1}
                           maxFontSizeMultiplier={1.2}
                         >
@@ -137,7 +149,7 @@ export function TodaySummaryBar({
                       </View>
                       <View style={styles.secondaryRight}>
                         <Text
-                          style={styles.secondaryValue}
+                          style={[styles.secondaryValue, { color: theme.ink }]}
                           numberOfLines={1}
                           maxFontSizeMultiplier={1.2}
                         >
@@ -147,7 +159,7 @@ export function TodaySummaryBar({
                           <Ionicons
                             name="chevron-forward"
                             size={13}
-                            color={metric.active ? COLORS.peacock : COLORS.muted}
+                            color={metric.active ? theme.primary : theme.muted}
                             accessible={false}
                           />
                         )}

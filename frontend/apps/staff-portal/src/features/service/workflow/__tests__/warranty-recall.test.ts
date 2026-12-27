@@ -8,6 +8,7 @@ import {
   isRecallVinReadyForHandoff,
   isWarrantyTask,
   isZeroCostTask,
+  orderedRecallCampaigns,
   resolveReceptionBillingMode,
   resolveWarrantyOverride,
   verifyHandoffValidationError,
@@ -177,5 +178,28 @@ describe('hạng mục 0đ theo billingParty', () => {
         { id: 2, vin: 'VIN', status: 'APPROVED', evidenceImages: '[]' },
       ])?.id,
     ).toBe(2);
+  });
+});
+
+describe('orderedRecallCampaigns — an toàn với dữ liệu triệu hồi legacy', () => {
+  it('không crash khi chiến dịch thiếu cả issuedAt và createdAt; ACTIVE đứng trước', () => {
+    const campaigns = [
+      { id: 'old', campaignCode: 'OLD', title: 'Cũ', defaultTaskName: 'Cũ', status: 'INACTIVE', createdAt: '' },
+      { id: 'new', campaignCode: 'NEW', title: 'Mới', defaultTaskName: 'Mới', status: 'ACTIVE', createdAt: '' },
+    ];
+    expect(orderedRecallCampaigns(campaigns).map((campaign) => campaign.id)).toEqual(['new', 'old']);
+  });
+
+  it('sắp xếp theo issuedAt rồi createdAt, thiếu ngày xếp sau ngày có dữ liệu', () => {
+    const campaigns = [
+      { id: 'no-date', campaignCode: 'A', title: 'A', defaultTaskName: 'A', status: 'ACTIVE', createdAt: '' },
+      { id: 'issued', campaignCode: 'B', title: 'B', defaultTaskName: 'B', status: 'ACTIVE', createdAt: '', issuedAt: '2026-12-01T00:00:00+07:00' },
+      { id: 'created', campaignCode: 'C', title: 'C', defaultTaskName: 'C', status: 'ACTIVE', createdAt: '2026-12-02T00:00:00+07:00' },
+    ];
+    expect(orderedRecallCampaigns(campaigns).map((campaign) => campaign.id)).toEqual([
+      'created',
+      'issued',
+      'no-date',
+    ]);
   });
 });

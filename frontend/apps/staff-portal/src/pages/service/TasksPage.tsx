@@ -1,23 +1,23 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Pause, Play, RefreshCw } from 'lucide-react';
+import { Check, CheckCircle2, ChevronLeft, ChevronRight, ListChecks, Pause, Play, RefreshCw } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import {
   describeWorkshopError,
   getStaffJobCard,
-  listStaffJobCards,
   listStaffTechnicianTasksPage,
   updateStaffJobTaskStatus,
   type StaffJobCard,
   type StaffJobTask,
   type StaffListPage,
 } from '@mekong/api-client';
-import { Badge, Button, Card, EmptyState, PageHeader, SearchInput, Segmented } from '@mekong/ui';
+import { Badge, Button, Card, EmptyState, PageHeader, SearchInput, Segmented, formatDateTime } from '@mekong/ui';
 import { DatePicker } from '../../shared/components/date-picker';
-import { formatDateTime } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
 import { FilterBar } from '../../shared/components/filter-bar';
+import { isTechnicianRole } from '../../shared/lib/roles';
+import { TechnicianTaskNotes } from '../../features/service/components/TechnicianTaskNotes';
 import { cn } from '@mekong/ui';
 
 type Filter = 'ALL' | 'WORKING' | 'TODO' | 'DONE';
@@ -35,7 +35,7 @@ export function TasksPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   // Cập nhật tiến độ hạng mục là việc của KTV; quản đốc/cố vấn chỉ theo dõi.
-  const canExecute = (user?.roles ?? []).some((role) => role === 'TECHNICIAN' || role === 'ROLE_TECHNICIAN');
+  const canExecute = isTechnicianRole(user?.roles);
   const [filter, setFilter] = useState<Filter>('ALL');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -64,16 +64,7 @@ export function TasksPage() {
     queryFn: () => listStaffTechnicianTasksPage(taskParams),
     refetchInterval: 30_000,
   });
-  const jobsQuery = useQuery({
-    queryKey: ['staff-job-cards', 'task-reference'],
-    queryFn: () => listStaffJobCards({ page: 0, size: 200 }),
-    staleTime: 30_000,
-  });
 
-  const jobById = useMemo(
-    () => new Map((jobsQuery.data ?? []).map((job) => [job.id, job])),
-    [jobsQuery.data],
-  );
   const tasks = tasksQuery.data?.data ?? [];
   const meta = tasksQuery.data?.meta;
   const rows = useMemo(
@@ -82,21 +73,36 @@ export function TasksPage() {
         .filter((task) => {
           const allowed = IN_FILTER[filter];
           const matchStatus = allowed === null || allowed.includes(task.status);
-          const job = jobById.get(task.jobCardId);
-          const text = `${task.taskName} ${task.technicianName ?? ''} ${task.bayNumber ?? ''} ${job?.jobCardNumber ?? ''} ${job?.vin ?? ''}`.toLowerCase();
+          const text =
+            `${task.taskName} ${task.technicianName ?? ''} ${task.bayNumber ?? ''} ${task.jobCardNumber ?? ''} ${task.vin ?? ''} ${task.vehicleModel ?? ''} ${task.licensePlate ?? ''} ${task.customerName ?? ''}`.toLowerCase();
           return matchStatus && text.includes(search.toLowerCase());
         })
         .sort((a, b) => {
           const order: Record<string, number> = { IN_PROGRESS: 0, PAUSED: 1, DISPATCHED: 2, PENDING: 3, FINISHED: 4 };
           return (order[a.status] ?? 9) - (order[b.status] ?? 9);
         }),
-    [tasks, filter, search, jobById],
+    [tasks, filter, search],
   );
 
   const notify = (message: string) => {
     setFlash(message);
     setError(null);
     setTimeout(() => setFlash(null), 3500);
+  };
+
+  const handleTaskSaved = (updatedTask: StaffJobTask) => {
+    queryClient.setQueryData<StaffListPage<StaffJobTask>>(
+      ['staff-technician-tasks', taskParams],
+      (current) =>
+        current
+          ? {
+              ...current,
+              data: current.data.map((item) => (item.id === updatedTask.id ? updatedTask : item)),
+            }
+          : current,
+    );
+    void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', updatedTask.jobCardId] });
+    notify(`Đã lưu ghi chú cho "${updatedTask.taskName}".`);
   };
 
   const changeFilter = (next: Filter) => {
@@ -123,9 +129,6 @@ export function TasksPage() {
       try {
         const freshJob = await getStaffJobCard(updatedTask.jobCardId);
         queryClient.setQueryData<StaffJobCard>(['staff-job-card', updatedTask.jobCardId], freshJob);
-        queryClient.setQueryData<StaffJobCard[]>(['staff-job-cards', 'task-reference'], (current) =>
-          current ? current.map((job) => (job.id === freshJob.id ? freshJob : job)) : current,
-        );
       } catch {
         void queryClient.invalidateQueries({ queryKey: ['staff-job-card', updatedTask.jobCardId] });
       }
@@ -292,7 +295,6 @@ export function TasksPage() {
       ) : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {rows.map((task) => {
-            const job = jobById.get(task.jobCardId);
             const pending = pendingTaskIds.has(task.id);
             return (
               <Card key={task.id} className="flex flex-col p-4">
@@ -303,22 +305,46 @@ export function TasksPage() {
                       to={`/staff/service/job-cards/${task.jobCardId}`}
                       className="mt-0.5 block text-[11px] font-semibold text-brand-600 hover:underline"
                     >
-                      {job?.jobCardNumber ?? task.jobCardId.slice(0, 8)} · {job?.vin ?? '—'}
+                      {task.jobCardNumber ?? task.jobCardId.slice(0, 8)} · {task.vin ?? '—'}
                     </Link>
                   </div>
                   <Badge tone={statusOf(task.status).tone}>{statusOf(task.status).label}</Badge>
                 </div>
 
                 <p className="mt-1 text-[11px] text-muted">
-                  {job?.vehicleModel ?? 'Xe'}
-                  {task.bayNumber ? ` · Khoang ${task.bayNumber}` : ''} · {task.technicianName ?? 'Chưa gán KTV'} ·{' '}
-                  {task.standardLaborHours} giờ
+                  {task.vehicleModel ?? 'Xe'}
+                  {task.licensePlate ? ` · ${task.licensePlate}` : ''}
+                  {task.customerName ? ` · ${task.customerName}` : ''}
                 </p>
+                <p className="mt-0.5 text-[11px] text-muted">
+                  {task.bayNumber ? `Khoang ${task.bayNumber}` : 'Chưa xếp khoang'} ·{' '}
+                  {task.technicianName ?? 'Chưa gán KTV'} · Ước tính {task.standardLaborHours} giờ
+                </p>
+                {task.startedAt || task.finishedAt ? (
+                  <p className="mt-0.5 text-[10.5px] text-muted">
+                    {task.startedAt ? `Bắt đầu ${formatDateTime(task.startedAt)}` : 'Chưa bắt đầu'}
+                    {task.finishedAt ? ` · Kết thúc ${formatDateTime(task.finishedAt)}` : ''}
+                  </p>
+                ) : null}
+                <Link
+                  to={`/staff/service/job-cards/${task.jobCardId}#inspection-flow`}
+                  className="mt-2 inline-flex w-fit items-center gap-1 text-[10.5px] font-bold text-brand-600 hover:underline"
+                >
+                  <ListChecks size={12} /> Mở checklist kiểm tra
+                </Link>
 
-                {job?.promisedAt ? (
-                  <div className="mt-3 flex items-center gap-1.5 text-[10.5px] text-muted">
-                    <Clock3 size={11} /> Hứa trả {formatDateTime(job.promisedAt)}
-                  </div>
+                {canExecute ? (
+                  <TechnicianTaskNotes
+                    jobCardId={task.jobCardId}
+                    taskId={task.id}
+                    notes={task.notes}
+                    disabled={pending || task.status === 'FINISHED' || task.status === 'CANCELLED'}
+                    onSaved={handleTaskSaved}
+                  />
+                ) : task.notes?.trim() ? (
+                  <p className="mt-2 rounded-lg bg-mist/50 px-2.5 py-2 text-[10.5px] leading-relaxed text-muted">
+                    {task.notes.trim()}
+                  </p>
                 ) : null}
 
                 <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">
@@ -326,9 +352,14 @@ export function TasksPage() {
                     <span className="text-[10.5px] text-muted">
                       Chỉ kỹ thuật viên được cập nhật tiến độ hạng mục.
                     </span>
-                  ) : task.status === 'FINISHED' ? (
-                    <span className={cn('inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700')}>
-                      <Check size={13} /> Đã hoàn thành
+                  ) : task.status === 'FINISHED' || task.status === 'CANCELLED' ? (
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1 text-[11px] font-bold',
+                        task.status === 'FINISHED' ? 'text-emerald-700' : 'text-red-600',
+                      )}
+                    >
+                      <Check size={13} /> {task.status === 'FINISHED' ? 'Đã hoàn thành' : 'Đã huỷ'}
                     </span>
                   ) : task.status === 'IN_PROGRESS' || task.status === 'PAUSED' ? (
                     <>
