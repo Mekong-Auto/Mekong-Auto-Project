@@ -66,6 +66,7 @@ import { hapticMedium, hapticSelection, hapticSuccess } from '../../utils/haptic
 import { useRefresh } from '../../hooks/useRefresh';
 
 import {
+  canTechnicianEditTaskNotes,
   fuelLabel,
   getTechnicianTaskBlockReason,
   taskApprovalLabel,
@@ -78,10 +79,7 @@ const isWaiting = (status: JobTaskStatus) => status === 'DISPATCHED' || status =
 const isWorking = (status: JobTaskStatus) => status === 'IN_PROGRESS' || status === 'PAUSED';
 const isDone = (status: JobTaskStatus) => status === 'FINISHED';
 const isClosedOrCancelled = (status: JobTaskStatus) => status === 'FINISHED' || status === 'CANCELLED';
-const EDITABLE_NOTE_CARD_STATUSES = new Set(['INTAKE', 'INSPECTING', 'IN_PROGRESS']);
-const canEditTaskNotes = (task: TechnicianJobTask) =>
-  task.status !== 'CANCELLED' &&
-  (!task.job_card_status || EDITABLE_NOTE_CARD_STATUSES.has(task.job_card_status));
+const canEditTaskNotes = (task: TechnicianJobTask) => canTechnicianEditTaskNotes(task);
 
 const formatDurationClock = (totalSeconds: number): string => {
   const mins = Math.floor(totalSeconds / 60);
@@ -805,12 +803,18 @@ function TechnicianWorkScreen() {
           {renderStatusBadge(task.status)}
         </View>
 
-        {(task.task_type === 'RECALL' || showApprovalTag) && (
+        {(task.task_type === 'RECALL' || task.job_card_status === 'WAITING_PARTS' || showApprovalTag) && (
           <View style={styles.taskMetaTagRow}>
             {task.task_type === 'RECALL' && (
               <View style={[styles.taskMetaPill, { backgroundColor: COLORS.warningSoft }]}>
                 <Ionicons name="warning-outline" size={13} color={COLORS.warning} accessible={false} />
                 <Text style={[styles.taskMetaPillText, { color: COLORS.warning }]}>Triệu hồi hãng</Text>
+              </View>
+            )}
+            {task.job_card_status === 'WAITING_PARTS' && (
+              <View style={[styles.taskMetaPill, { backgroundColor: COLORS.warningSoft }]}>
+                <Ionicons name="cube-outline" size={13} color={COLORS.warning} accessible={false} />
+                <Text style={[styles.taskMetaPillText, { color: COLORS.warning }]}>Phiếu chờ phụ tùng</Text>
               </View>
             )}
             {showApprovalTag && (

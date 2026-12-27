@@ -63,6 +63,7 @@ function statusPillTone(status: string | null | undefined, COLORS: ThemedColors)
     key === 'COMPLETED' ||
     key === 'CLOSED' ||
     key === 'QC_PASSED' ||
+    key === 'INSPECTION_COMPLETED' ||
     key === 'DELIVERED' ||
     key === 'SYNCED' ||
     key === 'APPLIED' ||
@@ -84,6 +85,7 @@ function statusPillTone(status: string | null | undefined, COLORS: ThemedColors)
     key === 'SHORTAGE_DELAYED' ||
     key === 'REVISION_REQUESTED' ||
     key === 'QUOTED' ||
+    key === 'WAITING_PARTS' ||
     key === 'QC_PENDING' ||
     key === 'PAYMENT_PENDING'
   ) {

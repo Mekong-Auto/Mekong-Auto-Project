@@ -890,11 +890,18 @@ export const salesService = {
     if (!Number.isInteger(draft.interestedModelId) || draft.interestedModelId <= 0) {
       throw new Error('Vui lòng chọn dòng xe khách hàng quan tâm.');
     }
-    if (draft.budgetMin !== undefined && (!Number.isFinite(draft.budgetMin) || draft.budgetMin < 0)) {
-      throw new Error('Ngân sách tối thiểu phải là số không âm.');
+    const MAX_LEAD_BUDGET_VND = 1e13;
+    if (
+      draft.budgetMin !== undefined &&
+      (!Number.isFinite(draft.budgetMin) || draft.budgetMin < 0 || draft.budgetMin > MAX_LEAD_BUDGET_VND)
+    ) {
+      throw new Error('Ngân sách tối thiểu phải nằm trong khoảng hợp lệ.');
     }
-    if (draft.budgetMax !== undefined && (!Number.isFinite(draft.budgetMax) || draft.budgetMax < 0)) {
-      throw new Error('Ngân sách tối đa phải là số không âm.');
+    if (
+      draft.budgetMax !== undefined &&
+      (!Number.isFinite(draft.budgetMax) || draft.budgetMax < 0 || draft.budgetMax > MAX_LEAD_BUDGET_VND)
+    ) {
+      throw new Error('Ngân sách tối đa phải nằm trong khoảng hợp lệ.');
     }
     if (draft.budgetMin !== undefined && draft.budgetMax !== undefined && draft.budgetMax < draft.budgetMin) {
       throw new Error('Ngân sách tối đa không được nhỏ hơn ngân sách tối thiểu.');
@@ -903,12 +910,12 @@ export const salesService = {
     if (USE_MOCK_API) {
       await new Promise((r) => setTimeout(r, 400));
       const hasBudget = draft.budgetMin !== undefined || draft.budgetMax !== undefined;
-      const supportedModel = draft.interestedModelId >= 1 && draft.interestedModelId <= 3;
+      const supportedModel = draft.interestedModelId >= 1 && draft.interestedModelId <= 8;
       const aiStatus = !hasBudget ? 'INSUFFICIENT_DATA' : !supportedModel ? 'UNSUPPORTED_INPUT' : 'SCORED';
       const demoScore = aiStatus === 'SCORED'
         ? (draft.budgetMax ?? draft.budgetMin ?? 0) >= 850000000 ? 84.5 : 62.0
         : null;
-      const demoClass = demoScore === null ? null : demoScore >= 75 ? 'HOT' : demoScore >= 50 ? 'WARM' : 'COLD';
+      const demoClass = demoScore === null ? null : demoScore >= 70 ? 'HOT' : demoScore >= 40 ? 'WARM' : 'COLD';
       const created: Lead = {
         lead_id: demoRecordId('LEAD'),
         lead_code: `LEAD-2026-${String(Math.floor(1000 + Math.random() * 9000))}`,
@@ -926,7 +933,7 @@ export const salesService = {
         ai_score: demoScore,
         ai_classification: demoClass,
         ai_scoring_status: aiStatus,
-        ai_model_version: aiStatus === 'SCORED' ? 'rf-balanced-v1' : null,
+        ai_model_version: aiStatus === 'SCORED' ? 'rf-clean-v2' : null,
         ai_scored_at: aiStatus === 'SCORED' ? new Date().toISOString() : null,
       };
       MOCK_LEADS.unshift(created);

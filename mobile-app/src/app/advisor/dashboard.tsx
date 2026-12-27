@@ -92,6 +92,7 @@ import {
   describeAssignment,
   FUEL_LEVELS,
   fuelLabel,
+  isOpenJobCardStatus,
   punctualityLabel,
   receptionStatusLabel,
   serviceTypeLabel,
@@ -154,13 +155,23 @@ function formatIsoDateVi(value?: string | null): string | null {
 
 function savedCardBadgeStyle(status: string, c: ThemedColors = COLORS): { bg: string; text: string } {
   const upper = status.toUpperCase();
-  if (upper === 'COMPLETED' || upper === 'CLOSED' || upper === 'QC_PASSED') {
+  if (
+    upper === 'COMPLETED' ||
+    upper === 'CLOSED' ||
+    upper === 'QC_PASSED' ||
+    upper === 'INSPECTION_COMPLETED'
+  ) {
     return { bg: c.successSoft, text: c.successStrong };
   }
   if (upper === 'CANCELLED' || upper === 'REJECTED') {
     return { bg: c.errorSoft, text: c.error };
   }
-  if (upper === 'QUOTED' || upper === 'QC_PENDING' || upper === 'PAYMENT_PENDING') {
+  if (
+    upper === 'QUOTED' ||
+    upper === 'WAITING_PARTS' ||
+    upper === 'QC_PENDING' ||
+    upper === 'PAYMENT_PENDING'
+  ) {
     return { bg: c.warningSoft, text: c.warning };
   }
   return { bg: c.seaGlassSoft, text: c.peacockDark };
@@ -1280,7 +1291,7 @@ function ServiceAdvisorWorkScreen() {
                   }}
                 >
                   <Ionicons name="shield-checkmark-outline" size={12} color={COLORS.success} />
-                  <Text style={styles.chipText}>Fortuner • 0002</Text>
+                  <Text style={styles.chipText}>Fortuner • 0050</Text>
                 </TouchableOpacity>
               </View>
             </>
@@ -1732,7 +1743,7 @@ function ServiceAdvisorWorkScreen() {
             ) : (
               receptions.slice(0, 5).map((reception) => {
                 const openVinCard = savedCards.find(
-                  (card) => !['COMPLETED', 'CLOSED', 'CANCELLED'].includes(card.status),
+                  (card) => isOpenJobCardStatus(card.status),
                 );
                 const canCreateCard = reception.status === 'RECEIVED';
                 const busyReception = creatingFromReceptionId === reception.id;

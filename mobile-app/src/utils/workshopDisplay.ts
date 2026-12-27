@@ -8,6 +8,7 @@ const cardStatusLabels: Record<JobCardStatus, string> = {
   QUOTED: 'Đã báo giá',
   CUSTOMER_APPROVED: 'Khách đã duyệt',
   IN_PROGRESS: 'Đang thực hiện',
+  WAITING_PARTS: 'Chờ phụ tùng',
   QC_PENDING: 'Chờ kiểm tra chất lượng',
   QC_PASSED: 'Đã đạt kiểm tra chất lượng',
   INSPECTION_COMPLETED: 'Hoàn tất kiểm tra',
@@ -81,7 +82,41 @@ const recallRemedyLabels: Record<RecallRemedyType, string> = {
   INSPECT_ONLY: 'Kiểm tra theo checklist hãng và ghi nhận kết quả',
 };
 
-const LOCKED_JOB_CARD_STATUSES = new Set(['QUOTED', 'PAYMENT_PENDING', 'COMPLETED', 'CLOSED', 'CANCELLED']);
+const LOCKED_JOB_CARD_STATUSES = new Set([
+  'QUOTED',
+  'PAYMENT_PENDING',
+  'INSPECTION_COMPLETED',
+  'COMPLETED',
+  'CLOSED',
+  'CANCELLED',
+]);
+
+export const TERMINAL_JOB_CARD_STATUSES = new Set([
+  'COMPLETED',
+  'CLOSED',
+  'CANCELLED',
+  'INSPECTION_COMPLETED',
+]);
+
+export const TECHNICIAN_EDITABLE_NOTE_CARD_STATUSES = new Set([
+  'INTAKE',
+  'INSPECTING',
+  'IN_PROGRESS',
+  'WAITING_PARTS',
+]);
+
+export function isOpenJobCardStatus(status?: string | null): boolean {
+  if (!status) return false;
+  return !TERMINAL_JOB_CARD_STATUSES.has(status.trim().toUpperCase());
+}
+
+export function canTechnicianEditTaskNotes(task: {
+  status: JobTaskStatus;
+  job_card_status?: string;
+}): boolean {
+  if (task.status === 'CANCELLED' || task.status === 'FINISHED') return false;
+  return !task.job_card_status || TECHNICIAN_EDITABLE_NOTE_CARD_STATUSES.has(task.job_card_status);
+}
 
 export function cardStatusLabel(status: string) {
   return Object.hasOwn(cardStatusLabels, status) ? cardStatusLabels[status as JobCardStatus] : status;
@@ -242,6 +277,7 @@ const lifecycleStatusLabels: Record<string, string> = {
   PENDING: 'Đang chờ',
   NOT_STARTED: 'Chưa xử lý',
   IN_PROGRESS: 'Đang thực hiện',
+  WAITING_PARTS: 'Chờ phụ tùng',
   SCHEDULED: 'Đã lên lịch',
   SHORTAGE_DELAYED: 'Thiếu hàng · dời lịch',
   REVISION_REQUESTED: 'Yêu cầu chỉnh sửa',

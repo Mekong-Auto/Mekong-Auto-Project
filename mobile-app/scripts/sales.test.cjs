@@ -850,6 +850,10 @@ test('creates a showroom Lead with strict payload, reads AI scoring result, and 
     contactFullName: 'A', contactPhone: '0909888777', interestedModelId: 1, source: 'SHOWROOM_DIRECT',
     budgetMin: 900000000, budgetMax: 700000000,
   }), /Ngân sách tối đa/);
+  await assert.rejects(sales.createLead({
+    contactFullName: 'A', contactPhone: '0909888777', interestedModelId: 1, source: 'SHOWROOM_DIRECT',
+    budgetMax: 1e13 + 1,
+  }), /Ngân sách tối đa.*hợp lệ/i);
 
   const created = await sales.createLead({
     contactFullName: ' Lê Minh Quân ',
@@ -871,14 +875,21 @@ test('creates a showroom Lead with strict payload, reads AI scoring result, and 
   assert.equal(withFeedback.feedback_notes, 'Khách hài lòng cảm giác lái');
   assert.equal(calls.length, 3);
 
-  // Verify demo mode createLead + test drive status/feedback persistence
+  // Verify demo mode createLead (rf-clean-v2 8-model support) + test drive status/feedback persistence
   const demo = loadSales({ mock: true });
   const demoLead = await demo.createLead({
     contactFullName: 'Khách Demo Mới', contactPhone: '0911222333', interestedModelId: 6,
     source: 'SHOWROOM_DIRECT', budgetMin: 1000000000,
   });
-  assert.equal(demoLead.ai_scoring_status, 'UNSUPPORTED_INPUT');
-  assert.equal(demoLead.ai_score, null);
+  assert.equal(demoLead.ai_scoring_status, 'SCORED');
+  assert.equal(demoLead.ai_model_version, 'rf-clean-v2');
+  assert.equal(demoLead.ai_classification, 'HOT');
+  const demoUnsupported = await demo.createLead({
+    contactFullName: 'Khách Mẫu Ngoài', contactPhone: '0911222444', interestedModelId: 99,
+    source: 'SHOWROOM_DIRECT', budgetMin: 1000000000,
+  });
+  assert.equal(demoUnsupported.ai_scoring_status, 'UNSUPPORTED_INPUT');
+  assert.equal(demoUnsupported.ai_score, null);
   const demoDrive = await demo.createTestDrive({ ...appointmentDraft, lead_id: demoLead.lead_id });
   await assert.rejects(demo.updateTestDriveFeedback(demoDrive.appointment_id, 'Chưa xong'), /hoàn thành/i);
   await demo.updateTestDriveStatus(demoDrive.appointment_id, 'COMPLETED');
