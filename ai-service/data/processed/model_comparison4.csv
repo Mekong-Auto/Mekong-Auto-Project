@@ -1,4 +1,6 @@
 model,accuracy,precision,recall,f1,roc_auc
-"DummyClassifier(strategy=""most_frequent"")",0.8,0.0,0.0,0.0,0.5
-LogisticRegression,0.8,0.0,0.0,0.0,0.5161
-RandomForestClassifier,0.7933333333333333,0.25,0.016666666666666666,0.03125,0.3909722222222223
+Majority Baseline,0.8,0.0,0.0,0.0,0.5
+Logistic Regression (mặc định),0.8,0.5,0.2,0.2857,0.7703
+"Logistic Regression (balanced, thr 0.50)",0.69,0.3659,0.75,0.4918,0.7695
+"RandomForestClassifier (balanced, tuned CV + thr 0.40)",0.69,0.3514,0.65,0.4561,0.7479
+"RandomForestClassifier (rf-clean-v2, thr 0.50)",0.7233,0.3736,0.5667,0.4503,0.7496
