@@ -368,14 +368,23 @@ export function CreateContractPage() {
   const prefilledCustomerId = requestedCandidate && leadsById.get(requestedCandidate.quotation.leadId)?.customerId;
 
   useEffect(() => {
-    if (!canResolvePrefill || !requestedCandidate || !prefilledCustomerId || attemptedPrefill.current === locationKey) return;
-    attemptedPrefill.current = locationKey;
-    setCustomerId(prefilledCustomerId);
-    setQuotationId(requestedCandidate.quotation.id);
-    setReservationId(requestedCandidate.reservation.id);
+    if (!canResolvePrefill || attemptedPrefill.current === locationKey) return;
+    const matched = Boolean(requestedCandidate && prefilledCustomerId);
+    const replacingPrevious = attemptedPrefill.current !== null;
+    if (!matched && !replacingPrevious) return;
+
+    attemptedPrefill.current = matched ? locationKey : null;
+    setCustomerId(prefilledCustomerId || '');
+    setQuotationId(requestedCandidate?.quotation.id ?? '');
+    setReservationId(requestedCandidate?.reservation.id ?? '');
     setAccessoryDescription(undefined);
     setVehicleEdits({});
-  }, [canResolvePrefill, locationKey, prefilledCustomerId, requestedCandidate]);
+    if (replacingPrevious && prefilledCustomerId !== customerId) {
+      setBuyerEdits({ CUSTOMER: {}, LEAD: {}, MANUAL: {} });
+      setSupplementalDraft(INITIAL_SUPPLEMENTAL_DRAFT);
+      setPaymentSchedule([]);
+    }
+  }, [canResolvePrefill, customerId, locationKey, prefilledCustomerId, requestedCandidate]);
   const customerOptions = useMemo(() => {
     const options = new Map<string, { id: string; fullName: string; phone: string }>();
     for (const candidate of candidates) {

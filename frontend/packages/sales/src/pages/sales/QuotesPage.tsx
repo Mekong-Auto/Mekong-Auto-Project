@@ -575,6 +575,7 @@ export function QuotesPage() {
     enabled: apiReady,
   });
   const quotations = useMemo(() => quotationsQuery.data?.items ?? [], [quotationsQuery.data]);
+  const hasApprovedQuotes = quotations.some((quote) => quote.approvalStatus === 'APPROVED');
   const selectedQuote = quotations.find((quotation) => quotation.id === selectedQuoteId) ?? null;
   const rejectingQuote = quotations.find((quotation) => quotation.id === rejectingQuoteId) ?? null;
   const staffQuery = useQuery({
@@ -586,13 +587,13 @@ export function QuotesPage() {
   const contractsQuery = useQuery({
     queryKey: ['sales', 'contracts', 'quotation-links', user?.id],
     queryFn: () => listAllSalesContracts(accessToken),
-    enabled: apiReady && (canViewTeam || (canCreate && quotations.some((quote) => quote.approvalStatus === 'APPROVED'))),
+    enabled: apiReady && (canViewTeam || (canCreate && hasApprovedQuotes)),
     staleTime: 20_000,
   });
   const reservationsQuery = useQuery({
     queryKey: ['sales', 'vin-reservations', user?.id, ''],
     queryFn: ({ signal }) => listVinReservations(accessToken, undefined, signal),
-    enabled: apiReady && canCreate && quotations.some((quote) => quote.approvalStatus === 'APPROVED'),
+    enabled: apiReady && canCreate && hasApprovedQuotes,
     staleTime: 20_000,
   });
   const leadsQuery = useQuery({
@@ -663,7 +664,8 @@ export function QuotesPage() {
     const contractId = contractsByQuotation.get(quote.id);
     if (contractId) return { label: 'Xem hợp đồng', to: `${salesBasePath}/contracts/${encodeURIComponent(contractId)}` };
     if (!canCreate || (!canApprove && quote.salesStaffId !== user?.id)
-      || !contractsQuery.isSuccess || !reservationsQuery.isSuccess) return null;
+      || !contractsQuery.isSuccess || !reservationsQuery.isSuccess
+      || contractsQuery.isFetching || reservationsQuery.isFetching) return null;
 
     const hold = lockedByQuotation.get(quote.id);
     const quoteIsCurrent = isCurrentApprovedQuotation(quote, now);

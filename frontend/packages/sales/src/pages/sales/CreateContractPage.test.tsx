@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CreateContractPage } from './CreateContractPage';
 import { contractPrintDraftKey, readContractPrintDraft } from '../../features/sales/lib/contract-print-draft';
@@ -66,18 +66,24 @@ function mockLinkedCandidates() {
   vi.mocked(listVinInventory).mockResolvedValue([]);
 }
 
+function LinkedRouteButton() {
+  const navigate = useNavigate();
+  return <button type="button" onClick={() => navigate('/staff/sales/contracts/new?reservationId=reservation-1')}>Mở liên kết khác</button>;
+}
+
 function renderForm(path = '/staff/sales/contracts/new') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createMemoryRouter([
-    { path: '/staff/sales/contracts/new', element: <CreateContractPage /> },
-    { path: '/staff/sales/contracts/:contractId', element: <h1>Chi tiết hợp đồng đã tạo</h1> },
-  ], { initialEntries: [path] });
   render(
     <QueryClientProvider client={client}>
-      <RouterProvider router={router} />
+      <MemoryRouter initialEntries={[path]}>
+        <LinkedRouteButton />
+        <Routes>
+          <Route path="/staff/sales/contracts/new" element={<CreateContractPage />} />
+          <Route path="/staff/sales/contracts/:contractId" element={<h1>Chi tiết hợp đồng đã tạo</h1>} />
+        </Routes>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
-  return router;
 }
 
 function change(label: string | RegExp, value: string) {
@@ -116,7 +122,7 @@ describe('Tạo hợp đồng và chuẩn bị bản in', () => {
 
   it('bỏ qua liên kết không khớp và giữ lựa chọn đã nhập tay khi URL thay đổi', async () => {
     mockLinkedCandidates();
-    const router = renderForm('/staff/sales/contracts/new?quotationId=quotation-1&reservationId=reservation-2');
+    renderForm('/staff/sales/contracts/new?quotationId=quotation-1&reservationId=reservation-2');
     expect(await screen.findByText(/Không tìm thấy lượt giữ đã khóa còn hiệu lực khớp với liên kết/)).toBeDefined();
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^1\. Chọn khách hàng/ }).value).toBe('');
 
@@ -124,7 +130,7 @@ describe('Tạo hợp đồng và chuẩn bị bản in', () => {
     change(/^2\. Báo giá/, 'quotation-2');
     change(/^3\. Chọn xe/, 'reservation-2');
     change('Phụ kiện ghi trên hợp đồng', 'Thảm đã nhập tay');
-    await act(async () => { await router.navigate('/staff/sales/contracts/new?reservationId=reservation-1'); });
+    fireEvent.click(screen.getByRole('button', { name: 'Mở liên kết khác' }));
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^1\. Chọn khách hàng/ }).value).toBe('customer-2');
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^2\. Báo giá/ }).value).toBe('quotation-2');
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^3\. Chọn xe/ }).value).toBe('reservation-2');

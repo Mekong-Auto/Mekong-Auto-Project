@@ -92,7 +92,7 @@ function isExpiringSoon(hold: VinReservationResponse, now: number): boolean {
 }
 
 function isAwaitingDeposit(hold: VinReservationResponse, now: number): boolean {
-  return hold.status === 'PENDING_DEPOSIT' && !isExpired(hold, now);
+  return hold.status === 'PENDING_DEPOSIT' && Date.parse(hold.expiresAt) > now;
 }
 
 function DepositGuidance() {
