@@ -761,7 +761,7 @@ export function ContractDetailPage() {
                       <ol className="list-decimal space-y-1.5 pl-5 text-xs leading-relaxed text-emerald-950">
                         <li>Bấm <strong>In hợp đồng (3 trang)</strong> để hai bên ký tươi.</li>
                         <li>Scan hoặc chụp bản đã ký dưới dạng PDF, JPG hoặc PNG, tối đa 10 MB.</li>
-                        <li>Chọn file và bấm <strong>Tải lên &amp; gửi xác minh</strong>. Quản lý bán hàng sẽ kiểm tra và xác minh chữ ký.</li>
+                        <li>Chọn file và bấm <strong>Tải lên &amp; gửi xác minh</strong>. Quản lý bán hàng sẽ kiểm tra và xác minh chữ ký để hợp đồng chuyển sang <strong>Đã xác minh bản ký</strong>.</li>
                       </ol>
                       <label className="block text-xs font-bold text-emerald-900">
                         Bản scan đã ký với khách

@@ -782,7 +782,7 @@ export function CreateContractPage() {
             )}
           </Section>
 
-          <Section title="03 · Xe và phụ kiện" icon={<CarFront size={17} />}>
+          <Section title="04 · Xe và phụ kiện" icon={<CarFront size={17} />}>
             <div className="mb-4 max-w-sm">
               <ReadOnlyField label="VIN theo phiếu giữ xe" value={reservedVin ?? ''} />
             </div>
@@ -821,7 +821,7 @@ export function CreateContractPage() {
             </div>
           </Section>
 
-          <Section title="04 · Giá bán & tổng giá trị hợp đồng" icon={<Landmark size={17} />}>
+          <Section title="05 · Giá bán & tổng giá trị hợp đồng" icon={<Landmark size={17} />}>
             {!selectedCandidate ? (
               <p className="text-[12px] text-muted">Giá trị sẽ được lấy tự động từ báo giá đã duyệt.</p>
             ) : (
@@ -858,7 +858,7 @@ export function CreateContractPage() {
             )}
           </Section>
 
-          <Section title="05 · Phương thức thanh toán dự kiến" icon={<Landmark size={17} />}>
+          <Section title="Phương thức thanh toán dự kiến" icon={<Landmark size={17} />}>
             <label className="block max-w-md text-[11px] font-bold text-ink">
               Phương thức thanh toán dự kiến
               <select

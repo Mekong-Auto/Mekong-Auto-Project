@@ -231,6 +231,22 @@ describe('ContractVehicleHandover', () => {
     expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith('/complete') && init?.method === 'POST')).toBe(false);
   });
 
+  it('hiển thị cần kiểm tra khi hợp đồng có phụ kiện nhưng chưa có yêu cầu Workshop hiệu lực', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      if (String(input).includes('/accessory-installations')) return Response.json({ data: [] });
+      return Response.json({ data: [makeHandover()], meta: { page: 1, pageSize: 1, total: 1, totalPages: 1 } });
+    }));
+    renderHandover(makeContract({ items: [{
+      id: 'accessory-line', itemType: 'ACCESSORY', itemName: 'Phụ kiện theo hợp đồng',
+      quantity: 1, unitPrice: 1000000, discountAmount: 0, lineTotal: 1000000, promotionId: null,
+    }] }));
+
+    const table = within(screen.getByRole('table', { name: 'Điều kiện bàn giao' }));
+    const row = within(await table.findByRole('row', { name: /Phụ kiện trước bàn giao.*Cần kiểm tra/i }));
+    expect(row.getByText('Hợp đồng có phụ kiện nhưng chưa có yêu cầu hiệu lực.')).toBeDefined();
+    expect(row.queryByText('Không có yêu cầu phụ kiện')).toBeNull();
+  });
+
   it('hoàn tất thành công kể cả khi pdiPassedSnapshot=false và chuyển sang COMPLETED chỉ đọc, chống double-click', async () => {
     let completeCalls = 0;
     let resolveComplete!: (value: Response) => void;

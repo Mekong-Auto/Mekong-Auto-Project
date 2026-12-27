@@ -81,9 +81,21 @@ describe('Chuyển bước trên màn giữ VIN', () => {
     const locked = { ...hold('locked-1', 'LOCKED'), quotationId: 'quote-2' };
     renderHolds('/admin/sales-manager/vin-holds?quotationId=quote-1', [pending, locked]);
     const details = within(await screen.findByRole('dialog', { name: 'Chi tiết giữ VIN' }));
+    expect(details.getByText(/Chờ Thu ngân thu cọc tại/)).toBeDefined();
     expect(details.getByText('/staff/finance/sales')).toBeDefined();
     expect(details.queryByRole('link', { name: 'Tạo hợp đồng' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Tạo giữ VIN cho khách' })).toBeNull();
     const contractLink = await screen.findByRole('link', { name: 'Tạo hợp đồng' });
     expect(contractLink.getAttribute('href')).toBe('/admin/sales-manager/contracts/new?reservationId=locked-1&quotationId=quote-2');
+  });
+
+  it('giữ chế độ chỉ xem với giám đốc, kể cả khi có lượt giữ đã khóa', async () => {
+    auth.role = 'ROLE_GENERAL_MANAGER';
+    renderHolds('/admin/sales-manager/vin-holds?quotationId=quote-1', [hold('locked-1', 'LOCKED')]);
+    fireEvent.click(screen.getAllByRole('button', { name: /VIN đã giữ/ })[0]);
+    expect(await screen.findByRole('row', { name: /locked-1/ })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Chi tiết' })).toBeDefined();
+    expect(screen.queryByRole('link', { name: 'Tạo hợp đồng' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Tạo giữ VIN cho khách' })).toBeNull();
   });
 });

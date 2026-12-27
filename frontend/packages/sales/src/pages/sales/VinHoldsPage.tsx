@@ -98,7 +98,7 @@ function isAwaitingDeposit(hold: VinReservationResponse, now: number): boolean {
 function DepositGuidance() {
   return (
     <p className="mt-1 text-[10px] leading-4 text-amber-800">
-      Chờ Thu ngân thu cọc giữ VIN tại <code>/staff/finance/sales</code> để khóa xe trước khi lập hợp đồng.
+      Chờ Thu ngân thu cọc tại <code>/staff/finance/sales</code> để khóa xe trước khi lập hợp đồng.
     </p>
   );
 }

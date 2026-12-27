@@ -137,11 +137,27 @@ describe('Tạo hợp đồng và chuẩn bị bản in', () => {
     expect(fieldValue('Phụ kiện ghi trên hợp đồng')).toBe('Thảm đã nhập tay');
   });
 
+  it('không điền lượt chờ cọc dù các mã trong liên kết khớp', async () => {
+    mockLinkedCandidates();
+    vi.mocked(listContractCandidates).mockResolvedValue([
+      alternateCandidate,
+      { ...candidate, reservation: { ...candidate.reservation, status: 'PENDING_DEPOSIT' } },
+    ]);
+    renderForm('/staff/sales/contracts/new?quotationId=quotation-1&reservationId=reservation-1');
+
+    expect(await screen.findByText(/Không tìm thấy lượt giữ đã khóa còn hiệu lực khớp với liên kết/)).toBeDefined();
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^1\. Chọn khách hàng/ }).value).toBe('');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Tạo hợp đồng' }).disabled).toBe(true);
+    expect(createContract).not.toHaveBeenCalled();
+  });
+
   it('thu gọn thông tin bản in, chỉ hiện trường doanh nghiệp khi chọn và không mở luồng in khi tạo', async () => {
     vi.mocked(listContractCandidates).mockResolvedValue([]);
     const print = vi.spyOn(window, 'print').mockImplementation(() => {});
     renderForm();
     await screen.findByText('Chưa có VIN đủ điều kiện tạo hợp đồng');
+    expect(screen.getByRole('heading', { name: '04 · Xe và phụ kiện' })).toBeDefined();
+    expect(screen.getByRole('heading', { name: '05 · Giá bán & tổng giá trị hợp đồng' })).toBeDefined();
 
     change('Nguồn thông tin bên mua', 'MANUAL');
     change('Họ tên bên mua', 'Nguyễn Bình');

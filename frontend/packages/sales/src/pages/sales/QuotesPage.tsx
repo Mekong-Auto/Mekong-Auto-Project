@@ -647,15 +647,17 @@ export function QuotesPage() {
   }
   const now = Date.now();
   const lockedByQuotation = new Map<string, VinReservationResponse>();
-  const quotesWithReservation = new Set<string>();
+  const reservationStatusByQuotation = new Map<string, VinReservationResponse['status']>();
   for (const hold of reservationsQuery.data?.items ?? []) {
     if (!hold.quotationId) continue;
     if (isLockedReservation(hold, now) && !lockedByQuotation.has(hold.quotationId)) {
       lockedByQuotation.set(hold.quotationId, hold);
     }
-    if (hold.status === 'LOCKED' || hold.status === 'CONVERTED_CONTRACT'
-      || (hold.status === 'PENDING_DEPOSIT' && Date.parse(hold.expiresAt) > now)) {
-      quotesWithReservation.add(hold.quotationId);
+    if (hold.status === 'LOCKED' || hold.status === 'CONVERTED_CONTRACT') {
+      reservationStatusByQuotation.set(hold.quotationId, hold.status);
+    } else if (hold.status === 'PENDING_DEPOSIT' && Date.parse(hold.expiresAt) > now
+      && !reservationStatusByQuotation.has(hold.quotationId)) {
+      reservationStatusByQuotation.set(hold.quotationId, hold.status);
     }
   }
 
@@ -670,9 +672,10 @@ export function QuotesPage() {
     const hold = lockedByQuotation.get(quote.id);
     const quoteIsCurrent = isCurrentApprovedQuotation(quote, now);
     if (hold && quoteIsCurrent) return { label: 'Tạo hợp đồng', to: newContractPath(salesBasePath, hold) };
-    if (!quoteIsCurrent && !quotesWithReservation.has(quote.id)) return null;
+    const reservationStatus = reservationStatusByQuotation.get(quote.id);
+    if (!quoteIsCurrent && !reservationStatus) return null;
     return {
-      label: quotesWithReservation.has(quote.id) ? 'Xem giữ VIN' : 'Giữ VIN',
+      label: quoteIsCurrent && (!reservationStatus || reservationStatus === 'PENDING_DEPOSIT') ? 'Giữ VIN' : 'Xem giữ VIN',
       to: `${salesBasePath}/vin-holds?${new URLSearchParams({ quotationId: quote.id })}`,
     };
   }

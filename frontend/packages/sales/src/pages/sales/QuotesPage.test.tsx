@@ -43,9 +43,12 @@ function hold(id: string, status: VinReservationResponse['status']): VinReservat
 }
 
 function renderQuotes(basePath: string) {
-  quotations.mockResolvedValue({ items: ['free', 'locked', 'pending', 'contracted'].map((id) => quote(id)).concat(quote('draft', 'DRAFT')), meta });
+  quotations.mockResolvedValue({ items: ['free', 'locked', 'pending', 'contracted', 'expired'].map((id) => quote(id)).concat(quote('draft', 'DRAFT')), meta });
   contracts.mockResolvedValue({ items: [{ id: 'contract-1', quotationId: 'contracted' } satisfies Partial<CustomerSalesContract>], meta });
-  vi.mocked(listVinReservations).mockResolvedValue({ items: [hold('locked', 'LOCKED'), hold('pending', 'PENDING_DEPOSIT'), hold('contracted', 'LOCKED')], meta });
+  vi.mocked(listVinReservations).mockResolvedValue({ items: [
+    hold('locked', 'LOCKED'), hold('pending', 'PENDING_DEPOSIT'), hold('contracted', 'LOCKED'),
+    { ...hold('expired', 'LOCKED'), expiresAt: '2000-01-01' },
+  ], meta });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -66,13 +69,16 @@ describe('Bước tiếp theo của báo giá', () => {
   it('nối giữ VIN, xem lượt chờ cọc, lập hợp đồng và ưu tiên hợp đồng đã có', async () => {
     renderQuotes('/staff/sales');
     const row = (id: string) => within(screen.getByRole('row', { name: new RegExp(`BG-${id}`) }));
-    expect((await screen.findByRole('link', { name: 'Giữ VIN' })).getAttribute('href')).toBe('/staff/sales/vin-holds?quotationId=free');
+    await screen.findByRole('row', { name: /BG-free/ });
+    expect((await row('free').findByRole('link', { name: 'Giữ VIN' })).getAttribute('href')).toBe('/staff/sales/vin-holds?quotationId=free');
     const link = row('locked').getByRole('link', { name: 'Tạo hợp đồng' });
     const url = new URL(link.getAttribute('href')!, 'http://portal.test');
     expect(url.pathname).toBe('/staff/sales/contracts/new');
     expect(url.searchParams.get('quotationId')).toBe('locked');
     expect(url.searchParams.get('reservationId')).toBe('hold-locked');
-    expect(row('pending').getByRole('link', { name: 'Xem giữ VIN' }).getAttribute('href')).toBe('/staff/sales/vin-holds?quotationId=pending');
+    expect(row('pending').getByRole('link', { name: 'Giữ VIN' }).getAttribute('href')).toBe('/staff/sales/vin-holds?quotationId=pending');
+    expect(row('pending').queryByRole('link', { name: 'Tạo hợp đồng' })).toBeNull();
+    expect(row('expired').queryByRole('link', { name: 'Tạo hợp đồng' })).toBeNull();
     expect(row('contracted').getByRole('link', { name: 'Xem hợp đồng' }).getAttribute('href')).toBe('/staff/sales/contracts/contract-1');
     expect(row('contracted').queryByRole('link', { name: 'Tạo hợp đồng' })).toBeNull();
     expect(row('draft').queryByRole('link', { name: /Giữ VIN|Tạo hợp đồng|Xem hợp đồng/ })).toBeNull();

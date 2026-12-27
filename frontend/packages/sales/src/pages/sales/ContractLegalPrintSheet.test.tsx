@@ -223,6 +223,8 @@ describe('Duyệt và nộp bản scan hợp đồng', () => {
     expect(guide.getByText(/để hai bên ký tươi/)).toBeDefined();
     expect(guide.getByText(/PDF, JPG hoặc PNG, tối đa 10 MB/)).toBeDefined();
     expect(guide.getByText(/Quản lý bán hàng sẽ kiểm tra và xác minh/)).toBeDefined();
+    expect(guide.getByText('Đã xác minh bản ký')).toBeDefined();
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'In hợp đồng (3 trang)' }).disabled).toBe(false));
     const input = guide.getByLabelText('Bản scan đã ký với khách');
     const submit = guide.getByRole<HTMLButtonElement>('button', { name: 'Tải lên & gửi xác minh' });
     expect(submit.disabled).toBe(true);
