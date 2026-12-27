@@ -1,0 +1,148 @@
+/** @vitest-environment jsdom */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CustomerResponse } from '../../features/sales/types';
+import type { SalesContract } from '../../features/sales/services/contracts';
+import { ContractDetailPage } from './ContractDetailPage';
+
+vi.mock('@mekong/auth', () => ({
+  useAuth: () => ({ user: { id: 'staff-1', roles: ['CAR_SALES_STAFF'] }, session: { accessToken: 'sales-token' } }),
+}));
+vi.mock('@mekong/api-client', () => ({ apiEndpoints: { sales: 'http://gateway.test' } }));
+vi.mock('./ContractPreDeliveryAccessories', () => ({ ContractPreDeliveryAccessories: () => null }));
+vi.mock('./ContractRegistrationExpense', () => ({ ContractRegistrationExpense: () => null }));
+vi.mock('./ContractVehicleHandover', () => ({ ContractVehicleHandover: () => null }));
+
+const contract: SalesContract = {
+  id: 'contract-1', contractNumber: 'HDMB-2026-0208', leadId: 'lead-1', customerId: 'customer-1',
+  customer: { id: 'customer-1', fullName: 'Tên trên hợp đồng', phone: '0901234567' },
+  salesStaffId: 'staff-1', vin: 'RLLAB12C3S0000001', quotationId: null, reservationId: null,
+  totalPrice: '1415000000.00', paidAmount: 0, contractStatus: 'DRAFT', paymentMethodExpected: 'BANK_TRANSFER',
+  signedAt: '2026-12-26T18:00:00Z', pdiPassedSnapshot: false, createdAt: '2026-12-25', updatedAt: '2026-12-25',
+};
+
+const customer: CustomerResponse = {
+  id: 'customer-1', userId: null, salesStaffId: 'staff-1', fullName: 'Nguyễn Thị An', phone: '0901234567', email: null,
+  identityNumber: '079012345678', address: 'Địa chỉ liên hệ CRM', preferredContactMethod: 'PHONE',
+  consentMarketing: false, createdAt: null, updatedAt: null,
+};
+
+function renderContract(customerResponse: CustomerResponse, currentContract = contract) {
+  const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+    const { pathname } = new URL(String(input));
+    if (pathname.endsWith('/contracts/contract-1')) return Response.json({ data: currentContract });
+    if (pathname.endsWith('/contracts/contract-1/workflow')) {
+      return Response.json({ data: { contractId: currentContract.id, status: 'DRAFT', events: [], latestSignedDocument: null } });
+    }
+    if (pathname.endsWith('/customers/customer-1')) return Response.json({ data: customerResponse });
+    if (pathname.endsWith('/leads/lead-1')) return Response.json({ data: { id: 'lead-1' } });
+    throw new Error(`Unexpected API: ${pathname}`);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/staff/sales/contracts/contract-1']}>
+        <Routes><Route path="/staff/sales/contracts/:contractId" element={<ContractDetailPage />} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return fetchMock;
+}
+
+async function openPrintDialog() {
+  fireEvent.click(await screen.findByRole('button', { name: 'In hợp đồng (3 trang)' }));
+  return within(screen.getByRole('dialog'));
+}
+
+afterEach(() => {
+  cleanup();
+  sessionStorage.clear();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('Bản in hợp đồng mua bán xe ô tô', () => {
+  it('tự điền từ hợp đồng và CRM, in tên đã sửa trên 3 trang và giữ chế độ in tóm tắt', async () => {
+    const fetchMock = renderContract({
+      ...customer, dateOfBirth: '1988-05-04', identityIssueDate: '2022-06-03',
+      identityIssuePlace: 'Công an Đồng Nai', permanentAddress: 'Biên Hòa, Đồng Nai',
+    });
+    const printedSheets: (HTMLElement | null)[] = [];
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      printedSheets.push(document.getElementById('contract-legal-print-sheet'));
+    });
+
+    const dialog = await openPrintDialog();
+    await waitFor(() => expect((dialog.getByLabelText('Họ tên bên mua') as HTMLInputElement).value).toBe('Nguyễn Thị An'));
+    expect((dialog.getByLabelText('Ngày lập hợp đồng') as HTMLInputElement).value).toBe('2026-12-27');
+    expect((dialog.getByLabelText('Năm sinh') as HTMLInputElement).value).toBe('1988');
+    expect((dialog.getByLabelText('Số CMND/CCCD') as HTMLInputElement).value).toBe(customer.identityNumber);
+    expect((dialog.getByLabelText('Ngày cấp') as HTMLInputElement).value).toBe('2022-06-03');
+    expect((dialog.getByLabelText('Nơi cấp') as HTMLInputElement).value).toBe('Công an Đồng Nai');
+    expect((dialog.getByLabelText('Hộ khẩu thường trú') as HTMLInputElement).value).toBe('Biên Hòa, Đồng Nai');
+    expect(dialog.getByText(contract.vin)).toBeDefined();
+
+    fireEvent.change(dialog.getByLabelText('Họ tên bên mua'), { target: { value: 'Trần Thị Bình' } });
+    fireEvent.change(dialog.getByLabelText('Đại diện bên bán'), { target: { value: 'Lê Văn Minh' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận & In' }));
+
+    expect(printedSheets).toHaveLength(1);
+    const printSheet = printedSheets[0]!;
+    expect(printSheet.parentElement).toBe(document.body);
+    const sheet = within(printSheet);
+    expect(sheet.getAllByLabelText(/^Trang [1-3]$/)).toHaveLength(3);
+    expect(sheet.getAllByText(/^ĐIỀU [1-8]:/)).toHaveLength(8);
+    expect(sheet.getByText('Ông/bà: Trần Thị Bình')).toBeDefined();
+    expect(sheet.getByText('Đại diện: Lê Văn Minh')).toBeDefined();
+    expect(sheet.getByText('Cấp ngày: 03/06/2022')).toBeDefined();
+    expect(sheet.getByText('1.415.000.000 VNĐ')).toBeDefined();
+    expect(sheet.getByText('Bằng chữ: Một tỷ bốn trăm mười lăm triệu đồng')).toBeDefined();
+    expect(sheet.getByText('Phương thức thanh toán: Chuyển khoản')).toBeDefined();
+    expect(document.querySelector('#contract-print-sheet')).not.toBeNull();
+
+    act(() => { window.dispatchEvent(new Event('afterprint')); });
+    const reopened = await openPrintDialog();
+    expect((reopened.getByLabelText('Họ tên bên mua') as HTMLInputElement).value).toBe('Trần Thị Bình');
+    fireEvent.click(reopened.getByRole('button', { name: 'Quay lại' }));
+    fireEvent.click(screen.getByRole('button', { name: 'In tóm tắt' }));
+    expect(printedSheets).toEqual([printSheet, null]);
+    expect(fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true);
+  });
+
+  it('dùng địa chỉ CRM khi thiếu địa chỉ thường trú và để trống các trường chưa có dữ liệu', async () => {
+    renderContract(customer, { ...contract, signedAt: null, totalPrice: 820000000 });
+    vi.spyOn(window, 'print').mockImplementation(() => {});
+    const dialog = await openPrintDialog();
+    await waitFor(() => expect((dialog.getByLabelText('Hộ khẩu thường trú') as HTMLInputElement).value).toBe(customer.address));
+    expect(dialog.getByText(/Vui lòng đối chiếu với thông tin thường trú/)).toBeDefined();
+    expect((dialog.getByLabelText('Năm sinh') as HTMLInputElement).value).toBe('');
+    expect((dialog.getByLabelText('Ngày cấp') as HTMLInputElement).value).toBe('');
+
+    fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận & In' }));
+    const sheet = within(document.getElementById('contract-legal-print-sheet')!);
+    expect(sheet.getByText('Cấp ngày: ............')).toBeDefined();
+    expect(sheet.getByText('Biển số: ............')).toBeDefined();
+    expect(sheet.getByText('Bằng chữ: Tám trăm hai mươi triệu đồng')).toBeDefined();
+  });
+
+  it('giữ form và yêu cầu chỉnh sửa nếu nội dung vượt khổ in', async () => {
+    renderContract(customer);
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.id === 'contract-legal-print-sheet') return new DOMRect(0, 0, 640, 960);
+      if (this.classList.contains('contract-legal-first-page')) return new DOMRect(0, 0, 640, 1000);
+      return new DOMRect();
+    });
+
+    const dialog = await openPrintDialog();
+    fireEvent.change(dialog.getByLabelText('Họ tên bên mua'), { target: { value: 'Tên đã sửa' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận & In' }));
+    expect(dialog.getByRole('alert').textContent).toContain('Nội dung vượt quá khổ A4');
+    expect((dialog.getByLabelText('Họ tên bên mua') as HTMLInputElement).value).toBe('Tên đã sửa');
+    expect(print).not.toHaveBeenCalled();
+    expect(document.getElementById('contract-legal-print-sheet')).toBeNull();
+  });
+});

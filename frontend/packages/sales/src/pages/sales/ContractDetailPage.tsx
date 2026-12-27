@@ -1,10 +1,13 @@
 import { useSalesBasePath } from './sales-navigation';
+import { ContractLegalPrintDialog } from './ContractLegalPrintDialog';
+import type { ContractLegalPrintData } from './ContractLegalPrintSheet';
+import { useContractLegalPrint } from './use-contract-legal-print';
 import { ContractPreDeliveryAccessories } from './ContractPreDeliveryAccessories';
 import { ContractRegistrationExpense } from './ContractRegistrationExpense';
 import { ContractVehicleHandover } from './ContractVehicleHandover';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '@mekong/auth';
 import { Button, Card, PageHeader, buttonClass, formatVND } from '@mekong/ui';
 import {
@@ -22,6 +25,8 @@ import {
   Wallet,
 } from 'lucide-react';
 import { getCustomer } from '../../features/sales/services/customers';
+import { EMPTY_PRINT_DRAFT, contractPrintDraftKey, customerPrintFields, leadPrintFields, readContractPrintDraft, saveContractPrintDraft } from '../../features/sales/lib/contract-print-draft';
+import { formatVietnameseMoney } from '../../features/sales/lib/vietnamese-money-words';
 import {
   contractBalance,
   contractErrorMessage,
@@ -47,6 +52,10 @@ const paymentMethodLabels: Record<SalesContractPaymentMethod, string> = {
   FINANCING: 'Vay ngân hàng',
   OTHER: 'Khác',
 };
+
+const signingDateFormat = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+});
 
 function amount(value: number | string): number {
   const parsed = Number(value);
@@ -111,6 +120,7 @@ function workflowActionLabel(action: ContractWorkflowAction): string {
 export function ContractDetailPage() {
   const salesBasePath = useSalesBasePath();
   const { contractId } = useParams();
+  const { hash } = useLocation();
   const { session, user } = useAuth();
   const queryClient = useQueryClient();
   const accessToken = session?.accessToken;
@@ -118,6 +128,8 @@ export function ContractDetailPage() {
   const cashier = user?.roles.some((role) => role.replace(/^ROLE_/, '') === 'FINANCE_CASHIER') ?? false;
   const [paymentMethod, setPaymentMethod] = useState<SalesContractPaymentMethod | ''>('');
   const [signedFile, setSignedFile] = useState<File | null>(null);
+  const [editingLegalPrintFor, setEditingLegalPrintFor] = useState<string>();
+  const legalPrint = useContractLegalPrint();
 
   const contractQuery = useQuery({
     queryKey: ['sales', 'contract', contractId],
@@ -128,6 +140,12 @@ export function ContractDetailPage() {
     },
   });
   const contract = contractQuery.data;
+  const loadedContractId = contract?.id;
+  useEffect(() => {
+    if (hash === '#vehicle-handover' && loadedContractId) {
+      document.getElementById('vehicle-handover')?.scrollIntoView?.({ block: 'start' });
+    }
+  }, [hash, loadedContractId]);
   const workflowQuery = useQuery({
     queryKey: ['sales', 'contract-workflow', contract?.id],
     enabled: Boolean(accessToken && contract?.id),
@@ -262,8 +280,8 @@ export function ContractDetailPage() {
     && !contract.signedAt;
   const lead = leadQuery.data;
   const customer = customerQuery.data;
-  const displayedCustomerName =
-    customer?.fullName ?? contract.customer?.fullName ?? lead?.customer?.fullName ?? lead?.contactFullName ?? 'Chưa có thông tin';
+  const customerName = customer?.fullName ?? contract.customer?.fullName ?? lead?.customer?.fullName ?? lead?.contactFullName;
+  const displayedCustomerName = customerName ?? 'Chưa có thông tin';
   const displayedPhone =
     customer?.phone ?? contract.customer?.phone ?? lead?.customer?.phone ?? lead?.contactPhone ?? '—';
   const quotationDiscount = quotationQuery.data
@@ -293,7 +311,32 @@ export function ContractDetailPage() {
     VERIFIED: 4,
   };
 
-  const printDocument = () => window.print();
+  const signedAt = Date.parse(contract.signedAt ?? '');
+  const draftKey = contractPrintDraftKey(user?.id, contract.id);
+  const savedPrintDraft = readContractPrintDraft(draftKey);
+  const accessories = contract.items?.filter((item) => item.itemType === 'ACCESSORY').map((item) => (
+    [item.itemName, formatVietnameseMoney(item.lineTotal)].filter(Boolean).join(': ')
+  )) ?? [];
+  const printData: ContractLegalPrintData = {
+    ...EMPTY_PRINT_DRAFT,
+    ...leadPrintFields(lead),
+    ...customerPrintFields(customer),
+    buyerName: customerName ?? '',
+    make: vehicleVariantQuery.data?.model.manufacturer ?? '',
+    vehicleModel: vehicleVariantQuery.data?.model.modelName ?? '',
+    vehicleVariant: vehicleVariantQuery.data?.variant.name ?? '',
+    signingDate: Number.isNaN(signedAt) ? '' : signingDateFormat.format(signedAt),
+    accessoryDetails: accessories.join('\n'),
+    ...savedPrintDraft,
+    contractNumber: contract.contractNumber,
+    vin: contract.vin,
+    totalPrice: contract.totalPrice,
+    paymentMethod: paymentMethodLabels[contract.paymentMethodExpected] ?? '',
+  };
+  const waitingForPrintData = !Object.keys(savedPrintDraft).length && (
+    (customerQuery.isFetching && !customer) || (leadQuery.isFetching && !lead) ||
+    (Boolean(contract.quotationId) && ((quotationQuery.isFetching && !quotationQuery.data) || vehicleVariantQuery.isFetching))
+  );
 
   return (
     <div className="flex flex-col gap-5">
@@ -311,14 +354,34 @@ export function ContractDetailPage() {
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
             <Link to={`${salesBasePath}/contracts`} className={buttonClass('outline', 'sm')}><ArrowLeft size={14} /> Danh sách</Link>
-            <Button variant="outline" size="sm" onClick={printDocument}><Printer size={14} /> In tóm tắt</Button>
-            <Button variant="outline" size="sm" onClick={printDocument}><Download size={14} /> Tải tóm tắt PDF</Button>
+            <Button variant="outline" size="sm" onClick={legalPrint.printSummary}><Printer size={14} /> In tóm tắt</Button>
+            <Button variant="outline" size="sm" onClick={() => legalPrint.print(printData)} disabled={waitingForPrintData}>
+              <Printer size={14} /> In hợp đồng (3 trang)
+            </Button>
+            {canWrite && <Button variant="ghost" size="sm" onClick={() => setEditingLegalPrintFor(contract.id)}>Chỉnh bản in</Button>}
+            <Button variant="outline" size="sm" onClick={legalPrint.printSummary}><Download size={14} /> Tải tóm tắt PDF</Button>
             <Button variant="outline" size="sm" disabled title="Chưa có API gửi ký điện tử hoặc email khách hàng.">
               <Mail size={14} /> Gửi khách ký
             </Button>
           </div>
         }
       />
+
+      {legalPrint.printError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{legalPrint.printError}</p>}
+      {editingLegalPrintFor === contract.id && (
+        <ContractLegalPrintDialog
+          key={`${user?.id ?? ''}:${contract.id}`}
+          loadingCustomer={customerQuery.isFetching && !customer}
+          usingCrmAddress={savedPrintDraft.permanentAddress === undefined && !customer?.permanentAddress?.trim() && Boolean(customer?.address?.trim())}
+          defaults={printData}
+          onClose={() => setEditingLegalPrintFor(undefined)}
+          onSave={(edits) => {
+            saveContractPrintDraft(draftKey, { ...savedPrintDraft, ...edits });
+            setEditingLegalPrintFor(undefined);
+          }}
+        />
+      )}
+      {legalPrint.printSheet}
 
       <div className="flex flex-wrap items-center gap-2">
         <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10px] font-bold ${signature.tone}`}>
@@ -574,11 +637,13 @@ export function ContractDetailPage() {
             />
           )}
           {accessToken && (
-            <ContractVehicleHandover
-              key={`handover-${contract.id}`}
-              contract={contract}
-              accessToken={accessToken}
-            />
+            <div id="vehicle-handover" className="scroll-mt-20">
+              <ContractVehicleHandover
+                key={`handover-${contract.id}`}
+                contract={contract}
+                accessToken={accessToken}
+              />
+            </div>
           )}
         </div>
 

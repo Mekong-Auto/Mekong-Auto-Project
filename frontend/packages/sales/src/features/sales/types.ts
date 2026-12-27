@@ -268,6 +268,10 @@ export interface CustomerResponse {
   userId: string | null;
   salesStaffId: string | null;
   identityNumber: string | null;
+  dateOfBirth?: string | null;
+  identityIssueDate?: string | null;
+  identityIssuePlace?: string | null;
+  permanentAddress?: string | null;
   fullName: string;
   phone: string;
   email: string | null;

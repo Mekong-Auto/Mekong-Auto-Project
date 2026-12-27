@@ -2,9 +2,10 @@ import { useSalesBasePath } from './sales-navigation';
 import { DropdownSelect } from '@mekong/ui';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
-import { useAuth } from '@mekong/auth';
-import { AlertCircle, ArrowDown, ArrowUp, Database, RefreshCw, Users, Wifi } from 'lucide-react';
+import { normalizeRole, useAuth } from '@mekong/auth';
+import { AlertCircle, ArrowDown, ArrowUp, Database, RefreshCw, UserPlus, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { CustomerCreateDialog } from './CustomerCreateDialog';
 import {
   Badge,
   Button,
@@ -128,7 +129,7 @@ function preferredContactLabel(method: PreferredContactMethod | null): string {
 }
 
 export function CustomersPage({
-  demoOnly = false,
+  demoOnly: demoMode = false,
   managerView = false,
   canManage = false,
 }: {
@@ -139,7 +140,13 @@ export function CustomersPage({
   const salesBasePath = useSalesBasePath();
   const { session, user } = useAuth();
   const [filters, setFilters] = useState(INITIAL_FILTERS);
-  const [demoMode, setDemoMode] = useState(demoOnly);
+  const [creatingFor, setCreatingFor] = useState<string>();
+  const [created, setCreated] = useState<{ staffId: string; customerId: string }>();
+  const canCreate = Boolean(
+    !demoMode && user?.id &&
+    user.roles.some((role) => normalizeRole(role) === 'CAR_SALES_STAFF') &&
+    session?.accessToken && !session.accessToken.startsWith('demo.'),
+  );
   const deferredQuery = useDeferredValue(filters.q);
   const customersQuery = useCustomers({ ...filters, q: deferredQuery }, !demoMode);
   const demoResult = useMemo(() => filterDemoCustomers(filters), [filters]);
@@ -360,43 +367,24 @@ export function CustomersPage({
         }
         actions={
           <>
-            <Badge tone={demoMode ? 'warn' : customersQuery.isSuccess ? 'success' : 'neutral'}>
-              {demoMode ? (
-                <>
-                  <Database size={12} /> DỮ LIỆU MINH HỌA
-                </>
-              ) : customersQuery.isSuccess ? (
-                <>
-                  <Wifi size={12} /> SALES API
-                </>
-              ) : (
-                'CHƯA KẾT NỐI'
-              )}
-            </Badge>
-            {!demoOnly ? (
-              <>
-                <Button
-                  variant="outline"
-                  onClick={() => setDemoMode((current) => !current)}
-                  aria-pressed={demoMode}
-                >
-                  {demoMode ? 'Quay lại Sales API' : 'Xem dữ liệu minh họa'}
-                </Button>
-                {!demoMode ? (
-                  <Button
-                    variant="outline"
-                    onClick={() => void customersQuery.refetch()}
-                    disabled={customersQuery.isFetching}
-                  >
-                    <RefreshCw
-                      size={14}
-                      className={customersQuery.isFetching ? 'animate-spin' : undefined}
-                    />
-                    Làm mới
-                  </Button>
-                ) : null}
-              </>
+            {!demoMode ? (
+              <Button
+                variant="outline"
+                onClick={() => void customersQuery.refetch()}
+                disabled={customersQuery.isFetching}
+              >
+                <RefreshCw
+                  size={14}
+                  className={customersQuery.isFetching ? 'animate-spin' : undefined}
+                />
+                Làm mới
+              </Button>
             ) : null}
+            {canCreate && (
+              <Button type="button" onClick={() => setCreatingFor(user?.id)}>
+                <UserPlus size={15} /> Tạo khách hàng
+              </Button>
+            )}
             {managerView ? (
               <Link
                 to={`${salesBasePath}/leads`}
@@ -408,6 +396,15 @@ export function CustomersPage({
           </>
         }
       />
+
+      {canCreate && created && created.staffId === user?.id && (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+          <span>Đã tạo khách hàng.</span>
+          <Link className="font-bold underline" to={`${salesBasePath}/customers/${encodeURIComponent(created.customerId)}`}>
+            Mở hồ sơ vừa tạo
+          </Link>
+        </div>
+      )}
 
       {demoMode ? (
         <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-900">
@@ -598,14 +595,9 @@ export function CustomersPage({
                 <p className="mt-1 text-[12px] leading-relaxed">{errorMessage}</p>
               </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" onClick={() => void customersQuery.refetch()}>
-                Thử kết nối lại
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setDemoMode(true)}>
-                Xem dữ liệu minh họa
-              </Button>
-            </div>
+            <Button variant="outline" size="sm" onClick={() => void customersQuery.refetch()}>
+              Thử kết nối lại
+            </Button>
           </div>
         ) : null}
 
@@ -667,6 +659,17 @@ export function CustomersPage({
           </>
         ) : null}
       </Card>
+      {canCreate && creatingFor && creatingFor === user?.id && (
+        <CustomerCreateDialog
+          key={creatingFor}
+          onClose={() => setCreatingFor(undefined)}
+          onCreated={(customer) => {
+            setCreated({ staffId: creatingFor, customerId: customer.id });
+            setFilters((current) => ({ ...INITIAL_FILTERS, pageSize: current.pageSize }));
+            setCreatingFor(undefined);
+          }}
+        />
+      )}
     </div>
   );
 }
