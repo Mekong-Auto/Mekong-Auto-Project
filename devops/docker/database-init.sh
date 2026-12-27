@@ -222,12 +222,12 @@ for database in $DATABASES; do
   if [ "$state" = "FRESH" ] && [ "$database" = "mekong_workshop" ]; then
     if [ "$APP_ENV" != "production" ]; then
       run_psql "$database" -f "$SCRIPTS_DIR/workshop_personnel_seed.sql"
-      workshop_vehicles_count=$(query_scalar "$database" "SELECT count(*) FROM public.customer_vehicles" 2>/dev/null || echo "0")
-      if [ "$workshop_vehicles_count" -lt 50 ]; then
-        echo "Seeding mekong_workshop (current vehicles: $workshop_vehicles_count < 50) for $APP_ENV environment..."
+      workshop_demo_jc_count=$(query_scalar "$database" "SELECT count(*) FROM public.job_cards WHERE job_card_number = 'JC-DEMO-FORTUNER-001'" 2>/dev/null || echo "0")
+      if [ "$workshop_demo_jc_count" -eq 0 ]; then
+        echo "Seeding mekong_workshop demo fixtures (JC-DEMO-FORTUNER-001 not found) for $APP_ENV environment..."
         run_psql "$database" -f "$SCRIPTS_DIR/workshop_seed.sql"
       else
-        echo "Table public.customer_vehicles already contains $workshop_vehicles_count records (>= 50). Skipping workshop_seed.sql."
+        echo "Workshop demo fixtures already present (JC-DEMO-FORTUNER-001 found). Skipping workshop_seed.sql."
       fi
       run_psql "$database" -v minio_public_url="$MINIO_PUBLIC_URL" -f "$SCRIPTS_DIR/workshop_mobile_seed.sql"
       run_psql "$database" -f "$SCRIPTS_DIR/workshop_history_seed.sql"
