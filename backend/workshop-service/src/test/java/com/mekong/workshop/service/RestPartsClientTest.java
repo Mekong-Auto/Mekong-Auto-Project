@@ -253,6 +253,80 @@ class RestPartsClientTest {
     }
 
     @Test
+    void shortageConflictContainingQuotationMetadataIsNotMisclassifiedAsVersionConflict() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://parts.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        server.expect(requestTo("http://parts.test/api/v1/parts/job-cards/" + jobCardId + "/reserve"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.CONFLICT)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("""
+                                {
+                                  "success": false,
+                                  "message": "Không đủ tồn kho phụ tùng cho báo giá",
+                                  "data": {
+                                    "jobCardId": "%s",
+                                    "quotationId": "%s",
+                                    "quotationVersion": 1,
+                                    "shortages": [
+                                      {
+                                        "partNumber": "PT-000001",
+                                        "partName": "Lọc dầu",
+                                        "quantityRequested": 3,
+                                        "quantityAvailable": 1,
+                                        "shortageQuantity": 2
+                                      }
+                                    ]
+                                  }
+                                }
+                                """.formatted(jobCardId, quotationId)));
+        RestPartsClient client = new RestPartsClient(builder.build(), new ObjectMapper());
+
+        com.mekong.workshop.exception.BusinessException exception = assertThrows(
+                com.mekong.workshop.exception.BusinessException.class,
+                () -> client.reserveParts(jobCardId, new PartsReservationRequest(
+                        quotationId, 1, List.of(new PartsReservationItemDTO("PT-000001", 3)),
+                        "Quotation approved")));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+        assertEquals("PARTS_RESERVATION_CONFLICT", exception.getCode());
+        assertTrue(exception.getReason().contains("Thiếu tồn kho phụ tùng"));
+        assertTrue(exception.getReason().contains("PT-000001 - Lọc dầu (yêu cầu 3, còn 1, thiếu 2)"));
+        server.verify();
+    }
+
+    @Test
+    void versionConflictWithoutShortagesMapsToReservationVersionConflict() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://parts.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        server.expect(requestTo("http://parts.test/api/v1/parts/job-cards/" + jobCardId + "/reserve"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.CONFLICT)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("""
+                                {
+                                  "success": false,
+                                  "message": "Yêu cầu giữ chỗ cho Báo giá này ở phiên bản 1 đã tồn tại với payload khác"
+                                }
+                                """));
+        RestPartsClient client = new RestPartsClient(builder.build(), new ObjectMapper());
+
+        com.mekong.workshop.exception.BusinessException exception = assertThrows(
+                com.mekong.workshop.exception.BusinessException.class,
+                () -> client.reserveParts(jobCardId, new PartsReservationRequest(
+                        quotationId, 1, List.of(new PartsReservationItemDTO("PT-000001", 2)),
+                        "Quotation approved")));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+        assertEquals("RESERVATION_VERSION_CONFLICT", exception.getCode());
+        server.verify();
+    }
+
+    @Test
     void mapsConnectionFailureToServiceUnavailable() {
         RestClient.Builder builder = RestClient.builder().baseUrl("http://parts.test");
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();

@@ -1,32 +1,42 @@
 import { useState } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, LogOut, MapPin, X } from 'lucide-react';
 import { getDefaultRouteForRoles, getRoleLabel, ROLE_DEFAULT_ROUTE, useAuth } from '@mekong/auth';
 import { NAV } from '../app/nav';
 import { useSidebarMode } from '../app/sidebar-theme';
+import { normalizeStaffRole } from '../shared/lib/roles';
 import { cn, Avatar } from '@mekong/ui';
 
 export function StaffSidebar({ onClose }: { onClose?: () => void }) {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [sidebarMode] = useSidebarMode();
 
   const permissions = user?.permissions ?? [];
   const roleLabel = getRoleLabel(user?.roles ?? []);
+  const viewerRoles = new Set((user?.roles ?? []).map(normalizeStaffRole));
+  const matchesRoles = (roles?: string[]) =>
+    !roles || roles.some((role) => viewerRoles.has(normalizeStaffRole(role)));
+  const excludesViewer = (excludeRoles?: string[]) =>
+    Boolean(excludeRoles?.some((role) => viewerRoles.has(normalizeStaffRole(role))));
 
   const isPartsStaff =
     getDefaultRouteForRoles(user?.roles ?? []) === ROLE_DEFAULT_ROUTE.WAREHOUSE_STAFF;
 
-  const groups = NAV.map((group) => ({
-    ...group,
-    collapsible: isPartsStaff && group.id === 'parts' ? false : group.collapsible,
-    items: group.items.filter(
-      (item) =>
-        (!item.permission || permissions.includes(item.permission)) &&
-        (!item.roles || item.roles.some((role) => user?.roles.includes(role) || user?.roles.includes(`ROLE_${role}`))),
-    ),
-  })).filter((group) => group.items.length > 0 && !(isPartsStaff && group.id === 'overview'));
+  const groups = NAV.filter((group) => matchesRoles(group.roles))
+    .map((group) => ({
+      ...group,
+      collapsible: isPartsStaff && group.id === 'parts' ? false : group.collapsible,
+      items: group.items.filter(
+        (item) =>
+          (!item.permission || permissions.includes(item.permission)) &&
+          matchesRoles(item.roles) &&
+          !excludesViewer(item.excludeRoles),
+      ),
+    }))
+    .filter((group) => group.items.length > 0 && !(isPartsStaff && group.id === 'overview'));
 
   if (isPartsStaff) {
     const parts = groups.find((group) => group.id === 'parts');
@@ -102,28 +112,29 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
               )}
 
               {!isCollapsed &&
-                group.items.map((item) => (
-                  <NavLink
-                    key={item.id}
-                    to={item.path}
-                    end={item.path === '/staff'}
-                    onClick={onClose}
-                    className={({ isActive }) =>
-                      cn(
+                group.items.map((item) => {
+                  const exact = item.path === '/staff';
+                  const active =
+                    pathname === item.path ||
+                    (!exact && pathname.startsWith(`${item.path}/`)) ||
+                    Boolean(item.activePaths?.includes(pathname));
+                  return (
+                    <Link
+                      key={item.id}
+                      to={item.path}
+                      onClick={onClose}
+                      aria-current={active ? 'page' : undefined}
+                      className={cn(
                         'sidebar-link mb-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12.5px] font-bold',
                         isPartsStaff && group.id === 'parts' ? 'transition-none' : 'transition-colors',
-                        isActive && 'shadow-sm',
-                      )
-                    }
-                  >
-                    {() => (
-                      <>
-                        <item.icon size={15} />
-                        <span className="truncate">{item.label}</span>
-                      </>
-                    )}
-                  </NavLink>
-                ))}
+                        active && 'shadow-sm',
+                      )}
+                    >
+                      <item.icon size={15} />
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  );
+                })}
             </div>
           );
         })}

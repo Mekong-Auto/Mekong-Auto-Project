@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   listStaffJobCards: vi.fn(),
   getStaffVehicle: vi.fn(),
   updateStaffJobTaskStatus: vi.fn(),
+  updateStaffJobCardTask: vi.fn(),
   getStaffJobCard: vi.fn(),
   describeWorkshopError: vi.fn((error: unknown, fallback: string) =>
     error instanceof Error ? error.message : fallback,
@@ -56,6 +57,9 @@ function task(id: string, overrides: Partial<StaffJobTask> = {}): StaffJobTask {
     approvalStatus: 'NOT_REQUIRED',
     technicianName: 'KTV A',
     bayNumber: 'BAY-6',
+    jobCardNumber: 'JC-T-01',
+    vin: 'VIN0000000000001',
+    vehicleModel: 'CX-5',
     ...overrides,
   };
 }
@@ -81,10 +85,15 @@ beforeEach(() => {
   api.listStaffTechnicianTasksPage.mockReset().mockImplementation(async (params: { page?: number }) =>
     page(
       params.page === 1
-        ? [task('task-page-2', { jobCardId: 'job-2', taskName: 'Cân chỉnh thước lái' })]
+        ? [task('task-page-2', { jobCardId: 'job-2', taskName: 'Cân chỉnh thước lái', jobCardNumber: 'JC-T-02' })]
         : [
-            task('task-1', { jobCardId: 'job-1', taskName: 'Thay dầu' }),
-            task('task-2', { jobCardId: 'job-2', taskName: 'Kiểm tra phanh', status: 'IN_PROGRESS' }),
+            task('task-1', { jobCardId: 'job-1', taskName: 'Thay dầu', jobCardNumber: 'JC-T-01' }),
+            task('task-2', {
+              jobCardId: 'job-2',
+              taskName: 'Kiểm tra phanh',
+              status: 'IN_PROGRESS',
+              jobCardNumber: 'JC-T-02',
+            }),
           ],
       params.page ?? 0,
     ),
@@ -93,6 +102,7 @@ beforeEach(() => {
   api.getStaffVehicle.mockReset().mockResolvedValue({ model: 'CX-5' });
   api.getStaffJobCard.mockReset().mockResolvedValue(job('job-1', 'JC-T-01', 'IN_PROGRESS'));
   api.updateStaffJobTaskStatus.mockReset();
+  api.updateStaffJobCardTask.mockReset();
 });
 
 afterEach(cleanup);
@@ -111,6 +121,9 @@ describe('Việc của tôi — phân trang/lọc & cập nhật task (FE-WS-03)
       includeFinished: true,
     });
     expect((await screen.findAllByText(/CX-5/)).length).toBe(2);
+    expect(screen.getAllByText(/JC-T-01/).length).toBeGreaterThan(0);
+    // BE đã enrichment Job Card/VIN/model vào task DTO: FE không gọi danh sách Job Card N+1.
+    expect(api.listStaffJobCards).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: /Trang sau/i }));
     expect(await screen.findByText('Trang 2/3 · 120 hạng mục')).toBeTruthy();
@@ -193,5 +206,71 @@ describe('Việc của tôi — phân trang/lọc & cập nhật task (FE-WS-03)
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Bắt đầu' })).toHaveProperty('disabled', false),
     );
+  });
+
+  it('hiển thị khoang, giờ ước tính, mốc bắt đầu/kết thúc và link checklist kiểm tra', async () => {
+    api.listStaffTechnicianTasksPage.mockResolvedValue({
+      data: [
+        task('task-done', {
+          status: 'FINISHED',
+          standardLaborHours: 1.5,
+          bayNumber: 'BAY-9',
+          startedAt: '2026-12-15T08:30:00+07:00',
+          finishedAt: '2026-12-15T10:15:00+07:00',
+        }),
+      ],
+      meta: { total: 1, page: 0, pageSize: 50, totalPages: 1 },
+    });
+    renderPage();
+
+    expect(await screen.findByText('Hạng mục task-done')).toBeTruthy();
+    expect(screen.getByText(/Khoang BAY-9/)).toBeTruthy();
+    expect(screen.getByText(/Ước tính 1.5 giờ/)).toBeTruthy();
+    expect(screen.getByText(/Bắt đầu/)).toBeTruthy();
+    expect(screen.getByText(/Kết thúc/)).toBeTruthy();
+
+    const checklist = screen.getByRole('link', { name: /Mở checklist kiểm tra/i });
+    expect(checklist.getAttribute('href')).toBe('/staff/service/job-cards/job-1#inspection-flow');
+  });
+
+  it('lưu ghi chú kết quả qua PATCH notes và cập nhật lại thẻ', async () => {
+    api.listStaffTechnicianTasksPage.mockResolvedValue({
+      data: [task('task-1', { jobCardId: 'job-1', taskName: 'Thay dầu' })],
+      meta: { total: 1, page: 0, pageSize: 50, totalPages: 1 },
+    });
+    api.updateStaffJobCardTask.mockResolvedValue(
+      task('task-1', { jobCardId: 'job-1', taskName: 'Thay dầu', notes: 'Đã thay 4L dầu 5W-30' }),
+    );
+    renderPage();
+
+    expect(await screen.findByText('Thay dầu')).toBeTruthy();
+    expect(screen.queryByLabelText('Ghi chú kết quả')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Ghi chú kết quả/i }));
+    const notes = screen.getByLabelText('Ghi chú kết quả');
+    fireEvent.change(notes, { target: { value: 'Đã thay 4L dầu 5W-30' } });
+    fireEvent.click(screen.getByRole('button', { name: /Lưu ghi chú/i }));
+
+    await waitFor(() =>
+      expect(api.updateStaffJobCardTask).toHaveBeenCalledWith('job-1', 'task-1', {
+        notes: 'Đã thay 4L dầu 5W-30',
+      }),
+    );
+    expect(await screen.findByText(/Đã lưu ghi chú cho "Thay dầu"/)).toBeTruthy();
+  });
+
+  it('lỗi lưu ghi chú hiển thị thông báo nghiệp vụ từ BE', async () => {
+    api.listStaffTechnicianTasksPage.mockResolvedValue({
+      data: [task('task-1', { jobCardId: 'job-1', taskName: 'Thay dầu' })],
+      meta: { total: 1, page: 0, pageSize: 50, totalPages: 1 },
+    });
+    api.updateStaffJobCardTask.mockRejectedValue(new Error('KTV chỉ được sửa ghi chú hạng mục của mình'));
+    renderPage();
+
+    expect(await screen.findByText('Thay dầu')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Ghi chú kết quả/i }));
+    fireEvent.change(screen.getByLabelText('Ghi chú kết quả'), { target: { value: 'Ghi chú thử' } });
+    fireEvent.click(screen.getByRole('button', { name: /Lưu ghi chú/i }));
+
+    expect(await screen.findByText('KTV chỉ được sửa ghi chú hạng mục của mình')).toBeTruthy();
   });
 });

@@ -1,0 +1,19 @@
+$kind: http-request
+name: '27 Workshop - Bao cao KPI xuong va xu huong (200)'
+description: 'Xác minh API mới PR #223/#225: GENERAL_MANAGER đọc báo cáo KPI vận hành xưởng kèm chuỗi trend.'
+url: '{{gateway_base_url}}/api/v1/services/reports/kpi'
+method: GET
+headers:
+  Accept: application/json
+  Authorization: 'Bearer {{jwt_gm}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-27 - GM đọc báo cáo KPI vận hành xưởng (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var body = pm.response.json();
+          pm.expect(body).to.be.an('object');
+          pm.expect(body.trend).to.be.an('array');
+      });
+    language: text/javascript
+order: 27000

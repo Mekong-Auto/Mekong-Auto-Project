@@ -18,6 +18,7 @@ public record TechnicianTaskListResponse(
         String approvalStatus,
         String sourceType,
         UUID sourceRequestItemId,
+        UUID sourceSalesItemId,
         String notes,
         LocalDateTime startedAt,
         LocalDateTime finishedAt,

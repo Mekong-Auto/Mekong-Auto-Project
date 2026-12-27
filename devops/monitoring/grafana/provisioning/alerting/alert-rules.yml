@@ -411,7 +411,7 @@ groups:
               conditions:
                 - evaluator:
                     params:
-                      - 17
+                      - 14
                     type: lt
                   operator:
                     type: and

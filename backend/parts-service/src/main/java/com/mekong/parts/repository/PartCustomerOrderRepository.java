@@ -25,4 +25,19 @@ public interface PartCustomerOrderRepository extends JpaRepository<PartCustomerO
               AND created_at <= :toTs
             """, nativeQuery = true)
     List<Object[]> summarizeRevenue(@Param("fromTs") LocalDateTime fromTs, @Param("toTs") LocalDateTime toTs);
+
+    @Query(value = """
+            SELECT
+                COALESCE(SUM(CASE WHEN o.order_type = 'PICKUP' THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN o.order_type = 'PICKUP' THEN o.unit_price * o.quantity ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN o.order_type = 'SERVICE' THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN o.order_type = 'SERVICE' THEN o.unit_price * o.quantity ELSE 0 END), 0),
+                COALESCE(SUM(o.quantity * p.unit_cost), 0)
+            FROM public.part_customer_orders o
+            JOIN public.parts p ON p.part_id = o.part_id
+            WHERE o.status = 'COMPLETED'
+              AND o.updated_at >= :fromTs
+              AND o.updated_at <= :toTs
+            """, nativeQuery = true)
+    List<Object[]> summarizeCompletedOrdersByType(@Param("fromTs") LocalDateTime fromTs, @Param("toTs") LocalDateTime toTs);
 }

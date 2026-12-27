@@ -67,7 +67,7 @@ export function orderedRecallCampaigns(campaigns: StaffRecallCampaign[]): StaffR
     const activeA = a.status === 'ACTIVE' ? 0 : 1;
     const activeB = b.status === 'ACTIVE' ? 0 : 1;
     if (activeA !== activeB) return activeA - activeB;
-    return (b.issuedAt ?? b.createdAt).localeCompare(a.issuedAt ?? a.createdAt);
+    return (b.issuedAt ?? b.createdAt ?? '').localeCompare(a.issuedAt ?? a.createdAt ?? '');
   });
 }
 
