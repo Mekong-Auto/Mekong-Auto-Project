@@ -66,7 +66,8 @@
 2. **Tình huống 2 — Vòng đời VIN 360° liền mạch:**
    - Lead (chấm điểm AI `rf-clean-v2`) → Báo giá → Giữ VIN → Cọc (`FINANCE_CASHIER`) → Hợp đồng → Thanh toán đủ + PDI `PASSED` → Bàn giao → Vào xưởng bảo dưỡng → QC → Thanh toán hóa đơn → Tra cứu lịch sử VIN 360° đầy đủ trên Customer/Admin Portal.
 3. **Tình huống 3 — Triệu hồi + Backorder + Bảo hành OEM:**
-   - Cổng hãng Mockoon OEM phát hành chiến dịch **50 VIN** (`RC-2026-TAKATA-01`) → lọc danh sách xe khách đại lý → gửi lời mời → tự gắn hạng mục triệu hồi `0đ` khi tiếp nhận → tạo Backorder đặt hãng khi thiếu phụ tùng (`AIRBAG-MODULE-01`) → nhập kho giữ chỗ riêng cho Job Card → lập Claim gửi hãng duyệt & đối soát tài chính (`EVD_04`).
+   - Cổng hãng Mockoon OEM phát hành chiến dịch **50 VIN** (`RC-2026-TAKATA-01`, tỷ lệ chuẩn **37 xe đã bán / 13 xe ngoài đại lý** theo migration `052`) → lọc danh sách xe khách đại lý → gửi lời mời → tự gắn hạng mục triệu hồi `0đ` khi tiếp nhận → tạo Backorder đặt hãng khi thiếu phụ tùng (`AIRBAG-MODULE-01`) → nhập kho giữ chỗ riêng cho Job Card → lập Claim gửi hãng duyệt & đối soát tài chính (`EVD_04`).
+   - *Lưu ý trình tự demo (`LOW-05` & `D-08`):* Trình chiếu bước lọc tỷ lệ **37/13** trước khi bấm **Sales Delivery Sync** (vì sau khi sync xe `MR2KUAAG2N0056519`, tỷ lệ chuyển tự nhiên thành **38/12** — minh chứng xe mới bàn giao tự khớp chiến dịch triệu hồi). Với luồng lắp phụ kiện trước bàn giao cho xe chưa có trong `customer_vehicles`, gọi `POST /api/v1/services/customer-vehicles` (biển số tạm) trước khi lập Job Card.
 
 ### 4.2. Kịch bản Trình diễn Phần SV10 QA / DevOps (3–5 phút)
 1. **Kiến trúc & Hạ tầng Azure (`45s`):** Mở Grafana `System & Containers Overview` chỉ trực tiếp **24 containers** đang sống, RAM `~3.4/7.7 GiB`, Disk `25%`, Auto-HTTPS Caddy trên 7 subdomain, ngân sách bổ sung `$0.00`.

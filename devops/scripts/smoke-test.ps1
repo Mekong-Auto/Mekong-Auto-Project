@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Quick health check (Smoke Test) for Mekong Auto 3S infrastructure and active services.
 .DESCRIPTION
@@ -136,8 +136,8 @@ Add-Result -Service "MinIO Sales Private" -Endpoint "localhost:9000/mekong-sales
 # 4. Adminer Web UI
 Test-HttpEndpoint -Name "Adminer Web" -Url "http://localhost:8087/" -ExpectedCodes @(200)
 
-# 5. Mockoon OEM Factory API (verify 50th VIN exists)
-Test-HttpEndpoint -Name "Mockoon OEM" -Url "http://localhost:3001/api/v1/oem/recalls" -ExpectedCodes @(200) -ContainText "RL4BZ3CDX00000050"
+# 5. Mockoon OEM Factory API (verify 50th VIN exists — 37 sold / 13 external per migration 052)
+Test-HttpEndpoint -Name "Mockoon OEM" -Url "http://localhost:3001/api/v1/oem/recalls" -ExpectedCodes @(200) -ContainText "RL4BZ3CDX90000012"
 
 # 6. AI Service (FastAPI) + Model v2 Readiness
 Test-HttpEndpoint -Name "AI Service" -Url "http://localhost:8000/" -ExpectedCodes @(200) -ContainText "UP"

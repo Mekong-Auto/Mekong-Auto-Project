@@ -87,7 +87,9 @@
 	}
 
 	# Customer Portal Nginx sub-proxies (/api/workshop/* & /api/public/* -> workshop-service:8084):
-	# strip verified same-origin Origin header so workshop-service's localhost CORS list does not return 403.
+	# Note: keep /api/workshop/* on Nginx until api-gateway JwtAuthGatewayFilter opens PUBLIC_GET_PATHS
+	# for /api/v1/services/maintenance-packages & /service-operations (QA-HIEN), while prod profile on
+	# workshop-service disables httpBasic/InMemoryUserDetailsManager.
 	@customer_nginx_api {
 		path /api/workshop/* /api/public/*
 	}
@@ -132,16 +134,15 @@ staff.{$BASE_DOMAIN:mekongauto3s.id.vn} {
 		}
 	}
 
-	# Staff Portal Nginx sub-proxy (/api/staff-workshop/* -> workshop-service:8084):
-	# strip verified same-origin Origin header so workshop-service's localhost CORS list does not return 403.
-	@staff_nginx_api {
-		path /api/staff-workshop/*
-	}
-	handle @staff_nginx_api {
+	# Staff Portal Workshop API (/api/staff-workshop/*) routed through api-gateway:8080/api/v1/services/*
+	# so RS256 JWT + Redis session revocation are enforced centrally (BLK-D3).
+	handle_path /api/staff-workshop/* {
 		request_body {
 			max_size 25MB
 		}
-		reverse_proxy staff-portal:8080 {
+		rewrite * /api/v1/services{path}
+		reverse_proxy api-gateway:8080 {
+			flush_interval -1
 			header_up -Origin
 		}
 	}
