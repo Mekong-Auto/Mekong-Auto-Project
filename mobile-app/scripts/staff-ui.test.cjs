@@ -447,18 +447,60 @@ test('staffPreferences persists Day/Dusk/Night, haptic/sound, text scale, and de
   prefsMod.updateStaffPreferences({
     hapticAndSoundEnabled: false,
     textScaleMode: 'large',
-    deviceMode: 'shared',
+    deviceMode: 'personal',
   });
+
+  // Per-role accent palette switching persists independently per role and triggers theme transition
+  assert.equal(
+    prefsMod.resolveEffectivePaletteKey('SERVICE_ADVISOR', prefsMod.getStaffPreferencesSnapshot()),
+    'SERVICE_ADVISOR',
+  );
+  prefsMod.setRoleAccentPalettePreference('SERVICE_ADVISOR', 'CAR_SALES_STAFF');
+  assert.equal(transitions, 3);
+  assert.equal(
+    prefsMod.resolveEffectivePaletteKey('SERVICE_ADVISOR', prefsMod.getStaffPreferencesSnapshot()),
+    'CAR_SALES_STAFF',
+  );
+  assert.equal(
+    prefsMod.resolveEffectivePaletteKey('TECHNICIAN', prefsMod.getStaffPreferencesSnapshot()),
+    'TECHNICIAN',
+  );
+
+  // Reload from persisted storage preserves per-role accent choice
+  prefsMod.resetStaffPreferencesCacheForTests();
+  const reloadedPersonal = prefsMod.getStaffPreferencesSnapshot();
+  assert.equal(reloadedPersonal.themeMode, 'night');
+  assert.equal(reloadedPersonal.hapticAndSoundEnabled, false);
+  assert.equal(reloadedPersonal.textScaleMode, 'large');
+  assert.equal(reloadedPersonal.deviceMode, 'personal');
+  assert.equal(reloadedPersonal.accentPaletteByRole.SERVICE_ADVISOR, 'CAR_SALES_STAFF');
+  assert.equal(reloadedPersonal.accentPaletteByRole.TECHNICIAN, 'auto');
+  assert.equal(prefsMod.textScaleMultiplierFor(reloadedPersonal.textScaleMode), 1.12);
+
+  // Switching to shared device mode automatically resets all custom accent palettes back to role default
+  prefsMod.updateStaffPreferences({ deviceMode: 'shared' });
+  assert.equal(transitions, 4);
+  const sharedSnap = prefsMod.getStaffPreferencesSnapshot();
+  assert.equal(sharedSnap.deviceMode, 'shared');
+  assert.equal(sharedSnap.accentPaletteByRole.SERVICE_ADVISOR, 'auto');
+  assert.equal(prefsMod.resolveEffectivePaletteKey('SERVICE_ADVISOR', sharedSnap), 'SERVICE_ADVISOR');
+
+  // Attempts to override palette while in shared mode are ignored
+  prefsMod.setRoleAccentPalettePreference('SERVICE_ADVISOR', 'TECHNICIAN');
+  assert.equal(
+    prefsMod.resolveEffectivePaletteKey('SERVICE_ADVISOR', prefsMod.getStaffPreferencesSnapshot()),
+    'SERVICE_ADVISOR',
+  );
   unsub();
 
-  // Reload from persisted storage
+  // Reloading in shared mode keeps shared state and default palettes
   prefsMod.resetStaffPreferencesCacheForTests();
   const reloaded = prefsMod.getStaffPreferencesSnapshot();
-  assert.equal(reloaded.themeMode, 'night');
-  assert.equal(reloaded.hapticAndSoundEnabled, false);
-  assert.equal(reloaded.textScaleMode, 'large');
   assert.equal(reloaded.deviceMode, 'shared');
-  assert.equal(prefsMod.textScaleMultiplierFor(reloaded.textScaleMode), 1.12);
+  assert.equal(reloaded.accentPaletteByRole.SERVICE_ADVISOR, 'auto');
+  assert.equal(prefsMod.accentPaletteNameVi('SERVICE_ADVISOR'), 'Ngọc Bích');
+  assert.equal(prefsMod.accentPaletteNameVi('TECHNICIAN'), 'Đồng Thau');
+  assert.equal(prefsMod.accentPaletteNameVi('CAR_SALES_STAFF'), 'Lam Thép');
 });
 
 test('moodSounds plays distinct native WAV chimes via expo-audio with playsInSilentMode and respects mute toggle', async () => {

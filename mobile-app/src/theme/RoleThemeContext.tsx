@@ -11,10 +11,15 @@ import React, {
 } from 'react';
 import {
   getStaffPreferencesSnapshot,
+  resetAllRoleAccentPalettes,
+  resolveEffectivePaletteKey,
+  setRoleAccentPalettePreference,
   setThemeModePreference,
   subscribeStaffPreferences,
   textScaleMultiplierFor,
   updateStaffPreferences,
+  type AccentPaletteChoice,
+  type AccentPaletteKey,
   type StaffDeviceMode,
   type StaffPreferences,
   type TextScaleMode,
@@ -58,6 +63,8 @@ export function useStaffPreferences(): {
   setHapticAndSoundEnabled: (enabled: boolean) => void;
   setTextScaleMode: (mode: TextScaleMode) => void;
   setDeviceMode: (mode: StaffDeviceMode) => void;
+  setRoleAccentPalette: (role: AccentPaletteKey, choice: AccentPaletteChoice) => void;
+  resetAccentPalettes: () => void;
 } {
   const preferences = useSyncExternalStore(
     subscribeStaffPreferences,
@@ -81,6 +88,17 @@ export function useStaffPreferences(): {
     updateStaffPreferences({ deviceMode: mode });
   }, []);
 
+  const setRoleAccentPalette = useCallback(
+    (role: AccentPaletteKey, choice: AccentPaletteChoice) => {
+      setRoleAccentPalettePreference(role, choice);
+    },
+    [],
+  );
+
+  const resetAccentPalettes = useCallback(() => {
+    resetAllRoleAccentPalettes();
+  }, []);
+
   return useMemo(
     () => ({
       preferences,
@@ -89,11 +107,15 @@ export function useStaffPreferences(): {
       setHapticAndSoundEnabled,
       setTextScaleMode,
       setDeviceMode,
+      setRoleAccentPalette,
+      resetAccentPalettes,
     }),
     [
       preferences,
+      resetAccentPalettes,
       setDeviceMode,
       setHapticAndSoundEnabled,
+      setRoleAccentPalette,
       setTextScaleMode,
       setThemeMode,
     ],
@@ -106,9 +128,10 @@ export function RoleThemeProvider({
 }: PropsWithChildren<{ role: RoleThemeKey }>) {
   const entryId = useId();
   const { preferences } = useStaffPreferences();
+  const effectivePaletteKey = resolveEffectivePaletteKey(role, preferences);
   const palette = useMemo(
-    () => getRoleThemePalette(role, preferences.themeMode),
-    [role, preferences.themeMode],
+    () => getRoleThemePalette(effectivePaletteKey, preferences.themeMode),
+    [effectivePaletteKey, preferences.themeMode],
   );
 
   useEffect(() => {
@@ -151,9 +174,10 @@ export function useActiveRoleTheme(): RoleThemePalette {
     getActiveRoleKeySnapshot,
   );
   const { preferences } = useStaffPreferences();
+  const effectivePaletteKey = resolveEffectivePaletteKey(activeRole, preferences);
   return useMemo(
-    () => getRoleThemePalette(activeRole, preferences.themeMode),
-    [activeRole, preferences.themeMode],
+    () => getRoleThemePalette(effectivePaletteKey, preferences.themeMode),
+    [effectivePaletteKey, preferences.themeMode],
   );
 }
 

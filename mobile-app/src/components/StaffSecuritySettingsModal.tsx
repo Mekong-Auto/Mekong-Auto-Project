@@ -40,12 +40,17 @@ import {
   type BiometricEnrollment,
 } from '../services/biometricAuth';
 import {
+  ACCENT_PALETTE_KEYS,
+  accentPaletteNameVi,
+  resolveEffectivePaletteKey,
   themeModeLabelVi,
+  type AccentPaletteChoice,
+  type AccentPaletteKey,
   type StaffDeviceMode,
   type TextScaleMode,
 } from '../services/staffPreferences';
 import { useRoleTheme, useStaffPreferences } from '../theme/RoleThemeContext';
-import { COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import { COLORS, FONTS, MOTION, RADIUS, ROLE_THEMES_BY_MODE, SHADOWS, SPACING } from '../theme/tokens';
 import { hapticError, hapticSelection, hapticSuccess } from '../utils/haptics';
 import { playSwitchTick, preloadMoodSounds } from '../utils/moodSounds';
 import { copyOrShareStaffText, dialCustomerPhone, staffInitials } from '../utils/staffQuickActions';
@@ -206,6 +211,7 @@ export function StaffSecuritySettingsModal({
     setHapticAndSoundEnabled,
     setTextScaleMode,
     setDeviceMode,
+    setRoleAccentPalette,
   } = useStaffPreferences();
   const { showToast } = useToast();
   const { width } = useWindowDimensions();
@@ -443,20 +449,71 @@ export function StaffSecuritySettingsModal({
   };
 
   const handleSelectDeviceMode = async (next: StaffDeviceMode) => {
+    const hadCustomPalette =
+      preferences.deviceMode !== 'shared' &&
+      resolveEffectivePaletteKey(role, preferences) !== role;
     setDeviceMode(next);
     playSwitchTick(next === 'personal');
     setOpenDrawer(null);
-    if (next === 'shared' && isEnrolledForCurrent) {
-      await biometricAuth.clearEnrollment();
-      setEnrolledProfile(null);
-      onStatusChange?.(false);
-      setFeedback({
-        tone: 'info',
-        text: 'Đã chuyển sang Máy dùng chung và tự gỡ sinh trắc học đã lưu.',
-      });
+    if (next === 'shared') {
+      const hadBiometric = isEnrolledForCurrent;
+      if (hadBiometric) {
+        await biometricAuth.clearEnrollment();
+        setEnrolledProfile(null);
+        onStatusChange?.(false);
+      }
+      if (hadBiometric && hadCustomPalette) {
+        setFeedback({
+          tone: 'info',
+          text: 'Đã chuyển sang Máy dùng chung, gỡ sinh trắc học và đặt lại tông màu mặc định.',
+        });
+      } else if (hadBiometric) {
+        setFeedback({
+          tone: 'info',
+          text: 'Đã chuyển sang Máy dùng chung và tự gỡ sinh trắc học đã lưu.',
+        });
+      } else if (hadCustomPalette) {
+        setFeedback({
+          tone: 'info',
+          text: 'Đã chuyển sang Máy dùng chung và trả tông màu về mặc định của vai trò.',
+        });
+      }
     }
     showToast(
-      next === 'shared' ? 'Đã chuyển sang Máy dùng chung' : 'Đã chuyển sang Máy cá nhân',
+      next === 'shared'
+        ? hadCustomPalette
+          ? 'Máy dùng chung · Đã trả về màu mặc định'
+          : 'Đã chuyển sang Máy dùng chung'
+        : 'Đã chuyển sang Máy cá nhân',
+      'info',
+    );
+  };
+
+  const effectivePaletteKey: AccentPaletteKey = resolveEffectivePaletteKey(role, preferences);
+  const isUsingCustomPalette = effectivePaletteKey !== role;
+
+  const handleSelectAccentPalette = (choice: AccentPaletteChoice) => {
+    setConfirmingSignOut(false);
+    if (preferences.deviceMode === 'shared') {
+      playSwitchTick(false);
+      setFeedback({
+        tone: 'info',
+        text: 'Chế độ Máy dùng chung luôn giữ tông màu mặc định của vai trò. Đổi sang Máy cá nhân để tùy chọn màu.',
+      });
+      return;
+    }
+    const targetKey: AccentPaletteKey = choice === 'auto' ? role : choice;
+    if (targetKey === effectivePaletteKey) {
+      playSwitchTick(true);
+      return;
+    }
+    setRoleAccentPalette(role, choice);
+    playSwitchTick(true);
+    const toneName = accentPaletteNameVi(targetKey);
+    showToast(
+      targetKey === role
+        ? `Đã đặt tông ${toneName} (Mặc định)`
+        : `Đã đổi sang tông màu ${toneName}`,
       'info',
     );
   };
@@ -879,7 +936,7 @@ export function StaffSecuritySettingsModal({
               </View>
             </View>
 
-            {/* 3. Compact 3-Stop Celestial Display Mode Card */}
+            {/* 3. Unified Display Mode + 3-Tone Role Palette Card (Layout A) */}
             <View
               style={[
                 styles.cardBlock,
@@ -890,7 +947,7 @@ export function StaffSecuritySettingsModal({
                 style={[styles.groupEyebrow, { color: secondaryInk, fontSize: fs(11.5) }]}
                 maxFontSizeMultiplier={MOTION.maxFontScale}
               >
-                CHẾ ĐỘ HIỂN THỊ
+                GIAO DIỆN HIỂN THỊ
               </Text>
 
               <View style={styles.moodSwitchCenter}>
@@ -916,6 +973,136 @@ export function StaffSecuritySettingsModal({
                     >
                       {themeModeLabelVi(m)}
                     </Text>
+                  );
+                })}
+              </View>
+
+              {/* Hairline divider + One-Tap 3-Tone Palette Selector */}
+              <View style={[styles.toneDivider, { backgroundColor: theme.border }]} />
+
+              <View style={styles.toneHeaderRow}>
+                <Text
+                  style={[styles.toneSectionLabel, { color: secondaryInk, fontSize: fs(11.5) }]}
+                  maxFontSizeMultiplier={1.15}
+                >
+                  TÔNG MÀU
+                </Text>
+                {preferences.deviceMode === 'shared' ? (
+                  <Text
+                    style={[styles.toneStatusHint, { color: secondaryInk, fontSize: fs(11.5) }]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.1}
+                  >
+                    Mặc định · Máy dùng chung
+                  </Text>
+                ) : isUsingCustomPalette ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Đặt lại tông màu mặc định theo vai trò"
+                    hitSlop={8}
+                    onPress={() => handleSelectAccentPalette('auto')}
+                    style={({ pressed }) => [styles.toneResetBtn, pressed && { opacity: 0.7 }]}
+                  >
+                    <Text
+                      style={[
+                        styles.toneResetText,
+                        { color: theme.interactiveAccent, fontSize: fs(11.5) },
+                      ]}
+                      maxFontSizeMultiplier={1.1}
+                    >
+                      Về mặc định
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <Text
+                    style={[styles.toneStatusHint, { color: secondaryInk, fontSize: fs(11.5) }]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.1}
+                  >
+                    Đang dùng mặc định
+                  </Text>
+                )}
+              </View>
+
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel="Chọn tông màu giao diện"
+                style={styles.toneRow}
+              >
+                {ACCENT_PALETTE_KEYS.map((toneKey) => {
+                  const palettePreview = ROLE_THEMES_BY_MODE[preferences.themeMode][toneKey];
+                  const selected = effectivePaletteKey === toneKey;
+                  const isRoleDefault = toneKey === role;
+                  const lockedByShared = preferences.deviceMode === 'shared' && !isRoleDefault;
+                  const swatchColor = palettePreview.isDark
+                    ? palettePreview.interactiveAccent
+                    : palettePreview.primary;
+                  const toneLabel = accentPaletteNameVi(toneKey);
+
+                  return (
+                    <Pressable
+                      key={toneKey}
+                      accessibilityRole="radio"
+                      accessibilityLabel={`${toneLabel}${isRoleDefault ? ' (Mặc định)' : ''}`}
+                      accessibilityState={{ checked: selected, disabled: lockedByShared }}
+                      onPress={() => handleSelectAccentPalette(toneKey)}
+                      style={({ pressed }) => [
+                        styles.tonePill,
+                        {
+                          backgroundColor: selected ? theme.soft : theme.mist,
+                          borderColor: selected ? theme.interactiveAccent : theme.border,
+                          borderWidth: selected ? 1.5 : 1,
+                          opacity: lockedByShared ? 0.48 : pressed ? 0.85 : 1,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.toneSwatch,
+                          {
+                            backgroundColor: swatchColor,
+                            borderColor: palettePreview.accent,
+                          },
+                        ]}
+                      >
+                        {selected && (
+                          <Ionicons
+                            name="checkmark"
+                            size={12}
+                            color={palettePreview.isDark ? '#0B1315' : COLORS.white}
+                            accessible={false}
+                          />
+                        )}
+                      </View>
+                      <Text
+                        style={[
+                          styles.tonePillLabel,
+                          { color: selected ? theme.ink : secondaryInk, fontSize: fs(12) },
+                          selected && styles.tonePillLabelActive,
+                        ]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}
+                        maxFontSizeMultiplier={1.1}
+                      >
+                        {toneLabel}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.toneDefaultTag,
+                          {
+                            color: selected ? theme.interactiveAccent : secondaryInk,
+                            fontSize: fs(10.5),
+                            opacity: isRoleDefault ? 1 : 0,
+                          },
+                        ]}
+                        numberOfLines={1}
+                        maxFontSizeMultiplier={1.08}
+                        accessible={isRoleDefault}
+                      >
+                        Mặc định
+                      </Text>
+                    </Pressable>
                   );
                 })}
               </View>
@@ -1154,12 +1341,12 @@ export function StaffSecuritySettingsModal({
                     {
                       key: 'personal' as const,
                       title: 'Máy cá nhân',
-                      desc: 'Cho phép bật Face ID / Vân tay để mở khóa nhanh phiên làm việc.',
+                      desc: 'Cho phép bật Face ID / Vân tay và lưu tông màu hiển thị riêng.',
                     },
                     {
                       key: 'shared' as const,
                       title: 'Máy dùng chung',
-                      desc: 'Không lưu sinh trắc học trên máy theo chuẩn bảo mật RBAC.',
+                      desc: 'Không lưu sinh trắc học và tự trả tông màu về mặc định của vai trò.',
                     },
                   ] as const
                 ).map((opt, idx) => {
@@ -1930,6 +2117,77 @@ const styles = StyleSheet.create({
   },
   moodCaptionActive: {
     fontFamily: FONTS.extraBold,
+  },
+  toneDivider: {
+    height: 1,
+    marginTop: 4,
+    marginBottom: 2,
+  },
+  toneHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  toneSectionLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 11.5,
+    letterSpacing: 0.65,
+  },
+  toneStatusHint: {
+    fontFamily: FONTS.medium,
+    fontSize: 11.5,
+    flexShrink: 1,
+    textAlign: 'right',
+  },
+  toneResetBtn: {
+    minHeight: 28,
+    justifyContent: 'center',
+    paddingHorizontal: 2,
+  },
+  toneResetText: {
+    fontFamily: FONTS.bold,
+    fontSize: 11.5,
+    textDecorationLine: 'underline',
+  },
+  toneRow: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 2,
+  },
+  tonePill: {
+    flex: 1,
+    minHeight: 62,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 5,
+    paddingTop: 8,
+    paddingBottom: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  toneSwatch: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  tonePillLabel: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    textAlign: 'center',
+  },
+  tonePillLabelActive: {
+    fontFamily: FONTS.bold,
+  },
+  toneDefaultTag: {
+    fontFamily: FONTS.semibold,
+    fontSize: 10.5,
+    lineHeight: 13,
+    textAlign: 'center',
   },
   bentoGrid: {
     flexDirection: 'row',

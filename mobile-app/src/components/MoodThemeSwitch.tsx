@@ -544,12 +544,12 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
         },
       ]}
     >
-      {/* Crossfading 3-stop track gradients — full-bleed Rect clipped cleanly by pill container */}
+      {/* Crossfading 3-stop track gradients — full-bleed overscanned Rect clipped cleanly by pill container */}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, dayLayerStyle]}>
         <Svg
-          width={trackInnerWidth}
-          height={trackInnerHeight}
-          viewBox={`0 0 ${trackInnerWidth} ${trackInnerHeight}`}
+          width={trackWidth}
+          height={trackHeight}
+          viewBox={`0 0 ${trackWidth} ${trackHeight}`}
         >
           <Defs>
             <LinearGradient id={`trDay-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -559,10 +559,10 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
             </LinearGradient>
           </Defs>
           <Rect
-            x="-1"
-            y="-1"
-            width={trackInnerWidth + 2}
-            height={trackInnerHeight + 2}
+            x="-2"
+            y="-2"
+            width={trackWidth + 4}
+            height={trackHeight + 4}
             fill={`url(#trDay-${uid})`}
           />
         </Svg>
@@ -570,9 +570,9 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
 
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, duskLayerStyle]}>
         <Svg
-          width={trackInnerWidth}
-          height={trackInnerHeight}
-          viewBox={`0 0 ${trackInnerWidth} ${trackInnerHeight}`}
+          width={trackWidth}
+          height={trackHeight}
+          viewBox={`0 0 ${trackWidth} ${trackHeight}`}
         >
           <Defs>
             <LinearGradient id={`trDusk-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -582,10 +582,10 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
             </LinearGradient>
           </Defs>
           <Rect
-            x="-1"
-            y="-1"
-            width={trackInnerWidth + 2}
-            height={trackInnerHeight + 2}
+            x="-2"
+            y="-2"
+            width={trackWidth + 4}
+            height={trackHeight + 4}
             fill={`url(#trDusk-${uid})`}
           />
         </Svg>
@@ -593,9 +593,9 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
 
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, nightLayerStyle]}>
         <Svg
-          width={trackInnerWidth}
-          height={trackInnerHeight}
-          viewBox={`0 0 ${trackInnerWidth} ${trackInnerHeight}`}
+          width={trackWidth}
+          height={trackHeight}
+          viewBox={`0 0 ${trackWidth} ${trackHeight}`}
         >
           <Defs>
             <LinearGradient id={`trNight-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -605,10 +605,10 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
             </LinearGradient>
           </Defs>
           <Rect
-            x="-1"
-            y="-1"
-            width={trackInnerWidth + 2}
-            height={trackInnerHeight + 2}
+            x="-2"
+            y="-2"
+            width={trackWidth + 4}
+            height={trackHeight + 4}
             fill={`url(#trNight-${uid})`}
           />
         </Svg>

@@ -5,23 +5,39 @@ import { Platform } from 'react-native';
 export type ThemeMode = 'day' | 'dusk' | 'night';
 export type TextScaleMode = 'normal' | 'large';
 export type StaffDeviceMode = 'personal' | 'shared';
+export type AccentPaletteKey = 'SERVICE_ADVISOR' | 'TECHNICIAN' | 'CAR_SALES_STAFF';
+export type AccentPaletteChoice = 'auto' | AccentPaletteKey;
 
 export interface StaffPreferences {
   themeMode: ThemeMode;
   hapticAndSoundEnabled: boolean;
   textScaleMode: TextScaleMode;
   deviceMode: StaffDeviceMode;
+  accentPaletteByRole: Record<AccentPaletteKey, AccentPaletteChoice>;
 }
 
 const PREFS_STORAGE_KEY = 'mekong.staff.preferences.v1';
 const PREFS_DIR_KEY = 'mekong.staff.preferences';
 const PREFS_FILE_NAME = 'prefs.v1.json';
 
+export const ACCENT_PALETTE_KEYS: readonly AccentPaletteKey[] = [
+  'SERVICE_ADVISOR',
+  'TECHNICIAN',
+  'CAR_SALES_STAFF',
+] as const;
+
+export const DEFAULT_ACCENT_PALETTES: Record<AccentPaletteKey, AccentPaletteChoice> = {
+  SERVICE_ADVISOR: 'auto',
+  TECHNICIAN: 'auto',
+  CAR_SALES_STAFF: 'auto',
+};
+
 export const DEFAULT_STAFF_PREFERENCES: StaffPreferences = {
   themeMode: 'day',
   hapticAndSoundEnabled: true,
   textScaleMode: 'normal',
   deviceMode: 'personal',
+  accentPaletteByRole: { ...DEFAULT_ACCENT_PALETTES },
 };
 
 function isThemeMode(value: unknown): value is ThemeMode {
@@ -36,11 +52,43 @@ function isDeviceMode(value: unknown): value is StaffDeviceMode {
   return value === 'personal' || value === 'shared';
 }
 
+function isAccentPaletteChoice(value: unknown): value is AccentPaletteChoice {
+  return (
+    value === 'auto' ||
+    value === 'SERVICE_ADVISOR' ||
+    value === 'TECHNICIAN' ||
+    value === 'CAR_SALES_STAFF'
+  );
+}
+
+function normalizeAccentPalettes(
+  raw: unknown,
+): Record<AccentPaletteKey, AccentPaletteChoice> {
+  const result: Record<AccentPaletteKey, AccentPaletteChoice> = {
+    ...DEFAULT_ACCENT_PALETTES,
+  };
+  if (!raw || typeof raw !== 'object') return result;
+  const obj = raw as Record<string, unknown>;
+  for (const roleKey of ACCENT_PALETTE_KEYS) {
+    const val = obj[roleKey];
+    if (isAccentPaletteChoice(val)) {
+      result[roleKey] = val === roleKey ? 'auto' : val;
+    }
+  }
+  return result;
+}
+
 export function normalizeStaffPreferences(raw: unknown): StaffPreferences {
   if (!raw || typeof raw !== 'object') {
-    return { ...DEFAULT_STAFF_PREFERENCES };
+    return {
+      ...DEFAULT_STAFF_PREFERENCES,
+      accentPaletteByRole: { ...DEFAULT_ACCENT_PALETTES },
+    };
   }
   const obj = raw as Record<string, unknown>;
+  const deviceMode = isDeviceMode(obj.deviceMode)
+    ? obj.deviceMode
+    : DEFAULT_STAFF_PREFERENCES.deviceMode;
   return {
     themeMode: isThemeMode(obj.themeMode) ? obj.themeMode : DEFAULT_STAFF_PREFERENCES.themeMode,
     hapticAndSoundEnabled:
@@ -50,9 +98,11 @@ export function normalizeStaffPreferences(raw: unknown): StaffPreferences {
     textScaleMode: isTextScaleMode(obj.textScaleMode)
       ? obj.textScaleMode
       : DEFAULT_STAFF_PREFERENCES.textScaleMode,
-    deviceMode: isDeviceMode(obj.deviceMode)
-      ? obj.deviceMode
-      : DEFAULT_STAFF_PREFERENCES.deviceMode,
+    deviceMode,
+    accentPaletteByRole:
+      deviceMode === 'shared'
+        ? { ...DEFAULT_ACCENT_PALETTES }
+        : normalizeAccentPalettes(obj.accentPaletteByRole),
   };
 }
 
@@ -128,17 +178,37 @@ export function subscribeThemeTransition(
   };
 }
 
+function palettesEqual(
+  a: Record<AccentPaletteKey, AccentPaletteChoice>,
+  b: Record<AccentPaletteKey, AccentPaletteChoice>,
+): boolean {
+  return (
+    a.SERVICE_ADVISOR === b.SERVICE_ADVISOR &&
+    a.TECHNICIAN === b.TECHNICIAN &&
+    a.CAR_SALES_STAFF === b.CAR_SALES_STAFF
+  );
+}
+
 export function updateStaffPreferences(
   patch: Partial<StaffPreferences>,
   options?: { triggerThemeTransition?: boolean },
 ): StaffPreferences {
   const prev = getStaffPreferencesSnapshot();
-  const next = normalizeStaffPreferences({ ...prev, ...patch });
+  const merged = {
+    ...prev,
+    ...patch,
+    accentPaletteByRole: patch.accentPaletteByRole
+      ? { ...prev.accentPaletteByRole, ...patch.accentPaletteByRole }
+      : { ...prev.accentPaletteByRole },
+  };
+  const next = normalizeStaffPreferences(merged);
+  const paletteChanged = !palettesEqual(prev.accentPaletteByRole, next.accentPaletteByRole);
   const changed =
     prev.themeMode !== next.themeMode ||
     prev.hapticAndSoundEnabled !== next.hapticAndSoundEnabled ||
     prev.textScaleMode !== next.textScaleMode ||
-    prev.deviceMode !== next.deviceMode;
+    prev.deviceMode !== next.deviceMode ||
+    paletteChanged;
 
   if (!changed) return prev;
 
@@ -146,7 +216,10 @@ export function updateStaffPreferences(
   writePersistedPreferences(next);
   notifyListeners();
 
-  if (options?.triggerThemeTransition && prev.themeMode !== next.themeMode) {
+  if (
+    (options?.triggerThemeTransition && (prev.themeMode !== next.themeMode || paletteChanged)) ||
+    (prev.deviceMode !== next.deviceMode && paletteChanged)
+  ) {
     themeTransitionSeq += 1;
     transitionListeners.forEach((listener) => listener(themeTransitionSeq, next.themeMode));
   }
@@ -155,6 +228,46 @@ export function updateStaffPreferences(
 
 export function setThemeModePreference(mode: ThemeMode): StaffPreferences {
   return updateStaffPreferences({ themeMode: mode }, { triggerThemeTransition: true });
+}
+
+export function resolveEffectivePaletteKey(
+  role: AccentPaletteKey,
+  prefs: StaffPreferences,
+): AccentPaletteKey {
+  if (prefs.deviceMode === 'shared') return role;
+  const choice = prefs.accentPaletteByRole[role];
+  return choice && choice !== 'auto' ? choice : role;
+}
+
+export function setRoleAccentPalettePreference(
+  role: AccentPaletteKey,
+  choice: AccentPaletteChoice,
+): StaffPreferences {
+  const prev = getStaffPreferencesSnapshot();
+  if (prev.deviceMode === 'shared') return prev;
+  const normalizedChoice: AccentPaletteChoice = choice === role ? 'auto' : choice;
+  return updateStaffPreferences(
+    {
+      accentPaletteByRole: {
+        ...prev.accentPaletteByRole,
+        [role]: normalizedChoice,
+      },
+    },
+    { triggerThemeTransition: true },
+  );
+}
+
+export function resetAllRoleAccentPalettes(): StaffPreferences {
+  return updateStaffPreferences(
+    { accentPaletteByRole: { ...DEFAULT_ACCENT_PALETTES } },
+    { triggerThemeTransition: true },
+  );
+}
+
+export function accentPaletteNameVi(key: AccentPaletteKey): string {
+  if (key === 'TECHNICIAN') return 'Đồng Thau';
+  if (key === 'CAR_SALES_STAFF') return 'Lam Thép';
+  return 'Ngọc Bích';
 }
 
 export function resetStaffPreferencesCacheForTests(): void {
