@@ -452,14 +452,15 @@ test('moodSounds plays distinct native WAV chimes via expo-audio with playsInSil
         setAudioModeAsync: async (mode) => {
           audioModeSet = mode;
         },
-        createAudioPlayer: (source) => {
+        createAudioPlayer: (source, options) => {
           const player = {
             source,
+            options,
             volume: 1,
             playing: false,
             currentTime: 0,
             playCount: 0,
-            seekCount: 0,
+            seekArgs: [],
             pauseCount: 0,
             play() {
               this.playing = true;
@@ -469,9 +470,9 @@ test('moodSounds plays distinct native WAV chimes via expo-audio with playsInSil
               this.playing = false;
               this.pauseCount += 1;
             },
-            async seekTo(sec) {
+            async seekTo(sec, tolBefore, tolAfter) {
               this.currentTime = sec;
-              this.seekCount += 1;
+              this.seekArgs.push([sec, tolBefore, tolAfter]);
             },
           };
           created.set(source, player);
@@ -493,6 +494,7 @@ test('moodSounds plays distinct native WAV chimes via expo-audio with playsInSil
   const dayPlayer = created.get('../../assets/sounds/mood-day.wav');
   const duskPlayer = created.get('../../assets/sounds/mood-dusk.wav');
   const nightPlayer = created.get('../../assets/sounds/mood-night.wav');
+  assert.equal(dayPlayer.options?.keepAudioSessionActive, true);
   assert.equal(dayPlayer.playCount, 1);
 
   // Switching to dusk pauses day and plays dusk chime
@@ -501,14 +503,14 @@ test('moodSounds plays distinct native WAV chimes via expo-audio with playsInSil
   assert.equal(dayPlayer.pauseCount, 1);
   assert.equal(duskPlayer.playCount, 1);
 
-  // Switching to night plays night chime; replaying day seeks back to 0 first
+  // Switching to night plays night chime; replaying day seeks with exact (0, 0) tolerances
   soundsMod.playMoodFeedback('night');
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(nightPlayer.playCount, 1);
 
   soundsMod.playMoodFeedback('day');
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal(dayPlayer.seekCount, 1);
+  assert.deepEqual(dayPlayer.seekArgs, [[0, 0, 0]]);
   assert.equal(dayPlayer.playCount, 2);
 
   // When muted, playMoodFeedback does not play audio or fire haptics

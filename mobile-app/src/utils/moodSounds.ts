@@ -27,6 +27,7 @@ const MOOD_KEYS: readonly ThemeMode[] = ['day', 'dusk', 'night'];
 let audioModePromise: Promise<void> | null = null;
 const nativePlayers = new Map<NativeSoundKey, AudioPlayer>();
 const hasPlayedOnce = new Set<NativeSoundKey>();
+let latestMoodRequestId = 0;
 
 function ensureNativeAudioMode(): Promise<void> {
   if (Platform.OS === 'web') return Promise.resolve();
@@ -50,7 +51,7 @@ function getOrCreateNativePlayer(key: NativeSoundKey): AudioPlayer | null {
   try {
     const player = createAudioPlayer(NATIVE_SOUND_SOURCES[key], {
       updateInterval: 1000,
-      keepAudioSessionActive: false,
+      keepAudioSessionActive: true,
     });
     player.volume = 1.0;
     nativePlayers.set(key, player);
@@ -74,8 +75,10 @@ export function preloadMoodSounds(): void {
 
 async function playNativeSound(key: NativeSoundKey, isMoodChime: boolean): Promise<void> {
   if (Platform.OS === 'web') return;
+  const reqId = isMoodChime ? ++latestMoodRequestId : 0;
   try {
     await ensureNativeAudioMode();
+    if (isMoodChime && reqId !== latestMoodRequestId) return;
     if (isMoodChime) {
       for (const other of MOOD_KEYS) {
         if (other === key) continue;
@@ -92,15 +95,24 @@ async function playNativeSound(key: NativeSoundKey, isMoodChime: boolean): Promi
     const player = getOrCreateNativePlayer(key);
     if (!player) return;
     player.volume = 1.0;
-    if (hasPlayedOnce.has(key) || player.playing || player.currentTime > 0) {
+    if (player.playing) {
       try {
-        await player.seekTo(0);
+        player.pause();
+      } catch {
+        // Ignore pause race before exact rewind.
+      }
+    }
+    if (hasPlayedOnce.has(key) || player.currentTime > 0) {
+      try {
+        // Explicit (0, 0) tolerances prevent iOS AVPlayer from treating EOF as "close enough" to 0.
+        await player.seekTo(0, 0, 0);
       } catch {
         // Proceed to play even if seekTo resolves after load.
       }
     }
-    player.play();
+    if (isMoodChime && reqId !== latestMoodRequestId) return;
     hasPlayedOnce.add(key);
+    player.play();
   } catch {
     // Non-fatal native playback error.
   }

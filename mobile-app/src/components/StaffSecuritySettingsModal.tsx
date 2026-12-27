@@ -454,6 +454,7 @@ export function StaffSecuritySettingsModal({
   const fontLabel = preferences.textScaleMode === 'large' ? 'Lớn' : 'Vừa';
   const deviceLabel = preferences.deviceMode === 'shared' ? 'Máy dùng chung' : 'Máy cá nhân';
   const shiftInfo = getCurrentShiftInfo();
+  const roleColorName = theme.label.split(' · ')[0] ?? theme.label;
 
   return (
     <Modal
@@ -610,7 +611,7 @@ export function StaffSecuritySettingsModal({
                     numberOfLines={1}
                     maxFontSizeMultiplier={MOTION.maxFontScale}
                   >
-                    {theme.label} · {shiftInfo.label}
+                    {roleColorName} · {shiftInfo.label}
                   </Text>
                 </View>
 
