@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useAuth } from '@mekong/auth';
+import { normalizeRole, useAuth } from '@mekong/auth';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { useSalesBasePath } from './sales-navigation';
+import { isCurrentApprovedQuotation, isLockedReservation, newContractPath } from './sales-contract-links';
 import {
   Ban,
   CarFront,
@@ -22,6 +25,7 @@ import {
   SearchInput,
   Segmented,
   StatCard,
+  buttonClass,
   formatDateTime,
 } from '@mekong/ui';
 import type {
@@ -85,6 +89,18 @@ function isExpired(hold: VinReservationResponse, now: number): boolean {
 function isExpiringSoon(hold: VinReservationResponse, now: number): boolean {
   const expiry = new Date(hold.expiresAt).getTime();
   return hold.status === 'PENDING_DEPOSIT' && expiry > now && expiry - now <= SOON_WINDOW_MS;
+}
+
+function isAwaitingDeposit(hold: VinReservationResponse, now: number): boolean {
+  return hold.status === 'PENDING_DEPOSIT' && !isExpired(hold, now);
+}
+
+function DepositGuidance() {
+  return (
+    <p className="mt-1 text-[10px] leading-4 text-amber-800">
+      Chờ Thu ngân thu cọc giữ VIN tại <code>/staff/finance/sales</code> để khóa xe trước khi lập hợp đồng.
+    </p>
+  );
 }
 
 function customerName(lead?: LeadResponse): string {
@@ -183,6 +199,7 @@ function ReservationDetails({
   staffName,
   canCancel,
   canExtend,
+  contractPath,
   now,
   onCancel,
   onExtend,
@@ -194,6 +211,7 @@ function ReservationDetails({
   staffName: string;
   canCancel: boolean;
   canExtend: boolean;
+  contractPath?: string;
   now: number;
   onCancel: () => void;
   onExtend: () => void;
@@ -278,8 +296,10 @@ function ReservationDetails({
               </div>
             ) : null}
           </dl>
-          {canCancel || canExtend ? (
+          {isAwaitingDeposit(hold, now) && <DepositGuidance />}
+          {canCancel || canExtend || contractPath ? (
             <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+              {contractPath && <Link to={contractPath} className={buttonClass('primary', 'sm')}>Tạo hợp đồng</Link>}
               {canExtend ? (
                 <Button type="button" size="sm" variant="outline" onClick={onExtend}>
                   Gia hạn VIN
@@ -440,11 +460,16 @@ function ExtendReservationDialog({
 }
 
 export function VinHoldsPage() {
+  const salesBasePath = useSalesBasePath();
+  const { key: locationKey } = useLocation();
+  const [searchParams] = useSearchParams();
+  const requestedQuotationId = searchParams.get('quotationId');
+  const handledQuotationLink = useRef<string | null>(null);
   const { session, user } = useAuth();
   const queryClient = useQueryClient();
   const accessToken = session?.accessToken ?? '';
   const apiReady = Boolean(accessToken && !accessToken.startsWith('demo.'));
-  const roles = user?.roles ?? [];
+  const roles = (user?.roles ?? []).map(normalizeRole);
   const isManager = roles.includes('SALES_MANAGER');
   const isGeneralManager = roles.includes('GENERAL_MANAGER');
   const canViewTeamDetails = isManager || isGeneralManager;
@@ -477,6 +502,7 @@ export function VinHoldsPage() {
   const [extendingHoldId, setExtendingHoldId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState('');
   const [actionError, setActionError] = useState('');
+  const [invalidQuotationLink, setInvalidQuotationLink] = useState<string>();
 
   useEffect(() => {
     const intervalId = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -534,6 +560,48 @@ export function VinHoldsPage() {
     [staffQuery.data],
   );
 
+  const linkedHolds = requestedQuotationId ? holds.filter((hold) => hold.quotationId === requestedQuotationId) : [];
+  const linkedHold = linkedHolds.find((hold) => isLockedReservation(hold, now))
+    ?? linkedHolds.find((hold) => isAwaitingDeposit(hold, now))
+    ?? linkedHolds.find((hold) => hold.status === 'LOCKED' || hold.status === 'CONVERTED_CONTRACT');
+  const linkedQuotation = requestedQuotationId ? quotations.find((quote) => quote.id === requestedQuotationId && (
+    isCurrentApprovedQuotation(quote, now) && (isManager || quote.salesStaffId === user?.id)
+  )) : undefined;
+  const linkedLead = linkedQuotation ? leadsById.get(linkedQuotation.leadId) : undefined;
+
+  useEffect(() => {
+    if (!canWrite || !requestedQuotationId || handledQuotationLink.current === locationKey) return;
+    if (selectedStaffId) {
+      setSelectedStaffId('');
+      return;
+    }
+    if (!reservationsQuery.isSuccess) return;
+    if (linkedHold) {
+      handledQuotationLink.current = locationKey;
+      setTab('RESERVATIONS');
+      setReservationFilter('ALL');
+      setCreateDialogOpen(false);
+      setSelectedHoldId(linkedHold.id);
+      return;
+    }
+    if (!quotationsQuery.isSuccess || !leadsQuery.isSuccess) return;
+
+    handledQuotationLink.current = locationKey;
+    if (!linkedQuotation || !linkedLead || linkedLead.status === 'WON' || linkedLead.status === 'LOST') {
+      setInvalidQuotationLink(locationKey);
+      return;
+    }
+    setTab('INVENTORY');
+    setSelectedHoldId(null);
+    setSelectedVin('');
+    setSelectedLeadId(linkedQuotation.leadId);
+    setSelectedQuotationId(linkedQuotation.id);
+    setNote('');
+    setActionError('');
+    setCreateDialogOpen(true);
+  }, [canWrite, leadsQuery.isSuccess, linkedHold, linkedLead, linkedQuotation, locationKey, quotationsQuery.isSuccess,
+    requestedQuotationId, reservationsQuery.isSuccess, selectedStaffId]);
+
   const filteredInventory = useMemo(() => {
     const needle = inventorySearch.trim().toLocaleLowerCase();
     return inventory.filter((vehicle) => {
@@ -586,17 +654,17 @@ export function VinHoldsPage() {
   const selectedVehicle = inventory.find((vehicle) => vehicle.vin === selectedVin);
   const selectedLead = leads.find((lead) => lead.id === selectedLeadId);
   const approvedQuotesForSelection = quotations.filter((quotation) => {
-    const validUntil = quotation.validUntil ? new Date(quotation.validUntil).getTime() : Number.POSITIVE_INFINITY;
     return (
-      selectedVehicle &&
       selectedLeadId &&
       quotation.leadId === selectedLeadId &&
-      quotation.variantId === selectedVehicle.variantId &&
-      quotation.approvalStatus === 'APPROVED' &&
-      validUntil > now
+      (!selectedVehicle || quotation.variantId === selectedVehicle.variantId) &&
+      isCurrentApprovedQuotation(quotation, now)
     );
   });
   const selectedQuotation = approvedQuotesForSelection.find((quotation) => quotation.id === selectedQuotationId);
+  const vinOptions = selectedQuotation
+    ? reservableVehicles.filter((vehicle) => vehicle.variantId === selectedQuotation.variantId)
+    : reservableVehicles;
   const selectableLeads = leads.filter((lead) => lead.status !== 'WON' && lead.status !== 'LOST');
   const availableCount = inventory.filter(
     (vehicle) => vehicle.canReserveStockHold || vehicle.canReservePreOrder,
@@ -656,6 +724,7 @@ export function VinHoldsPage() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['sales', 'vin-reservations', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'vin-inventory', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'contract-candidates', user?.id] }),
       ]);
     },
     onError: (error) => {
@@ -676,6 +745,7 @@ export function VinHoldsPage() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['sales', 'vin-reservations', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'vin-inventory', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'contract-candidates', user?.id] }),
       ]);
     },
     onError: (error) => {
@@ -693,7 +763,10 @@ export function VinHoldsPage() {
       setCreatedHold(null);
       setSelectedHoldId(hold.id);
       setExtendingHoldId(null);
-      await queryClient.invalidateQueries({ queryKey: ['sales', 'vin-reservations', user?.id] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['sales', 'vin-reservations', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['sales', 'contract-candidates', user?.id] }),
+      ]);
     },
     onError: (error) => {
       setActionMessage('');
@@ -707,6 +780,12 @@ export function VinHoldsPage() {
       (isManager && hold.status === 'LOCKED'));
   const canExtend = (hold: VinReservationResponse) =>
     isManager && isActive(hold, now) && new Date(hold.expiresAt).getTime() > now;
+
+  const contractPathFor = (hold: VinReservationResponse) => (
+    canWrite && (isManager || hold.salesStaffId === user?.id) && isLockedReservation(hold, now)
+      ? newContractPath(salesBasePath, hold)
+      : undefined
+  );
 
   const closeCreateDialog = () => {
     setCreateDialogOpen(false);
@@ -791,6 +870,7 @@ export function VinHoldsPage() {
               <Button
                 type="button"
                 onClick={() => {
+                  handledQuotationLink.current = locationKey;
                   setSelectedVin('');
                   setSelectedLeadId('');
                   setSelectedQuotationId('');
@@ -894,6 +974,20 @@ export function VinHoldsPage() {
           ) : null}
         </div>
       ) : null}
+      {invalidQuotationLink === locationKey && (
+        <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] text-amber-900">
+          Báo giá trong liên kết không còn đủ điều kiện giữ VIN. Hãy chọn báo giá hợp lệ trong biểu mẫu.
+        </p>
+      )}
+      {requestedQuotationId && canWrite && !selectedHold && !createDialogOpen && (leadsQuery.isError || quotationsQuery.isError) && (
+        <div role="alert" className="flex items-center justify-between gap-2 rounded-xl bg-amber-50 p-3 text-[11px] text-amber-900">
+          <p>Chưa tải được báo giá hoặc Lead từ liên kết.</p>
+          <Button size="sm" variant="outline" onClick={() => {
+            if (leadsQuery.isError) void leadsQuery.refetch();
+            if (quotationsQuery.isError) void quotationsQuery.refetch();
+          }}>Thử lại</Button>
+        </div>
+      )}
       {actionError && !cancelingHold && !createDialogOpen && !extendingHold ? (
         <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
           {actionError}
@@ -1038,6 +1132,7 @@ export function VinHoldsPage() {
                                   size="sm"
                                   variant={canHold ? 'outline' : 'ghost'}
                                   onClick={() => {
+                                    handledQuotationLink.current = locationKey;
                                     setSelectedVin(vehicle.vin);
                                     setSelectedLeadId('');
                                     setSelectedQuotationId('');
@@ -1162,6 +1257,7 @@ export function VinHoldsPage() {
                         type="button"
                         className="w-full justify-center"
                         onClick={() => {
+                          handledQuotationLink.current = locationKey;
                           setSelectedLeadId('');
                           setSelectedQuotationId('');
                           setNote('');
@@ -1344,6 +1440,7 @@ export function VinHoldsPage() {
                     {filteredHolds.map((hold) => {
                       const status = reservationStatus(hold, now);
                       const vehicle = inventoryByVin.get(hold.vin);
+                      const contractPath = contractPathFor(hold);
                       return (
                         <tr key={hold.id}>
                           <td className="px-4 py-3 font-mono text-[10px] text-muted">{hold.id.slice(0, 8)}</td>
@@ -1371,12 +1468,16 @@ export function VinHoldsPage() {
                               </span>
                             ) : null}
                           </td>
-                          <td className="px-4 py-3"><Badge tone={status.tone}>{status.label}</Badge></td>
                           <td className="px-4 py-3">
-                            <div className="flex justify-end gap-1.5">
+                            <Badge tone={status.tone}>{status.label}</Badge>
+                            {isAwaitingDeposit(hold, now) && <DepositGuidance />}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-wrap justify-end gap-1.5">
                               <Button size="sm" variant="outline" onClick={() => setSelectedHoldId(hold.id)}>
                                 <Eye size={13} /> Chi tiết
                               </Button>
+                              {contractPath && <Link to={contractPath} className={buttonClass('outline', 'sm')}>Tạo hợp đồng</Link>}
                               {canCancel(hold) ? (
                                 <Button
                                   size="sm"
@@ -1457,21 +1558,21 @@ export function VinHoldsPage() {
                 <select
                   required
                   value={selectedVin}
-                  disabled={inventoryQuery.isLoading || inventoryQuery.isError || reservableVehicles.length === 0}
+                  disabled={inventoryQuery.isLoading || inventoryQuery.isError || vinOptions.length === 0}
                   onChange={(event) => {
                     setSelectedVin(event.target.value);
-                    setSelectedQuotationId('');
+                    if (!selectedQuotation) setSelectedQuotationId('');
                   }}
                   className="mt-1.5 h-11 w-full rounded-xl border border-line bg-white px-3 text-[12px] font-semibold outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50 disabled:text-muted"
                 >
                   <option value="">
                     {inventoryQuery.isLoading
                       ? 'Đang tải VIN từ kho…'
-                      : reservableVehicles.length
+                      : vinOptions.length
                         ? 'Chọn VIN đủ điều kiện'
-                        : 'Không có VIN khả dụng'}
+                        : selectedQuotation ? 'Không có VIN khả dụng đúng phiên bản báo giá' : 'Không có VIN khả dụng'}
                   </option>
-                  {reservableVehicles.map((vehicle) => (
+                  {vinOptions.map((vehicle) => (
                     <option key={vehicle.vin} value={vehicle.vin}>
                       {vehicle.vin} · {vehicle.modelName} · {vehicle.variantName} · {vehicle.color}
                     </option>
@@ -1523,7 +1624,6 @@ export function VinHoldsPage() {
                   required
                   value={selectedQuotationId}
                   disabled={
-                    !selectedVehicle ||
                     !selectedLeadId ||
                     quotationsQuery.isLoading ||
                     quotationsQuery.isError ||
@@ -1533,9 +1633,7 @@ export function VinHoldsPage() {
                   className="mt-1.5 h-11 w-full rounded-xl border border-line bg-white px-3 text-[12px] font-semibold outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-50 disabled:text-muted"
                 >
                   <option value="">
-                    {!selectedVehicle
-                      ? 'Chọn VIN trước'
-                      : !selectedLeadId
+                    {!selectedLeadId
                         ? 'Chọn khách hàng/Lead trước'
                         : approvedQuotesForSelection.length
                           ? 'Chọn báo giá phù hợp'
@@ -1625,6 +1723,7 @@ export function VinHoldsPage() {
             (selectedHold.salesStaffId === user?.id ? user.displayName : `Nhân viên ${selectedHold.salesStaffId.slice(0, 8)}`)}
           canCancel={canCancel(selectedHold)}
           canExtend={canExtend(selectedHold)}
+          contractPath={contractPathFor(selectedHold)}
           now={now}
           onCancel={() => {
             setActionError('');

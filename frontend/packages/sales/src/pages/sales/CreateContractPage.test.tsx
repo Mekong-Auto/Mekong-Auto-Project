@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CreateContractPage } from './CreateContractPage';
 import { contractPrintDraftKey, readContractPrintDraft } from '../../features/sales/lib/contract-print-draft';
@@ -51,18 +51,33 @@ const candidate: ContractCandidate = {
   },
 };
 
-function renderForm() {
+const alternateLead: LeadResponse = { ...lead, id: 'lead-2', customerId: 'customer-2', customer: { ...lead.customer!, id: 'customer-2', fullName: 'Khách thứ hai' } };
+const alternateCandidate: ContractCandidate = {
+  quotation: { ...candidate.quotation, id: 'quotation-2', leadId: alternateLead.id, quotationCode: 'BG-02' },
+  reservation: { ...candidate.reservation, id: 'reservation-2', leadId: alternateLead.id, quotationId: 'quotation-2' },
+};
+
+function mockLinkedCandidates() {
+  vi.mocked(listContractCandidates).mockResolvedValue([alternateCandidate, candidate]);
+  vi.mocked(listAllLeads).mockResolvedValue({ items: [lead, alternateLead], meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 } });
+  vi.mocked(getContractLead).mockImplementation(async (id) => id === lead.id ? lead : alternateLead);
+  vi.mocked(getCustomer).mockResolvedValue(customer);
+  vi.mocked(getVehicleModels).mockResolvedValue([]);
+  vi.mocked(listVinInventory).mockResolvedValue([]);
+}
+
+function renderForm(path = '/staff/sales/contracts/new') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createMemoryRouter([
+    { path: '/staff/sales/contracts/new', element: <CreateContractPage /> },
+    { path: '/staff/sales/contracts/:contractId', element: <h1>Chi tiết hợp đồng đã tạo</h1> },
+  ], { initialEntries: [path] });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/staff/sales/contracts/new']}>
-        <Routes>
-          <Route path="/staff/sales/contracts/new" element={<CreateContractPage />} />
-          <Route path="/staff/sales/contracts/:contractId" element={<h1>Chi tiết hợp đồng đã tạo</h1>} />
-        </Routes>
-      </MemoryRouter>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return router;
 }
 
 function change(label: string | RegExp, value: string) {
@@ -76,12 +91,47 @@ function fieldValue(label: string): string {
 afterEach(() => {
   cleanup();
   sessionStorage.clear();
+  localStorage.clear();
   vi.resetAllMocks();
   vi.restoreAllMocks();
 });
 
 describe('Tạo hợp đồng và chuẩn bị bản in', () => {
-  it('cho nhập tay và in bản nháp trực tiếp khi chưa chọn hồ sơ giao dịch', async () => {
+  it.each([
+    'quotationId=quotation-1',
+    'reservationId=reservation-1',
+    'quotationId=quotation-1&reservationId=reservation-1',
+  ])('tự chọn đúng hồ sơ từ liên kết %s', async (params) => {
+    mockLinkedCandidates();
+    renderForm(`/staff/sales/contracts/new?${params}`);
+
+    await waitFor(() => {
+      expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^1\. Chọn khách hàng/ }).value).toBe('customer-1');
+      expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^2\. Báo giá/ }).value).toBe('quotation-1');
+      expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^3\. Chọn xe/ }).value).toBe('reservation-1');
+    });
+    expect(fieldValue('Phụ kiện ghi trên hợp đồng')).toBe('Tổng phụ kiện theo báo giá: 5.000.000 VNĐ');
+    expect(createContract).not.toHaveBeenCalled();
+  });
+
+  it('bỏ qua liên kết không khớp và giữ lựa chọn đã nhập tay khi URL thay đổi', async () => {
+    mockLinkedCandidates();
+    const router = renderForm('/staff/sales/contracts/new?quotationId=quotation-1&reservationId=reservation-2');
+    expect(await screen.findByText(/Không tìm thấy lượt giữ đã khóa còn hiệu lực khớp với liên kết/)).toBeDefined();
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^1\. Chọn khách hàng/ }).value).toBe('');
+
+    change(/^1\. Chọn khách hàng/, 'customer-2');
+    change(/^2\. Báo giá/, 'quotation-2');
+    change(/^3\. Chọn xe/, 'reservation-2');
+    change('Phụ kiện ghi trên hợp đồng', 'Thảm đã nhập tay');
+    await act(async () => { await router.navigate('/staff/sales/contracts/new?reservationId=reservation-1'); });
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^1\. Chọn khách hàng/ }).value).toBe('customer-2');
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^2\. Báo giá/ }).value).toBe('quotation-2');
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^3\. Chọn xe/ }).value).toBe('reservation-2');
+    expect(fieldValue('Phụ kiện ghi trên hợp đồng')).toBe('Thảm đã nhập tay');
+  });
+
+  it('thu gọn thông tin bản in, chỉ hiện trường doanh nghiệp khi chọn và không mở luồng in khi tạo', async () => {
     vi.mocked(listContractCandidates).mockResolvedValue([]);
     const print = vi.spyOn(window, 'print').mockImplementation(() => {});
     renderForm();
@@ -89,21 +139,22 @@ describe('Tạo hợp đồng và chuẩn bị bản in', () => {
 
     change('Nguồn thông tin bên mua', 'MANUAL');
     change('Họ tên bên mua', 'Nguyễn Bình');
-    change('Nguồn thông tin xe', 'MANUAL');
-    change('VIN để in bản nháp', vin);
-    change('Nhãn hiệu', 'Toyota');
-    change('Số máy', '2NR123456');
-    change('Phụ kiện ghi trên hợp đồng', '02 thảm sàn');
-    fireEvent.click(screen.getByRole('button', { name: 'In bản nháp (3 trang)' }));
-
-    expect(print).toHaveBeenCalledOnce();
-    const sheet = within(document.getElementById('contract-legal-print-sheet')!);
-    expect(sheet.getByText(/BẢN NHÁP/)).toBeDefined();
-    expect(sheet.getByText('Ông/bà: Nguyễn Bình')).toBeDefined();
-    expect(sheet.getByText(`Số khung (VIN): ${vin}`)).toBeDefined();
-    expect(sheet.getByText('Nhãn hiệu: Toyota')).toBeDefined();
-    expect(sheet.getByText('Số máy: 2NR123456')).toBeDefined();
-    expect(sheet.getByText('Phụ kiện: 02 thảm sàn')).toBeDefined();
+    const summary = screen.getByText('Thông tin bổ sung cho bản in (tùy chọn)');
+    const details = summary.closest('details')!;
+    expect(details.open).toBe(false);
+    fireEvent.click(summary);
+    expect(details.open).toBe(true);
+    expect(within(details).getByLabelText('Địa điểm ký kết')).toBeDefined();
+    expect(within(details).getByLabelText('Tên pháp nhân bên bán')).toBeDefined();
+    expect(within(details).getByText('Điều khoản theo mẫu')).toBeDefined();
+    expect(screen.queryByLabelText('Tên doanh nghiệp')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'Doanh nghiệp' }));
+    expect(screen.getByLabelText('Tên doanh nghiệp')).toBeDefined();
+    fireEvent.click(screen.getByRole('radio', { name: 'Cá nhân' }));
+    expect(screen.queryByLabelText('Tên doanh nghiệp')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^In / })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Tạo hợp đồng' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(print).not.toHaveBeenCalled();
     expect(createContract).not.toHaveBeenCalled();
   });
 
@@ -137,13 +188,28 @@ describe('Tạo hợp đồng và chuẩn bị bản in', () => {
     change('Họ tên bên mua', 'Tên ghi trên hợp đồng');
     change('Phụ kiện ghi trên hợp đồng', '01 camera hành trình');
     change('Biển số', '60A-123.45');
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu hợp đồng nháp' }));
+    fireEvent.click(screen.getByText('Thông tin bổ sung cho bản in (tùy chọn)'));
+    change('Địa điểm ký kết', 'Chi nhánh Biên Hòa');
+    change('Tên pháp nhân bên bán', 'Mekong Auto');
+    change('Số bản hợp đồng', '3');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xem trước' }));
+    const preview = within(screen.getByRole('dialog'));
+    expect(preview.getByText('Tên ghi trên hợp đồng')).toBeDefined();
+    expect(preview.getByText('01 camera hành trình')).toBeDefined();
+    expect(createContract).not.toHaveBeenCalled();
+    fireEvent.click(preview.getByRole('button', { name: 'Đóng xem trước' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo hợp đồng' }));
 
     expect(await screen.findByRole('heading', { name: 'Chi tiết hợp đồng đã tạo' })).toBeDefined();
     expect(createContract).toHaveBeenCalledWith({ reservationId: 'reservation-1', paymentMethodExpected: 'BANK_TRANSFER' }, 'sales-token');
-    expect(readContractPrintDraft(contractPrintDraftKey('staff-1', 'new-contract'))).toMatchObject({
+    const key = contractPrintDraftKey('staff-1', 'new-contract');
+    expect(readContractPrintDraft(key)).toMatchObject({
       buyerName: 'Tên ghi trên hợp đồng', buyerPhone: '0912345678', make: 'Toyota', color: 'Trắng',
       plateNumber: '60A-123.45', accessoryDetails: '01 camera hành trình',
     });
+    const optional = JSON.parse(localStorage.getItem(key) ?? '{}');
+    expect(optional).toMatchObject({ signingLocation: 'Chi nhánh Biên Hòa', sellerName: 'Mekong Auto', numberOfCopies: '3' });
+    expect(optional).not.toHaveProperty('buyerName');
   });
 });

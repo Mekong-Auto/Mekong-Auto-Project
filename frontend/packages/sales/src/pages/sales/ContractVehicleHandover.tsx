@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -11,7 +11,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
-import { Button, Card, Modal } from '@mekong/ui';
+import { Badge, Button, Card, Modal } from '@mekong/ui';
 import { SalesApiError } from '../../features/sales/services/sales-api';
 import type { SalesContract } from '../../features/sales/services/contracts';
 import {
@@ -33,6 +33,7 @@ import {
 } from '../../features/sales/hooks/use-vehicle-handovers';
 
 const VIETNAM_TIMEZONE = 'Asia/Ho_Chi_Minh';
+const UNVERIFIED_CONTRACT_MESSAGE = 'Hợp đồng chưa được ký và xác minh bản scan (VERIFIED).';
 
 const vnDateTimeFormatter = new Intl.DateTimeFormat('vi-VN', {
   timeZone: VIETNAM_TIMEZONE,
@@ -308,12 +309,14 @@ export function ContractVehicleHandover({
 }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const signatureBlockedId = useId();
+  const signatureUrlHelpId = useId();
 
   const roles = (user?.roles ?? []).map((r) => r.replace(/^ROLE_/, ''));
   const isSalesManager = roles.includes('SALES_MANAGER');
   const isCarSalesStaff = roles.includes('CAR_SALES_STAFF');
   const isOwnerStaff = Boolean(user?.id && contract.salesStaffId === user.id);
-  const canOperate =
+  const canWrite =
     (isSalesManager || (isCarSalesStaff && isOwnerStaff)) &&
     contract.contractStatus !== 'CANCELLED';
 
@@ -374,6 +377,9 @@ export function ContractVehicleHandover({
     activeScopeRef.current.userId === targetUserId;
 
   const handover: HandoverResponse | null | undefined = handoverQuery.data;
+  const isCompleted = handover?.status === 'COMPLETED';
+  const hasVerifiedSignature = contract.signedAt != null;
+  const hasContractAccessory = contract.items?.some((item) => item.itemType === 'ACCESSORY');
   const accessorySummary = accessoriesQuery.isSuccess
     ? selectEffectiveAccessory(accessoriesQuery.data)
     : { active: null, hasCancelledOnly: false };
@@ -388,13 +394,19 @@ export function ContractVehicleHandover({
     accessoriesQuery.isSuccess && (!activeAccessory || activeAccessory.handoverGateSatisfied === true);
 
   const canCompleteHandover =
-    canOperate &&
+    canWrite &&
+    hasVerifiedSignature &&
     isFullyPaid &&
     !handoverQuery.isPending &&
     !handoverQuery.isError &&
     handover?.status === 'DRAFT' &&
     pendingReconcile === null &&
     accessoriesReadyForComplete;
+
+  useEffect(() => {
+    if (!canWrite || isCompleted) setFormMode(null);
+    if (!canWrite || isCompleted || !hasVerifiedSignature) setConfirmCompleteOpen(false);
+  }, [canWrite, hasVerifiedSignature, isCompleted]);
 
   const openCreateForm = () => {
     editBaselineRef.current = null;
@@ -517,7 +529,7 @@ export function ContractVehicleHandover({
       return;
     }
 
-    if (!canOperate) {
+    if (!canWrite) {
       setFormError('Bạn không có quyền thao tác biên bản bàn giao của hợp đồng này.');
       return;
     }
@@ -710,7 +722,9 @@ export function ContractVehicleHandover({
     if (!canCompleteHandover) {
       setConfirmCompleteOpen(false);
       setActionError({
-        message: 'Điều kiện quyền, thanh toán, trạng thái biên bản hoặc phụ kiện vừa thay đổi nên không thể hoàn tất bàn giao.',
+        message: hasVerifiedSignature
+          ? 'Điều kiện quyền, thanh toán, trạng thái biên bản hoặc phụ kiện vừa thay đổi nên không thể hoàn tất bàn giao.'
+          : UNVERIFIED_CONTRACT_MESSAGE,
         isAccessoryIssue: Boolean(activeAccessory && !activeAccessory.handoverGateSatisfied),
       });
       return;
@@ -777,7 +791,10 @@ export function ContractVehicleHandover({
   const handleReconcile = async () => {
     const targetContractId = contract.id;
     const targetUserId = user?.id;
-    const refreshed = await handoverQuery.refetch();
+    const [refreshed] = await Promise.all([
+      handoverQuery.refetch(),
+      !canWrite && accessoriesQuery.isError ? accessoriesQuery.refetch() : undefined,
+    ]);
     if (!isSameScope(targetContractId, targetUserId)) return;
     if (refreshed.isError) return;
 
@@ -790,7 +807,6 @@ export function ContractVehicleHandover({
     }
   };
 
-  const isCompleted = handover?.status === 'COMPLETED';
   const checklistLines = renderChecklistSummary(handover?.checklistResult);
   const mutationBusy =
     createMutation.isPending || updateMutation.isPending || completeMutation.isPending;
@@ -817,9 +833,9 @@ export function ContractVehicleHandover({
             onClick={() => void handleReconcile()}
           >
             <RefreshCw size={13} className={handoverQuery.isFetching ? 'animate-spin' : undefined} />
-            {pendingReconcile ? 'Đối chiếu trạng thái' : 'Tải lại biên bản'}
+            {canWrite && pendingReconcile ? 'Đối chiếu trạng thái' : 'Tải lại biên bản'}
           </Button>
-          {canOperate &&
+          {canWrite &&
           !handoverQuery.isPending &&
           !handoverQuery.isError &&
           !handover &&
@@ -829,7 +845,7 @@ export function ContractVehicleHandover({
               <Plus size={14} /> Tạo biên bản bàn giao
             </Button>
           ) : null}
-          {canOperate &&
+          {canWrite &&
           !handoverQuery.isPending &&
           !handoverQuery.isError &&
           handover?.status === 'DRAFT' &&
@@ -847,7 +863,10 @@ export function ContractVehicleHandover({
               <Button
                 size="sm"
                 disabled={!canCompleteHandover || mutationBusy}
-                onClick={() => setConfirmCompleteOpen(true)}
+                aria-describedby={!hasVerifiedSignature ? signatureBlockedId : undefined}
+                onClick={() => {
+                  if (canCompleteHandover && !mutationBusy) setConfirmCompleteOpen(true);
+                }}
               >
                 <BadgeCheck size={14} /> Hoàn tất bàn giao
               </Button>
@@ -857,55 +876,94 @@ export function ContractVehicleHandover({
       </div>
 
       <div className="space-y-3 p-4 text-[11px]">
-        {/* Điều kiện bàn giao */}
-        <div className="grid gap-2.5 rounded-xl bg-slate-50 p-3 sm:grid-cols-3">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Thanh toán hợp đồng</p>
-            <p className={`mt-1 font-semibold ${isFullyPaid ? 'text-emerald-700' : 'text-amber-800'}`}>
-              {isFullyPaid ? 'Đạt (FULLY_PAID)' : 'Chưa thanh toán đủ (cần FULLY_PAID)'}
-            </p>
-          </div>
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Phụ kiện &amp; QC</p>
-            {accessoriesQuery.isPending ? (
-              <p className="mt-1 font-semibold text-ink">Đang kiểm tra…</p>
-            ) : accessoriesQuery.isError ? (
-              <div className="mt-1 space-y-1">
-                <p className="font-semibold text-red-700">Không tải được dữ liệu phụ kiện</p>
-                <button
-                  type="button"
-                  onClick={() => void accessoriesQuery.refetch()}
-                  className="text-[10px] font-bold text-brand-700 hover:underline"
-                >
-                  Thử tải lại phụ kiện
-                </button>
-              </div>
-            ) : activeAccessory ? (
-              <p
-                className={`mt-1 font-semibold ${
-                  activeAccessory.handoverGateSatisfied ? 'text-emerald-700' : 'text-amber-800'
-                }`}
-              >
-                {activeAccessory.handoverGateSatisfied
-                  ? 'Đủ điều kiện phụ kiện & QC'
-                  : 'Chưa đủ điều kiện phụ kiện / QC'}
-              </p>
-            ) : accessorySummary.hasCancelledOnly ? (
-              <p className="mt-1 font-semibold text-amber-800">
-                Yêu cầu phụ kiện đã hủy (BE kiểm tra nghĩa vụ)
-              </p>
-            ) : (
-              <p className="mt-1 font-semibold text-ink">Không có yêu cầu phụ kiện ghi nhận</p>
-            )}
-          </div>
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Kiểm tra PDI</p>
-            <p className="mt-1 font-semibold text-ink">
-              {contract.pdiPassedSnapshot
-                ? 'Đã ghi nhận PDI PASSED'
-                : 'Chưa có snapshot (BE kiểm tra Vehicle khi hoàn tất)'}
-            </p>
-          </div>
+        <div className="overflow-hidden rounded-xl border border-line">
+          <table className="w-full table-fixed text-left">
+            <caption className="bg-slate-50 px-3 py-2.5 text-left text-[12px] font-extrabold text-ink">
+              Điều kiện bàn giao
+            </caption>
+            <tbody className="divide-y divide-line border-t border-line [&_td]:px-3 [&_td]:py-2.5 [&_th]:px-3 [&_th]:py-2.5 [&_th]:align-top">
+              <tr>
+                <th scope="row" className="w-[42%] font-semibold text-ink">Hợp đồng đã ký &amp; xác minh</th>
+                <td>
+                  <Badge tone={hasVerifiedSignature ? 'success' : 'warn'}>{hasVerifiedSignature ? 'Đạt' : 'Chưa đạt'}</Badge>
+                  {hasVerifiedSignature ? (
+                    <p className="mt-1 text-muted">{formatVietnamDateTime(contract.signedAt)}</p>
+                  ) : (
+                    <p id={signatureBlockedId} className="mt-1 text-amber-800">{UNVERIFIED_CONTRACT_MESSAGE}</p>
+                  )}
+                </td>
+              </tr>
+              <tr>
+                <th scope="row" className="font-semibold text-ink">Thanh toán đủ 100%</th>
+                <td>
+                  <Badge tone={isFullyPaid ? 'success' : 'warn'}>{isFullyPaid ? 'Đạt' : 'Chưa đạt'}</Badge>
+                  <p className="mt-1 text-muted">
+                    {isFullyPaid ? 'Đã thanh toán đủ (FULLY_PAID)' : 'Chưa thanh toán đủ (cần FULLY_PAID)'}
+                  </p>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row" className="font-semibold text-ink">Phụ kiện trước bàn giao (Workshop &amp; QC)</th>
+                <td>
+                  {accessoriesQuery.isPending ? (
+                    <Badge>Đang kiểm tra…</Badge>
+                  ) : accessoriesQuery.isError ? (
+                    <>
+                      <Badge tone="warn">Chưa xác định</Badge>
+                      <p className="mt-1 text-red-700">Không tải được dữ liệu phụ kiện</p>
+                      {canWrite && (
+                        <button
+                          type="button"
+                          onClick={() => void accessoriesQuery.refetch()}
+                          className="mt-1 text-[10px] font-bold text-brand-700 hover:underline"
+                        >
+                          Thử tải lại phụ kiện
+                        </button>
+                      )}
+                    </>
+                  ) : activeAccessory ? (
+                    <>
+                      <Badge tone={accessoriesReadyForComplete ? 'success' : 'warn'}>
+                        {accessoriesReadyForComplete ? 'Đạt' : 'Chưa đạt'}
+                      </Badge>
+                      <p className="mt-1 text-muted">
+                        {accessoriesReadyForComplete ? 'Đủ điều kiện phụ kiện & QC' : 'Chưa đủ điều kiện phụ kiện / QC'}
+                      </p>
+                    </>
+                  ) : accessorySummary.hasCancelledOnly || hasContractAccessory ? (
+                    <>
+                      <Badge tone="warn">Cần kiểm tra</Badge>
+                      <p className="mt-1 text-muted">
+                        {hasContractAccessory
+                          ? 'Hợp đồng có phụ kiện nhưng chưa có yêu cầu hiệu lực.'
+                          : 'Yêu cầu phụ kiện đã hủy. Sales sẽ kiểm tra nghĩa vụ khi hoàn tất.'}
+                      </p>
+                    </>
+                  ) : (
+                    <Badge>Không có yêu cầu phụ kiện</Badge>
+                  )}
+                </td>
+              </tr>
+              <tr>
+                <th scope="row" className="font-semibold text-ink">Kiểm tra PDI xe</th>
+                <td>
+                  {contract.pdiPassedSnapshot || isCompleted ? (
+                    <>
+                      <Badge tone="success">Đạt</Badge>
+                      <p className="mt-1 text-muted">
+                        {contract.pdiPassedSnapshot ? 'Đã ghi nhận PDI PASSED' : 'PDI đã được xác nhận khi hoàn tất biên bản.'}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <Badge tone="brand">Kiểm tra khi hoàn tất</Badge>
+                      <p className="mt-1 text-muted">Kiểm tra đạt PDI từ Vehicle khi bấm hoàn tất</p>
+                    </>
+                  )}
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
 
         {activeAccessory && !activeAccessory.handoverGateSatisfied && accessoryGateReasons.length > 0 ? (
@@ -919,13 +977,13 @@ export function ContractVehicleHandover({
           </div>
         ) : null}
 
-        {!isFullyPaid && canOperate && !isCompleted ? (
+        {!isFullyPaid && canWrite && !isCompleted ? (
           <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[10.5px] text-amber-900">
             Cần trạng thái hợp đồng Đã thanh toán đủ (FULLY_PAID) và thanh toán đủ 100% giá trị để tạo, sửa hoặc hoàn tất biên bản bàn giao.
           </p>
         ) : null}
 
-        {!canOperate && contract.contractStatus !== 'CANCELLED' ? (
+        {!canWrite && contract.contractStatus !== 'CANCELLED' ? (
           <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[10.5px] text-slate-700">
             {isCarSalesStaff && !isOwnerStaff
               ? 'Chế độ chỉ đọc: chỉ nhân viên phụ trách hợp đồng hoặc Quản lý bán hàng mới được thao tác biên bản bàn giao.'
@@ -959,11 +1017,13 @@ export function ContractVehicleHandover({
                 ? 'Không thể đối chiếu trạng thái biên bản sau lỗi mạng/timeout. Không gửi lặp lại; vui lòng thử đối chiếu lại.'
                 : `Không tải được biên bản bàn giao: ${describeHandoverError(handoverQuery.error)}`}
             </span>
-            <Button variant="outline" size="sm" onClick={() => void handleReconcile()}>
-              {pendingReconcile ? 'Đối chiếu lại' : 'Thử lại'}
-            </Button>
+            {canWrite && (
+              <Button variant="outline" size="sm" onClick={() => void handleReconcile()}>
+                {pendingReconcile ? 'Đối chiếu lại' : 'Thử lại'}
+              </Button>
+            )}
           </div>
-        ) : formMode !== null ? (
+        ) : canWrite && !isCompleted && formMode !== null ? (
           <form onSubmit={handleSaveDraft} className="space-y-3 rounded-xl border border-line bg-slate-50/70 p-3.5">
             <p className="text-[12px] font-extrabold text-ink">
               {formMode === 'edit' ? 'Chỉnh sửa bản nháp biên bản bàn giao' : 'Tạo bản nháp biên bản bàn giao'}
@@ -1011,13 +1071,14 @@ export function ContractVehicleHandover({
               <input
                 type="url"
                 aria-label="URL chữ ký khách hàng"
+                aria-describedby={signatureUrlHelpId}
                 value={signatureUrlInput}
                 onChange={(event) => setSignatureUrlInput(event.target.value)}
                 placeholder="https://..."
                 className="h-9 w-full rounded-lg border border-line bg-white px-2.5 text-[11px] text-ink"
               />
-              <span className="block text-[10px] text-muted">
-                Chưa có API tải chữ ký trực tiếp; nhập URL HTTP/HTTPS hợp lệ từ nguồn lưu trữ hiện có.
+              <span id={signatureUrlHelpId} className="block text-[10px] text-muted">
+                Dán đường dẫn HTTP/HTTPS đến ảnh hoặc PDF của biên bản giao xe đã ký, ví dụ https://…
               </span>
             </label>
 
@@ -1148,7 +1209,7 @@ export function ContractVehicleHandover({
       </div>
 
       <Modal
-        open={confirmCompleteOpen}
+        open={confirmCompleteOpen && canWrite && hasVerifiedSignature && !isCompleted}
         onClose={() => {
           if (!completeMutation.isPending) setConfirmCompleteOpen(false);
         }}

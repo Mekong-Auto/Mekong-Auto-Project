@@ -1,6 +1,7 @@
 import { useSalesBasePath } from './sales-navigation';
 import { ContractLegalPrintDialog } from './ContractLegalPrintDialog';
 import type { ContractLegalPrintData } from './ContractLegalPrintSheet';
+import { readStoredContractPrintDraft, saveStoredContractPrintDraft } from './contract-print-storage';
 import { useContractLegalPrint } from './use-contract-legal-print';
 import { ContractPreDeliveryAccessories } from './ContractPreDeliveryAccessories';
 import { ContractRegistrationExpense } from './ContractRegistrationExpense';
@@ -18,14 +19,13 @@ import {
   CheckCircle2,
   Download,
   FileCheck2,
-  Mail,
   Printer,
   Upload,
   UserRound,
   Wallet,
 } from 'lucide-react';
 import { getCustomer } from '../../features/sales/services/customers';
-import { EMPTY_PRINT_DRAFT, contractPrintDraftKey, customerPrintFields, leadPrintFields, readContractPrintDraft, saveContractPrintDraft } from '../../features/sales/lib/contract-print-draft';
+import { EMPTY_PRINT_DRAFT, contractPrintDraftKey, customerPrintFields, leadPrintFields } from '../../features/sales/lib/contract-print-draft';
 import { formatVietnameseMoney } from '../../features/sales/lib/vietnamese-money-words';
 import {
   contractBalance,
@@ -52,6 +52,16 @@ const paymentMethodLabels: Record<SalesContractPaymentMethod, string> = {
   FINANCING: 'Vay ngân hàng',
   OTHER: 'Khác',
 };
+
+const SIGNED_DOCUMENT_ACCEPT = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png';
+const MAX_SIGNED_DOCUMENT_BYTES = 10 * 1024 * 1024;
+
+function signedDocumentError(file: File): string | undefined {
+  if (file.size === 0) return 'File bản scan đang trống.';
+  if (file.size > MAX_SIGNED_DOCUMENT_BYTES) return 'Dung lượng file vượt quá 10 MB.';
+  if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type)) return 'Chỉ nhận file PDF, JPG hoặc PNG.';
+  return undefined;
+}
 
 const signingDateFormat = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -127,7 +137,7 @@ export function ContractDetailPage() {
   const canWrite = user?.roles.some((role) => ['CAR_SALES_STAFF', 'SALES_MANAGER'].includes(role.replace(/^ROLE_/, ''))) ?? false;
   const cashier = user?.roles.some((role) => role.replace(/^ROLE_/, '') === 'FINANCE_CASHIER') ?? false;
   const [paymentMethod, setPaymentMethod] = useState<SalesContractPaymentMethod | ''>('');
-  const [signedFile, setSignedFile] = useState<File | null>(null);
+  const [signedFileSelection, setSignedFileSelection] = useState<{ contractId: string; file: File }>();
   const [editingLegalPrintFor, setEditingLegalPrintFor] = useState<string>();
   const legalPrint = useContractLegalPrint();
 
@@ -140,6 +150,8 @@ export function ContractDetailPage() {
     },
   });
   const contract = contractQuery.data;
+  const signedFile = signedFileSelection?.contractId === contract?.id ? signedFileSelection?.file : undefined;
+  const signedFileError = signedFile ? signedDocumentError(signedFile) : undefined;
   const loadedContractId = contract?.id;
   useEffect(() => {
     if (hash === '#vehicle-handover' && loadedContractId) {
@@ -154,6 +166,9 @@ export function ContractDetailPage() {
       return getContractWorkflow(contract.id, accessToken);
     },
   });
+  const workflowStatus = workflowQuery.data?.status;
+  const canUploadSignedDocument = Boolean(canWrite && contract && !contract.signedAt
+    && contract.contractStatus !== 'CANCELLED' && workflowStatus === 'APPROVED' && !workflowQuery.isError);
   const leadQuery = useQuery({
     queryKey: ['sales', 'contract-lead', contract?.leadId],
     enabled: Boolean(accessToken && contract?.leadId),
@@ -222,15 +237,13 @@ export function ContractDetailPage() {
   const uploadMutation = useMutation({
     mutationFn: () => {
       if (!accessToken || !contract || !signedFile) throw new Error('Chọn bản scan hợp đồng đã ký trước.');
-      if (signedFile.size > 10 * 1024 * 1024) throw new Error('Dung lượng file vượt quá 10 MB.');
-      if (!['application/pdf', 'image/jpeg', 'image/png'].includes(signedFile.type)) {
-        throw new Error('Chỉ nhận file PDF, JPG hoặc PNG.');
-      }
+      if (!canUploadSignedDocument) throw new Error('Chỉ nộp bản scan khi hợp đồng đã được duyệt và đang chờ ký.');
+      if (signedFileError) throw new Error(signedFileError);
       return uploadSignedContractDocument(contract.id, signedFile, accessToken);
     },
     onSuccess: async (workflow) => {
       queryClient.setQueryData(['sales', 'contract-workflow', workflow.contractId], workflow);
-      setSignedFile(null);
+      setSignedFileSelection((current) => current?.contractId === workflow.contractId ? undefined : current);
       await queryClient.invalidateQueries({ queryKey: ['sales', 'contracts'] });
     },
   });
@@ -267,7 +280,6 @@ export function ContractDetailPage() {
     );
   }
 
-  const workflowStatus = workflowQuery.data?.status;
   const signature = signatureState(contract, workflowStatus);
   const payment = paymentState(contract);
   const total = amount(contract.totalPrice);
@@ -313,7 +325,7 @@ export function ContractDetailPage() {
 
   const signedAt = Date.parse(contract.signedAt ?? '');
   const draftKey = contractPrintDraftKey(user?.id, contract.id);
-  const savedPrintDraft = readContractPrintDraft(draftKey);
+  const savedPrintDraft = readStoredContractPrintDraft(draftKey);
   const accessories = contract.items?.filter((item) => item.itemType === 'ACCESSORY').map((item) => (
     [item.itemName, formatVietnameseMoney(item.lineTotal)].filter(Boolean).join(': ')
   )) ?? [];
@@ -333,10 +345,19 @@ export function ContractDetailPage() {
     totalPrice: contract.totalPrice,
     paymentMethod: paymentMethodLabels[contract.paymentMethodExpected] ?? '',
   };
-  const waitingForPrintData = !Object.keys(savedPrintDraft).length && (
-    (customerQuery.isFetching && !customer) || (leadQuery.isFetching && !lead) ||
-    (Boolean(contract.quotationId) && ((quotationQuery.isFetching && !quotationQuery.data) || vehicleVariantQuery.isFetching))
-  );
+  const waitingForPrintData = (savedPrintDraft.buyerName === undefined && (
+    (customerQuery.isFetching && !customer) || (leadQuery.isFetching && !lead)
+  )) || (savedPrintDraft.vehicleModel === undefined && Boolean(contract.quotationId) && (
+    (quotationQuery.isFetching && !quotationQuery.data) || vehicleVariantQuery.isFetching
+  ));
+  const canPrintOfficial = contract.contractStatus !== 'CANCELLED'
+    && (Boolean(contract.signedAt) || (workflowStatus === 'APPROVED' && !workflowQuery.isError));
+  const printBlockedReason = contract.contractStatus === 'CANCELLED' ? 'Hợp đồng đã hủy.'
+    : canPrintOfficial ? (waitingForPrintData ? 'Đang chuẩn bị dữ liệu bản in.' : '')
+    : workflowQuery.isPending ? 'Đang kiểm tra trạng thái duyệt.'
+    : workflowQuery.isError ? 'Chưa xác nhận được trạng thái duyệt. Vui lòng tải lại tiến độ.'
+    : workflowStatus === 'PENDING_SIGNATURE_VERIFICATION' ? 'Bản scan đang chờ quản lý xác minh.'
+    : 'Bản in chính thức mở sau khi quản lý duyệt hợp đồng.';
 
   return (
     <div className="flex flex-col gap-5">
@@ -355,17 +376,21 @@ export function ContractDetailPage() {
           <div className="flex flex-wrap gap-2 print:hidden">
             <Link to={`${salesBasePath}/contracts`} className={buttonClass('outline', 'sm')}><ArrowLeft size={14} /> Danh sách</Link>
             <Button variant="outline" size="sm" onClick={legalPrint.printSummary}><Printer size={14} /> In tóm tắt</Button>
-            <Button variant="outline" size="sm" onClick={() => legalPrint.print(printData)} disabled={waitingForPrintData}>
+            <Button
+              variant={canPrintOfficial ? 'primary' : 'outline'}
+              size="sm"
+              onClick={() => legalPrint.print(printData)}
+              disabled={!canPrintOfficial || waitingForPrintData}
+              aria-describedby={printBlockedReason ? 'contract-print-availability' : undefined}
+            >
               <Printer size={14} /> In hợp đồng (3 trang)
             </Button>
             {canWrite && <Button variant="ghost" size="sm" onClick={() => setEditingLegalPrintFor(contract.id)}>Chỉnh bản in</Button>}
             <Button variant="outline" size="sm" onClick={legalPrint.printSummary}><Download size={14} /> Tải tóm tắt PDF</Button>
-            <Button variant="outline" size="sm" disabled title="Chưa có API gửi ký điện tử hoặc email khách hàng.">
-              <Mail size={14} /> Gửi khách ký
-            </Button>
           </div>
         }
       />
+      {printBlockedReason && <p id="contract-print-availability" className="text-xs text-muted print:hidden">{printBlockedReason}</p>}
 
       {legalPrint.printError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{legalPrint.printError}</p>}
       {editingLegalPrintFor === contract.id && (
@@ -376,7 +401,7 @@ export function ContractDetailPage() {
           defaults={printData}
           onClose={() => setEditingLegalPrintFor(undefined)}
           onSave={(edits) => {
-            saveContractPrintDraft(draftKey, { ...savedPrintDraft, ...edits });
+            saveStoredContractPrintDraft(draftKey, { ...savedPrintDraft, ...edits });
             setEditingLegalPrintFor(undefined);
           }}
         />
@@ -730,27 +755,41 @@ export function ContractDetailPage() {
                       Hợp đồng đã chuyển vào hàng chờ SALES_MANAGER. Chỉ in và ký với khách sau khi được duyệt.
                     </p>
                   ) : null}
-                  {workflowStatus === 'APPROVED' ? (
-                    <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-                      <label className="block text-[10px] font-bold text-emerald-900">
-                        Bản scan đã ký với khách (PDF/JPG/PNG, tối đa 10 MB)
+                  {canUploadSignedDocument ? (
+                    <section aria-labelledby="contract-signing-guide" className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                      <h3 id="contract-signing-guide" className="text-xs font-bold text-emerald-950">Ký và nộp bản scan</h3>
+                      <ol className="list-decimal space-y-1.5 pl-5 text-xs leading-relaxed text-emerald-950">
+                        <li>Bấm <strong>In hợp đồng (3 trang)</strong> để hai bên ký tươi.</li>
+                        <li>Scan hoặc chụp bản đã ký dưới dạng PDF, JPG hoặc PNG, tối đa 10 MB.</li>
+                        <li>Chọn file và bấm <strong>Tải lên &amp; gửi xác minh</strong>. Quản lý bán hàng sẽ kiểm tra và xác minh chữ ký.</li>
+                      </ol>
+                      <label className="block text-xs font-bold text-emerald-900">
+                        Bản scan đã ký với khách
                         <input
+                          key={contract.id}
                           type="file"
-                          accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                          onChange={(event) => setSignedFile(event.target.files?.[0] ?? null)}
+                          accept={SIGNED_DOCUMENT_ACCEPT}
+                          onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            setSignedFileSelection(file ? { contractId: contract.id, file } : undefined);
+                          }}
+                          disabled={uploadMutation.isPending}
+                          aria-invalid={Boolean(signedFileError)}
+                          aria-describedby={signedFileError ? 'signed-document-file-error' : undefined}
                           className="mt-2 block w-full text-[10px] font-normal text-ink file:mr-2 file:rounded-lg file:border-0 file:bg-white file:px-2.5 file:py-1.5 file:text-[10px] file:font-bold"
                         />
                       </label>
                       {signedFile ? <p className="break-all text-[9px] text-muted">{signedFile.name}</p> : null}
+                      {signedFileError && <p id="signed-document-file-error" role="alert" className="text-xs text-red-800">{signedFileError}</p>}
                       <Button
                         className="w-full"
-                        disabled={!signedFile || uploadMutation.isPending}
+                        disabled={!signedFile || Boolean(signedFileError) || uploadMutation.isPending}
                         onClick={() => uploadMutation.mutate()}
                       >
                         <Upload size={14} />
                         {uploadMutation.isPending ? 'Đang tải lên…' : 'Tải lên & gửi xác minh'}
                       </Button>
-                    </div>
+                    </section>
                   ) : null}
                   {workflowStatus === 'PENDING_SIGNATURE_VERIFICATION' ? (
                     <div className="space-y-2 rounded-xl bg-blue-50 p-3">
@@ -770,11 +809,6 @@ export function ContractDetailPage() {
                       ) : null}
                     </div>
                   ) : null}
-                  {workflowStatus === 'CHANGES_REQUESTED' ? (
-                    <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">
-                      Quản lý yêu cầu chỉnh sửa. Kiểm tra ghi chú lịch sử, cập nhật hồ sơ cần thiết rồi gửi lại để duyệt.
-                    </p>
-                  ) : null}
                 </>
               ) : null}
               {workflowStatus === 'VERIFIED' && (
@@ -786,9 +820,6 @@ export function ContractDetailPage() {
                   </Button>}
                 </div>
               )}
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">
-                Quy trình duyệt và lưu bản ký đã được hỗ trợ. Hệ thống chưa có API gửi email/e-sign hoặc mẫu pháp lý/pháp nhân bên bán đã cấu hình; chức năng in vẫn là bản tóm tắt.
-              </div>
             </div>
           </Card>
 

@@ -1,0 +1,89 @@
+/** @vitest-environment jsdom */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { VinHoldsPage } from './VinHoldsPage';
+import { SalesNavigationProvider } from './sales-navigation';
+import { listVinReservations, type VinReservationResponse } from '../../features/sales/services/vin-reservations';
+
+const auth = vi.hoisted(() => ({ role: 'ROLE_CAR_SALES_STAFF' }));
+vi.mock('@mekong/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@mekong/auth')>(),
+  useAuth: () => ({ user: { id: 'staff-1', roles: [auth.role], displayName: 'Tư vấn 1' }, session: { accessToken: 'sales-token' } }),
+}));
+
+const meta = { page: 1, pageSize: 100, total: 1, totalPages: 1 };
+const lead = { id: 'lead-1', leadCode: 'LEAD-01', contactFullName: 'Nguyễn Văn A', status: 'NEW' };
+const quotation = {
+  id: 'quote-1', quotationCode: 'BG-01', leadId: lead.id, salesStaffId: 'staff-1', variantId: 2,
+  approvalStatus: 'APPROVED', totalAmount: 800000000, validUntil: '2099-12-31',
+};
+const vin = 'RLLAB12C3S0000001';
+const inventory = {
+  vin, modelId: 1, modelName: 'Yaris Cross', variantId: 2, variantName: 'HEV', color: 'Trắng',
+  status: 'IN_WAREHOUSE', pdiStatus: 'PASSED', location: 'Biên Hòa', hasActiveReservation: false, hasContract: false,
+  canReserveStockHold: true, canReservePreOrder: false,
+};
+
+vi.mock('../../features/sales/services/leads', () => ({
+  listAllLeads: async () => ({ items: [lead], meta }), listLeadAssignees: async () => [],
+}));
+vi.mock('../../features/sales/services/quotations', () => ({ listQuotations: async () => ({ items: [quotation], meta }) }));
+vi.mock('../../features/sales/services/vin-reservations', () => ({
+  listVinInventory: async () => [inventory, { ...inventory, vin: 'RLLAB12C3S0000002', variantId: 3 }],
+  listVinReservations: vi.fn(), createVinReservation: vi.fn(), cancelVinReservation: vi.fn(), extendVinReservation: vi.fn(),
+}));
+
+function hold(id: string, status: VinReservationResponse['status']): VinReservationResponse {
+  return {
+    id, status, vin, leadId: lead.id, quotationId: quotation.id, salesStaffId: 'staff-1', approvedByManagerId: null,
+    depositId: status === 'LOCKED' ? 'deposit-1' : null, holdType: 'STOCK_HOLD', expiresAt: '2099-12-31',
+    releaseReason: null, createdAt: '2026-12-26', updatedAt: '2026-12-26',
+  };
+}
+
+function renderHolds(path: string, holds: VinReservationResponse[] = []) {
+  vi.mocked(listVinReservations).mockResolvedValue({ items: holds, meta });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <SalesNavigationProvider value="/admin/sales-manager"><VinHoldsPage /></SalesNavigationProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+  auth.role = 'ROLE_CAR_SALES_STAFF';
+});
+
+describe('Chuyển bước trên màn giữ VIN', () => {
+  it('điền báo giá và Lead từ URL, chỉ cho chọn VIN đúng phiên bản', async () => {
+    renderHolds('/admin/sales-manager/vin-holds?quotationId=quote-1');
+    const form = within(await screen.findByRole('dialog', { name: 'Tạo giữ VIN cho khách' }));
+    const quoteSelect = form.getByRole<HTMLSelectElement>('combobox', { name: /Báo giá đã duyệt/ });
+    const leadSelect = form.getByRole<HTMLSelectElement>('combobox', { name: /Khách hàng \/ Lead/ });
+    const vinSelect = form.getByRole<HTMLSelectElement>('combobox', { name: /VIN \/ Xe/ });
+    expect(quoteSelect.value).toBe('quote-1');
+    expect(leadSelect.value).toBe('lead-1');
+    expect(await form.findByRole('option', { name: new RegExp(vin) })).toBeDefined();
+    expect(form.queryByRole('option', { name: /RLLAB12C3S0000002/ })).toBeNull();
+    fireEvent.change(vinSelect, { target: { value: vin } });
+    expect(quoteSelect.value).toBe('quote-1');
+  });
+
+  it('mở đúng lượt đang chờ cọc và hiện đường dẫn lập hợp đồng cho lượt đã khóa', async () => {
+    const pending = hold('pending-1', 'PENDING_DEPOSIT');
+    const locked = { ...hold('locked-1', 'LOCKED'), quotationId: 'quote-2' };
+    renderHolds('/admin/sales-manager/vin-holds?quotationId=quote-1', [pending, locked]);
+    const details = within(await screen.findByRole('dialog', { name: 'Chi tiết giữ VIN' }));
+    expect(details.getByText('/staff/finance/sales')).toBeDefined();
+    expect(details.queryByRole('link', { name: 'Tạo hợp đồng' })).toBeNull();
+    const contractLink = await screen.findByRole('link', { name: 'Tạo hợp đồng' });
+    expect(contractLink.getAttribute('href')).toBe('/admin/sales-manager/contracts/new?reservationId=locked-1&quotationId=quote-2');
+  });
+});
