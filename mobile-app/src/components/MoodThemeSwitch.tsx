@@ -380,9 +380,13 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
 
   const trackWidth = compact ? 204 : 224;
   const trackHeight = compact ? 54 : 56;
+  const trackBorderWidth = 1.5;
+  const trackInnerWidth = trackWidth - trackBorderWidth * 2;
+  const trackInnerHeight = trackHeight - trackBorderWidth * 2;
   const pad = compact ? 3.5 : 4.5;
-  const orbSize = trackHeight - pad * 2 - 3; // borderWidth 1.5 * 2 = 3 => 44px minimum touch target
-  const maxTravel = trackWidth - pad * 2 - 3 - orbSize;
+  const orbSize = trackInnerHeight - pad * 2; // 44px minimum touch target
+  const orbInnerSize = orbSize - trackBorderWidth * 2;
+  const maxTravel = trackInnerWidth - pad * 2 - orbSize;
   const posFor = (mode: ThemeMode) =>
     mode === 'day' ? 0 : mode === 'dusk' ? maxTravel / 2 : maxTravel;
 
@@ -510,6 +514,11 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
       ? 'rgba(255, 206, 168, 0.46)'
       : 'rgba(166, 148, 224, 0.34)';
 
+  const trackFallbackBg =
+    value === 'day' ? '#DFD8FA' : value === 'dusk' ? '#8D5C7A' : '#403864';
+  const orbFallbackBg =
+    value === 'day' ? '#F8F9FD' : value === 'dusk' ? '#2A2139' : '#191829';
+
   const handleSelect = (next: ThemeMode) => {
     playMoodFeedback(next);
     if (next !== value) {
@@ -529,14 +538,19 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
         {
           width: trackWidth,
           height: trackHeight,
-          padding: pad,
+          borderRadius: trackHeight / 2,
           borderColor: trackBorderColor,
+          backgroundColor: trackFallbackBg,
         },
       ]}
     >
-      {/* Crossfading 3-stop track gradients */}
+      {/* Crossfading 3-stop track gradients — full-bleed Rect clipped cleanly by pill container */}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, dayLayerStyle]}>
-        <Svg width="100%" height="100%" viewBox="0 0 254 80" preserveAspectRatio="none">
+        <Svg
+          width={trackInnerWidth}
+          height={trackInnerHeight}
+          viewBox={`0 0 ${trackInnerWidth} ${trackInnerHeight}`}
+        >
           <Defs>
             <LinearGradient id={`trDay-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
               <Stop offset="0%" stopColor="#F3F6FD" />
@@ -544,12 +558,22 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
               <Stop offset="100%" stopColor="#C6B7F8" />
             </LinearGradient>
           </Defs>
-          <Rect x="0" y="0" width="254" height="80" rx="40" fill={`url(#trDay-${uid})`} />
+          <Rect
+            x="-1"
+            y="-1"
+            width={trackInnerWidth + 2}
+            height={trackInnerHeight + 2}
+            fill={`url(#trDay-${uid})`}
+          />
         </Svg>
       </Animated.View>
 
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, duskLayerStyle]}>
-        <Svg width="100%" height="100%" viewBox="0 0 254 80" preserveAspectRatio="none">
+        <Svg
+          width={trackInnerWidth}
+          height={trackInnerHeight}
+          viewBox={`0 0 ${trackInnerWidth} ${trackInnerHeight}`}
+        >
           <Defs>
             <LinearGradient id={`trDusk-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
               <Stop offset="0%" stopColor="#4E4274" />
@@ -557,12 +581,22 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
               <Stop offset="100%" stopColor="#F4AE82" />
             </LinearGradient>
           </Defs>
-          <Rect x="0" y="0" width="254" height="80" rx="40" fill={`url(#trDusk-${uid})`} />
+          <Rect
+            x="-1"
+            y="-1"
+            width={trackInnerWidth + 2}
+            height={trackInnerHeight + 2}
+            fill={`url(#trDusk-${uid})`}
+          />
         </Svg>
       </Animated.View>
 
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, nightLayerStyle]}>
-        <Svg width="100%" height="100%" viewBox="0 0 254 80" preserveAspectRatio="none">
+        <Svg
+          width={trackInnerWidth}
+          height={trackInnerHeight}
+          viewBox={`0 0 ${trackInnerWidth} ${trackInnerHeight}`}
+        >
           <Defs>
             <LinearGradient id={`trNight-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
               <Stop offset="0%" stopColor="#27253B" />
@@ -570,7 +604,13 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
               <Stop offset="100%" stopColor="#635190" />
             </LinearGradient>
           </Defs>
-          <Rect x="0" y="0" width="254" height="80" rx="40" fill={`url(#trNight-${uid})`} />
+          <Rect
+            x="-1"
+            y="-1"
+            width={trackInnerWidth + 2}
+            height={trackInnerHeight + 2}
+            fill={`url(#trNight-${uid})`}
+          />
         </Svg>
       </Animated.View>
 
@@ -593,6 +633,7 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
             styles.orbShell,
             {
               borderRadius: orbSize / 2,
+              backgroundColor: orbFallbackBg,
               borderColor:
                 value === 'day'
                   ? 'rgba(255, 255, 255, 0.96)'
@@ -605,19 +646,19 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
         >
           {/* Crossfading Orb Fills */}
           <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, dayLayerStyle]}>
-            <Svg width="100%" height="100%" viewBox="0 0 64 64">
+            <Svg width={orbInnerSize} height={orbInnerSize} viewBox="0 0 64 64">
               <Defs>
                 <RadialGradient id={`orbDay-${uid}`} cx="35%" cy="30%" r="72%">
                   <Stop offset="0%" stopColor="#FFFFFF" />
                   <Stop offset="100%" stopColor="#F5F7FC" />
                 </RadialGradient>
               </Defs>
-              <Circle cx="32" cy="32" r="32" fill={`url(#orbDay-${uid})`} />
+              <Rect x="-1" y="-1" width="66" height="66" fill={`url(#orbDay-${uid})`} />
             </Svg>
           </Animated.View>
 
           <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, duskLayerStyle]}>
-            <Svg width="100%" height="100%" viewBox="0 0 64 64">
+            <Svg width={orbInnerSize} height={orbInnerSize} viewBox="0 0 64 64">
               <Defs>
                 <RadialGradient id={`orbDusk-${uid}`} cx="50%" cy="66%" r="66%">
                   <Stop offset="0%" stopColor="#664253" />
@@ -625,19 +666,19 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
                   <Stop offset="100%" stopColor="#1B182C" />
                 </RadialGradient>
               </Defs>
-              <Circle cx="32" cy="32" r="32" fill={`url(#orbDusk-${uid})`} />
+              <Rect x="-1" y="-1" width="66" height="66" fill={`url(#orbDusk-${uid})`} />
             </Svg>
           </Animated.View>
 
           <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, nightLayerStyle]}>
-            <Svg width="100%" height="100%" viewBox="0 0 64 64">
+            <Svg width={orbInnerSize} height={orbInnerSize} viewBox="0 0 64 64">
               <Defs>
                 <RadialGradient id={`orbNight-${uid}`} cx="35%" cy="30%" r="72%">
                   <Stop offset="0%" stopColor="#232236" />
                   <Stop offset="100%" stopColor="#11111C" />
                 </RadialGradient>
               </Defs>
-              <Circle cx="32" cy="32" r="32" fill={`url(#orbNight-${uid})`} />
+              <Rect x="-1" y="-1" width="66" height="66" fill={`url(#orbNight-${uid})`} />
             </Svg>
           </Animated.View>
 
@@ -655,79 +696,81 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
       </Animated.View>
 
       {/* 3 Interactive Stop Hit Targets (>= 44px touch area) */}
-      <Pressable
-        accessibilityRole="radio"
-        accessibilityState={{ checked: value === 'day' }}
-        accessibilityLabel="Chế độ Sáng"
-        style={[
-          styles.stopBtn,
-          { width: orbSize, height: orbSize, opacity: value === 'day' ? 0 : 1 },
-        ]}
-        onPress={() => handleSelect('day')}
-      >
-        <Svg width={inactiveIconSize} height={inactiveIconSize} viewBox="0 0 24 24" fill="none">
-          <Circle cx="12" cy="12" r="4" stroke={inactiveColor} strokeWidth="1.8" />
-          <Path
-            d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"
-            stroke={inactiveColor}
-            strokeWidth="1.8"
-            strokeLinecap="round"
-          />
-        </Svg>
-      </Pressable>
+      <View style={[styles.stopsRow, { paddingHorizontal: pad }]}>
+        <Pressable
+          accessibilityRole="radio"
+          accessibilityState={{ checked: value === 'day' }}
+          accessibilityLabel="Chế độ Sáng"
+          style={[
+            styles.stopBtn,
+            { width: orbSize, height: orbSize, opacity: value === 'day' ? 0 : 1 },
+          ]}
+          onPress={() => handleSelect('day')}
+        >
+          <Svg width={inactiveIconSize} height={inactiveIconSize} viewBox="0 0 24 24" fill="none">
+            <Circle cx="12" cy="12" r="4" stroke={inactiveColor} strokeWidth="1.8" />
+            <Path
+              d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"
+              stroke={inactiveColor}
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
+          </Svg>
+        </Pressable>
 
-      <Pressable
-        accessibilityRole="radio"
-        accessibilityState={{ checked: value === 'dusk' }}
-        accessibilityLabel="Chế độ Chiều dịu"
-        style={[
-          styles.stopBtn,
-          { width: orbSize, height: orbSize, opacity: value === 'dusk' ? 0 : 1 },
-        ]}
-        onPress={() => handleSelect('dusk')}
-      >
-        <Svg width={inactiveIconSize} height={inactiveIconSize} viewBox="0 0 24 24" fill="none">
-          <Path
-            d="M12 5v2M5.6 8.6l1.4 1.4M18.4 8.6l-1.4 1.4"
-            stroke={inactiveColor}
-            strokeWidth="1.8"
-            strokeLinecap="round"
-          />
-          <Path
-            d="M8 14a4 4 0 0 1 8 0"
-            stroke={inactiveColor}
-            strokeWidth="1.8"
-            strokeLinecap="round"
-          />
-          <Path
-            d="M3.5 14h17M6.5 17.5h11M9.5 20.5h5"
-            stroke={inactiveColor}
-            strokeWidth="1.8"
-            strokeLinecap="round"
-          />
-        </Svg>
-      </Pressable>
+        <Pressable
+          accessibilityRole="radio"
+          accessibilityState={{ checked: value === 'dusk' }}
+          accessibilityLabel="Chế độ Chiều dịu"
+          style={[
+            styles.stopBtn,
+            { width: orbSize, height: orbSize, opacity: value === 'dusk' ? 0 : 1 },
+          ]}
+          onPress={() => handleSelect('dusk')}
+        >
+          <Svg width={inactiveIconSize} height={inactiveIconSize} viewBox="0 0 24 24" fill="none">
+            <Path
+              d="M12 5v2M5.6 8.6l1.4 1.4M18.4 8.6l-1.4 1.4"
+              stroke={inactiveColor}
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
+            <Path
+              d="M8 14a4 4 0 0 1 8 0"
+              stroke={inactiveColor}
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
+            <Path
+              d="M3.5 14h17M6.5 17.5h11M9.5 20.5h5"
+              stroke={inactiveColor}
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
+          </Svg>
+        </Pressable>
 
-      <Pressable
-        accessibilityRole="radio"
-        accessibilityState={{ checked: value === 'night' }}
-        accessibilityLabel="Chế độ Tối"
-        style={[
-          styles.stopBtn,
-          { width: orbSize, height: orbSize, opacity: value === 'night' ? 0 : 1 },
-        ]}
-        onPress={() => handleSelect('night')}
-      >
-        <Svg width={inactiveIconSize - 1} height={inactiveIconSize - 1} viewBox="0 0 24 24" fill="none">
-          <Path
-            d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10Z"
-            stroke={inactiveColor}
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </Svg>
-      </Pressable>
+        <Pressable
+          accessibilityRole="radio"
+          accessibilityState={{ checked: value === 'night' }}
+          accessibilityLabel="Chế độ Tối"
+          style={[
+            styles.stopBtn,
+            { width: orbSize, height: orbSize, opacity: value === 'night' ? 0 : 1 },
+          ]}
+          onPress={() => handleSelect('night')}
+        >
+          <Svg width={inactiveIconSize - 1} height={inactiveIconSize - 1} viewBox="0 0 24 24" fill="none">
+            <Path
+              d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10Z"
+              stroke={inactiveColor}
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </Svg>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -735,12 +778,15 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
 const styles = StyleSheet.create({
   track: {
     position: 'relative',
-    borderRadius: 999,
     borderWidth: 1.5,
+    overflow: 'hidden',
+  },
+  stopsRow: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    overflow: 'hidden',
+    zIndex: 2,
   },
   stopBtn: {
     zIndex: 2,
