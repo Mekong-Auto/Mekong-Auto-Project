@@ -1108,67 +1108,78 @@ export function StaffSecuritySettingsModal({
               </View>
             </View>
 
-            {/* 4. Compact 2×2 Bento Grid (minHeight 58 >= 44px; single-line "Rung & âm") */}
+            {/* 4. Compact 2×2 Bento Grid (minHeight 56 >= 44px; perfectly aligned centered switches) */}
             <View style={styles.bentoGrid}>
               {/* Tile 1: Biometric */}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Mở khóa bằng ${biometricLabel}`}
-                disabled={working}
-                onPress={handleToggleBiometricSwitch}
-                style={({ pressed }) => [
-                  styles.bentoTile,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: theme.border,
-                    opacity: pressed ? 0.88 : 1,
-                  },
-                ]}
-              >
-                <View style={styles.bentoTileTop}>
-                  <Text
-                    style={[styles.bentoTileTitle, { color: theme.ink, fontSize: fs(13.5) }]}
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={1.12}
-                  >
-                    {biometricShortLabel}
-                  </Text>
-                  <BentoToggleSwitch
-                    value={isEnrolledForCurrent}
-                    loading={loading || working}
-                    disabled={!isEnrolledForCurrent && !canToggleBiometric}
-                    onColor={theme.success}
-                    offColor={theme.switchOffTrack}
-                    borderColor={theme.border}
-                    accessibilityLabel={`Bật tắt ${biometricLabel}`}
-                    onToggle={handleToggleBiometricSwitch}
-                  />
-                </View>
-                <Text
-                  style={[styles.bentoTileSub, { color: secondaryInk, fontSize: fs(12) }]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.12}
-                >
-                  {isEnrolledForCurrent
-                    ? 'Mở khóa 1 chạm'
-                    : canToggleBiometric
-                    ? 'Chạm để bật'
+              {(() => {
+                const biometricHint =
+                  isEnrolledForCurrent || canToggleBiometric
+                    ? null
                     : Platform.OS === 'web'
                     ? 'Chỉ trên App'
                     : preferences.deviceMode === 'shared'
                     ? 'Khóa máy chung'
-                    : 'Chưa sẵn sàng'}
-                </Text>
-              </Pressable>
+                    : 'Chưa sẵn sàng';
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Mở khóa bằng ${biometricLabel}`}
+                    disabled={working}
+                    onPress={handleToggleBiometricSwitch}
+                    style={({ pressed }) => [
+                      styles.bentoTile,
+                      styles.bentoTileRow,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: theme.border,
+                        opacity: pressed ? 0.88 : 1,
+                      },
+                    ]}
+                  >
+                    <View style={styles.bentoTileMeta}>
+                      <Text
+                        style={[styles.bentoTileTitle, { color: theme.ink, fontSize: fs(13.5) }]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.86}
+                        maxFontSizeMultiplier={1.12}
+                      >
+                        {biometricShortLabel}
+                      </Text>
+                      {biometricHint && (
+                        <Text
+                          style={[styles.bentoTileSub, { color: secondaryInk, fontSize: fs(11.5) }]}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.85}
+                          maxFontSizeMultiplier={1.1}
+                        >
+                          {biometricHint}
+                        </Text>
+                      )}
+                    </View>
+                    <BentoToggleSwitch
+                      value={isEnrolledForCurrent}
+                      loading={loading || working}
+                      disabled={!isEnrolledForCurrent && !canToggleBiometric}
+                      onColor={theme.success}
+                      offColor={theme.switchOffTrack}
+                      borderColor={theme.border}
+                      accessibilityLabel={`Bật tắt ${biometricLabel}`}
+                      onToggle={handleToggleBiometricSwitch}
+                    />
+                  </Pressable>
+                );
+              })()}
 
-              {/* Tile 2: Rung & âm (strict single line) */}
+              {/* Tile 2: Rung & âm (strict single line, switch aligned 1:1 with Tile 1) */}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Rung và âm"
                 onPress={handleToggleHapticSound}
                 style={({ pressed }) => [
                   styles.bentoTile,
-                  styles.bentoTileCentered,
+                  styles.bentoTileRow,
                   {
                     backgroundColor: theme.surface,
                     borderColor: theme.border,
@@ -1176,7 +1187,7 @@ export function StaffSecuritySettingsModal({
                   },
                 ]}
               >
-                <View style={styles.bentoTileTop}>
+                <View style={styles.bentoTileMeta}>
                   <Text
                     style={[styles.bentoTileTitle, { color: theme.ink, fontSize: fs(13) }]}
                     numberOfLines={1}
@@ -1186,15 +1197,15 @@ export function StaffSecuritySettingsModal({
                   >
                     Rung &amp; âm
                   </Text>
-                  <BentoToggleSwitch
-                    value={preferences.hapticAndSoundEnabled}
-                    onColor={theme.success}
-                    offColor={theme.switchOffTrack}
-                    borderColor={theme.border}
-                    accessibilityLabel="Bật tắt rung và âm"
-                    onToggle={handleToggleHapticSound}
-                  />
                 </View>
+                <BentoToggleSwitch
+                  value={preferences.hapticAndSoundEnabled}
+                  onColor={theme.success}
+                  offColor={theme.switchOffTrack}
+                  borderColor={theme.border}
+                  accessibilityLabel="Bật tắt rung và âm"
+                  onToggle={handleToggleHapticSound}
+                />
               </Pressable>
 
               {/* Tile 3: Cỡ chữ › */}
@@ -2197,7 +2208,7 @@ const styles = StyleSheet.create({
   bentoTile: {
     width: '48.2%',
     flexGrow: 1,
-    minHeight: 58,
+    minHeight: 56,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
     paddingHorizontal: 12,
@@ -2205,8 +2216,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 2,
   },
-  bentoTileCentered: {
-    justifyContent: 'center',
+  bentoTileRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  bentoTileMeta: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
   },
   bentoTileTop: {
     flexDirection: 'row',
