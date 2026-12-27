@@ -21,6 +21,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { AUTOMOTIVE, COLORS, HIT_SLOP, MOTION, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import { useRoleTheme } from '../theme/RoleThemeContext';
 import { hapticLight, hapticMedium, hapticSelection } from '../utils/haptics';
 
 const EASE_OUT = Easing.bezier(0.16, 1, 0.3, 1);
@@ -159,6 +160,7 @@ export function SkeletonBox({
   radius?: number;
   style?: StyleProp<ViewStyle>;
 }) {
+  const theme = useRoleTheme();
   const reducedMotion = useReducedMotion();
   const pulse = useSharedValue(0.62);
 
@@ -188,7 +190,7 @@ export function SkeletonBox({
       accessible={false}
       style={[
         styles.skeletonBone,
-        { width, height, borderRadius: radius },
+        { backgroundColor: theme.border, width, height, borderRadius: radius },
         style,
         animatedStyle,
       ]}
@@ -206,6 +208,7 @@ export function DashboardSkeletonList({
   variant?: 'lead' | 'inventory' | 'task' | 'card';
   count?: number;
 }) {
+  const theme = useRoleTheme();
   return (
     <View
       accessibilityRole="progressbar"
@@ -214,12 +217,18 @@ export function DashboardSkeletonList({
       style={styles.skeletonStack}
     >
       {/* Asymmetric Telemetry skeleton mirroring the real layout */}
-      <View style={[styles.telemetrySkeleton, SHADOWS.card]}>
+      <View
+        style={[
+          styles.telemetrySkeleton,
+          { backgroundColor: theme.surface, borderColor: theme.border },
+          SHADOWS.card,
+        ]}
+      >
         <View style={styles.telemetryHeroSkeleton}>
           <SkeletonBox width="60%" height={12} radius={6} />
           <SkeletonBox width="48%" height={34} radius={8} style={{ marginTop: 10 }} />
         </View>
-        <View style={styles.telemetryDividerSkeleton} />
+        <View style={[styles.telemetryDividerSkeleton, { backgroundColor: theme.border }]} />
         <View style={styles.telemetrySideSkeleton}>
           <View style={styles.skeletonBetween}>
             <SkeletonBox width="52%" height={12} radius={6} />
@@ -233,7 +242,14 @@ export function DashboardSkeletonList({
       </View>
 
       {Array.from({ length: count }).map((_, index) => (
-        <View key={index} style={[styles.skeletonCard, SHADOWS.card]}>
+        <View
+          key={index}
+          style={[
+            styles.skeletonCard,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+            SHADOWS.card,
+          ]}
+        >
           {variant === 'inventory' ? (
             <>
               <SkeletonBox width="100%" height={128} radius={RADIUS.md} />

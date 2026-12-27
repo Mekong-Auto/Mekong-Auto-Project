@@ -417,7 +417,7 @@ const createStyles = (COLORS: ThemedColors) => StyleSheet.create({
   manualToggleText: {
     fontFamily: FONTS.semibold,
     fontSize: 12.5,
-    color: COLORS.peacock,
+    color: COLORS.peacockDark,
   },
   manualInput: {
     minHeight: 44,

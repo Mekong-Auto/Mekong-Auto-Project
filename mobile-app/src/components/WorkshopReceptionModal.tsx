@@ -388,7 +388,7 @@ export function WorkshopReceptionModal({
                         disabled={busyAction !== null || photos.length >= 10}
                         onPress={() => void handlePickReceptionPhoto(true)}
                       >
-                        <Ionicons name="camera-outline" size={16} color={COLORS.brand700} />
+                        <Ionicons name="camera-outline" size={16} color={COLORS.peacockDark} />
                         <Text style={styles.secondaryBtnText}>Chụp ảnh</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
@@ -396,7 +396,7 @@ export function WorkshopReceptionModal({
                         disabled={busyAction !== null || photos.length >= 10}
                         onPress={() => void handlePickReceptionPhoto(false)}
                       >
-                        <Ionicons name="images-outline" size={16} color={COLORS.brand700} />
+                        <Ionicons name="images-outline" size={16} color={COLORS.peacockDark} />
                         <Text style={styles.secondaryBtnText}>Thư viện</Text>
                       </TouchableOpacity>
                     </View>

@@ -193,6 +193,7 @@ function QuotationDetail({
   sendError: string | null;
   onSend?: () => void;
 }) {
+  const theme = useRoleTheme();
   const COLORS = useThemedColors();
   const styles = useThemedStyles(createStyles);
   const dates = [
@@ -246,14 +247,14 @@ function QuotationDetail({
         {quote.grandTotal > 0 && (
           <View style={styles.ratioBlock}>
             <View style={styles.ratioTrack}>
-              {laborPct > 0 && <View style={[styles.ratioSegment, { flex: laborPct, backgroundColor: COLORS.peacock }]} />}
+              {laborPct > 0 && <View style={[styles.ratioSegment, { flex: laborPct, backgroundColor: theme.interactiveAccent }]} />}
               {partsPct > 0 && <View style={[styles.ratioSegment, { flex: partsPct, backgroundColor: COLORS.accent }]} />}
               {inspPct > 0 && <View style={[styles.ratioSegment, { flex: inspPct, backgroundColor: COLORS.warningBright }]} />}
               {taxPct > 0 && <View style={[styles.ratioSegment, { flex: taxPct, backgroundColor: COLORS.seaGlass }]} />}
             </View>
             <View style={styles.ratioLegendRow}>
               <View style={styles.ratioLegendItem}>
-                <View style={[styles.ratioDot, { backgroundColor: COLORS.peacock }]} />
+                <View style={[styles.ratioDot, { backgroundColor: theme.interactiveAccent }]} />
                 <Text style={styles.ratioLegendText}>Công {laborPct}%</Text>
               </View>
               <View style={styles.ratioLegendItem}>
@@ -290,7 +291,7 @@ function QuotationDetail({
                   <Ionicons
                     name={step.rejected ? 'close' : 'checkmark'}
                     size={13}
-                    color={COLORS.white}
+                    color={step.rejected && theme.isDark ? '#1A0B0A' : COLORS.white}
                     accessible={false}
                   />
                 ) : (

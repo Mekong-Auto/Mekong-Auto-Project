@@ -4,7 +4,7 @@ import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Svg, { Circle, Ellipse, G, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { useRoleTheme } from '../theme/RoleThemeContext';
-import { COLORS, FONTS, MOTION, RADIUS, SPACING } from '../theme/tokens';
+import { FONTS, MOTION, RADIUS, SPACING } from '../theme/tokens';
 import { hapticSelection } from '../utils/haptics';
 
 export interface CarWalkaroundZone {
@@ -59,7 +59,11 @@ export function CarWalkaroundDiagram({
   const zoneStroke = (id: CarWalkaroundZone['id']) =>
     isSelected(id) ? theme.interactiveAccent : theme.accent;
   const badgeFill = (id: CarWalkaroundZone['id']) =>
-    isSelected(id) || countFor(id) > 0 ? theme.primary : theme.accentDeep;
+    isSelected(id) || countFor(id) > 0 ? theme.badgeBg : theme.surface;
+  const badgeStroke = (id: CarWalkaroundZone['id']) =>
+    isSelected(id) || countFor(id) > 0 ? theme.interactiveAccent : theme.border;
+  const badgeTextColor = (id: CarWalkaroundZone['id']) =>
+    isSelected(id) || countFor(id) > 0 ? theme.badgeInk : theme.ink;
   const badgeText = (id: CarWalkaroundZone['id']) => {
     const count = countFor(id);
     if (count > 0) return String(count);
@@ -115,9 +119,10 @@ export function CarWalkaroundDiagram({
                 cy="36"
                 r="12"
                 fill={badgeFill('FRONT')}
-                fillOpacity={isSelected('FRONT') || countFor('FRONT') > 0 ? 1 : 0.55}
+                stroke={badgeStroke('FRONT')}
+                strokeWidth="1.2"
               />
-              <SvgText x="110" y="40.5" textAnchor="middle" fill={COLORS.white} fontSize="12" fontWeight="700">
+              <SvgText x="110" y="40.5" textAnchor="middle" fill={badgeTextColor('FRONT')} fontSize="12" fontWeight="700">
                 {badgeText('FRONT')}
               </SvgText>
             </G>
@@ -136,9 +141,10 @@ export function CarWalkaroundDiagram({
                 cy="224"
                 r="12"
                 fill={badgeFill('REAR')}
-                fillOpacity={isSelected('REAR') || countFor('REAR') > 0 ? 1 : 0.55}
+                stroke={badgeStroke('REAR')}
+                strokeWidth="1.2"
               />
-              <SvgText x="110" y="228.5" textAnchor="middle" fill={COLORS.white} fontSize="12" fontWeight="700">
+              <SvgText x="110" y="228.5" textAnchor="middle" fill={badgeTextColor('REAR')} fontSize="12" fontWeight="700">
                 {badgeText('REAR')}
               </SvgText>
             </G>
@@ -157,9 +163,10 @@ export function CarWalkaroundDiagram({
                 cy="132"
                 r="12"
                 fill={badgeFill('LEFT')}
-                fillOpacity={isSelected('LEFT') || countFor('LEFT') > 0 ? 1 : 0.55}
+                stroke={badgeStroke('LEFT')}
+                strokeWidth="1.2"
               />
-              <SvgText x="39" y="136.5" textAnchor="middle" fill={COLORS.white} fontSize="12" fontWeight="700">
+              <SvgText x="39" y="136.5" textAnchor="middle" fill={badgeTextColor('LEFT')} fontSize="12" fontWeight="700">
                 {badgeText('LEFT')}
               </SvgText>
             </G>
@@ -178,9 +185,10 @@ export function CarWalkaroundDiagram({
                 cy="132"
                 r="12"
                 fill={badgeFill('RIGHT')}
-                fillOpacity={isSelected('RIGHT') || countFor('RIGHT') > 0 ? 1 : 0.55}
+                stroke={badgeStroke('RIGHT')}
+                strokeWidth="1.2"
               />
-              <SvgText x="181" y="136.5" textAnchor="middle" fill={COLORS.white} fontSize="12" fontWeight="700">
+              <SvgText x="181" y="136.5" textAnchor="middle" fill={badgeTextColor('RIGHT')} fontSize="12" fontWeight="700">
                 {badgeText('RIGHT')}
               </SvgText>
             </G>

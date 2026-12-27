@@ -668,7 +668,7 @@ function TechnicianWorkScreen() {
               { backgroundColor: theme.soft, borderColor: theme.accent },
             ]}
           >
-            <View style={[styles.badgeDot, { backgroundColor: theme.primary }]} />
+            <View style={[styles.badgeDot, { backgroundColor: theme.interactiveAccent }]} />
             <Text style={[styles.badgeText, { color: theme.primaryDark }]}>
               Đang sửa chữa
             </Text>
@@ -767,7 +767,7 @@ function TechnicianWorkScreen() {
           SHADOWS.card,
           { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder },
           task.status === 'IN_PROGRESS' && [styles.taskCardActive, { borderColor: theme.accent }],
-          isHighlighted && [styles.taskCardHighlighted, { borderColor: theme.primary }],
+          isHighlighted && [styles.taskCardHighlighted, { borderColor: theme.interactiveAccent }],
           isHighlighted && { transform: [{ scale: newCardAnim }] },
         ]}
       >
@@ -905,7 +905,7 @@ function TechnicianWorkScreen() {
                   <Svg width="100%" height="100%" viewBox="0 0 200 6" preserveAspectRatio="none">
                     <Defs>
                       <LinearGradient id={`techProg-${task.task_id}`} x1="0%" y1="0%" x2="100%" y2="0%">
-                        <Stop offset="0%" stopColor={theme.primary} />
+                        <Stop offset="0%" stopColor={theme.interactiveAccent} />
                         <Stop offset="100%" stopColor={theme.accent} />
                       </LinearGradient>
                     </Defs>
@@ -931,8 +931,8 @@ function TechnicianWorkScreen() {
                   accessibilityRole="button"
                   accessibilityLabel={task.notes ? 'Chỉnh sửa ghi chú kỹ thuật' : 'Thêm ghi chú kỹ thuật'}
                 >
-                  <Ionicons name="create-outline" size={14} color={theme.primary} accessible={false} />
-                  <Text style={[styles.techNotesBtnText, { color: theme.primary }]}>
+                  <Ionicons name="create-outline" size={14} color={theme.interactiveAccent} accessible={false} />
+                  <Text style={[styles.techNotesBtnText, { color: theme.interactiveAccent }]}>
                     {task.notes ? 'Sửa ghi chú' : 'Ghi kết quả'}
                   </Text>
                 </TouchableOpacity>
@@ -1081,7 +1081,7 @@ function TechnicianWorkScreen() {
               <MotionPressable
                 haptic="medium"
                 style={{ flex: 1 }}
-                contentStyle={[styles.startBtn, { backgroundColor: theme.primaryDark }]}
+                contentStyle={[styles.startBtn, { backgroundColor: theme.primary }]}
                 accessibilityRole="button"
                 onPress={() => {
                   hapticMedium();
@@ -1489,7 +1489,7 @@ function TechnicianWorkScreen() {
                       style={[
                         styles.templateChip,
                         { backgroundColor: theme.surface, borderColor: theme.line },
-                        active && { backgroundColor: theme.soft, borderColor: theme.primary },
+                        active && { backgroundColor: theme.soft, borderColor: theme.interactiveAccent },
                       ]}
                     >
                       <Ionicons
@@ -1617,7 +1617,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
 
   scrollContent: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: 40 },
   textAction: { minHeight: 44, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
-  actionLabel: { fontFamily: FONTS.bold, color: COLORS.brand700, fontSize: 13 },
+  actionLabel: { fontFamily: FONTS.bold, color: COLORS.peacockDark, fontSize: 13 },
   filterSegment: {
     marginBottom: SPACING.md,
   },
@@ -1635,7 +1635,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     borderWidth: 1.5,
   },
   taskCardHighlighted: {
-    borderColor: COLORS.peacock,
+    borderColor: COLORS.peacockDark,
     borderWidth: 2,
   },
   cardTopRow: {
@@ -2196,7 +2196,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   finishBtn: {
     flex: 1.5,
     minHeight: 46,
-    backgroundColor: COLORS.successStrong,
+    backgroundColor: theme.isDark ? theme.successBg : COLORS.successStrong,
     borderRadius: RADIUS.md,
     flexDirection: 'row',
     justifyContent: 'center',

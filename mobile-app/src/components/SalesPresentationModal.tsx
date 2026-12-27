@@ -104,7 +104,7 @@ export function SalesPresentationModal({
             </View>
 
             {/* Hero Rolling Total Banner */}
-            <View style={styles.heroPriceBanner}>
+            <View style={[styles.heroPriceBanner, { backgroundColor: theme.badgeBg }]}>
               <Svg
                 pointerEvents="none"
                 width="100%"
@@ -121,20 +121,22 @@ export function SalesPresentationModal({
                 </Defs>
                 <Rect x="0" y="0" width="340" height="104" fill="url(#salesPresGrad)" />
               </Svg>
-              <Text style={styles.heroLabel}>
-                {isDemoEstimate ? 'TỔNG LĂN BÁNH ƯỚC TÍNH' : 'TỔNG TIỀN BÁO GIÁ DỰ KIẾN'}
-              </Text>
-              <Text style={styles.heroAmount} maxFontSizeMultiplier={1.15}>
-                {fmtVnd(totalRollingPrice)}
-              </Text>
-              {discountAmount > 0 && (
-                <View style={styles.discountSavedPill}>
-                  <Ionicons name="pricetag-outline" size={13} color={COLORS.white} accessible={false} />
-                  <Text style={styles.discountSavedText}>
-                    Đã áp dụng ưu đãi {fmtVnd(discountAmount)}
-                  </Text>
-                </View>
-              )}
+              <View style={styles.heroPriceContent}>
+                <Text style={styles.heroLabel}>
+                  {isDemoEstimate ? 'TỔNG LĂN BÁNH ƯỚC TÍNH' : 'TỔNG TIỀN BÁO GIÁ DỰ KIẾN'}
+                </Text>
+                <Text style={styles.heroAmount} maxFontSizeMultiplier={1.15}>
+                  {fmtVnd(totalRollingPrice)}
+                </Text>
+                {discountAmount > 0 && (
+                  <View style={styles.discountSavedPill}>
+                    <Ionicons name="pricetag-outline" size={13} color={COLORS.white} accessible={false} />
+                    <Text style={styles.discountSavedText}>
+                      Đã áp dụng ưu đãi {fmtVnd(discountAmount)}
+                    </Text>
+                  </View>
+                )}
+              </View>
             </View>
 
             {/* Cost Proportion Breakdown */}
@@ -358,11 +360,13 @@ const styles = StyleSheet.create({
     marginTop: SPACING.sm,
   },
   heroPriceBanner: {
+    overflow: 'hidden',
+  },
+  heroPriceContent: {
     paddingVertical: SPACING.lg,
     paddingHorizontal: SPACING.lg,
     alignItems: 'center',
     gap: 4,
-    overflow: 'hidden',
   },
   heroLabel: {
     fontFamily: FONTS.bold,

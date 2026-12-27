@@ -1741,7 +1741,7 @@ function SalesWorkScreen() {
                         style={[
                           styles.leadItem,
                           { borderColor: theme.line },
-                          isSelected && [styles.leadItemSelected, { borderColor: theme.primary, backgroundColor: theme.soft }],
+                          isSelected && [styles.leadItemSelected, { borderColor: theme.interactiveAccent, backgroundColor: theme.soft }],
                         ]}
                       >
                         <TouchableOpacity
@@ -1780,7 +1780,7 @@ function SalesWorkScreen() {
                                     <Ionicons
                                       name="checkmark-circle"
                                       size={16}
-                                      color={theme.primary}
+                                      color={theme.interactiveAccent}
                                     />
                                   )}
                                   <Text style={[styles.leadName, { color: theme.ink }]} numberOfLines={1}>
@@ -1812,7 +1812,7 @@ function SalesWorkScreen() {
                               accessibilityRole="button" accessibilityLabel={`Gọi ${lead.customer_name}, ${lead.customer_phone}`}
                               onPress={() => handleCallLead(lead.customer_phone)}
                             >
-                              <Ionicons name="call-outline" size={16} color={theme.primary} />
+                              <Ionicons name="call-outline" size={16} color={theme.interactiveAccent} />
                               <Text style={[styles.callChipBtnText, { color: theme.primaryDark }]}>
                                 {lead.customer_phone}
                               </Text>
@@ -1825,7 +1825,7 @@ function SalesWorkScreen() {
                               <Ionicons
                                 name="chatbubble-ellipses-outline"
                                 size={17}
-                                color={theme.primary}
+                                color={theme.interactiveAccent}
                               />
                             </TouchableOpacity>
                           </View>
@@ -1856,7 +1856,7 @@ function SalesWorkScreen() {
                           style={[styles.inlineTestDriveThumb, { borderColor: theme.line }]}
                         />
                         <View style={styles.inlineTestDriveCopy}>
-                          <Text style={[styles.inlineTestDriveEyebrow, { color: theme.primary }]}>XE LÁI THỬ</Text>
+                          <Text style={[styles.inlineTestDriveEyebrow, { color: theme.interactiveAccent }]}>XE LÁI THỬ</Text>
                           <Text style={[styles.inlineTestDriveModel, { color: theme.ink }]} numberOfLines={1}>
                             {testDriveCar.model_name}
                           </Text>

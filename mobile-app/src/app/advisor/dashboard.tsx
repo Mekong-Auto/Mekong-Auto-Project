@@ -1578,7 +1578,7 @@ function ServiceAdvisorWorkScreen() {
                       </View>
                       {canOpen && (
                         isOpeningThis ? (
-                          <ActivityIndicator size="small" color={COLORS.peacock} />
+                          <ActivityIndicator size="small" color={COLORS.peacockDark} />
                         ) : (
                           <Ionicons name="chevron-forward" size={16} color={COLORS.muted} accessible={false} />
                         )
@@ -1697,10 +1697,10 @@ function ServiceAdvisorWorkScreen() {
                             accessibilityRole="button"
                           >
                             {updatingAppointmentId === item.id ? (
-                              <ActivityIndicator size="small" color={COLORS.brand700} />
+                              <ActivityIndicator size="small" color={COLORS.peacockDark} />
                             ) : (
                               <>
-                                <Ionicons name="checkmark-circle-outline" size={16} color={COLORS.brand700} accessible={false} />
+                                <Ionicons name="checkmark-circle-outline" size={16} color={COLORS.peacockDark} accessible={false} />
                                 <Text style={styles.appointmentStepBtnText}>
                                   {item.status === 'PENDING_CONFIRMATION'
                                     ? 'Xác nhận lịch hẹn'
@@ -1716,10 +1716,10 @@ function ServiceAdvisorWorkScreen() {
                             accessibilityRole="button"
                           >
                             {checkingInAppointmentId === item.id ? (
-                              <ActivityIndicator size="small" color={COLORS.brand700} />
+                              <ActivityIndicator size="small" color={COLORS.peacockDark} />
                             ) : (
                               <>
-                                <Ionicons name="clipboard-outline" size={16} color={COLORS.brand700} accessible={false} />
+                                <Ionicons name="clipboard-outline" size={16} color={COLORS.peacockDark} accessible={false} />
                                 <Text style={styles.appointmentStepBtnText}>
                                   Check-in tạo phiếu tiếp nhận
                                 </Text>
@@ -2001,10 +2001,10 @@ function ServiceAdvisorWorkScreen() {
                           accessibilityRole="button"
                         >
                           {updatingAppointmentId === selectedAppointment.id ? (
-                            <ActivityIndicator size="small" color={COLORS.brand700} />
+                            <ActivityIndicator size="small" color={COLORS.peacockDark} />
                           ) : (
                             <>
-                              <Ionicons name="checkmark-circle-outline" size={16} color={COLORS.brand700} accessible={false} />
+                              <Ionicons name="checkmark-circle-outline" size={16} color={COLORS.peacockDark} accessible={false} />
                               <Text style={styles.appointmentStepBtnText}>
                                 {selectedAppointment.status === 'PENDING_CONFIRMATION'
                                   ? 'Xác nhận lịch hẹn'
@@ -2141,7 +2141,7 @@ function ServiceAdvisorWorkScreen() {
                   <Svg width="100%" height="100%" viewBox="0 0 200 8" preserveAspectRatio="none">
                     <Defs>
                       <LinearGradient id="advisorFuelGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                        <Stop offset="0%" stopColor={COLORS.peacock} />
+                        <Stop offset="0%" stopColor={COLORS.peacockDark} />
                         <Stop offset="100%" stopColor={COLORS.seaGlass} />
                       </LinearGradient>
                     </Defs>
@@ -2384,7 +2384,7 @@ function ServiceAdvisorWorkScreen() {
                   <Ionicons
                     name={torchEnabled ? 'flashlight' : 'flashlight-outline'}
                     size={17}
-                    color={torchEnabled ? COLORS.ink : COLORS.white}
+                    color={torchEnabled ? '#1B1406' : '#F4F9FA'}
                     accessible={false}
                   />
                   <Text style={[styles.torchScannerText, torchEnabled && styles.torchScannerTextActive]}>
@@ -2398,7 +2398,7 @@ function ServiceAdvisorWorkScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Đóng quét VIN"
               >
-                <Ionicons name="close" size={18} color={COLORS.errorBright} accessible={false} />
+                <Ionicons name="close" size={18} color="#FF9C8C" accessible={false} />
                 <Text style={styles.closeScannerText}>Đóng</Text>
               </TouchableOpacity>
             </View>
@@ -2976,7 +2976,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontFamily: FONTS.bold,
     fontSize: 12,
     fontVariant: ['tabular-nums'],
-    color: COLORS.peacock,
+    color: COLORS.peacockDark,
   },
   odoInputWrap: {
     flexDirection: 'row',
@@ -3042,7 +3042,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontFamily: FONTS.extraBold,
     fontSize: 13,
     fontVariant: ['tabular-nums'],
-    color: COLORS.peacock,
+    color: COLORS.peacockDark,
   },
   fuelGaugeTrack: {
     height: 8,
@@ -3299,12 +3299,12 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     gap: SPACING.md,
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.sm,
-    backgroundColor: COLORS.ink,
+    backgroundColor: '#0B1A1E',
   },
   scannerTitle: {
     flex: 1,
     fontFamily: FONTS.bold,
-    color: COLORS.white,
+    color: '#F4F9FA',
     fontSize: 16,
   },
   closeScanner: {
@@ -3317,7 +3317,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   closeScannerText: {
     fontFamily: FONTS.bold,
-    color: COLORS.errorBright,
+    color: '#FF9C8C',
     fontSize: 14,
   },
   torchScannerBtn: {
@@ -3326,7 +3326,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.28)',
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: 'rgba(255,255,255,0.14)',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
@@ -3338,10 +3338,10 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   torchScannerText: {
     fontFamily: FONTS.bold,
     fontSize: 13,
-    color: COLORS.white,
+    color: '#F4F9FA',
   },
   torchScannerTextActive: {
-    color: COLORS.ink,
+    color: '#1B1406',
   },
   scannerViewport: { flex: 1, position: 'relative' },
   cameraPreview: { flex: 1 },
@@ -3578,7 +3578,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   historyToggleText: {
     fontFamily: FONTS.bold,
     fontSize: 12.5,
-    color: COLORS.peacock,
+    color: COLORS.peacockDark,
   },
   intakeModeSegment: {
     marginBottom: SPACING.md,

@@ -449,11 +449,7 @@ export function SalesInventoryList({
         />
 
         {workingVin && (
-          <ActivityIndicator
-            color={theme.primary}
-            style={{ marginBottom: SPACING.sm }}
-            accessibilityLabel="Đang xử lý yêu cầu giữ VIN"
-          />
+            <ActivityIndicator color={theme.interactiveAccent} style={{ marginBottom: SPACING.sm }} accessibilityLabel="Đang xử lý yêu cầu giữ VIN" />
         )}
 
         {vinHoldSelection && vinHoldSelection.lead.lead_id === selectedLead?.lead_id && (

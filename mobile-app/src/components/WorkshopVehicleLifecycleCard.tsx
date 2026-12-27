@@ -176,7 +176,7 @@ export function WorkshopVehicleLifecycleCard({
       <View style={styles.headerRow}>
         <View style={styles.headerTitleWrap}>
           <View style={styles.headerIcon}>
-            <Ionicons name="time-outline" size={16} color={COLORS.peacock} accessible={false} />
+            <Ionicons name="time-outline" size={16} color={COLORS.peacockDark} accessible={false} />
           </View>
           <View style={styles.headerTextCol}>
             <View style={styles.headerTitleLine}>
@@ -327,7 +327,7 @@ export function WorkshopVehicleLifecycleCard({
                       </Text>
                       {openableJobCardId && (
                         isOpeningThis ? (
-                          <ActivityIndicator size="small" color={COLORS.peacock} />
+                          <ActivityIndicator size="small" color={COLORS.peacockDark} />
                         ) : (
                           <Ionicons name="chevron-forward" size={16} color={COLORS.muted} accessible={false} />
                         )
@@ -402,7 +402,7 @@ export function WorkshopVehicleLifecycleCard({
               <Ionicons
                 name={expanded ? 'chevron-up' : 'chevron-down'}
                 size={15}
-                color={COLORS.peacock}
+                color={COLORS.peacockDark}
                 accessible={false}
               />
             </TouchableOpacity>

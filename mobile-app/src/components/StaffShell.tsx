@@ -20,6 +20,7 @@ import type { DockScrollSlackBridge } from './AutomotiveSurface';
 const logoLight = require('../../assets/images/brand/logo-lockup.webp');
 const logoDark = require('../../assets/images/brand/logo-lockup-dark.webp');
 const emblemLight = require('../../assets/images/brand/emblem-light.webp');
+const emblemDark = require('../../assets/images/brand/emblem-dark.webp');
 
 export function MekongBrand({
   width = 146,
@@ -136,7 +137,12 @@ export function StaffHeader({
           {hasCollapsible && (
             <Animated.View style={[styles.compactEmblemWrap, compactEmblemStyle]} pointerEvents="none">
               <View style={[styles.compactEmblemCircle, { backgroundColor: theme.soft, borderColor: theme.border }]}>
-                <Image source={emblemLight} style={styles.compactEmblemImg} contentFit="contain" accessible={false} />
+                <Image
+                  source={theme.logoVariant === 'dark' ? emblemDark : emblemLight}
+                  style={styles.compactEmblemImg}
+                  contentFit="contain"
+                  accessible={false}
+                />
               </View>
             </Animated.View>
           )}
