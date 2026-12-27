@@ -33,12 +33,12 @@
 | Dữ liệu | `mekong-postgres-17` | `5432` | `768m` | PostgreSQL 17 (6 DB UTF-8, đủ 7 định mức Seed Đề tài 16) |
 | Lưu trữ | `mekong-minio` | `9000` / `9001` | `384m` | Digest cố định; `mekong-sales-private` (`license-images/*` & `contracts/*`), `mekong-downloads` APK/SHA256 |
 | Cache | `mekong-redis` | `6379` | `128m` | Blacklist JWT + session cache |
-| Giả lập | `mekong-mockoon-oem` | `3001` | `160m` | Cổng hãng OEM giả lập (50 VIN triệu hồi 17 ký tự, bảo hành, đặt phụ tùng) |
+| Giả lập | `mekong-mockoon-oem` | `3001` | `256m` | Cổng hãng OEM giả lập (50 VIN triệu hồi 17 ký tự, bảo hành, đặt phụ tùng) |
 | AI | `mekong-ai-service` | `8000` | `512m` | FastAPI + scikit-learn 1.7.2 (`rf-clean-v2`, 8 dòng xe) |
 | Backend | `mekong-identity-service` | `8081` | `512m` | JWKS RS256, Cookie `Secure`/`SameSite`, Email OTP SMTP |
 | Backend | `mekong-sales-service` | `8082` | `512m` | Sales + AI v2 + Vehicle HTTP + Pre-delivery Workshop + MinIO private |
 | Backend | `mekong-vehicle-service` | `8083` | `384m` | Kho 300 VIN + PDI + Catalog 8 dòng/32 phiên bản + Commercial Status |
-| Backend | `mekong-workshop-service` | `8084` | `512m` | Workshop 25 khoang + WebSocket + MinIO + OEM + Finance + Sales Sync |
+| Backend | `mekong-workshop-service` | `8084` | `640m` | Workshop 25 khoang + WebSocket + MinIO + OEM + Finance + Sales Sync |
 | Backend | `mekong-parts-service` | `8085` | `512m` | 6.000 phụ tùng + Pessimistic Lock + Backorder + Analytics WAC/VAT 8% |
 | Backend | `mekong-finance-service` | `8086` | `384m` | Hóa đơn, thu tiền Idempotency/Advisory Lock, báo cáo thực thu GM |
 | Gateway | `mekong-api-gateway` | `8080` | `384m` | Spring Cloud Gateway + RS256 JWKS + Redis Blacklist |
@@ -54,11 +54,11 @@
 | Giám sát | `mekong-postgres-exporter` | `9187` | `48m` | Chỉ số kết nối & transaction PostgreSQL 17 |
 | Giám sát | `mekong-redis-exporter` | `9121` | `32m` | Chỉ số Redis 7 |
 | Giám sát | `mekong-blackbox-exporter` | `9115` | `48m` | SLA probe 7 HTTPS + 10 Internal HTTP + TLS expiry |
-| **Tổng** | **24 Container thường trực** | — | **`6,352 MiB` trần** | **Thực đo `26/12/2026`: `3.4 GiB` / `7.7 GiB` RAM + `2 GiB` Swap (dư `4.3 GiB`)** |
+| **Tổng** | **24 Container thường trực** | — | **`6,576 MiB` trần** | **Thực đo `26/12/2026`: `3.4 GiB` / `7.7 GiB` RAM + `2 GiB` Swap (dư `4.3 GiB`)** |
 
 *(Ghi chú: `mekong-database-init` và `mekong-minio-init` là init container chạy xong thoát `Exited (0)`; `mekong-adminer` (`128m`) thuộc profile `debug-tools` chỉ bật tạm khi gỡ lỗi DB).*
 
-### 1.3. Ma trận 6 cờ tích hợp & bảo mật quan trọng trong `devops/docker/.env`
+### 1.3. Ma trận 7 cờ tích hợp & bảo mật quan trọng trong `devops/docker/.env`
 
 | Biến môi trường | Mặc định Compose | Khuyến nghị Azure Live | Tác dụng |
 | :--- | :---: | :---: | :--- |

@@ -21,7 +21,7 @@
 | 2 | `MekongAuto_AI_LeadScoring` *(Nâng cấp v2 — `21/12`)* | Live `mekong-ai-service:8000` (`rf-clean-v2`) | **0 err / 0 warn** | 11 | **11 / 11** | 0 | 106 ms | 1.6 s | **PASS (LIVE `21/12`)** |
 | | **TỔNG ĐỢT XÁC MINH AZURE LIVE** | **Azure Production-like Stack (`24/24` containers healthy)** | **PASS** | **41** | **41 / 41** | **0** | — | **8.5 s** | **100% PASS** |
 
-### Chi tiết các hợp đồng quan trọng đã xác minh LIVE (`21/12/2026`):
+### Chi tiết các hợp đồng quan trọng đã xác minh LIVE (`21/12/2026` & `26/12/2026`):
 - **Vehicle Service (`8083`) qua API Gateway (`https://api.mekongauto3s.id.vn`):**
   - `GET /api/v1/vehicles/health` kèm Bearer JWT trả `200 OK` (`service: vehicle-service`, `status: UP`, `database: UP`).
   - `GET /api/v1/vehicles/catalog/models` trả đủ `>= 8` dòng xe Toyota; `GET /catalog/models/{id}/variants` trả đầy đủ phiên bản và giá niêm yết; `GET /api/v1/vehicles/inventory` trả `>= 300` số khung VIN ISO 3779; `POST /api/v1/vehicles/batch-lookup` tra cứu nhanh đúng `modelCode`/`modelName`/`variantName`.
