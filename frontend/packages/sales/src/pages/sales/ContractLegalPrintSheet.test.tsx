@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CustomerResponse } from '../../features/sales/types';
 import type { SalesContract } from '../../features/sales/services/contracts';
+import { EMPTY_PRINT_DRAFT, contractPrintDraftKey, saveContractPrintDraft } from '../../features/sales/lib/contract-print-draft';
 import { ContractDetailPage } from './ContractDetailPage';
 
 vi.mock('@mekong/auth', () => ({
@@ -53,7 +54,7 @@ function renderContract(customerResponse: CustomerResponse, currentContract = co
 }
 
 async function openPrintDialog() {
-  fireEvent.click(await screen.findByRole('button', { name: 'In hợp đồng (3 trang)' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Chỉnh bản in' }));
   return within(screen.getByRole('dialog'));
 }
 
@@ -87,7 +88,10 @@ describe('Bản in hợp đồng mua bán xe ô tô', () => {
 
     fireEvent.change(dialog.getByLabelText('Họ tên bên mua'), { target: { value: 'Trần Thị Bình' } });
     fireEvent.change(dialog.getByLabelText('Đại diện bên bán'), { target: { value: 'Lê Văn Minh' } });
-    fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận & In' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Lưu dữ liệu in' }));
+    expect(printedSheets).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'In hợp đồng (3 trang)' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
 
     expect(printedSheets).toHaveLength(1);
     const printSheet = printedSheets[0]!;
@@ -121,11 +125,36 @@ describe('Bản in hợp đồng mua bán xe ô tô', () => {
     expect((dialog.getByLabelText('Năm sinh') as HTMLInputElement).value).toBe('');
     expect((dialog.getByLabelText('Ngày cấp') as HTMLInputElement).value).toBe('');
 
-    fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận & In' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Quay lại' }));
+    fireEvent.click(screen.getByRole('button', { name: 'In hợp đồng (3 trang)' }));
     const sheet = within(document.getElementById('contract-legal-print-sheet')!);
     expect(sheet.getByText('Cấp ngày: ............')).toBeDefined();
     expect(sheet.getByText('Biển số: ............')).toBeDefined();
     expect(sheet.getByText('Bằng chữ: Tám trăm hai mươi triệu đồng')).toBeDefined();
+  });
+
+  it('in thẳng dữ liệu lưu từ màn tạo hợp đồng và ưu tiên giá trị đã nhập', async () => {
+    saveContractPrintDraft(contractPrintDraftKey('staff-1', contract.id), {
+      ...EMPTY_PRINT_DRAFT,
+      buyerName: 'Người mua trên bản in',
+      sellerRepresentative: 'Đại diện đã nhập',
+      plateNumber: '60A-123.45',
+      accessoryDetails: '01 camera hành trình',
+      deliveryLocation: 'Biên Hòa',
+    });
+    renderContract(customer);
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    fireEvent.click(await screen.findByRole('button', { name: 'In hợp đồng (3 trang)' }));
+
+    expect(print).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const sheet = within(document.getElementById('contract-legal-print-sheet')!);
+    expect(sheet.getByText('Ông/bà: Người mua trên bản in')).toBeDefined();
+    expect(sheet.getByText('Đại diện: Đại diện đã nhập')).toBeDefined();
+    expect(sheet.getByText('Biển số: 60A-123.45')).toBeDefined();
+    expect(sheet.getByText('Phụ kiện: 01 camera hành trình')).toBeDefined();
+    expect(sheet.getByText('Địa điểm: Biên Hòa')).toBeDefined();
+    expect(sheet.getByText(`Số khung (VIN): ${contract.vin}`)).toBeDefined();
   });
 
   it('giữ form và yêu cầu chỉnh sửa nếu nội dung vượt khổ in', async () => {
@@ -139,9 +168,11 @@ describe('Bản in hợp đồng mua bán xe ô tô', () => {
 
     const dialog = await openPrintDialog();
     fireEvent.change(dialog.getByLabelText('Họ tên bên mua'), { target: { value: 'Tên đã sửa' } });
-    fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận & In' }));
-    expect(dialog.getByRole('alert').textContent).toContain('Nội dung vượt quá khổ A4');
-    expect((dialog.getByLabelText('Họ tên bên mua') as HTMLInputElement).value).toBe('Tên đã sửa');
+    fireEvent.click(dialog.getByRole('button', { name: 'Lưu dữ liệu in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'In hợp đồng (3 trang)' }));
+    expect(screen.getByRole('alert').textContent).toContain('Nội dung vượt quá khổ A4');
+    const reopened = await openPrintDialog();
+    expect((reopened.getByLabelText('Họ tên bên mua') as HTMLInputElement).value).toBe('Tên đã sửa');
     expect(print).not.toHaveBeenCalled();
     expect(document.getElementById('contract-legal-print-sheet')).toBeNull();
   });
