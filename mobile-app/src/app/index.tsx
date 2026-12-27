@@ -1435,7 +1435,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
         <WelcomeVideoBackdrop
           posterSource={WELCOME_FORTUNER_POSTER}
           videoSource={WELCOME_FORTUNER_VIDEO}
-          playbackRate={0.85}
+          playbackRate={1.0}
           reducedMotion={reducedMotion}
         />
 
