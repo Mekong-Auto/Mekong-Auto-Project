@@ -56,6 +56,7 @@ import {
 import { BrandIntro } from '../components/BrandIntro';
 import { MotionPressable } from '../components/MotionPrimitives';
 import { useLuxuryModal } from '../components/LuxuryModal';
+import { WelcomeVideoBackdrop } from '../components/WelcomeVideoBackdrop';
 import { USE_WORKSHOP_INTAKE_API, workshopIntakeService } from '../services/workshopIntakeService';
 import { USE_WORKSHOP_TECH_API, workshopTechnicianService } from '../services/workshopTechnicianService';
 import { identitySession, USE_IDENTITY_WORKSHOP, USE_MOCK_API, type MobileStaffRole } from '../services/axiosClient';
@@ -67,7 +68,8 @@ import {
 } from '../services/biometricAuth';
 import { hapticError, hapticSelection, hapticSuccess } from '../utils/haptics';
 
-const WELCOME_SHOWROOM_PHOTO = require('../../assets/images/brand/welcome-showroom-toyota.jpg');
+const WELCOME_FORTUNER_POSTER = require('../../assets/images/brand/welcome-fortuner-poster.jpg');
+const WELCOME_FORTUNER_VIDEO = require('../../assets/videos/welcome-fortuner.mp4');
 const EMBLEM_DARK = require('../../assets/images/brand/emblem-dark.webp');
 const EMBLEM_LIGHT = require('../../assets/images/brand/emblem-light.webp');
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
@@ -875,68 +877,78 @@ function WelcomeSlideToStart({
 }
 
 /**
- * Mẫu 1 — Showroom Toyota Ngọc Bích Welcome Backdrop:
- * - Real high-res Toyota Land Cruiser displayed in a bright architectural glass showroom (1600x2133).
- * - Top Ngọc Bích Sương Mai veil (#E8F8F6 -> transparent) matching the in-app dashboard canvas,
- *   bottom Deep Peacock veil (#053A41) bridging smoothly into Login Peacock Silk — 0% black background.
+ * "Quét đèn" (Diagonal Showroom Light Sweep) across the Login header banner.
+ * Runs 100% on the UI thread via Reanimated transform + opacity (0 KB asset cost),
+ * adapts smoothly to the default Peacock backdrop and all 3 role color palettes,
+ * and disables cleanly under system Reduce Motion.
  */
-function WelcomeShowroomBackdrop({ reducedMotion }: { reducedMotion: boolean }) {
-  const stageOpacity = useSharedValue(reducedMotion ? 1 : 0);
-  const driftScale = useSharedValue(1);
+function LoginHeaderLightSweep({
+  reducedMotion,
+  isLightTheme,
+  tintColor,
+}: {
+  reducedMotion: boolean;
+  isLightTheme: boolean;
+  tintColor?: string;
+}) {
+  const { width } = useWindowDimensions();
+  const sweep = useSharedValue(0);
+  const travelDistance = Math.max(width + 220, 560);
 
   useEffect(() => {
     if (reducedMotion) {
-      stageOpacity.set(1);
-      driftScale.set(1);
+      sweep.set(0);
       return;
     }
-    stageOpacity.set(0);
-    stageOpacity.set(withTiming(1, { duration: 480, easing: EASE_OUT }));
-    driftScale.set(
+    sweep.set(0);
+    sweep.set(
       withRepeat(
         withSequence(
-          withTiming(1.035, { duration: 7500, easing: Easing.inOut(Easing.sin) }),
-          withTiming(1, { duration: 7500, easing: Easing.inOut(Easing.sin) }),
+          withDelay(900, withTiming(1, { duration: 1650, easing: EASE_OUT })),
+          withDelay(3400, withTiming(0, { duration: 0 })),
         ),
         -1,
         false,
       ),
     );
-  }, [driftScale, reducedMotion, stageOpacity]);
+  }, [reducedMotion, sweep]);
 
-  const photoMotionStyle = useAnimatedStyle(() => ({
-    opacity: stageOpacity.get(),
-    transform: [{ scale: driftScale.get() }],
-  }));
+  const beamStyle = useAnimatedStyle(() => {
+    const progress = sweep.get();
+    const translateX = interpolate(progress, [0, 1], [-150, travelDistance]);
+    const peakOpacity = isLightTheme ? 0.56 : 0.36;
+    const opacity = interpolate(
+      progress,
+      [0, 0.16, 0.58, 0.92, 1],
+      [0, peakOpacity, peakOpacity * 0.85, 0, 0],
+      Extrapolation.CLAMP,
+    );
+    return {
+      opacity,
+      transform: [{ translateX }, { rotate: '18deg' }],
+    };
+  }, [isLightTheme, sweep, travelDistance]);
+
+  if (reducedMotion) return null;
+
+  const coreColor = tintColor ?? '#FFFFFF';
 
   return (
-    <View style={styles.scenicBackdropWrap} pointerEvents="none">
-      <Animated.View style={[styles.scenicPhotoLayer, photoMotionStyle]}>
-        <Image
-          source={WELCOME_SHOWROOM_PHOTO}
-          style={styles.scenicHeroImg}
-          contentFit="cover"
-          contentPosition={{ left: '42%', top: '58%' }}
-          priority="high"
-          accessible={false}
-        />
-      </Animated.View>
-      {/* Synchronized two-zone Ngọc Bích Sương Mai (top) + Ngọc Bích Đậm (bottom) veil — 0% black */}
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="none">
+    <View style={StyleSheet.absoluteFill} pointerEvents="none" accessible={false}>
+      <Animated.View style={[styles.loginSweepBeam, beamStyle]}>
+        <Svg width="100%" height="100%" viewBox="0 0 116 320" preserveAspectRatio="none">
           <Defs>
-            <LinearGradient id="welcomeShowroomVeil" x1="0%" y1="0%" x2="0%" y2="100%">
-              <Stop offset="0%" stopColor="#E8F8F6" stopOpacity="0.97" />
-              <Stop offset="20%" stopColor="#F1FBFA" stopOpacity="0.88" />
-              <Stop offset="37%" stopColor="#F1FBFA" stopOpacity="0.16" />
-              <Stop offset="62%" stopColor="#053A41" stopOpacity="0.03" />
-              <Stop offset="83%" stopColor="#053A41" stopOpacity="0.72" />
-              <Stop offset="100%" stopColor="#05343C" stopOpacity="0.92" />
+            <LinearGradient id="loginLightSweepGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <Stop offset="0%" stopColor={coreColor} stopOpacity="0" />
+              <Stop offset="34%" stopColor={coreColor} stopOpacity="0.42" />
+              <Stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.95" />
+              <Stop offset="66%" stopColor={coreColor} stopOpacity="0.42" />
+              <Stop offset="100%" stopColor={coreColor} stopOpacity="0" />
             </LinearGradient>
           </Defs>
-          <Rect x="0" y="0" width="390" height="844" fill="url(#welcomeShowroomVeil)" />
+          <Rect x="0" y="0" width="116" height="320" fill="url(#loginLightSweepGrad)" />
         </Svg>
-      </View>
+      </Animated.View>
     </View>
   );
 }
@@ -1417,10 +1429,15 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
 
     return (
       <View style={styles.container}>
-        <StatusBar barStyle="dark-content" />
+        <StatusBar barStyle="light-content" />
 
-        {/* Mẫu 1: Real high-res Toyota Showroom backdrop synced with Ngọc Bích palette */}
-        <WelcomeShowroomBackdrop reducedMotion={reducedMotion} />
+        {/* Mẫu B: Dark Cinematic Glass ("Kính tối") backdrop with Fortuner Forest ambient video */}
+        <WelcomeVideoBackdrop
+          posterSource={WELCOME_FORTUNER_POSTER}
+          videoSource={WELCOME_FORTUNER_VIDEO}
+          playbackRate={0.85}
+          reducedMotion={reducedMotion}
+        />
 
         <View style={styles.welcomeFrame}>
           <SafeAreaView style={styles.fill}>
@@ -1430,7 +1447,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                 <View style={styles.welcomeTopBar}>
                   <View style={styles.welcomeBrandRow}>
                     <Image
-                      source={EMBLEM_LIGHT}
+                      source={EMBLEM_DARK}
                       style={styles.welcomeBrandEmblem}
                       contentFit="contain"
                       accessible={false}
@@ -1540,6 +1557,13 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
             </Svg>
           </Animated.View>
         )}
+
+        {/* Hiệu ứng Quét đèn (Showroom Light Sweep) — đồng bộ Màu tổng & 3 tông vai trò */}
+        <LoginHeaderLightSweep
+          reducedMotion={reducedMotion}
+          isLightTheme={Boolean(activeLoginTheme)}
+          tintColor={activeLoginTheme ? activeLoginTheme.glowTop : '#8FD4DF'}
+        />
 
         <SafeAreaView
           edges={['top', 'left', 'right']}
@@ -1962,16 +1986,19 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.extraBold,
     fontSize: 16,
     letterSpacing: -0.4,
-    color: COLORS.ink,
+    color: COLORS.white,
+    textShadowColor: 'rgba(3, 25, 29, 0.45)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 6,
   },
   welcomeBrandAccent: {
-    color: '#007B77',
+    color: '#7DE5DC',
   },
   welcomeInternalTag: {
     fontFamily: FONTS.semibold,
     fontSize: 12,
     letterSpacing: 0.3,
-    color: 'rgba(11, 42, 47, 0.70)',
+    color: 'rgba(242, 253, 252, 0.78)',
   },
   welcomeHeadlineBlock: {
     marginTop: 22,
@@ -1981,26 +2008,24 @@ const styles = StyleSheet.create({
     fontSize: 33,
     lineHeight: 40,
     letterSpacing: -0.5,
-    color: COLORS.ink,
+    color: COLORS.white,
+    textShadowColor: 'rgba(3, 25, 29, 0.48)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 10,
   },
   welcomeHeadlineCompact: {
     fontSize: 28,
     lineHeight: 33,
   },
   welcomeHeadlineAccent: {
-    color: '#006B70',
+    color: '#6EE7DE',
   },
-  scenicBackdropWrap: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: '#E8F8F6',
-    overflow: 'hidden',
-  },
-  scenicPhotoLayer: {
-    ...StyleSheet.absoluteFill,
-  },
-  scenicHeroImg: {
-    width: '100%',
-    height: '100%',
+  loginSweepBeam: {
+    position: 'absolute',
+    top: -48,
+    bottom: -48,
+    left: 0,
+    width: 116,
   },
   btnGlossTrack: {
     position: 'absolute',
