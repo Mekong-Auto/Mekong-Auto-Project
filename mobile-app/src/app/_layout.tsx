@@ -7,6 +7,7 @@ import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { Platform } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { Manrope_400Regular } from '@expo-google-fonts/manrope/400Regular';
 import { Manrope_500Medium } from '@expo-google-fonts/manrope/500Medium';
 import { Manrope_600SemiBold } from '@expo-google-fonts/manrope/600SemiBold';
@@ -62,6 +63,7 @@ function AuthInterceptorBridge({ children }: { children: React.ReactNode }) {
 
 function ThemedRootApp() {
   const activeTheme = useActiveRoleTheme();
+  const reducedMotion = useReducedMotion();
 
   return (
     <ThemeTransitionStage>
@@ -72,11 +74,17 @@ function ThemedRootApp() {
             <Stack
               screenOptions={{
                 headerShown: false,
-                animation: 'fade',
+                animation: reducedMotion ? 'fade' : 'fade_from_bottom',
                 contentStyle: { backgroundColor: activeTheme.canvas },
               }}
             >
-              <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: AUTOMOTIVE.authBackground } }} />
+              <Stack.Screen
+                name="index"
+                options={{
+                  animation: 'fade',
+                  contentStyle: { backgroundColor: AUTOMOTIVE.authBackground },
+                }}
+              />
               <Stack.Screen name="advisor/dashboard" />
               <Stack.Screen name="technician/dashboard" />
               <Stack.Screen name="sales/dashboard" />

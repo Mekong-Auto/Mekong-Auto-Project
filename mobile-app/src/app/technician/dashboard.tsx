@@ -26,6 +26,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { JobTaskStatus } from '../../types/database';
 import { USE_IDENTITY_WORKSHOP } from '../../services/axiosClient';
 import { biometricAuth } from '../../services/biometricAuth';
+import { handleStaffSignOutPreferences } from '../../services/staffPreferences';
 import {
   workshopService,
   TechnicianJobTask,
@@ -60,7 +61,7 @@ import { ImageViewer } from '../../components/ImageViewer';
 import { SlideToComplete } from '../../components/SlideToComplete';
 import { WorkshopTaskPager } from '../../components/WorkshopTaskPager';
 import { TodaySummaryBar } from '../../components/TodaySummaryBar';
-import { DashboardSkeletonList, MotionPressable } from '../../components/MotionPrimitives';
+import { DashboardSkeletonList, DirectionalTabStage, MotionPressable } from '../../components/MotionPrimitives';
 import { EmptyStateCard } from '../../components/EmptyStateCard';
 import { hapticMedium, hapticSelection, hapticSuccess } from '../../utils/haptics';
 import { useRefresh } from '../../hooks/useRefresh';
@@ -556,6 +557,7 @@ function TechnicianWorkScreen() {
             variant: 'danger',
             onPress: async () => {
               socketService.disconnect();
+              handleStaffSignOutPreferences();
               await workshopTechnicianService.signOut();
               router.replace('/?step=login' as Href);
             },
@@ -576,6 +578,7 @@ function TechnicianWorkScreen() {
           variant: 'danger',
           onPress: async () => {
             socketService.disconnect();
+            handleStaffSignOutPreferences();
             await workshopTechnicianService.signOut();
             router.replace('/?step=login' as Href);
           },
@@ -1272,6 +1275,7 @@ function TechnicianWorkScreen() {
           <DashboardSkeletonList variant="task" count={3} />
         </ScrollView>
       ) : (
+        <DirectionalTabStage tabIndex={techTab === 'ACTIVE' ? 0 : 1} style={{ flex: 1 }}>
         <Reanimated.FlatList
           ref={scrollView}
           data={displayedTasks}
@@ -1373,6 +1377,7 @@ function TechnicianWorkScreen() {
             />
           }
         />
+        </DirectionalTabStage>
       )}
 
       <FloatingDock hiddenProgress={dockHidden}>

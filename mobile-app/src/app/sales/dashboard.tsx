@@ -15,7 +15,7 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Animated, { FadeIn, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+import Animated, { useSharedValue } from 'react-native-reanimated';
 import { Href, Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
@@ -39,6 +39,7 @@ import {
 } from '../../services/salesService';
 import { ApiRequestError, identitySession, USE_MOCK_API } from '../../services/axiosClient';
 import { biometricAuth } from '../../services/biometricAuth';
+import { handleStaffSignOutPreferences } from '../../services/staffPreferences';
 import { SalesQuotationPromotions } from '../../components/SalesQuotationPromotions';
 import { AUTOMOTIVE, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT, type RoleThemePalette } from '../../theme/tokens';
 import { RoleThemeProvider, useRoleTheme, useThemedColors, useThemedStyles, type ThemedColors } from '../../theme/RoleThemeContext';
@@ -68,7 +69,7 @@ import { SalesPresentationModal } from '../../components/SalesPresentationModal'
 import { useToast } from '../../components/LiquidToast';
 import { SalesInventoryList, type VinHoldSelection } from '../../components/SalesInventoryList';
 import { TodaySummaryBar } from '../../components/TodaySummaryBar';
-import { DashboardSkeletonList, MotionPressable, StaggeredEntrance } from '../../components/MotionPrimitives';
+import { DashboardSkeletonList, DirectionalTabStage, MotionPressable, StaggeredEntrance } from '../../components/MotionPrimitives';
 import { EmptyStateCard } from '../../components/EmptyStateCard';
 import { formatVndInput, parseVndInput } from '../../utils/currencyInput';
 import { hapticSelection } from '../../utils/haptics';
@@ -202,7 +203,6 @@ function SalesWorkScreen() {
   const [presentationOpen, setPresentationOpen] = useState(false);
   const dockBottomInset = useDockBottomInset();
   const scrollRef = useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
-  const reducedMotion = useReducedMotion();
   const scrollY = useSharedValue(0);
   const canopyHeight = useSharedValue(216);
   const { dockHidden, dockSlackBridge, onScroll, resetDock } = useCollapsibleDockScroll(scrollY);
@@ -1253,6 +1253,7 @@ function SalesWorkScreen() {
               setLicensePhoto(null);
               setLicenseViewer(null);
               setSessionLicensePhotos({});
+              handleStaffSignOutPreferences();
               await identitySession.signOut();
               router.replace('/?step=login' as Href);
             },
@@ -1276,6 +1277,7 @@ function SalesWorkScreen() {
             setLicensePhoto(null);
             setLicenseViewer(null);
             setSessionLicensePhotos({});
+            handleStaffSignOutPreferences();
             if (!USE_MOCK_API) await identitySession.signOut();
             router.replace('/?step=login' as Href);
           },
@@ -1447,6 +1449,10 @@ function SalesWorkScreen() {
         compactSubtitle={salesCompactSubtitle}
       />
 
+      <DirectionalTabStage
+        tabIndex={Math.max(0, SALES_TABS.findIndex((t) => t.id === activeTab))}
+        style={{ flex: 1 }}
+      >
       {activeTab === 'CUSTOMERS' ? (
         <SalesCustomerDirectory
           scrollY={scrollY}
@@ -1537,9 +1543,11 @@ function SalesWorkScreen() {
           }
         >
           {salesTodayHeader}
-          <Animated.View
-            key={`${activeTab}-${showHistory ? 'history' : 'main'}`}
-            entering={reducedMotion ? undefined : FadeIn.duration(110)}
+          <DirectionalTabStage
+            key={activeTab}
+            tabIndex={showHistory ? 1 : 0}
+            distance={14}
+            duration={170}
           >
           <SlidingSegmentControl
             options={[
@@ -2277,10 +2285,11 @@ function SalesWorkScreen() {
               </MotionPressable>
             </View>
           )}
-          </Animated.View>
+          </DirectionalTabStage>
           {spacerHeight > 0 && <View style={{ height: spacerHeight }} />}
         </Animated.ScrollView>
       )}
+      </DirectionalTabStage>
 
       <FloatingDock hiddenProgress={dockHidden}>
         <AnimatedDockTabs tabs={SALES_TABS} activeId={activeTab} onSelect={handleSwitchTab} />

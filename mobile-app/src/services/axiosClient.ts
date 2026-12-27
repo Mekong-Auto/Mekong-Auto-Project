@@ -275,6 +275,32 @@ type StaffSession = {
 const identityClient = create({ timeout: 12000 });
 let staffSession: StaffSession | undefined;
 
+export type StaffUserSessionReason = 'signIn' | 'restore' | 'lock' | 'signOut';
+type StaffUserSessionListener = (
+  userId: string | null,
+  reason: StaffUserSessionReason,
+) => void;
+const staffUserSessionListeners = new Set<StaffUserSessionListener>();
+
+function notifyStaffUserSession(
+  userId: string | null,
+  reason: StaffUserSessionReason,
+): void {
+  const cleanId = typeof userId === 'string' && userId.trim() ? userId.trim().toLowerCase() : null;
+  staffUserSessionListeners.forEach((listener) => listener(cleanId, reason));
+}
+
+export function getActiveStaffUserIdSnapshot(): string | null {
+  return staffSession ? staffSession.tokens.user.id.toLowerCase() : null;
+}
+
+export function subscribeActiveStaffUser(listener: StaffUserSessionListener): () => void {
+  staffUserSessionListeners.add(listener);
+  return () => {
+    staffUserSessionListeners.delete(listener);
+  };
+}
+
 type PersistedStaffSessionV2 = {
   v: 2;
   role: MobileStaffRole;
@@ -439,6 +465,7 @@ function expireStaffSession(session: StaffSession, silent = false) {
   if (staffSession !== session) return;
   staffSession = undefined;
   void clearPersistedStaffSession();
+  notifyStaffUserSession(null, 'signOut');
   if (!silent) {
     sessionCallbacks?.onUnauthorized('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
   }
@@ -478,6 +505,7 @@ export const identitySession = {
       expiresAt: now + tokens.expiresIn * 1000,
     };
     await persistStaffSession(staffSession);
+    notifyStaffUserSession(tokens.user.id, 'signIn');
     return role;
   },
 
@@ -544,6 +572,7 @@ export const identitySession = {
     staffSession = candidate;
     try {
       await identitySession.accessToken(candidate.role);
+      notifyStaffUserSession(candidate.tokens.user.id, 'restore');
       return { status: 'restored', role: candidate.role };
     } catch (error) {
       if (error instanceof ApiRequestError && [401, 403].includes(error.status)) {
@@ -581,6 +610,7 @@ export const identitySession = {
    */
   lockSession(): void {
     staffSession = undefined;
+    notifyStaffUserSession(null, 'lock');
   },
 
   userId(role: MobileStaffRole): string | undefined {
@@ -654,6 +684,7 @@ export const identitySession = {
     const session = staffSession;
     staffSession = undefined;
     await clearPersistedStaffSession();
+    notifyStaffUserSession(null, 'signOut');
     if (!session) return;
     await session.refresh?.catch(() => undefined);
     await revokeIdentityTokens(session.tokens);

@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import Animated, { FadeIn, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+import Animated, { useSharedValue } from 'react-native-reanimated';
 import { Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { CameraView, useCameraPermissions, type BarcodeSettings } from 'expo-camera';
@@ -25,6 +25,7 @@ import * as ImagePicker from 'expo-image-picker';
 import type { CustomerVehicle } from '../../types/database';
 import { USE_IDENTITY_WORKSHOP } from '../../services/axiosClient';
 import { biometricAuth } from '../../services/biometricAuth';
+import { handleStaffSignOutPreferences } from '../../services/staffPreferences';
 import { WORKSHOP_SAMPLE_VINS, workshopService } from '../../services/workshopService';
 import {
   clearAdvisorIntakeDraft,
@@ -76,7 +77,7 @@ import { WorkshopRecallCarousel, WorkshopRecallModal } from '../../components/Wo
 import { WorkshopReceptionModal } from '../../components/WorkshopReceptionModal';
 import { TodaySummaryBar } from '../../components/TodaySummaryBar';
 import { EmptyStateCard } from '../../components/EmptyStateCard';
-import { MotionPressable, StaggeredEntrance } from '../../components/MotionPrimitives';
+import { DirectionalTabStage, MotionPressable, StaggeredEntrance } from '../../components/MotionPrimitives';
 import { WorkshopCustomerPicker } from '../../components/WorkshopCustomerPicker';
 import { CarWalkaroundDiagram, type CarWalkaroundZone } from '../../components/CarWalkaroundDiagram';
 import { useToast } from '../../components/LiquidToast';
@@ -106,6 +107,7 @@ type ExtendedVehicle = CustomerVehicle & {
   imageUrl?: string | null;
 };
 
+const ADVISOR_TAB_ORDER = ['LOOKUP', 'INTAKE', 'SAVED'] as const;
 const MILESTONES = [5000, 10000, 20000, 40000];
 const webVinScanner: BarcodeSettings = { barcodeTypes: ['qr'] };
 
@@ -190,7 +192,6 @@ function ServiceAdvisorWorkScreen() {
   const COLORS = useThemedColors();
   const styles = useThemedStyles(createStyles);
   const router = useRouter();
-  const reducedMotion = useReducedMotion();
   const { showModal } = useLuxuryModal();
   const { showToast } = useToast();
   const [permission, requestPermission] = useCameraPermissions();
@@ -1024,6 +1025,7 @@ function ServiceAdvisorWorkScreen() {
             label: 'Đăng xuất hẳn',
             variant: 'danger',
             onPress: async () => {
+              handleStaffSignOutPreferences();
               await workshopIntakeService.signOut();
               router.replace({ pathname: '/', params: { step: 'login' } });
             },
@@ -1045,6 +1047,7 @@ function ServiceAdvisorWorkScreen() {
           label: 'Đăng xuất',
           variant: 'danger',
           onPress: async () => {
+            handleStaffSignOutPreferences();
             await workshopIntakeService.signOut();
             router.replace({ pathname: '/', params: { step: 'login' } });
           },
@@ -1216,10 +1219,7 @@ function ServiceAdvisorWorkScreen() {
           </View>
         )}
 
-        <Animated.View
-          key={advisorTab}
-          entering={reducedMotion ? undefined : FadeIn.duration(110)}
-        >
+        <DirectionalTabStage tabIndex={ADVISOR_TAB_ORDER.indexOf(advisorTab)}>
 
         {advisorTab === 'LOOKUP' && <View style={[styles.heroCard, SHADOWS.card]}>
           <View style={styles.cardHeaderRow}>
@@ -2336,7 +2336,7 @@ function ServiceAdvisorWorkScreen() {
             </MotionPressable>
           </View>
         )}
-        </Animated.View>
+        </DirectionalTabStage>
         {spacerHeight > 0 && <View style={{ height: spacerHeight }} />}
       </Animated.ScrollView>
 

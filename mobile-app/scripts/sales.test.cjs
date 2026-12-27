@@ -1579,4 +1579,21 @@ test('exposes real Identity session profile fields and tracks live network sync 
 
   await mod.identitySession.signOut();
   assert.equal(mod.identitySession.profile('SERVICE_ADVISOR'), null);
+
+  // Verify subscribeActiveStaffUser emits signIn -> lock -> signOut events accurately
+  const userEvents = [];
+  const unsubUser = mod.subscribeActiveStaffUser((uid, reason) => userEvents.push(`${reason}:${uid ?? 'null'}`));
+  await mod.identitySession.signIn('service.advisor', 'MekongAuto@2026', ['SERVICE_ADVISOR']);
+  assert.equal(mod.getActiveStaffUserIdSnapshot(), staffId);
+  mod.identitySession.lockSession();
+  assert.equal(mod.getActiveStaffUserIdSnapshot(), null);
+  await mod.identitySession.signIn('service.advisor', 'MekongAuto@2026', ['SERVICE_ADVISOR']);
+  await mod.identitySession.signOut();
+  unsubUser();
+  assert.deepEqual(userEvents, [
+    `signIn:${staffId}`,
+    'lock:null',
+    `signIn:${staffId}`,
+    'signOut:null',
+  ]);
 });

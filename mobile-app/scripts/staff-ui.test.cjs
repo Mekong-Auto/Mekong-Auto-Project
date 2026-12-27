@@ -501,6 +501,41 @@ test('staffPreferences persists Day/Dusk/Night, haptic/sound, text scale, and de
   assert.equal(prefsMod.accentPaletteNameVi('SERVICE_ADVISOR'), 'Ngọc Bích');
   assert.equal(prefsMod.accentPaletteNameVi('TECHNICIAN'), 'Đồng Thau');
   assert.equal(prefsMod.accentPaletteNameVi('CAR_SALES_STAFF'), 'Lam Thép');
+
+  // Shared device sign-out resets ALL visual settings (themeMode, textScale, sound, palettes) for next shift
+  prefsMod.handleStaffSignOutPreferences();
+  const afterSharedSignOut = prefsMod.getStaffPreferencesSnapshot();
+  assert.equal(afterSharedSignOut.deviceMode, 'shared');
+  assert.equal(afterSharedSignOut.themeMode, 'day');
+  assert.equal(afterSharedSignOut.textScaleMode, 'normal');
+  assert.equal(afterSharedSignOut.hapticAndSoundEnabled, true);
+  assert.equal(afterSharedSignOut.accentPaletteByRole.SERVICE_ADVISOR, 'auto');
+
+  // Personal device isolates preferences per Identity userId (Option A)
+  prefsMod.updateStaffPreferences({ deviceMode: 'personal' });
+  prefsMod.setActivePreferenceAccount('11111111-1111-4111-8111-111111111111');
+  prefsMod.setThemeModePreference('night');
+  prefsMod.setRoleAccentPalettePreference('SERVICE_ADVISOR', 'TECHNICIAN');
+  prefsMod.updateStaffPreferences({ textScaleMode: 'large', hapticAndSoundEnabled: false });
+
+  // User A signs out -> User B signs in on same phone -> User B starts cleanly from defaults
+  prefsMod.handleStaffSignOutPreferences();
+  prefsMod.setActivePreferenceAccount('22222222-2222-4222-8222-222222222222');
+  const userBSnap = prefsMod.getStaffPreferencesSnapshot();
+  assert.equal(userBSnap.themeMode, 'day');
+  assert.equal(userBSnap.textScaleMode, 'normal');
+  assert.equal(userBSnap.hapticAndSoundEnabled, true);
+  assert.equal(prefsMod.resolveEffectivePaletteKey('SERVICE_ADVISOR', userBSnap), 'SERVICE_ADVISOR');
+
+  // User A signs back in after cold reload -> User A's saved look is restored intact
+  prefsMod.resetStaffPreferencesCacheForTests();
+  prefsMod.setActivePreferenceAccount('11111111-1111-4111-8111-111111111111');
+  const userARestored = prefsMod.getStaffPreferencesSnapshot();
+  assert.equal(userARestored.deviceMode, 'personal');
+  assert.equal(userARestored.themeMode, 'night');
+  assert.equal(userARestored.textScaleMode, 'large');
+  assert.equal(userARestored.hapticAndSoundEnabled, false);
+  assert.equal(prefsMod.resolveEffectivePaletteKey('SERVICE_ADVISOR', userARestored), 'TECHNICIAN');
 });
 
 test('moodSounds plays distinct native WAV chimes via expo-audio with playsInSilentMode and respects mute toggle', async () => {

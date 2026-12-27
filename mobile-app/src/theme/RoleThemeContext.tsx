@@ -10,9 +10,15 @@ import React, {
   type PropsWithChildren,
 } from 'react';
 import {
+  getActiveStaffUserIdSnapshot,
+  subscribeActiveStaffUser,
+} from '../services/axiosClient';
+import {
   getStaffPreferencesSnapshot,
+  handleStaffSignOutPreferences,
   resetAllRoleAccentPalettes,
   resolveEffectivePaletteKey,
+  setActivePreferenceAccount,
   setRoleAccentPalettePreference,
   setThemeModePreference,
   subscribeStaffPreferences,
@@ -34,6 +40,18 @@ import {
 } from './tokens';
 
 const RoleThemeContext = createContext<RoleThemePalette>(ROLE_THEMES.SERVICE_ADVISOR);
+
+// Synchronize per-account visual preferences with Identity session lifecycle:
+//  - signIn / restore -> load that staff account's saved preferences (or clean defaults for new user)
+//  - signOut          -> detach active user (and reset all visuals if deviceMode === 'shared')
+//  - lock             -> keep active user's visuals intact during Quick Lock on personal devices
+subscribeActiveStaffUser((userId, reason) => {
+  if (reason === 'signIn' || reason === 'restore') {
+    setActivePreferenceAccount(userId);
+  } else if (reason === 'signOut') {
+    handleStaffSignOutPreferences();
+  }
+});
 
 type ActiveRoleEntry = { id: string; role: RoleThemeKey };
 
@@ -133,6 +151,13 @@ export function RoleThemeProvider({
     () => getRoleThemePalette(effectivePaletteKey, preferences.themeMode),
     [effectivePaletteKey, preferences.themeMode],
   );
+
+  useEffect(() => {
+    const activeUserId = getActiveStaffUserIdSnapshot();
+    if (activeUserId) {
+      setActivePreferenceAccount(activeUserId);
+    }
+  }, [role]);
 
   useEffect(() => {
     const existingIdx = activeRoleStack.findIndex((item) => item.id === entryId);

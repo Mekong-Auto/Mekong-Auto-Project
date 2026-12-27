@@ -1,5 +1,5 @@
 // src/components/MotionPrimitives.tsx
-import React, { useEffect, type PropsWithChildren } from 'react';
+import React, { useEffect, useRef, type PropsWithChildren } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -25,6 +25,7 @@ import { useRoleTheme } from '../theme/RoleThemeContext';
 import { hapticLight, hapticMedium, hapticSelection } from '../utils/haptics';
 
 const EASE_OUT = Easing.bezier(0.16, 1, 0.3, 1);
+const TAB_GLIDE_EASE = Easing.bezier(0.23, 1, 0.32, 1);
 
 export type MotionHapticKind = 'none' | 'selection' | 'light' | 'medium';
 
@@ -142,6 +143,56 @@ export function StaggeredEntrance({
       transform: [{ translateY: (1 - p) * 10 }],
     };
   });
+
+  return <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>;
+}
+
+/**
+ * UI-thread Directional Micro-Glide container (Mẫu 2 — synced 1:1 with Liquid Glass Dock):
+ *  - Animates only GPU-composited `transform` (±distance px) and `opacity` (0 -> 1) in 190ms
+ *  - Never remounts children (preserves FlatList/ScrollView instances and interrupts cleanly)
+ *  - Automatically degrades to a gentle 110ms opacity fade with zero translation under Reduce Motion
+ */
+export function DirectionalTabStage({
+  tabIndex,
+  distance = 18,
+  duration = 190,
+  style,
+  children,
+}: PropsWithChildren<{
+  tabIndex: number;
+  distance?: number;
+  duration?: number;
+  style?: StyleProp<ViewStyle>;
+}>) {
+  const reducedMotion = useReducedMotion();
+  const prevIndexRef = useRef(tabIndex);
+  const translateX = useSharedValue(0);
+  const opacity = useSharedValue(1);
+
+  useEffect(() => {
+    const prev = prevIndexRef.current;
+    if (prev === tabIndex) return;
+    const direction = tabIndex > prev ? 1 : -1;
+    prevIndexRef.current = tabIndex;
+
+    if (reducedMotion) {
+      translateX.set(0);
+      opacity.set(0.45);
+      opacity.set(withTiming(1, { duration: 110, easing: TAB_GLIDE_EASE }));
+      return;
+    }
+
+    translateX.set(direction * distance);
+    opacity.set(0);
+    translateX.set(withTiming(0, { duration, easing: TAB_GLIDE_EASE }));
+    opacity.set(withTiming(1, { duration, easing: TAB_GLIDE_EASE }));
+  }, [distance, duration, opacity, reducedMotion, tabIndex, translateX]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.get(),
+    transform: [{ translateX: translateX.get() }],
+  }));
 
   return <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>;
 }

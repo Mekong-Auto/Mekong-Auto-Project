@@ -42,6 +42,7 @@ import {
 import {
   ACCENT_PALETTE_KEYS,
   accentPaletteNameVi,
+  handleStaffSignOutPreferences,
   resolveEffectivePaletteKey,
   themeModeLabelVi,
   type AccentPaletteChoice,
@@ -568,6 +569,7 @@ export function StaffSecuritySettingsModal({
 
   const handleConfirmSignOutPress = () => {
     hapticSelection();
+    handleStaffSignOutPreferences();
     onClose();
     void onSignOut();
   };
@@ -1352,12 +1354,12 @@ export function StaffSecuritySettingsModal({
                     {
                       key: 'personal' as const,
                       title: 'Máy cá nhân',
-                      desc: 'Cho phép bật Face ID / Vân tay và lưu tông màu hiển thị riêng.',
+                      desc: 'Lưu riêng giao diện theo từng tài khoản và cho phép mở khóa Face ID / Vân tay.',
                     },
                     {
                       key: 'shared' as const,
                       title: 'Máy dùng chung',
-                      desc: 'Không lưu sinh trắc học và tự trả tông màu về mặc định của vai trò.',
+                      desc: 'Không lưu sinh trắc học; tự đặt lại toàn bộ giao diện về mặc định khi đăng xuất.',
                     },
                   ] as const
                 ).map((opt, idx) => {
