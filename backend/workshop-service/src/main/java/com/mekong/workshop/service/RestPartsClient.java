@@ -229,10 +229,12 @@ public class RestPartsClient implements PartsClient {
     }
 
     private BusinessException conflict(String operation, String responseBody) {
+        String shortageDetails = extractShortageSummary(operation, responseBody);
+        if (shortageDetails != null) {
+            return new BusinessException(HttpStatus.CONFLICT, "PARTS_RESERVATION_CONFLICT", shortageDetails);
+        }
         String details = conflictMessage(operation, responseBody);
-        boolean versionConflict = responseBody != null
-                && (responseBody.toLowerCase(java.util.Locale.ROOT).contains("version")
-                || responseBody.toLowerCase(java.util.Locale.ROOT).contains("quotation"));
+        boolean versionConflict = isVersionConflict(responseBody);
         String code = versionConflict ? "RESERVATION_VERSION_CONFLICT" : "PARTS_RESERVATION_CONFLICT";
         String message = versionConflict
                 ? "Phụ tùng vừa được xưởng cập nhật hoặc phiên bản báo giá đã thay đổi. Vui lòng tải lại báo giá."
@@ -240,34 +242,73 @@ public class RestPartsClient implements PartsClient {
         return new BusinessException(HttpStatus.CONFLICT, code, message);
     }
 
-    private String conflictMessage(String operation, String responseBody) {
-        String details = responseBody == null ? "" : responseBody.trim();
-        if ("reserve".equals(operation)) {
-            try {
-                JsonNode root = objectMapper.readTree(details);
-                JsonNode shortages = root.path("data").path("shortages");
-                if (!shortages.isArray()) {
-                    shortages = root.path("shortages");
-                }
-                if (shortages.isArray() && !shortages.isEmpty()) {
-                    String summary = java.util.stream.StreamSupport.stream(shortages.spliterator(), false)
-                            .map(shortage -> shortage.path("partNumber").asText("unknown part")
-                                    + (shortage.path("partName").isMissingNode() ? "" :
-                                    " - " + shortage.path("partName").asText())
-                                    + " (yêu cầu " + shortage.path("quantityRequested").asText(
-                                    shortage.path("requestedQuantity").asText("?"))
-                                    + ", còn " + shortage.path("quantityAvailable").asText(
-                                    shortage.path("availableQuantity").asText("?"))
-                                    + ", thiếu " + shortage.path("shortageQuantity").asText("?")
-                                    + (shortage.path("reason").isMissingNode() ? "" :
-                                    ": " + shortage.path("reason").asText()) + ")")
-                            .collect(java.util.stream.Collectors.joining(", "));
-                    return "Thiếu tồn kho phụ tùng: " + summary;
-                }
-            } catch (JsonProcessingException ignored) {
-                // Preserve the Parts response body below when it is not the documented JSON shape.
-            }
+    private boolean isVersionConflict(String responseBody) {
+        if (responseBody == null || responseBody.isBlank()) {
+            return false;
         }
+        String targetText = responseBody;
+        try {
+            JsonNode root = objectMapper.readTree(responseBody);
+            if (root != null && root.isObject()) {
+                JsonNode messageNode = root.path("message");
+                if (messageNode.isTextual() && !messageNode.asText().isBlank()) {
+                    targetText = messageNode.asText();
+                } else {
+                    JsonNode dataMessage = root.path("data").path("message");
+                    if (dataMessage.isTextual() && !dataMessage.asText().isBlank()) {
+                        targetText = dataMessage.asText();
+                    } else {
+                        return false;
+                    }
+                }
+            }
+        } catch (JsonProcessingException ignored) {
+            // Fall back to raw text inspection for plain-text conflict responses.
+        }
+        String normalized = targetText.toLowerCase(java.util.Locale.ROOT);
+        return normalized.contains("version")
+                || normalized.contains("phiên bản")
+                || normalized.contains("quotation")
+                || normalized.contains("báo giá");
+    }
+
+    private String extractShortageSummary(String operation, String responseBody) {
+        if (!"reserve".equals(operation) || responseBody == null || responseBody.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode root = objectMapper.readTree(responseBody.trim());
+            JsonNode shortages = root.path("data").path("shortages");
+            if (!shortages.isArray()) {
+                shortages = root.path("shortages");
+            }
+            if (shortages.isArray() && !shortages.isEmpty()) {
+                String summary = java.util.stream.StreamSupport.stream(shortages.spliterator(), false)
+                        .map(shortage -> shortage.path("partNumber").asText("unknown part")
+                                + (shortage.path("partName").isMissingNode() || shortage.path("partName").isNull() ? "" :
+                                " - " + shortage.path("partName").asText())
+                                + " (yêu cầu " + shortage.path("quantityRequested").asText(
+                                shortage.path("requestedQuantity").asText("?"))
+                                + ", còn " + shortage.path("quantityAvailable").asText(
+                                shortage.path("availableQuantity").asText("?"))
+                                + ", thiếu " + shortage.path("shortageQuantity").asText("?")
+                                + (shortage.path("reason").isMissingNode() || shortage.path("reason").isNull() ? "" :
+                                ": " + shortage.path("reason").asText()) + ")")
+                        .collect(java.util.stream.Collectors.joining(", "));
+                return "Thiếu tồn kho phụ tùng: " + summary;
+            }
+        } catch (JsonProcessingException ignored) {
+            // Preserve the Parts response body below when it is not the documented JSON shape.
+        }
+        return null;
+    }
+
+    private String conflictMessage(String operation, String responseBody) {
+        String shortageSummary = extractShortageSummary(operation, responseBody);
+        if (shortageSummary != null) {
+            return shortageSummary;
+        }
+        String details = responseBody == null ? "" : responseBody.trim();
         return "Parts service rejected " + operation + " request: "
                 + (details.isBlank() ? "inventory conflict" : details);
     }

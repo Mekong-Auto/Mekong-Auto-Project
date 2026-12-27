@@ -801,7 +801,7 @@ class JobCardServiceTest {
 
             when(receptionRepository.findByIdForUpdate(receptionId)).thenReturn(Optional.of(reception));
             when(jobCardRepository.findFirstByReceptionIdAndStatusNotInOrderByCreatedAtDesc(
-                    receptionId, List.of("COMPLETED", "CLOSED", "CANCELLED")))
+                    receptionId, List.of("COMPLETED", "CLOSED", "CANCELLED", "INSPECTION_COMPLETED")))
                     .thenReturn(Optional.empty());
             when(serviceRequestItemRepository.findByReceptionIdOrderByCreatedAtAscIdAsc(receptionId))
                     .thenReturn(List.of());
@@ -1363,7 +1363,7 @@ class JobCardServiceTest {
         existing.setStatus("INTAKE");
         when(receptionRepository.findByIdForUpdate(receptionId)).thenReturn(Optional.of(reception));
         when(jobCardRepository.findFirstByReceptionIdAndStatusNotInOrderByCreatedAtDesc(
-                receptionId, List.of("COMPLETED", "CLOSED", "CANCELLED")))
+                receptionId, List.of("COMPLETED", "CLOSED", "CANCELLED", "INSPECTION_COMPLETED")))
                 .thenReturn(Optional.of(existing));
 
         BusinessException exception = assertThrows(BusinessException.class,
@@ -1381,7 +1381,7 @@ class JobCardServiceTest {
         existing.setJobCardNumber("JC-OPEN-001");
         when(customerVehicleRepository.existsById(existing.getVin())).thenReturn(true);
         when(jobCardRepository.findFirstByVinAndStatusNotInOrderByCreatedAtDesc(
-                existing.getVin(), List.of("COMPLETED", "CLOSED", "CANCELLED")))
+                existing.getVin(), List.of("COMPLETED", "CLOSED", "CANCELLED", "INSPECTION_COMPLETED")))
                 .thenReturn(Optional.of(existing));
         JobCard duplicate = new JobCard();
         duplicate.setVin(existing.getVin());
@@ -2000,7 +2000,7 @@ class JobCardServiceTest {
         assertEquals(vin, created.getVin());
         assertEquals("INTAKE", created.getStatus());
         verify(jobCardRepository).findFirstByVinAndStatusNotInOrderByCreatedAtDesc(
-                vin, List.of("COMPLETED", "CLOSED", "CANCELLED"));
+                vin, List.of("COMPLETED", "CLOSED", "CANCELLED", "INSPECTION_COMPLETED"));
     }
 
     @Test
