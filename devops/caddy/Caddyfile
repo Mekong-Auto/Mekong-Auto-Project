@@ -86,12 +86,23 @@
 		}
 	}
 
-	# Customer Portal Nginx sub-proxies (/api/workshop/* & /api/public/* -> workshop-service:8084):
-	# Note: keep /api/workshop/* on Nginx until api-gateway JwtAuthGatewayFilter opens PUBLIC_GET_PATHS
-	# for /api/v1/services/maintenance-packages & /service-operations (QA-HIEN), while prod profile on
-	# workshop-service disables httpBasic/InMemoryUserDetailsManager.
+	# Customer Portal Workshop API (/api/workshop/*) routed through api-gateway:8080/api/v1/services/*
+	# so RS256 JWT + Redis revocation are enforced centrally while GET maintenance-packages & service-operations
+	# remain public via JwtAuthGatewayFilter.PUBLIC_GET_PATHS (BLK-D3 + QA-HIEN).
+	handle_path /api/workshop/* {
+		request_body {
+			max_size 25MB
+		}
+		rewrite * /api/v1/services{path}
+		reverse_proxy api-gateway:8080 {
+			flush_interval -1
+			header_up -Origin
+		}
+	}
+
+	# Customer Portal public recall alias (/api/public/recall/* -> workshop-service public recall check):
 	@customer_nginx_api {
-		path /api/workshop/* /api/public/*
+		path /api/public/*
 	}
 	handle @customer_nginx_api {
 		request_body {
