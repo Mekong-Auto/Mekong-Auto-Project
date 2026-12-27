@@ -3609,12 +3609,12 @@ public class JobCardService {
 
     private void validateTransition(String current, String next) {
         java.util.Map<String, List<String>> allowed = java.util.Map.ofEntries(
-                java.util.Map.entry("INTAKE", List.of("INSPECTING", "QUOTED")),
+                java.util.Map.entry("INTAKE", List.of("INSPECTING", "QUOTED", "WAITING_PARTS")),
                 java.util.Map.entry("INSPECTING", List.of("QUOTED", "INSPECTION_COMPLETED")),
                 java.util.Map.entry("QUOTED", List.of("CUSTOMER_APPROVED", "INSPECTING")),
                 java.util.Map.entry("CUSTOMER_APPROVED", List.of("IN_PROGRESS", "WAITING_PARTS")),
                 java.util.Map.entry("IN_PROGRESS", List.of("WAITING_PARTS", "QC_PENDING")),
-                java.util.Map.entry("WAITING_PARTS", List.of("IN_PROGRESS", "CANCELLED")),
+                java.util.Map.entry("WAITING_PARTS", List.of("CUSTOMER_APPROVED", "IN_PROGRESS", "CANCELLED")),
                 java.util.Map.entry("QC_PENDING", List.of("QC_PASSED")),
                 java.util.Map.entry("QC_PASSED", List.of("PAYMENT_PENDING")),
                 java.util.Map.entry("PAYMENT_PENDING", List.of("COMPLETED")),

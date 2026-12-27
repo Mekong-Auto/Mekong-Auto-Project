@@ -28,8 +28,11 @@ import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.JobTaskRepository;
+import com.mekong.workshop.repository.PreDeliveryAccessoryItemRepository;
+import com.mekong.workshop.repository.PreDeliveryAccessoryRequestRepository;
 import com.mekong.workshop.repository.ServiceBayRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
+import com.mekong.workshop.repository.ServiceRequestItemRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;
 import com.mekong.workshop.repository.ServiceOperationRepository;
 import com.mekong.workshop.repository.WarrantyClaimRepository;
@@ -112,6 +115,9 @@ public class JobTaskService {
     private WarrantyClaimRepository warrantyClaimRepository;
     private PartsClient partsClient;
     private ObjectMapper objectMapper;
+    private ServiceRequestItemRepository serviceRequestItemRepository;
+    private PreDeliveryAccessoryItemRepository preDeliveryAccessoryItemRepository;
+    private PreDeliveryAccessoryRequestRepository preDeliveryAccessoryRequestRepository;
 
     public JobTaskService(JobTaskRepository jobTaskRepository,
                           JobCardRepository jobCardRepository,
@@ -152,6 +158,23 @@ public class JobTaskService {
         this.objectMapper = objectMapper == null ? new ObjectMapper() : objectMapper;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setServiceRequestItemRepository(ServiceRequestItemRepository serviceRequestItemRepository) {
+        this.serviceRequestItemRepository = serviceRequestItemRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPreDeliveryAccessoryItemRepository(
+            PreDeliveryAccessoryItemRepository preDeliveryAccessoryItemRepository) {
+        this.preDeliveryAccessoryItemRepository = preDeliveryAccessoryItemRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPreDeliveryAccessoryRequestRepository(
+            PreDeliveryAccessoryRequestRepository preDeliveryAccessoryRequestRepository) {
+        this.preDeliveryAccessoryRequestRepository = preDeliveryAccessoryRequestRepository;
+    }
+
     private String normalizeBillingParty(String billingParty) {
         String normalized = billingParty == null || billingParty.isBlank()
                 ? "CUSTOMER" : billingParty.trim().toUpperCase(Locale.ROOT);
@@ -167,6 +190,52 @@ public class JobTaskService {
         if (!"CUSTOMER".equals(task.getBillingParty())) {
             task.setHourlyRate(BigDecimal.ZERO);
             task.setApprovalStatus("NOT_REQUIRED");
+        }
+    }
+
+    private void validateSourceItemNamespaces(
+            JobCard card, UUID sourceRequestItemId, UUID sourceSalesItemId) {
+        if (sourceRequestItemId != null && sourceSalesItemId != null) {
+            throw business(HttpStatus.BAD_REQUEST, "TASK_SOURCE_NAMESPACE_CONFLICT",
+                    "Không được gán đồng thời sourceRequestItemId (tiếp nhận xưởng) và sourceSalesItemId (phụ kiện giao xe Sales) trên cùng một hạng mục.");
+        }
+        if (sourceRequestItemId != null) {
+            if (preDeliveryAccessoryItemRepository != null
+                    && preDeliveryAccessoryItemRepository.existsBySalesItemId(sourceRequestItemId)) {
+                throw business(HttpStatus.BAD_REQUEST, "INVALID_SOURCE_REQUEST_ITEM_NAMESPACE",
+                        "ID này là salesItemId của phụ kiện giao xe Sales; vui lòng truyền vào trường sourceSalesItemId thay vì sourceRequestItemId.");
+            }
+            if (serviceRequestItemRepository != null
+                    && !serviceRequestItemRepository.existsById(sourceRequestItemId)) {
+                throw business(HttpStatus.BAD_REQUEST, "SOURCE_REQUEST_ITEM_NOT_FOUND",
+                        "sourceRequestItemId không tồn tại trong service_request_items; nếu liên kết phụ kiện giao xe Sales, hãy dùng trường sourceSalesItemId.");
+            }
+        }
+        if (sourceSalesItemId != null) {
+            if (serviceRequestItemRepository != null
+                    && serviceRequestItemRepository.existsById(sourceSalesItemId)) {
+                throw business(HttpStatus.BAD_REQUEST, "INVALID_SOURCE_SALES_ITEM_NAMESPACE",
+                        "ID này thuộc hạng mục tiếp nhận xưởng (service_request_items); vui lòng truyền vào trường sourceRequestItemId thay vì sourceSalesItemId.");
+            }
+            if (preDeliveryAccessoryItemRepository != null) {
+                List<com.mekong.workshop.entity.PreDeliveryAccessoryItem> matches =
+                        preDeliveryAccessoryItemRepository.findBySalesItemId(sourceSalesItemId);
+                if (matches == null || matches.isEmpty()) {
+                    throw business(HttpStatus.BAD_REQUEST, "SOURCE_SALES_ITEM_NOT_FOUND",
+                            "sourceSalesItemId không tồn tại trong danh sách phụ kiện trước bàn giao từ Sales.");
+                }
+                if (preDeliveryAccessoryRequestRepository != null && card != null && card.getVin() != null) {
+                    boolean matchesCurrentVinAndVersion = matches.stream().anyMatch(item ->
+                            preDeliveryAccessoryRequestRepository.findById(item.getSalesRequestId())
+                                    .filter(req -> card.getVin().equalsIgnoreCase(req.getVin()))
+                                    .filter(req -> java.util.Objects.equals(req.getRequestVersion(), item.getRequestVersion()))
+                                    .isPresent());
+                    if (!matchesCurrentVinAndVersion) {
+                        throw business(HttpStatus.BAD_REQUEST, "SOURCE_SALES_ITEM_MISMATCH",
+                                "sourceSalesItemId không khớp VIN của Job Card hoặc không thuộc phiên bản yêu cầu phụ kiện hiện hành.");
+                    }
+                }
+            }
         }
     }
 
@@ -293,6 +362,7 @@ public class JobTaskService {
         task.setApprovalOrigin(normalizeApprovalOrigin(task.getApprovalOrigin()));
         task.setBillingParty(normalizeBillingParty(task.getBillingParty()));
         validatePolicyTask(card, task);
+        validateSourceItemNamespaces(card, task.getSourceRequestItemId(), task.getSourceSalesItemId());
         if ("DIAGNOSIS_FINDING".equals(task.getSourceType()) && task.getSourceReportItemId() == null) {
             throw business(HttpStatus.BAD_REQUEST, "REPORT_ITEM_REQUIRED",
                     "Task sinh từ phát hiện chẩn đoán cần reportItemId ổn định để chống trùng.");
@@ -848,6 +918,13 @@ public class JobTaskService {
                         billingParty, "Cập nhật bên chi trả hạng mục.", changedBy);
                 task.setBillingParty(billingParty);
             }
+        }
+        UUID effectiveSourceRequestItemId = request.sourceRequestItemId() != null
+                ? request.sourceRequestItemId() : task.getSourceRequestItemId();
+        UUID effectiveSourceSalesItemId = request.sourceSalesItemId() != null
+                ? request.sourceSalesItemId() : task.getSourceSalesItemId();
+        if (request.sourceRequestItemId() != null || request.sourceSalesItemId() != null) {
+            validateSourceItemNamespaces(card, effectiveSourceRequestItemId, effectiveSourceSalesItemId);
         }
         if (request.sourceRequestItemId() != null) {
             changed |= updateField(card, task, "source_request_item_id", task.getSourceRequestItemId(),

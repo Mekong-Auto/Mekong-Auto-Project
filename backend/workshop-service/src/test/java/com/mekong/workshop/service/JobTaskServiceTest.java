@@ -1248,20 +1248,41 @@ class JobTaskServiceTest {
     }
 
     @Test
-    void createsTaskWithOptionalSourceRequestItemIdAndSupportsNullForBackwardCompatibility() {
+    void createsTaskWithOptionalSourceRequestOrSalesItemIdAndRejectsCrossNamespace() {
         UUID salesItemId = UUID.randomUUID();
         UUID requestItemId = UUID.randomUUID();
         when(jobTaskRepository.save(any(JobTask.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        JobTask linked = jobTaskService.create(jobCardId, new com.mekong.workshop.dto.JobTaskCreateRequest(
+        JobTask linkedSales = jobTaskService.create(jobCardId, new com.mekong.workshop.dto.JobTaskCreateRequest(
                 "Lắp camera 360 trước bàn giao", null, new BigDecimal("1.0"),
                 new BigDecimal("250000"), "REPAIR", "NOT_REQUIRED",
                 "ADVISOR_ADDED", "Pre-delivery accessory", null, "RECEPTION_ADDON", "CUSTOMER",
-                requestItemId, salesItemId),
+                null, salesItemId),
                 "service.advisor");
 
-        assertEquals(requestItemId, linked.getSourceRequestItemId());
-        assertEquals(salesItemId, linked.getSourceSalesItemId());
+        assertNull(linkedSales.getSourceRequestItemId());
+        assertEquals(salesItemId, linkedSales.getSourceSalesItemId());
+
+        JobTask linkedReception = jobTaskService.create(jobCardId, new com.mekong.workshop.dto.JobTaskCreateRequest(
+                "Hạng mục từ phiếu tiếp nhận", null, new BigDecimal("0.5"),
+                new BigDecimal("250000"), "REPAIR", "NOT_REQUIRED",
+                "RECEPTION_REQUEST", null, null, "RECEPTION_ADDON", "CUSTOMER",
+                requestItemId, null),
+                "service.advisor");
+
+        assertEquals(requestItemId, linkedReception.getSourceRequestItemId());
+        assertNull(linkedReception.getSourceSalesItemId());
+
+        BusinessException bothNamespaces = assertThrows(BusinessException.class, () -> jobTaskService.create(
+                jobCardId,
+                new com.mekong.workshop.dto.JobTaskCreateRequest(
+                        "Xung đột namespace", null, new BigDecimal("1.0"),
+                        new BigDecimal("250000"), "REPAIR", "NOT_REQUIRED",
+                        "ADVISOR_ADDED", null, null, "RECEPTION_ADDON", "CUSTOMER",
+                        requestItemId, salesItemId),
+                "service.advisor"));
+        assertEquals(HttpStatus.BAD_REQUEST, bothNamespaces.getStatus());
+        assertEquals("TASK_SOURCE_NAMESPACE_CONFLICT", bothNamespaces.getCode());
 
         JobTask unlinked = jobTaskService.create(jobCardId, new com.mekong.workshop.dto.JobTaskCreateRequest(
                 "Kiểm tra tổng quát", null, new BigDecimal("0.5"),
@@ -1274,20 +1295,117 @@ class JobTaskServiceTest {
     }
 
     @Test
+    void validatesSourceItemNamespacesAgainstRepositoriesForD04() {
+        var reqItemRepo = org.mockito.Mockito.mock(com.mekong.workshop.repository.ServiceRequestItemRepository.class);
+        var salesItemRepo = org.mockito.Mockito.mock(com.mekong.workshop.repository.PreDeliveryAccessoryItemRepository.class);
+        var salesReqRepo = org.mockito.Mockito.mock(com.mekong.workshop.repository.PreDeliveryAccessoryRequestRepository.class);
+        jobTaskService.setServiceRequestItemRepository(reqItemRepo);
+        jobTaskService.setPreDeliveryAccessoryItemRepository(salesItemRepo);
+        jobTaskService.setPreDeliveryAccessoryRequestRepository(salesReqRepo);
+        jobCard.setVin("VIN-D04-TEST");
+        when(jobTaskRepository.save(any(JobTask.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        UUID salesItemId = UUID.randomUUID();
+        UUID salesReqId = UUID.randomUUID();
+        UUID receptionItemId = UUID.randomUUID();
+
+        com.mekong.workshop.entity.PreDeliveryAccessoryItem salesItem = new com.mekong.workshop.entity.PreDeliveryAccessoryItem();
+        salesItem.setSalesRequestId(salesReqId);
+        salesItem.setRequestVersion(2);
+        salesItem.setSalesItemId(salesItemId);
+
+        com.mekong.workshop.entity.PreDeliveryAccessoryRequest salesReq = new com.mekong.workshop.entity.PreDeliveryAccessoryRequest();
+        salesReq.setSalesRequestId(salesReqId);
+        salesReq.setVin("VIN-D04-TEST");
+        salesReq.setRequestVersion(2);
+
+        when(salesItemRepo.existsBySalesItemId(salesItemId)).thenReturn(true);
+        when(salesItemRepo.findBySalesItemId(salesItemId)).thenReturn(List.of(salesItem));
+        when(salesReqRepo.findById(salesReqId)).thenReturn(Optional.of(salesReq));
+        when(reqItemRepo.existsById(receptionItemId)).thenReturn(true);
+
+        // 1. Truyền salesItemId vào sourceRequestItemId -> 400 INVALID_SOURCE_REQUEST_ITEM_NAMESPACE
+        BusinessException wrongReqNamespace = assertThrows(BusinessException.class, () -> jobTaskService.create(
+                jobCardId,
+                new com.mekong.workshop.dto.JobTaskCreateRequest(
+                        "Lắp phụ kiện", null, new BigDecimal("1.0"), new BigDecimal("250000"),
+                        "REPAIR", "NOT_REQUIRED", "ADVISOR_ADDED", null, null, "RECEPTION_ADDON", "CUSTOMER",
+                        salesItemId, null),
+                "service.advisor"));
+        assertEquals(HttpStatus.BAD_REQUEST, wrongReqNamespace.getStatus());
+        assertEquals("INVALID_SOURCE_REQUEST_ITEM_NAMESPACE", wrongReqNamespace.getCode());
+
+        // 2. Truyền receptionItemId vào sourceSalesItemId -> 400 INVALID_SOURCE_SALES_ITEM_NAMESPACE
+        BusinessException wrongSalesNamespace = assertThrows(BusinessException.class, () -> jobTaskService.create(
+                jobCardId,
+                new com.mekong.workshop.dto.JobTaskCreateRequest(
+                        "Hạng mục tiếp nhận", null, new BigDecimal("1.0"), new BigDecimal("250000"),
+                        "REPAIR", "NOT_REQUIRED", "ADVISOR_ADDED", null, null, "RECEPTION_ADDON", "CUSTOMER",
+                        null, receptionItemId),
+                "service.advisor"));
+        assertEquals(HttpStatus.BAD_REQUEST, wrongSalesNamespace.getStatus());
+        assertEquals("INVALID_SOURCE_SALES_ITEM_NAMESPACE", wrongSalesNamespace.getCode());
+
+        // 3. Truyền sourceSalesItemId thuộc version cũ (item v2 trong khi request đã lên v3) -> 400 SOURCE_SALES_ITEM_MISMATCH
+        salesReq.setRequestVersion(3);
+        BusinessException staleVersion = assertThrows(BusinessException.class, () -> jobTaskService.create(
+                jobCardId,
+                new com.mekong.workshop.dto.JobTaskCreateRequest(
+                        "Phụ kiện bản cũ", null, new BigDecimal("1.0"), new BigDecimal("250000"),
+                        "REPAIR", "NOT_REQUIRED", "ADVISOR_ADDED", null, null, "RECEPTION_ADDON", "CUSTOMER",
+                        null, salesItemId),
+                "service.advisor"));
+        assertEquals(HttpStatus.BAD_REQUEST, staleVersion.getStatus());
+        assertEquals("SOURCE_SALES_ITEM_MISMATCH", staleVersion.getCode());
+
+        // 4. Đúng VIN + đúng requestVersion hiện hành -> thành công
+        salesReq.setRequestVersion(2);
+        JobTask created = jobTaskService.create(
+                jobCardId,
+                new com.mekong.workshop.dto.JobTaskCreateRequest(
+                        "Phụ kiện bản hiện hành", null, new BigDecimal("1.0"), new BigDecimal("250000"),
+                        "REPAIR", "NOT_REQUIRED", "ADVISOR_ADDED", null, null, "RECEPTION_ADDON", "CUSTOMER",
+                        null, salesItemId),
+                "service.advisor");
+        assertEquals(salesItemId, created.getSourceSalesItemId());
+        assertNull(created.getSourceRequestItemId());
+    }
+
+    @Test
     void updatesSourceRequestItemIdAndSourceSalesItemIdForAdvisorAndRejectsForTechnician() {
         UUID requestItemId = UUID.randomUUID();
         UUID salesItemId = UUID.randomUUID();
         when(jobTaskRepository.save(task)).thenReturn(task);
 
-        JobTask updated = jobTaskService.update(
+        JobTask updatedSales = jobTaskService.update(
                 jobCardId,
                 taskId,
                 new com.mekong.workshop.dto.JobTaskUpdateRequest(
-                        null, null, null, null, null, requestItemId, salesItemId),
+                        null, null, null, null, null, null, salesItemId),
                 "service.advisor");
+        assertNull(updatedSales.getSourceRequestItemId());
+        assertEquals(salesItemId, updatedSales.getSourceSalesItemId());
 
-        assertEquals(requestItemId, updated.getSourceRequestItemId());
-        assertEquals(salesItemId, updated.getSourceSalesItemId());
+        // Task đã gắn sourceSalesItemId thì không được gán thêm sourceRequestItemId -> 400
+        BusinessException conflictUpdate = assertThrows(BusinessException.class, () -> jobTaskService.update(
+                jobCardId,
+                taskId,
+                new com.mekong.workshop.dto.JobTaskUpdateRequest(
+                        null, null, null, null, null, requestItemId, null),
+                "service.advisor"));
+        assertEquals(HttpStatus.BAD_REQUEST, conflictUpdate.getStatus());
+        assertEquals("TASK_SOURCE_NAMESPACE_CONFLICT", conflictUpdate.getCode());
+
+        // Một task sạch khác có thể gắn riêng sourceRequestItemId
+        task.setSourceSalesItemId(null);
+        JobTask updatedReception = jobTaskService.update(
+                jobCardId,
+                taskId,
+                new com.mekong.workshop.dto.JobTaskUpdateRequest(
+                        null, null, null, null, null, requestItemId, null),
+                "service.advisor");
+        assertEquals(requestItemId, updatedReception.getSourceRequestItemId());
+        assertNull(updatedReception.getSourceSalesItemId());
 
         UUID techId = UUID.randomUUID();
         task.setTechnicianId(techId);
