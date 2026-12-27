@@ -371,7 +371,7 @@ export function SalesInventoryList({
                 }}
               >
                 <Ionicons name="copy-outline" size={13} color={theme.primaryDark} accessible={false} />
-                <Text style={[styles.copyVinText, { color: theme.primaryDark }]}>Copy</Text>
+                <Text style={[styles.copyVinText, { color: theme.primaryDark }]}>Sao chép</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -439,7 +439,6 @@ export function SalesInventoryList({
     <View>
       {header}
       <View style={styles.inventoryHeader}>
-        <Text style={[styles.sectionTitle, { color: theme.ink }]}>Tồn kho theo số khung (VIN)</Text>
         <SalesLeadPickerBar
           leads={leads}
           selectedLead={selectedLead}
@@ -786,11 +785,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   copyVinText: {
     fontFamily: FONTS.bold,
     fontSize: 12,
-  },
-  sectionTitle: {
-    ...TYPOGRAPHY.h2,
-    color: theme.ink,
-    marginBottom: SPACING.xs,
   },
   subHint: {
     ...TYPOGRAPHY.caption,

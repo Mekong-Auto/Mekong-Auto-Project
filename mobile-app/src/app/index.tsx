@@ -1299,7 +1299,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
           showModal({
             type: 'confirm',
             title: `Bật mở khóa nhanh bằng ${capability.label}?`,
-            message: `Dùng ${capability.label} để mở lại tài khoản ${cleanUser} (${roleDisplayNameVi(role)}) mà không cần nhập mật khẩu. Chỉ nên bật trên điện thoại cá nhân — ứng dụng không lưu mật khẩu lên máy.`,
+            message: `Mở lại ${cleanUser} (${roleDisplayNameVi(role)}) không cần mật khẩu. Chỉ nên bật trên máy cá nhân.`,
             dismissable: false,
             actions: [
               {
@@ -1622,7 +1622,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
               Chào mừng trở lại
             </Text>
             <Text style={styles.sheetSub}>
-              Đăng nhập để tiếp tục vận hành đại lý Mekong Auto 3S.
+              Đăng nhập tài khoản nhân viên.
             </Text>
 
             <Animated.View style={[styles.formBlock, formShakeStyle]}>
@@ -1742,7 +1742,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                       type: 'confirm',
                       title: 'Khôi phục mật khẩu nhân viên',
                       message:
-                        'Mật khẩu tài khoản nội bộ được đặt lại trực tiếp bởi Quản trị hệ thống trên Admin Portal.',
+                        'Mật khẩu tài khoản nội bộ được đặt lại trực tiếp bởi Quản trị hệ thống.',
                       actions: [{ label: 'Đã hiểu', variant: 'primary' }],
                     })
                   }
@@ -1907,7 +1907,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                     type: 'confirm',
                     title: 'Đăng ký tài khoản nhân sự 3S',
                     message:
-                      'Tài khoản nhân viên được cấp phát tập trung bởi bộ phận Quản trị Nhân sự (HR) trên cổng Web Portal.',
+                      'Tài khoản nhân viên được cấp phát tập trung bởi bộ phận Nhân sự.',
                     actions: [{ label: 'Đóng', variant: 'primary' }],
                   })
                 }

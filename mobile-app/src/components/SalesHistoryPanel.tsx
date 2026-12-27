@@ -26,7 +26,7 @@ type HistoryItem = {
 };
 
 type Props = {
-  title: string;
+  title?: string;
   detailTitle: string;
   emptyMessage: string;
   items: HistoryItem[];
@@ -125,7 +125,7 @@ export function SalesHistoryPanel({
   );
   return (
     <View style={[styles.panel, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
-      <Text style={[styles.title, { color: theme.ink }]} accessibilityRole="header">{title}</Text>
+      {!!title && <Text style={[styles.title, { color: theme.ink }]} accessibilityRole="header">{title}</Text>}
       {loading ? (
         <RoleSkeletonCard variant="list" count={3} label="Đang tải lịch sử" />
       ) : error ? (

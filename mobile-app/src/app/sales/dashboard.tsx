@@ -144,7 +144,7 @@ function driveReceipt(
   drive: Pick<TestDriveAppointment, 'appointment_id' | 'appointment_date' | 'status' | 'vehicle_inventory_id'>,
   customerName: string,
   vehicleName: string,
-  licenseLabel = 'Đã đính kèm khi đặt lịch demo',
+  licenseLabel = 'Đã đính kèm khi đặt lịch mẫu',
   feedback?: string | null
 ): LuxuryReceiptData {
   return {
@@ -357,7 +357,7 @@ function SalesWorkScreen() {
       if (tab === 'LEADS') setLiveTestDrives([]);
       else setLiveQuotations([]);
       setHistoryError(USE_MOCK_API
-        ? 'Chưa đọc được lịch sử demo trên thiết bị.'
+        ? 'Chưa đọc được lịch sử mẫu trên thiết bị.'
         : `Không tải được ${tab === 'LEADS' ? 'lịch lái thử' : 'báo giá'} từ Sales. Kiểm tra kết nối và phiên đăng nhập.`);
     } finally {
       if (request === historyRequest.current) setLoadingHistory(false);
@@ -614,7 +614,7 @@ function SalesWorkScreen() {
             : 'Chưa chấm AI';
     showModal({
       type: 'success',
-      title: USE_MOCK_API ? 'Đã tạo Lead demo' : 'Đã tạo khách hàng tiềm năng',
+      title: USE_MOCK_API ? 'Đã tạo Lead mẫu' : 'Đã tạo khách hàng tiềm năng',
       receipt: {
         code: created.lead_code ?? created.lead_id,
         badgeText: created.ai_classification ?? 'LEAD MỚI',
@@ -761,10 +761,10 @@ function SalesWorkScreen() {
 
       showModal({
         type: 'success',
-        title: USE_MOCK_API ? 'Đã đặt lịch lái thử demo' : 'Đã đặt lịch lái thử',
+        title: USE_MOCK_API ? 'Đã đặt lịch lái thử mẫu' : 'Đã đặt lịch lái thử',
         receipt: driveReceipt(created, selectedLead.customer_name,
           formatVehicleDisplayName(testDriveCar.model_name, testDriveCar.variant_name),
-          USE_MOCK_API ? undefined : 'Đã đính kèm trên Sales'),
+          USE_MOCK_API ? undefined : 'Đã đính kèm'),
         actions: [
           { label: 'Đóng', variant: 'secondary' },
           { label: 'Xem lịch đã đặt', onPress: () => openHistory('LEADS') },
@@ -1200,7 +1200,7 @@ function SalesWorkScreen() {
       }
       showModal({
         type: 'success',
-        title: USE_MOCK_API ? 'Đã tạo báo giá demo' : 'Đã lưu bản nháp báo giá',
+        title: USE_MOCK_API ? 'Đã tạo báo giá mẫu' : 'Đã lưu bản nháp báo giá',
         receipt: quoteReceipt(created, customerName, vehicleName),
         actions: [
           { label: 'Đóng', variant: 'secondary' },
@@ -1396,7 +1396,6 @@ function SalesWorkScreen() {
       onHeightMeasured={onCanopyHeightMeasured}
     >
       <TodaySummaryBar
-        heading="Hôm nay tại Showroom"
         metrics={[
           {
             id: 'hot-leads',
@@ -1563,7 +1562,6 @@ function SalesWorkScreen() {
           />
           {showHistory && activeTab === 'LEADS' && (
             <SalesHistoryPanel
-              title={USE_MOCK_API ? 'Lịch lái thử đã đặt' : 'Lịch lái thử gần đây'}
               detailTitle="Chi tiết lịch lái thử"
               emptyMessage="Chưa có lịch lái thử nào cho tài khoản này."
               timelineMode
@@ -1596,7 +1594,7 @@ function SalesWorkScreen() {
                   const customerName = drive.customer_name !== 'Khách hàng'
                     ? drive.customer_name
                     : leads.find((lead) => lead.lead_id === drive.lead_id)?.customer_name ?? 'Khách hàng';
-                  const licenseLabel = drive.has_license_image ? 'Đã đính kèm trên Sales' : 'Chưa đính kèm';
+                  const licenseLabel = drive.has_license_image ? 'Đã đính kèm' : 'Chưa đính kèm';
                   return {
                     receipt: driveReceipt(drive, customerName, vehicleName, licenseLabel, drive.feedback_notes),
                     summary: formatSalesAppointment(drive.appointment_date),
@@ -1623,7 +1621,6 @@ function SalesWorkScreen() {
           )}
           {showHistory && activeTab === 'QUOTE' && (
             <SalesHistoryPanel
-              title={USE_MOCK_API ? 'Báo giá đã tạo' : 'Báo giá gần đây'}
               detailTitle="Chi tiết báo giá"
               emptyMessage="Chưa có báo giá. Chuyển sang Lập báo giá để tạo phiếu."
               items={USE_MOCK_API
@@ -1946,7 +1943,7 @@ function SalesWorkScreen() {
                   <Text style={styles.subHint}>Giờ Việt Nam · 08:00 đến trước 18:00</Text>
 
                   <Text style={[styles.fieldLabel, { color: theme.ink }]}>
-                    Ảnh chụp Giấy phép lái xe hợp lệ *
+                    Ảnh giấy phép lái xe *
                   </Text>
                   <View style={styles.photoRow}>
                     <TouchableOpacity
@@ -1955,7 +1952,7 @@ function SalesWorkScreen() {
                       disabled={submittingTD}
                     >
                       <Ionicons name="camera-outline" size={15} color={theme.primaryDark} />
-                      <Text style={[styles.photoBtnText, { color: theme.primaryDark }]}>Chụp bằng lái</Text>
+                      <Text style={[styles.photoBtnText, { color: theme.primaryDark }]}>Chụp ảnh</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={[styles.photoBtnOutline, { borderColor: theme.borderInput }]}
@@ -1963,10 +1960,10 @@ function SalesWorkScreen() {
                       disabled={submittingTD}
                     >
                       <Ionicons name="images-outline" size={15} color={theme.ink3} accessible={false} />
-                      <Text style={[styles.photoBtnOutlineText, { color: theme.ink3 }]}>{USE_MOCK_API ? 'Chọn từ thư viện' : 'Chọn ảnh bằng lái'}</Text>
+                      <Text style={[styles.photoBtnOutlineText, { color: theme.ink3 }]}>Thư viện</Text>
                     </TouchableOpacity>
                   </View>
-                  {!USE_MOCK_API && <Text style={styles.subHint}>JPEG hoặc PNG · Tối đa 5 MiB</Text>}
+                  {!USE_MOCK_API && <Text style={styles.subHint}>Ảnh JPG/PNG · Tối đa 5 MB</Text>}
 
                   {licenseUri && (
                     <TouchableOpacity
@@ -2018,7 +2015,6 @@ function SalesWorkScreen() {
 
           {activeTab === 'QUOTE' && !showHistory && (
             <View style={[styles.card, SHADOWS.card, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
-              <Text style={[styles.sectionTitle, { color: theme.ink }]}>{USE_MOCK_API ? 'Ước tính giá lăn bánh' : 'Lập báo giá nhanh'}</Text>
               <SalesLeadPickerBar
                 leads={leads}
                 selectedLead={selectedLead}

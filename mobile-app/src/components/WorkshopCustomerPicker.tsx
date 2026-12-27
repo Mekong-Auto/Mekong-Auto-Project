@@ -244,8 +244,8 @@ export function WorkshopCustomerPicker({
           {manualOpen && (
             <TextInput
               style={styles.manualInput}
-              accessibilityLabel="Mã UUID khách hàng thủ công"
-              placeholder="Dán mã hồ sơ khách hàng (UUID)"
+              accessibilityLabel="Mã hồ sơ khách hàng thủ công"
+              placeholder="Dán mã hồ sơ khách hàng"
               placeholderTextColor={COLORS.placeholder}
               autoCapitalize="none"
               autoCorrect={false}

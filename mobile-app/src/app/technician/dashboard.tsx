@@ -779,7 +779,7 @@ function TechnicianWorkScreen() {
             <View style={styles.focusBannerLeft}>
               <View style={[styles.focusLiveDot, { backgroundColor: COLORS.success }]} />
               <Text style={[styles.focusBannerText, { color: theme.primaryDark }]} numberOfLines={1}>
-                TRỌNG TÂM ĐANG CHẠY · {bayLabel(task)}
+                ĐANG THỰC HIỆN
               </Text>
             </View>
             {task.started_at ? (
@@ -976,7 +976,7 @@ function TechnicianWorkScreen() {
                   <Ionicons name="information-circle-outline" size={15} color={theme.muted} accessible={false} />
                   <Text style={[styles.detailsToggleText, { color: theme.muted }]} numberOfLines={1}>
                     {isDetailsExpanded
-                      ? 'Thu gọn chi tiết xe & thời gian'
+                      ? 'Thu gọn'
                       : `Chi tiết xe${detailSummaryParts.length > 0 ? ` · ${detailSummaryParts.join(' · ')}` : ''}`}
                   </Text>
                 </View>
@@ -1135,7 +1135,6 @@ function TechnicianWorkScreen() {
         onHeightMeasured={onCanopyHeightMeasured}
       >
         <TodaySummaryBar
-          heading="Hôm nay tại khoang xưởng"
           metrics={[
             {
               id: 'tech-waiting',
@@ -1182,7 +1181,7 @@ function TechnicianWorkScreen() {
         <Ionicons name="search-outline" size={18} color={theme.muted} accessible={false} />
         <TextInput
           style={[styles.searchInput, { color: theme.ink }]}
-          placeholder="Tìm khoang (BAY), biển số, dòng xe, mã phiếu, VIN..."
+          placeholder="Tìm khoang, biển số, dòng xe, VIN…"
           placeholderTextColor={theme.muted}
           value={searchQuery}
           onChangeText={(value) => {
@@ -1372,7 +1371,7 @@ function TechnicianWorkScreen() {
               colors={[theme.interactiveAccent]}
               progressBackgroundColor={theme.surface}
               tintColor={theme.interactiveAccent}
-              title="Đang làm mới tiến độ 25 khoang xưởng..."
+              title="Đang làm mới công việc…"
               titleColor={theme.muted}
             />
           }

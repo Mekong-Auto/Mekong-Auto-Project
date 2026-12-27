@@ -45,7 +45,7 @@ export function SalesQuotationPromotions({ quote, disabled, onChange }: Props) {
   const changePromotion = async (id: string | null) => {
     if (saving || disabled) return;
     if (quote.valid_until && Date.parse(quote.valid_until) <= Date.now()) {
-      setWriteError('Báo giá đã hết hiệu lực. Hãy kiểm tra lại bản nháp trên Sales.');
+      setWriteError('Báo giá đã hết hiệu lực. Vui lòng kiểm tra lại bản nháp.');
       return;
     }
     setSaving(true);
@@ -56,14 +56,14 @@ export function SalesQuotationPromotions({ quote, disabled, onChange }: Props) {
     } catch (error) {
       const serverMessage = error instanceof Error ? error.message : 'Chưa cập nhật được khuyến mãi.';
       setWriteError(error instanceof ApiRequestError && error.status === 422
-        ? `Sales chưa cho áp dụng thay đổi này. ${serverMessage}` : serverMessage);
+        ? `Không thể áp dụng thay đổi này. ${serverMessage}` : serverMessage);
     } finally {
       setSaving(false);
     }
   };
 
   if (!quote.promotion_id && quote.discount_amount > 0) {
-    return <Text style={[styles.note, { color: theme.muted }]}>Báo giá có chiết khấu nhập tay. Sales chỉ áp khuyến mãi khi không có chiết khấu nhập tay.</Text>;
+    return <Text style={[styles.note, { color: theme.muted }]}>Báo giá đang có chiết khấu nhập tay nên chưa áp dụng thêm khuyến mãi.</Text>;
   }
 
   const busy = disabled || saving;

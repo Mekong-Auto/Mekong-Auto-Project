@@ -146,7 +146,7 @@ export function WorkshopQuotationsScreen({ card, onClose }: {
             <EmptyStateCard
               illustration="workshop"
               title="Chưa có báo giá cho phiếu này"
-              description="Cố vấn hoặc Quản đốc cần lập báo giá trên Web Portal Mekong Auto sau khi thêm hạng mục. Hoàn tất xong, bấm Tải lại để kiểm tra và gửi khách ngay tại đây."
+              description="Cần lập báo giá trên máy tính xưởng sau khi thêm hạng mục, rồi bấm Tải lại để gửi khách."
               actionLabel="Tải lại báo giá"
               actionIcon="refresh-outline"
               onAction={reload}

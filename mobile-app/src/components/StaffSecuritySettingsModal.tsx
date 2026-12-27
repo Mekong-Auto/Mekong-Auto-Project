@@ -330,13 +330,13 @@ export function StaffSecuritySettingsModal({
 
   const unavailableReason =
     preferences.deviceMode === 'shared'
-      ? 'Đang ở chế độ Máy dùng chung nên khóa tính năng lưu sinh trắc học theo chuẩn RBAC.'
+      ? 'Máy dùng chung không lưu sinh trắc học để bảo mật.'
       : Platform.OS === 'web'
       ? 'Mở khóa nhanh bằng Face ID / Vân tay chỉ hỗ trợ trên ứng dụng điện thoại (iOS / Android).'
       : !identityMode
-      ? 'Chế độ dữ liệu mẫu ngoại tuyến không kết nối máy chủ Identity nên chưa bật sinh trắc học.'
+      ? 'Chế độ dữ liệu mẫu không kết nối máy chủ nên chưa bật sinh trắc học.'
       : !currentUserId
-      ? 'Không tìm thấy mã phiên Identity hợp lệ. Vui lòng đăng nhập lại bằng mật khẩu.'
+      ? 'Không tìm thấy phiên đăng nhập hợp lệ. Vui lòng đăng nhập lại bằng mật khẩu.'
       : capability && !capability.hasHardware
       ? 'Thiết bị này không có cảm biến vân tay hoặc Face ID.'
       : capability && !capability.isEnrolledOnDevice
@@ -619,12 +619,12 @@ export function StaffSecuritySettingsModal({
     ? theme.error
     : theme.success;
   const syncPrimaryText = !identityMode
-    ? 'Chế độ dữ liệu mẫu · Ngoại tuyến'
+    ? 'Đang dùng dữ liệu mẫu (ngoại tuyến)'
     : syncState.issue
     ? 'Mất kết nối máy chủ'
     : syncState.lastSyncedAt
-    ? `Đã đồng bộ lúc ${formatTimeVi(syncState.lastSyncedAt)}${realtimeConnected ? ' · Realtime' : ''}`
-    : `Đã kết nối máy chủ${realtimeConnected ? ' · Realtime' : ''}`;
+    ? `Đã đồng bộ lúc ${formatTimeVi(syncState.lastSyncedAt)}${realtimeConnected ? ' · Trực tiếp' : ''}`
+    : `Đã kết nối máy chủ${realtimeConnected ? ' · Trực tiếp' : ''}`;
 
   const visiblePending = allPendingItems.slice(0, 4);
   const hiddenPendingCount = Math.max(0, allPendingItems.length - visiblePending.length);
@@ -838,20 +838,22 @@ export function StaffSecuritySettingsModal({
                 </View>
 
                 <View style={styles.staffRightGroup}>
-                  <View style={styles.staffLivePill}>
-                    <View
-                      style={[
-                        styles.staffLiveDot,
-                        { backgroundColor: identityMode ? '#4FD69C' : '#F2C265' },
-                      ]}
-                    />
-                    <Text
-                      style={[styles.staffLiveText, { color: theme.badgeInk, fontSize: fs(11.5) }]}
-                      maxFontSizeMultiplier={1.1}
-                    >
-                      {identityMode ? 'Trực tuyến' : 'Chế độ mẫu'}
-                    </Text>
-                  </View>
+                  {identityMode && (
+                    <View style={styles.staffLivePill}>
+                      <View
+                        style={[
+                          styles.staffLiveDot,
+                          { backgroundColor: '#4FD69C' },
+                        ]}
+                      />
+                      <Text
+                        style={[styles.staffLiveText, { color: theme.badgeInk, fontSize: fs(11.5) }]}
+                        maxFontSizeMultiplier={1.1}
+                      >
+                        Trực tuyến
+                      </Text>
+                    </View>
+                  )}
                   <Ionicons
                     name={openDrawer === 'account' ? 'chevron-down' : 'chevron-forward'}
                     size={16}
@@ -896,7 +898,7 @@ export function StaffSecuritySettingsModal({
                   <Text
                     style={[styles.accountDemoNote, { color: secondaryInk, fontSize: fs(12) }]}
                   >
-                    Đang chạy chế độ dữ liệu mẫu ngoại tuyến — chưa đăng nhập phiên máy chủ Identity.
+                    Đang dùng dữ liệu mẫu ngoại tuyến — chưa đăng nhập máy chủ.
                   </Text>
                 )}
               </View>
@@ -995,7 +997,7 @@ export function StaffSecuritySettingsModal({
                     numberOfLines={1}
                     maxFontSizeMultiplier={1.1}
                   >
-                    Mặc định · Máy dùng chung
+                    Máy dùng chung
                   </Text>
                 ) : isUsingCustomPalette ? (
                   <Pressable
@@ -1015,15 +1017,7 @@ export function StaffSecuritySettingsModal({
                       Về mặc định
                     </Text>
                   </Pressable>
-                ) : (
-                  <Text
-                    style={[styles.toneStatusHint, { color: secondaryInk, fontSize: fs(11.5) }]}
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={1.1}
-                  >
-                    Đang dùng mặc định
-                  </Text>
-                )}
+                ) : null}
               </View>
 
               <View
@@ -1622,7 +1616,7 @@ export function StaffSecuritySettingsModal({
               {openDrawer === 'it' && (
                 <View style={[styles.itExpanded, { borderTopColor: theme.border }]}>
                   <Text style={[styles.itPolicyText, { color: secondaryInk, fontSize: fs(12) }]}>
-                    Phiên bảo mật RBAC 1 máy / 1 tài khoản — xoay vòng token trực tiếp với Identity Server và tự gỡ {biometricLabel} khi đăng xuất hẳn.
+                    Chế độ bảo mật 1 máy / 1 tài khoản — tự làm mới phiên trực tiếp với máy chủ và tự tắt {biometricLabel} khi đăng xuất hẳn.
                   </Text>
                   <View style={styles.itActionRow}>
                     <TouchableOpacity

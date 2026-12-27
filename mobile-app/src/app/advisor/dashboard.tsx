@@ -775,8 +775,8 @@ function ServiceAdvisorWorkScreen() {
     if (!isWorkshopId(intakeCustomerId)) {
       showModal({
         type: 'error',
-        title: 'Thiếu UUID khách hàng',
-        message: 'Vui lòng nhập đúng UUID khách hàng trước khi lập phiếu tiếp nhận vãng lai.',
+        title: 'Chưa chọn khách hàng',
+        message: 'Vui lòng chọn hoặc nhập đúng mã hồ sơ khách hàng trước khi lập phiếu tiếp nhận vãng lai.',
       });
       return;
     }
@@ -895,7 +895,7 @@ function ServiceAdvisorWorkScreen() {
       showModal({
         type: 'error',
         title: 'Thiếu dữ liệu tiếp nhận',
-        message: 'Kiểm tra UUID khách hàng và đính kèm ít nhất một ảnh JPG, PNG hoặc WebP.',
+        message: 'Vui lòng chọn đúng khách hàng và đính kèm ít nhất một ảnh JPG, PNG hoặc WebP.',
       });
       return;
     }
@@ -945,11 +945,10 @@ function ServiceAdvisorWorkScreen() {
       showModal({
         type: 'success',
         title: 'Tiếp nhận thành công',
-        message:
-          'Phiếu được tạo trong chế độ demo.',
+        message: 'Phiếu được tạo trong chế độ dữ liệu mẫu.',
         receipt: {
           code: response.job_card_number,
-          badgeText: 'Phiếu demo',
+          badgeText: 'Phiếu mẫu',
           primaryLabel: 'Biển số & Chủ sở hữu',
           primaryValue: `${vehicle.license_plate} • ${vehicle.customer_name}`,
           rows: [
@@ -1159,13 +1158,12 @@ function ServiceAdvisorWorkScreen() {
         <StaffOverview
           title={advisorTitle}
           context="Cố vấn dịch vụ"
-          status={USE_WORKSHOP_INTAKE_API ? 'Workshop' : 'Dữ liệu mẫu'}
+          status={USE_WORKSHOP_INTAKE_API ? undefined : 'Dữ liệu mẫu'}
           scrollY={scrollY}
           canopyHeight={canopyHeight}
           onHeightMeasured={onCanopyHeightMeasured}
         >
           <TodaySummaryBar
-            heading="Tổng quan tiếp nhận"
             metrics={[
               {
                 id: 'vin-profile',
@@ -1224,7 +1222,7 @@ function ServiceAdvisorWorkScreen() {
         {advisorTab === 'LOOKUP' && <View style={[styles.heroCard, SHADOWS.card]}>
           <View style={styles.cardHeaderRow}>
             <View style={styles.cardHeading}>
-              <Text accessibilityRole="header" style={styles.sectionTitle}>Tra cứu xe theo VIN</Text>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>Số khung VIN</Text>
             </View>
             <View style={styles.vinCountBadge}>
               <Text style={styles.vinCountText}>{vinInput.length}/17</Text>
@@ -1411,7 +1409,7 @@ function ServiceAdvisorWorkScreen() {
                   }}
                 >
                   <Ionicons name="copy-outline" size={14} color={COLORS.peacockDark} accessible={false} />
-                  <Text style={styles.copyVinPillText}>Copy VIN</Text>
+                  <Text style={styles.copyVinPillText}>Sao chép</Text>
                 </TouchableOpacity>
               </View>
 
@@ -1605,17 +1603,6 @@ function ServiceAdvisorWorkScreen() {
           <RoleSkeletonCard variant="card" count={2} label="Đang tra cứu hồ sơ xe theo số khung" />
         )}
 
-        {advisorTab === 'LOOKUP' && !vehicle && !missingVin && !loading && (
-          <EmptyStateCard
-            illustration="inventory"
-            title="Sẵn sàng tra cứu xe vào xưởng"
-            description="Quét mã vạch số khung 17 ký tự hoặc nhập VIN để kiểm tra hồ sơ xe và cảnh báo triệu hồi hãng."
-            actionLabel="Mở máy quét VIN"
-            actionIcon="scan-outline"
-            onAction={handleOpenScanner}
-          />
-        )}
-
         {advisorTab === 'INTAKE' && !vehicle && (
           <EmptyStateCard
             illustration="workshop"
@@ -1661,9 +1648,6 @@ function ServiceAdvisorWorkScreen() {
                 )}
               </MotionPressable>
             </View>
-            <Text style={styles.intakeModeHint}>
-              Luồng chuẩn: kiểm tra ngoại thất, chốt biên bản bàn giao rồi chuyển thành Lệnh sửa chữa.
-            </Text>
 
             {appointmentsError && (
               <Text style={styles.infoLabel} accessibilityLiveRegion="polite">
@@ -1816,7 +1800,10 @@ function ServiceAdvisorWorkScreen() {
 
         {advisorTab === 'SAVED' && vehicle && (
           <View style={[styles.card, SHADOWS.card]}>
-            <Text style={styles.sectionTitle}>Phiếu đã lưu theo VIN</Text>
+            <Text style={styles.sectionTitle}>
+              Lệnh sửa chữa · {vehicle.license_plate}
+              {savedCards.length > 0 ? ` (${savedCards.length})` : ''}
+            </Text>
             {savedCardsError && (
               <Text style={styles.infoLabel} accessibilityLiveRegion="polite">
                 Chưa tải được danh sách phiếu. Tra cứu VIN lại để thử tiếp.
@@ -1835,9 +1822,6 @@ function ServiceAdvisorWorkScreen() {
             )}
             {savedCards.length > 0 && (
               <>
-                <Text style={styles.savedCountSub}>
-                  {savedCards.length} lệnh sửa chữa của {vehicle.license_plate} · Chạm để xem chi tiết & báo giá
-                </Text>
                 {savedCards
                   .slice(
                     (Math.min(savedCardsPage, Math.max(1, Math.ceil(savedCards.length / SAVED_CARDS_PER_PAGE))) - 1) *
@@ -1929,11 +1913,6 @@ function ServiceAdvisorWorkScreen() {
             <Text style={styles.sectionTitle}>
               {USE_WORKSHOP_INTAKE_API ? 'Lập nhanh Lệnh sửa chữa' : 'Lập phiếu tiếp nhận'}
             </Text>
-            {USE_WORKSHOP_INTAKE_API && (
-              <Text style={styles.intakeModeHint}>
-                Tạo trực tiếp Lệnh sửa chữa kèm ODO, mức nhiên liệu và ảnh thân vỏ (bỏ qua bước lập biên bản bàn giao).
-              </Text>
-            )}
             {restoredDraftLabel && (
               <View style={styles.draftRestoredBanner} accessibilityLiveRegion="polite">
                 <Ionicons name="document-attach-outline" size={16} color={COLORS.peacockDark} accessible={false} />
@@ -2086,7 +2065,7 @@ function ServiceAdvisorWorkScreen() {
               <Text style={styles.odoErrorText}>Vui lòng nhập số km nguyên hợp lệ.</Text>
             ) : vehicle ? (
               <Text style={styles.odoHelperText}>
-                Đã điền sẵn ODO lịch sử — cập nhật theo đồng hồ xe (≥ {vehicle.current_mileage.toLocaleString('vi-VN')} km).
+                Cập nhật theo đồng hồ xe thực tế.
               </Text>
             ) : null}
 
@@ -2187,7 +2166,6 @@ function ServiceAdvisorWorkScreen() {
             <CarWalkaroundDiagram
               zones={BODY_ZONES}
               selectedZones={selectedZones}
-              activeZoneLabel={activeZoneLabel}
               photoCountByZone={photos.reduce<Record<string, number>>((acc, item) => {
                 acc[item.zone] = (acc[item.zone] ?? 0) + 1;
                 return acc;
@@ -2430,7 +2408,7 @@ function ServiceAdvisorWorkScreen() {
                 </View>
                 <View style={styles.scannerHintPill}>
                   <Text style={styles.scannerHintText}>
-                    Căn mã vạch số VIN 17 ký tự vào giữa khung · Bật Đèn pin nếu góc tối hoặc lóa kính
+                    Căn mã vạch VIN vào giữa khung
                   </Text>
                 </View>
               </View>
@@ -3168,13 +3146,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     color: COLORS.ink3,
     fontSize: 12,
   },
-  savedCountSub: {
-    fontFamily: FONTS.medium,
-    fontSize: 12.5,
-    lineHeight: 18,
-    color: COLORS.muted,
-    marginBottom: SPACING.sm,
-  },
   savedCardRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3582,13 +3553,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   intakeModeSegment: {
     marginBottom: SPACING.md,
-  },
-  intakeModeHint: {
-    fontFamily: FONTS.medium,
-    fontSize: 12.5,
-    lineHeight: 18,
-    color: COLORS.muted,
-    marginBottom: SPACING.sm,
   },
   receptionAppointmentBox: {
     marginBottom: SPACING.sm,

@@ -191,13 +191,9 @@ export function WorkshopVehicleLifecycleCard({
                 </View>
               )}
             </View>
-            {deliveredText ? (
+            {deliveredText && (
               <Text style={styles.subtitle} maxFontSizeMultiplier={MOTION.maxFontScale}>
                 Bàn giao xe mới: {deliveredText}
-              </Text>
-            ) : (
-              <Text style={styles.subtitle} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                Tổng hợp bàn giao, phụ kiện, lịch hẹn, sửa chữa & triệu hồi
               </Text>
             )}
           </View>

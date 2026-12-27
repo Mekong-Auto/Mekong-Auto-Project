@@ -27,7 +27,7 @@ export interface SummaryMetric {
  * - Right Column: Hairline-divided compact telemetry rows with instant 44pt tap targets.
  */
 export function TodaySummaryBar({
-  heading = 'Tổng quan ca làm việc',
+  heading,
   metrics,
 }: {
   heading?: string;
@@ -85,9 +85,11 @@ export function TodaySummaryBar({
 
   return (
     <View style={styles.wrap} accessibilityRole="summary">
-      <Text style={[styles.heading, { color: theme.muted }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
-        {heading}
-      </Text>
+      {!!heading && (
+        <Text style={[styles.heading, { color: theme.muted }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
+          {heading}
+        </Text>
+      )}
 
       <View
         style={[

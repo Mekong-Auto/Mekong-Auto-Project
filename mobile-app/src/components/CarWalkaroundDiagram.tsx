@@ -16,7 +16,6 @@ export interface CarWalkaroundZone {
 export interface CarWalkaroundDiagramProps {
   zones: readonly CarWalkaroundZone[];
   selectedZones: string[];
-  activeZoneLabel: string;
   photoCountByZone: Record<string, number>;
   disabled?: boolean;
   onToggleZone: (zoneLabel: string) => void;
@@ -30,7 +29,6 @@ export interface CarWalkaroundDiagramProps {
 export function CarWalkaroundDiagram({
   zones,
   selectedZones,
-  activeZoneLabel,
   photoCountByZone,
   disabled = false,
   onToggleZone,
@@ -243,12 +241,6 @@ export function CarWalkaroundDiagram({
           <Text style={[styles.hintTitle, { color: theme.ink }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
             Chạm trực tiếp lên xe
           </Text>
-          <Text style={[styles.hintSub, { color: theme.muted }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
-            Đang gắn thẻ ảnh cho:{' '}
-            <Text style={{ fontFamily: FONTS.bold, color: theme.primaryDark }}>
-              {activeZoneLabel}
-            </Text>
-          </Text>
           <View style={styles.zoneChipsWrap}>
             {zones.map((z) => {
               const selected = selectedZones.includes(z.label);
@@ -319,11 +311,6 @@ const styles = StyleSheet.create({
   hintTitle: {
     fontFamily: FONTS.bold,
     fontSize: 13.5,
-  },
-  hintSub: {
-    fontFamily: FONTS.medium,
-    fontSize: 12,
-    lineHeight: 17,
   },
   zoneChipsWrap: {
     flexDirection: 'row',
