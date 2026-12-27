@@ -28,6 +28,11 @@ public class SalesReceiptController {
     }
     @GetMapping("/receipts/{id}")
     public SalesReceipt get(@PathVariable("id") UUID id,Authentication actor) { return service.get(id,actor); }
+    @GetMapping("/contracts/{id}/receipt-summary")
+    public SalesReceiptService.ReceiptSnapshot receiptSummary(@PathVariable("id") UUID id, Authentication actor) {
+        return service.receiptSnapshot(id, actor);
+    }
+
     @PostMapping("/contracts/{id}/sync-balance")
     public SalesReceiptService.Balance syncBalance(@PathVariable("id") UUID id,Authentication actor) {
         return service.syncBalance(id,actor);

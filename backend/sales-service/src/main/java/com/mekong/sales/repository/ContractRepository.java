@@ -41,6 +41,24 @@ public interface ContractRepository extends JpaRepository<SalesContract, UUID>, 
     @Query("select c from SalesContract c where c.id = :id")
     Optional<SalesContract> lockById(@Param("id") UUID id);
 
+    // Match the workflow's latest document, never an older verified upload.
+    @Query(value = """
+            SELECT document_id AS id, content_sha256 AS hash, size_bytes AS size, content_type AS type FROM (
+                SELECT document_id, document_status, content_sha256, size_bytes, content_type
+                FROM public.sales_contract_signed_documents
+                WHERE contract_id = :id
+                ORDER BY uploaded_at DESC, document_id DESC LIMIT 1
+            ) latest WHERE document_status = 'VERIFIED'
+            """, nativeQuery = true)
+    Optional<VerifiedDocument> latestVerifiedDocument(@Param("id") UUID id);
+
+    interface VerifiedDocument {
+        UUID getId();
+        String getHash();
+        long getSize();
+        String getType();
+    }
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from SalesContract c where c.id = :id and c.salesStaffId = :staff")
     Optional<SalesContract> lockByIdAndOwner(@Param("id") UUID id, @Param("staff") UUID staff);

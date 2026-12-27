@@ -46,6 +46,7 @@ export interface WorkshopCancellationSummary {
 
 export interface PreDeliveryAccessoryItem {
   salesItemId: string;
+  executionStatus?: string | null;
   partNumber: string;
   itemName: string | null;
   quantityRequested: number;
@@ -357,12 +358,12 @@ export function handoverGateReasons(record: PreDeliveryAccessoryResponse): strin
       const qcText = record.qcStatus ? ` (${record.qcStatus})` : '';
       reasons.push(`Chưa có kết quả QC đạt${qcText}.`);
     }
-    if (!record.jobCardId || !record.qcInspectionId) {
+    if (!record.jobCardId || !record.qcInspectionId || !record.qcInspectedAt) {
       reasons.push('Thiếu tham chiếu Job Card hoặc phiếu kiểm tra QC từ Workshop.');
     }
     if (
-      (record.verifiedVersion !== null && record.verifiedVersion !== record.requestVersion) ||
-      (record.verifiedWorkItemsHash !== null && record.verifiedWorkItemsHash !== record.workItemsHash)
+      record.verifiedVersion !== record.requestVersion ||
+      !record.verifiedWorkItemsHash || record.verifiedWorkItemsHash !== record.workItemsHash
     ) {
       reasons.push('Kết quả Workshop xác nhận chưa khớp phiên bản/phạm vi phụ kiện hiện tại.');
     }

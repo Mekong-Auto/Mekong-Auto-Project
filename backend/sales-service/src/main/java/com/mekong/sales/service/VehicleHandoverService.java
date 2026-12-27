@@ -1,6 +1,7 @@
 package com.mekong.sales.service;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.mekong.sales.client.ContractDocumentStorage;
 import com.mekong.sales.client.VehicleClient;
 import com.mekong.sales.dto.request.HandoverDetails;
 import com.mekong.sales.dto.request.HandoverListRequest;
@@ -49,6 +50,7 @@ public class VehicleHandoverService {
     private final CustomerRepository customers;
     private final CurrentActorProvider actors;
     private final ObjectProvider<VehicleClient> vehicleClient;
+    private final ObjectProvider<ContractDocumentStorage> documentStorage;
     private final EntityManager entityManager;
     private final Clock clock;
 
@@ -56,7 +58,8 @@ public class VehicleHandoverService {
             VehicleHandoverRepository handovers, PreDeliveryAccessoryRequestRepository accessoryRequests,
             PreDeliveryAccessoryItemRepository accessoryItems, VinReservationRepository reservations,
             CustomerRepository customers, CurrentActorProvider actors,
-            ObjectProvider<VehicleClient> vehicleClient, EntityManager entityManager, Clock clock) {
+            ObjectProvider<VehicleClient> vehicleClient, ObjectProvider<ContractDocumentStorage> documentStorage,
+            EntityManager entityManager, Clock clock) {
         this.contracts = contracts;
         this.contractItems = contractItems;
         this.handovers = handovers;
@@ -66,6 +69,7 @@ public class VehicleHandoverService {
         this.customers = customers;
         this.actors = actors;
         this.vehicleClient = vehicleClient;
+        this.documentStorage = documentStorage;
         this.entityManager = entityManager;
         this.clock = clock;
     }
@@ -137,6 +141,7 @@ public class VehicleHandoverService {
         if (row.getStatus() == HandoverStatus.COMPLETED) return HandoverResponse.from(row, false);
         requirePaid(contract);
         row.details().validateForCompletion();
+        requireVerifiedContract(contract);
         // Lock order: contract -> handover -> accessory_request -> reservation.
         requireAccessoriesReady(contract);
         var reservation = lockReservation(contract);
@@ -197,6 +202,27 @@ public class VehicleHandoverService {
             case LOCKED, CONVERTED_CONTRACT -> { }
         }
         return row;
+    }
+
+    private void requireVerifiedContract(SalesContract contract) {
+        if (contract.getSignedAt() == null || contract.getWorkflowStatus() != ContractWorkflowStatus.VERIFIED) {
+            throw new HandoverException(422, "HANDOVER_CONTRACT_NOT_VERIFIED");
+        }
+        var document = contracts.latestVerifiedDocument(contract.getId())
+                .orElseThrow(() -> new HandoverException(422, "HANDOVER_CONTRACT_NOT_VERIFIED"));
+        var storage = documentStorage.getIfAvailable();
+        if (storage == null) throw new HandoverException(503, "CONTRACT_DOCUMENT_STORAGE_UNAVAILABLE");
+        if (document.getHash() == null) {
+            throw new HandoverException(422, "HANDOVER_SIGNATURE_EVIDENCE_REQUIRED");
+        }
+        try {
+            SignedDocumentIntegrity.check(storage.openRead(contract.getId(), document.getId()),
+                    document.getSize(), document.getType(), document.getHash());
+        } catch (ContractDocumentStorage.DocumentNotFoundException ex) {
+            throw new HandoverException(422, "HANDOVER_SIGNED_DOCUMENT_NOT_FOUND");
+        } catch (ContractDocumentStorage.StorageUnavailableException ex) {
+            throw new HandoverException(503, "CONTRACT_DOCUMENT_STORAGE_UNAVAILABLE");
+        }
     }
 
     private void requirePdi(String vin) {

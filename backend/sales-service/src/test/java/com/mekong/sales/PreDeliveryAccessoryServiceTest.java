@@ -428,6 +428,33 @@ class PreDeliveryAccessoryServiceTest {
     }
 
     @Test
+    void syncMapsOnlySalesItemIdsFromCurrentJobCard() {
+        var req = sampleRequest(PreDeliveryControlState.SUBMITTED, 1);
+        var item = new PreDeliveryAccessoryItem(UUID.randomUUID(), req.getId(), 1, "ACC-01", "Camera", 1, true);
+        when(requests.findById(req.getId())).thenReturn(Optional.of(req));
+        when(requests.lockById(req.getId())).thenReturn(Optional.of(req));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(req.getId(), 1)).thenReturn(List.of(item));
+
+        var snapshot = summary(req.getId(), contractId, 1, req.getWorkItemsHash(), 3L, "CONFIRMED",
+                "IN_PROGRESS", false, null, null, null, null, null);
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+        com.fasterxml.jackson.databind.node.ObjectNode node = mapper.valueToTree(snapshot);
+        var evidence = node.putArray("itemProgress").addObject()
+                .put("salesItemId", UUID.randomUUID().toString())
+                .put("jobCardId", snapshot.jobCardId().toString()).put("status", "IN_PROGRESS");
+        when(workshopClient.getSummary(req.getId())).thenReturn(mapper.convertValue(node, WorkshopSummarySnapshot.class));
+        assertCode(() -> service.sync(req.getId()), 409, "WORKSHOP_ITEM_EVIDENCE_MISMATCH");
+        evidence.put("salesItemId", item.getId().toString()).put("jobCardId", UUID.randomUUID().toString());
+        when(workshopClient.getSummary(req.getId())).thenReturn(mapper.convertValue(node, WorkshopSummarySnapshot.class));
+        assertCode(() -> service.sync(req.getId()), 409, "WORKSHOP_ITEM_EVIDENCE_MISMATCH");
+        evidence.put("jobCardId", snapshot.jobCardId().toString());
+        when(workshopClient.getSummary(req.getId())).thenReturn(mapper.convertValue(node, WorkshopSummarySnapshot.class));
+        var synced = service.sync(req.getId());
+        assertThat(synced.items().getFirst().executionStatus()).isEqualTo("IN_PROGRESS");
+        assertThat(synced.handoverGateSatisfied()).isFalse();
+    }
+
+    @Test
     void syncChecksSequenceAndFullSummaryContentAndDoesNotModifyContractPrice() {
         var req = sampleRequest(PreDeliveryControlState.SUBMITTED, 1);
         String hash = req.getWorkItemsHash();
@@ -894,7 +921,7 @@ class PreDeliveryAccessoryServiceTest {
                 verifiedHash,
                 "COMPLETED".equals(executionStatus) ? OffsetDateTime.now(ZoneOffset.UTC) : null,
                 qcId != null ? OffsetDateTime.now(ZoneOffset.UTC) : null,
-                null);
+                null, List.of());
     }
 
     private static WorkshopSummarySnapshot summaryWithCancel(
@@ -928,7 +955,7 @@ class PreDeliveryAccessoryServiceTest {
                 null,
                 null,
                 null,
-                new WorkshopSummarySnapshot.CancellationSummary(cancelOperationId, outcome, reason));
+                new WorkshopSummarySnapshot.CancellationSummary(cancelOperationId, outcome, reason), List.of());
     }
 
     private static void assertCode(

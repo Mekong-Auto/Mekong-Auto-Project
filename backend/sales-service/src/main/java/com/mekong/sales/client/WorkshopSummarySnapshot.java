@@ -28,8 +28,17 @@ public record WorkshopSummarySnapshot(
         String verifiedWorkItemsHash,
         OffsetDateTime completedAt,
         OffsetDateTime qcInspectedAt,
-        CancellationSummary cancellation
+        CancellationSummary cancellation,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<ItemProgress> itemProgress
 ) {
+    public WorkshopSummarySnapshot {
+        itemProgress = itemProgress == null ? List.of() : List.copyOf(itemProgress);
+    }
+
+    // Optional extension. Sales item UUIDs are distinct from Workshop task IDs and part numbers.
+    public record ItemProgress(UUID salesItemId, UUID jobCardId, String status) {}
+
+
     public record ConfirmationSummary(
             String status,
             UUID confirmedBy,

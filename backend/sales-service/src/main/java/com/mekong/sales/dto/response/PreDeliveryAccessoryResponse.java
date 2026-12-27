@@ -47,7 +47,8 @@ public record PreDeliveryAccessoryResponse(
             String partNumber,
             String itemName,
             int quantityRequested,
-            boolean mandatoryBeforeHandover
+            boolean mandatoryBeforeHandover,
+            String executionStatus
     ) {
     }
 }

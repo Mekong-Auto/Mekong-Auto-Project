@@ -122,6 +122,63 @@ def copy_source(root, target):
     (target / "database-init.sh").write_bytes(init)
 
 
+def check_legacy_receipt_upgrade(fixture):
+    """Reproduce an existing 029 ledger with the three-value CHECK from 006."""
+    fixture.sql("""
+        INSERT INTO public.transactions(transaction_id,reference_type,reference_id,payment_purpose,
+            amount,payment_method,cashier_id,status,currency,idempotency_key,created_at)
+        VALUES ('51000000-0000-4000-8000-000000000004','SALES_CONTRACT','81000000-0000-4000-8000-000000000004',
+            'CONTRACT_INSTALLMENT',300,'BANK_TRANSFER','71000000-0000-4000-8000-000000000001',
+            'CONFIRMED','VND','legacy-contract-payment',CURRENT_TIMESTAMP);
+        INSERT INTO public.sales_receipt_links(transaction_id,kind,reservation_id,contract_id,lead_id,vin)
+        VALUES ('51000000-0000-4000-8000-000000000004','CONTRACT_PAYMENT','61000000-0000-4000-8000-000000000004',
+            '81000000-0000-4000-8000-000000000004','91000000-0000-4000-8000-000000000004','RL4BZ3CDX00000004');
+    """)
+    original = fixture.snapshot()
+    fixture.sql("""
+        ALTER TABLE public.transactions DROP CONSTRAINT ck_transactions_reference_type;
+        ALTER TABLE public.transactions ADD CONSTRAINT ck_transactions_reference_type
+            CHECK (reference_type IN ('INVOICE','SALES_CONTRACT','JOB_CARD'));
+    """)
+    fixture.bootstrap("pre053", "D1-restore-029-with-existing-links", existing=True)
+    assert fixture.snapshot() == original, "029 repair changed existing receipts or did not restore the CHECK"
+    fixture.bootstrap("head", "D2-upgrade-repaired-ledger-to-053", existing=True)
+    assert fixture.sql("SELECT 'public.registration_expense_transactions'::regclass;").stdout.strip()
+    upgraded = fixture.snapshot()
+    fixture.bootstrap("head", "D3-replay-repaired-ledger", existing=True)
+    assert fixture.snapshot() == upgraded, "Repaired Finance ledger changed on replay"
+    print("[PASS] D1-D3 restored reservation CHECK, preserved receipts and applied 053", flush=True)
+
+
+def check_registration_replay(fixture):
+    """A real 053 ledger entry must survive the full migration sequence."""
+    fixture.sql("""
+        INSERT INTO public.transactions(transaction_id, reference_type, reference_id,
+            payment_purpose, amount, payment_method, cashier_id, status, currency, idempotency_key, created_at)
+        VALUES ('51000000-0000-4000-8000-000000000003', 'REGISTRATION_EXPENSE',
+            '61000000-0000-4000-8000-000000000003', 'REGISTRATION_FEE', 35000000, 'BANK_TRANSFER',
+            '71000000-0000-4000-8000-000000000001', 'CONFIRMED', 'VND', 'bootstrap-registration', CURRENT_TIMESTAMP);
+        INSERT INTO public.registration_expense_transactions(transaction_id, registration_expense_id,
+            contract_id, entry_type, amount, payment_method, cashier_id, idempotency_key, payload_hash)
+        VALUES ('51000000-0000-4000-8000-000000000003', '61000000-0000-4000-8000-000000000003',
+            '81000000-0000-4000-8000-000000000001', 'COLLECTION', 35000000, 'BANK_TRANSFER',
+            '71000000-0000-4000-8000-000000000001', 'bootstrap-registration', repeat('a',64));
+    """)
+    original = fixture.snapshot()
+    fixture.bootstrap("head", "C2-populated-registration-replay", existing=True)
+    assert fixture.snapshot() == original, "Registration replay changed Finance rows/xmin/schema"
+    print("[PASS] C2 Finance registration entry preserved", flush=True)
+
+    # A disconnected psql session rolls back each failed, uncommitted rename.
+    for filename in ("006_finance.sql", "029_finance_sales_receipts.sql"):
+        sql = (ROOT / "Data Mekong-Auto/postgresql/migrations" / filename).read_text(encoding="utf-8")
+        result = fixture.sql("BEGIN; ALTER TABLE public.registration_expense_transactions "
+                             "RENAME TO incomplete_registration;\n" + sql, check=False)
+        assert result.returncode != 0 and ("MIGRATION-" + filename[:3]).encode() in result.stderr, filename
+        assert fixture.snapshot() == original, "Partial registration schema was accepted or modified"
+    print("[PASS] N2 006 and 029 reject 053 CHECK without registration ledger", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-ref", default="origin/develop", help="Base commit/ref for the CI upgrade scenario")
@@ -129,12 +186,18 @@ def main():
     with tempfile.TemporaryDirectory(prefix="mekong-fin-bootstrap-source-") as staging:
         payload = Path(staging) / "payload"
         copy_source(ROOT, payload / "head")
+        shutil.copytree(payload / "head", payload / "pre053",
+                        ignore=shutil.ignore_patterns("053_finance_registration_expenses.sql"))
         archive = command(["git", "-C", str(ROOT), "archive", "--format=tar", args.base_ref, "--",
                            "Data Mekong-Auto/postgresql", "devops/docker/database-init.sh"]).stdout
         baseline = Path(staging) / "base-checkout"
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(baseline, filter="data")
         copy_source(baseline, payload / "base")
+
+        with Fixture(payload) as fixture:
+            fixture.bootstrap("pre053", "D0-before-registration")
+            check_legacy_receipt_upgrade(fixture)
 
         with Fixture(payload) as fixture:
             fixture.bootstrap("head", "A1-fresh-six-databases")
@@ -160,6 +223,7 @@ def main():
             fixture.bootstrap("head", "C1-populated-sales-receipts-full-replay", existing=True)
             assert fixture.snapshot() == original, "Receipt/ledger rows or schema changed on full replay"
             print("[PASS] C1 Finance receipt/ledger full-row/xmin/schema invariant", flush=True)
+            check_registration_replay(fixture)
 
             fixture.sql("""ALTER TABLE public.transactions DROP CONSTRAINT ck_transactions_reference_type;
                 ALTER TABLE public.transactions ADD CONSTRAINT ck_transactions_reference_type

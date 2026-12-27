@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { TestDriveQueue } from './TestDriveQueue';
 import { useAuth } from '@mekong/auth';
 import {
   CalendarCheck,
@@ -751,6 +752,10 @@ export function TestDrivesPage() {
         }
       />
 
+      {apiReady && canWriteAppointments && user && session && (
+        <TestDriveQueue key={user.id} userId={user.id} token={session.accessToken} manager={isSalesManager}
+          staff={assigneesQuery.data ?? []} appointments={rows} />
+      )}
       {!apiReady ? (
         <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-900">
           Lịch lái thử cần phiên đăng nhập Sales API hợp lệ. Vui lòng đăng nhập bằng tài khoản nhân viên.

@@ -248,6 +248,62 @@ class FinanceReportServiceTest {
         verifyNoInteractions(gateway, store);
     }
 
+    @Test
+    void salesStaffRevenueSeparatesPriorSignedCollectionFromInPeriodSignedDebt() {
+        FinanceTransactionRepository repo = mock(FinanceTransactionRepository.class);
+        SalesReceiptStore store = mock(SalesReceiptStore.class);
+        SalesGateway gateway = mock(SalesGateway.class);
+        FinanceReportService service = new FinanceReportService(repo, store, gateway, null, true);
+
+        OffsetDateTime from = OffsetDateTime.parse("2026-12-01T00:00:00+07:00");
+        OffsetDateTime to = OffsetDateTime.parse("2026-12-25T00:00:00+07:00");
+        OffsetDateTime fromUtc = from.withOffsetSameInstant(ZoneOffset.UTC);
+        OffsetDateTime toUtc = to.withOffsetSameInstant(ZoneOffset.UTC);
+
+        UUID staffId = UUID.randomUUID();
+        UUID priorResId = UUID.randomUUID();
+        UUID priorCtrId = UUID.randomUUID();
+        UUID inPeriodResId = UUID.randomUUID();
+        UUID inPeriodCtrId = UUID.randomUUID();
+
+        var priorContractPayInPeriod = new SalesReceiptTxRow(UUID.randomUUID(), "SALES_CONTRACT", priorCtrId,
+                new BigDecimal("400000000.00"), "CONTRACT_PAYMENT", priorResId, priorCtrId, "APPLIED");
+        var inPeriodPartialPay = new SalesReceiptTxRow(UUID.randomUUID(), "SALES_CONTRACT", inPeriodCtrId,
+                new BigDecimal("150000000.00"), "CONTRACT_PAYMENT", inPeriodResId, inPeriodCtrId, "PENDING");
+
+        when(store.findConfirmedVndSalesTransactionsInPeriod(fromUtc.toLocalDateTime(), toUtc.toLocalDateTime()))
+                .thenReturn(List.of(priorContractPayInPeriod, inPeriodPartialPay));
+
+        var priorSignedContract = new StaffContractSource(
+                priorCtrId, "HD-PRIOR", priorResId, staffId, "VIN-PRIOR-001",
+                new BigDecimal("900000000.00"), OffsetDateTime.parse("2026-11-20T03:00:00Z"), "DEPOSITED");
+        var inPeriodContract = new StaffContractSource(
+                inPeriodCtrId, "HD-CURR", inPeriodResId, staffId, "VIN-CURR-002",
+                new BigDecimal("700000000.00"), OffsetDateTime.parse("2026-12-12T03:00:00Z"), "DEPOSITED");
+
+        when(gateway.staffRevenueSources(eq(fromUtc), eq(toUtc), eq(null), any(), any()))
+                .thenReturn(new StaffRevenueSources(
+                        fromUtc, toUtc,
+                        List.of(inPeriodContract),
+                        List.of(priorSignedContract),
+                        List.of()));
+
+        when(store.findConfirmedVndTransactionsForContracts(eq(Set.of(inPeriodCtrId)), eq(Set.of(inPeriodResId)), any()))
+                .thenReturn(List.of(inPeriodPartialPay));
+
+        SalesStaffRevenueReportResponse res = service.getSalesStaffRevenue(
+                from, to, null, auth(UUID.randomUUID(), "ROLE_GENERAL_MANAGER"));
+
+        assertThat(res.dataStatus()).isEqualTo("COMPLETE");
+        assertThat(res.totalSignedContractCount()).isEqualTo(1L);
+        assertThat(res.totalSignedSalesAmount()).isEqualByComparingTo("700000000.00");
+        assertThat(res.totalCollectedTransactionCount()).isEqualTo(2L);
+        assertThat(res.totalCollectedAmount()).isEqualByComparingTo("550000000.00");
+        assertThat(res.totalPendingSyncTransactionCount()).isEqualTo(1L);
+        assertThat(res.totalPendingSyncAmount()).isEqualByComparingTo("150000000.00");
+        assertThat(res.totalOutstandingDebtAmount()).isEqualByComparingTo("550000000.00");
+    }
+
     private static Authentication auth(UUID userId, String role) {
         var token = new TestingAuthenticationToken(userId.toString(), null, role);
         token.setAuthenticated(true);

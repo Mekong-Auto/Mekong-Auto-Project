@@ -5,6 +5,7 @@ import { ContractVehicleHandover } from './ContractVehicleHandover';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
+import { ReceiptSummary } from './ReceiptSummary';
 import { useAuth } from '@mekong/auth';
 import { Button, Card, PageHeader, buttonClass, formatVND } from '@mekong/ui';
 import {
@@ -511,9 +512,10 @@ export function ContractDetailPage() {
                   <p className="mt-1 text-[14px] font-black tabular-nums text-amber-900">{formatVND(remaining)}</p>
                 </div>
               </div>
+              {cashier && accessToken && user ? <ReceiptSummary id={contract.id} owner={user.id} token={accessToken} /> :
               <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700">
                 Chưa có số dư Finance đã đối soát. Số đã thu và số còn lại hiển thị theo ghi nhận của Sales; giá trị paidAmount = 0 một mình không cho biết trạng thái tiền cọc.
-              </p>
+              </p>}
               <div>
                 <div className="mb-1.5 flex justify-between text-[10px] font-semibold text-muted">
                   <span>Tiến độ thanh toán</span><span>{Math.round(progress)}%</span>
@@ -639,6 +641,12 @@ export function ContractDetailPage() {
                 <CheckCircle2 size={15} className={contract.pdiPassedSnapshot ? 'text-emerald-600' : 'text-slate-400'} />
                 PDI tại thời điểm ghi nhận: {contract.pdiPassedSnapshot ? 'Đã đạt' : 'Chưa ghi nhận đạt'}
               </div>
+              {workflowQuery.data?.latestSignedDocument && (
+                <div className="break-all rounded-xl bg-slate-50 p-3 text-xs">
+                  <p>Bản ký · {workflowQuery.data.latestSignedDocument.id}</p>
+                  <p>SHA-256 · {workflowQuery.data.latestSignedDocument.contentSha256 || 'Chưa lưu mã kiểm tra tài liệu'}</p>
+                </div>
+              )}
               {workflowQuery.isPending ? (
                 <p role="status" className="text-[10px] text-muted">Đang tải luồng duyệt hợp đồng…</p>
               ) : null}

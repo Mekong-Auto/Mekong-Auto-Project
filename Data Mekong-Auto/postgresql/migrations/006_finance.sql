@@ -13,19 +13,21 @@ ALTER TABLE public.transactions
     ALTER COLUMN reference_type SET NOT NULL,
     ALTER COLUMN reference_id SET NOT NULL;
 
--- Bootstrap replays all service migrations. Do not downgrade the validated
--- reference_type extension installed by 029 (including existing Sales receipts).
+-- Bootstrap replays 006 after 029 and 053. Match each validated CHECK to
+-- its ledger tables and never replace a newer constraint with the legacy one.
 DO $$
 DECLARE
     v_count integer;
     v_definition text;
     v_normalized text;
+    v_has_receipts boolean := to_regclass('public.sales_receipt_links') IS NOT NULL;
+    v_has_registration boolean := to_regclass('public.registration_expense_transactions') IS NOT NULL;
 BEGIN
     SELECT count(*) INTO v_count FROM pg_constraint
     WHERE conrelid='public.transactions'::regclass AND contype='c'
       AND pg_get_constraintdef(oid) LIKE '%reference_type%';
 
-    IF v_count = 0 AND to_regclass('public.sales_receipt_links') IS NULL THEN
+    IF v_count = 0 AND NOT v_has_receipts AND NOT v_has_registration THEN
         ALTER TABLE public.transactions ADD CONSTRAINT ck_transactions_reference_type
             CHECK (reference_type IN ('INVOICE', 'SALES_CONTRACT', 'JOB_CARD'));
         RETURN;
@@ -39,12 +41,15 @@ BEGIN
     v_normalized := regexp_replace(replace(replace(replace(v_definition,
         '::text[]',''),'::character varying',''),'::text',''),'[[:space:]()]','','g');
 
-    IF v_normalized = 'reference_type=ANYARRAY[''INVOICE'',''SALES_CONTRACT'',''JOB_CARD'']'
-       AND to_regclass('public.sales_receipt_links') IS NULL THEN
+    IF v_has_registration THEN
+        IF v_has_receipts AND v_normalized = 'reference_type=ANYARRAY[''INVOICE'',''SALES_CONTRACT'',''JOB_CARD'',''SALES_RESERVATION'',''REGISTRATION_EXPENSE'']' THEN
+            RETURN;
+        END IF;
+    ELSIF v_has_receipts AND v_normalized = 'reference_type=ANYARRAY[''INVOICE'',''SALES_CONTRACT'',''JOB_CARD'',''SALES_RESERVATION'']' THEN
         RETURN;
-    END IF;
-    IF v_normalized = 'reference_type=ANYARRAY[''INVOICE'',''SALES_CONTRACT'',''JOB_CARD'',''SALES_RESERVATION'']'
-       AND to_regclass('public.sales_receipt_links') IS NOT NULL THEN
+    ELSIF v_normalized = 'reference_type=ANYARRAY[''INVOICE'',''SALES_CONTRACT'',''JOB_CARD'']' THEN
+        -- Older bootstrap runs restored this exact legacy CHECK even when
+        -- sales_receipt_links already existed. 029 validates and upgrades it.
         RETURN;
     END IF;
     RAISE EXCEPTION 'MIGRATION-006: unsupported reference_type CHECK/schema state; manual review required';

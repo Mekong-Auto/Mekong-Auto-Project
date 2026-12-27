@@ -223,8 +223,10 @@ public class ContractWorkflowService {
             throw new ContractException(422, "CONTRACT_SIGNED_DOCUMENT_REQUIRED");
         }
         ContractDocumentStorage storage = requireStorage();
-        try (StoredContent content = storage.openRead(contractId, document.id())) {
-            // Confirm the pending signed document object is still readable on MinIO before signing/verifying.
+        String checkedHash;
+        try {
+            checkedHash = SignedDocumentIntegrity.check(storage.openRead(contractId, document.id()),
+                    document.sizeBytes(), document.contentType(), document.contentSha256()).hash();
         } catch (DocumentNotFoundException exception) {
             throw new ContractException(404, "CONTRACT_SIGNED_DOCUMENT_NOT_FOUND");
         } catch (StorageUnavailableException exception) {
@@ -234,9 +236,9 @@ public class ContractWorkflowService {
         contractService.sign(contractId);
         jdbc.update("""
                 UPDATE public.sales_contract_signed_documents
-                SET document_status = 'VERIFIED', verified_by = ?, verified_at = CURRENT_TIMESTAMP
+                SET document_status = 'VERIFIED', content_sha256 = ?, verified_by = ?, verified_at = CURRENT_TIMESTAMP
                 WHERE document_id = ? AND contract_id = ? AND document_status = 'PENDING'
-                """, actor.userId(), document.id(), contractId);
+                """, checkedHash, actor.userId(), document.id(), contractId);
         transition(contract, contract.getWorkflowStatus(), ContractWorkflowStatus.VERIFIED,
                 ContractWorkflowAction.SIGNATURE_VERIFIED, actor.userId(), null);
         return workflow(contract);
@@ -249,7 +251,8 @@ public class ContractWorkflowService {
                 .orElseThrow(() -> new ContractException(404, "CONTRACT_SIGNED_DOCUMENT_NOT_FOUND"));
         ContractDocumentStorage storage = requireStorage();
         try {
-            StoredContent content = storage.openRead(contractId, documentId);
+            StoredContent content = SignedDocumentIntegrity.check(storage.openRead(contractId, documentId),
+                    document.sizeBytes(), document.contentType(), document.contentSha256());
             return new DownloadedDocument(contract.getContractNumber(), content);
         } catch (DocumentNotFoundException exception) {
             throw new ContractException(404, "CONTRACT_SIGNED_DOCUMENT_NOT_FOUND");
@@ -272,10 +275,10 @@ public class ContractWorkflowService {
         }
         jdbc.update("""
                 INSERT INTO public.sales_contract_signed_documents
-                    (document_id, contract_id, storage_key, content_type, size_bytes, uploaded_by, document_status)
-                VALUES (?, ?, ?, ?, ?, ?, 'PENDING')
+                    (document_id, contract_id, storage_key, content_type, size_bytes, uploaded_by, document_status, content_sha256)
+                VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?)
                 """, documentId, contractId, storageKey, document.contentType(),
-                (long) document.bytes().length, actorId);
+                (long) document.bytes().length, actorId, SignedDocumentIntegrity.sha256(document.bytes()));
         transition(contract, contract.getWorkflowStatus(), ContractWorkflowStatus.PENDING_SIGNATURE_VERIFICATION,
                 ContractWorkflowAction.SIGNED_DOCUMENT_UPLOADED, actorId, null);
         return workflow(contract);
@@ -321,7 +324,7 @@ public class ContractWorkflowService {
     private java.util.Optional<DocumentRecord> latestDocumentRecord(UUID contractId) {
         List<DocumentRecord> rows = jdbc.query("""
                 SELECT document_id, storage_key, content_type, size_bytes, document_status,
-                       uploaded_at, verified_at, verification_note
+                       uploaded_at, verified_at, verification_note, content_sha256
                 FROM public.sales_contract_signed_documents
                 WHERE contract_id = ?
                 ORDER BY uploaded_at DESC, document_id DESC
@@ -334,7 +337,7 @@ public class ContractWorkflowService {
         try {
             return java.util.Optional.ofNullable(jdbc.queryForObject("""
                     SELECT document_id, storage_key, content_type, size_bytes, document_status,
-                           uploaded_at, verified_at, verification_note
+                           uploaded_at, verified_at, verification_note, content_sha256
                     FROM public.sales_contract_signed_documents
                     WHERE contract_id = ? AND document_id = ?
                     """, this::documentRecord, contractId, documentId));
@@ -352,7 +355,7 @@ public class ContractWorkflowService {
                 ContractSignedDocumentStatus.valueOf(rs.getString("document_status")),
                 rs.getObject("uploaded_at", OffsetDateTime.class),
                 rs.getObject("verified_at", OffsetDateTime.class),
-                rs.getString("verification_note"));
+                rs.getString("verification_note"), rs.getString("content_sha256"));
     }
 
     private SalesContract findVisible(UUID contractId, CurrentActor actor, boolean lock) {
@@ -420,9 +423,9 @@ public class ContractWorkflowService {
             ContractSignedDocumentStatus status,
             OffsetDateTime uploadedAt,
             OffsetDateTime verifiedAt,
-            String verificationNote) {
+            String verificationNote, String contentSha256) {
         ContractSignedDocumentResponse response() {
-            return new ContractSignedDocumentResponse(id, contentType, sizeBytes, status, uploadedAt, verifiedAt, verificationNote);
+            return new ContractSignedDocumentResponse(id, contentType, sizeBytes, status, uploadedAt, verifiedAt, verificationNote, contentSha256);
         }
     }
 

@@ -252,7 +252,7 @@ class PreDeliveryAccessoryControllerTest {
                 now,
                 now,
                 List.of(new PreDeliveryAccessoryResponse.Item(
-                        ITEM_ID, "ACC-CAM-001", "Dashcam", 1, true)));
+                        ITEM_ID, "ACC-CAM-001", "Dashcam", 1, true, null)));
     }
 
     private static PreDeliverySourceSnapshotResponse sampleSourceSnapshot() {

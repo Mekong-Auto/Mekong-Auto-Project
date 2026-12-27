@@ -46,6 +46,26 @@ class SalesReceiptWebMvcTest {
         }
         verifyNoInteractions(service);
     }
+    @Test void receiptSummaryIsReadOnlyAndCashierOnly() throws Exception {
+        UUID contract = UUID.randomUUID();
+        var url = "/api/v1/finance/sales/contracts/" + contract + "/receipt-summary";
+        mvc.perform(get(url)).andExpect(status().isUnauthorized());
+        mvc.perform(get(url).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_CAR_SALES_STAFF"))))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(service);
+        when(service.receiptSnapshot(eq(contract), any())).thenReturn(
+                new SalesReceiptService.ReceiptSnapshot(contract, new BigDecimal("300"), new BigDecimal("100"),
+                        2, 1, "PENDING"));
+        mvc.perform(get(url).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_FINANCE_CASHIER"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.financeConfirmedPaidAmount").value(300))
+                .andExpect(jsonPath("$.salesConfirmedPaidAmount").value(100))
+                .andExpect(jsonPath("$.pendingCount").value(1))
+                .andExpect(jsonPath("$.syncStatus").value("PENDING"));
+        verify(service).receiptSnapshot(eq(contract), any());
+        verifyNoMoreInteractions(service);
+    }
+
     @Test void pendingReceiptIsExplicit202AndAppliedReplayIs200() throws Exception {
         UUID reservation=UUID.randomUUID(),id=UUID.randomUUID();OffsetDateTime now=OffsetDateTime.now();
         var pending=new SalesReceipt(id,"DEPOSIT",reservation,null,UUID.randomUUID(),"RL4BZ3CDX00000001",new BigDecimal("200"),"VND",

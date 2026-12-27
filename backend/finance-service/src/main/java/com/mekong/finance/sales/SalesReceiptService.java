@@ -53,6 +53,28 @@ public class SalesReceiptService {
     public SalesReceipt sync(UUID id, Authentication actor) { authorize(actor); return synchronize(find(id)); }
     public record Balance(UUID contractId, BigDecimal financeConfirmedPaidAmount, BigDecimal salesConfirmedPaidAmount,
                           String syncStatus) { }
+    public record ReceiptSnapshot(UUID contractId, BigDecimal financeConfirmedPaidAmount,
+                                  BigDecimal salesConfirmedPaidAmount, long receiptCount,
+                                  long pendingCount, String syncStatus) {}
+
+    public ReceiptSnapshot receiptSnapshot(UUID id, Authentication actor) {
+        authorize(actor);
+        var contract = sales.contract(id);
+        if (!id.equals(contract.id()) || contract.reservationId() == null || contract.paidAmount() == null) {
+            throw error(502, "INVALID_SALES_RESPONSE");
+        }
+        if (store.otherContract(contract.reservationId(), id)) {
+            throw error(409, "SALES_RESERVATION_CONTRACT_CONFLICT");
+        }
+        var summary = store.summary(contract.reservationId(), id);
+        String status = summary.count() == 0
+                ? (contract.paidAmount().signum() == 0 ? "NO_RECEIPT" : "MISMATCH")
+                : summary.pending() > 0 ? "PENDING"
+                : summary.received().compareTo(contract.paidAmount()) == 0 ? "APPLIED" : "MISMATCH";
+        return new ReceiptSnapshot(id, summary.received(), contract.paidAmount(),
+                summary.count(), summary.pending(), status);
+    }
+
     public Balance syncBalance(UUID id, Authentication actor) {
         authorize(actor);
         var contract=sales.contract(id);
@@ -95,6 +117,11 @@ public class SalesReceiptService {
                 BigDecimal previous=store.total(reservation.id(),id);
                 if (contract.paidAmount().compareTo(previous)>0) throw error(409,"SALES_RECONCILIATION_REQUIRED");
                 if (previous.add(amount).compareTo(contract.totalPrice())>0) throw error(409,"OVERPAYMENT_NOT_ALLOWED");
+                if (store.summary(reservation.id(), id).pending() > 0) throw error(409,"SALES_RECEIPT_PENDING_SYNC");
+                if (contract.paidAmount().compareTo(previous)<0
+                        && (store.hasContractPayment(id) || contract.paidAmount().signum()>0)) {
+                    throw error(409,"SALES_RECONCILIATION_REQUIRED");
+                }
             }
             String hash=hash(kind+"|"+id+"|"+amount.toPlainString()+"|VND|"+request.paymentMethod());
             SalesReceipt created=store.insert(key,hash,kind,id,reservation,contract==null?null:id,amount,request.paymentMethod(),cashier);

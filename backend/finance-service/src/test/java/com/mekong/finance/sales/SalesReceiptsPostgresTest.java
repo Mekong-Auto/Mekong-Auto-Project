@@ -96,6 +96,10 @@ class SalesReceiptsPostgresTest {
         assertThat(service.payment(contractId,finalKey,amount("500"),cashier).receipt()).isEqualTo(full.receipt());
         assertThat(service.deposit(reservationId,depositKey,amount("200"),cashier).replayed()).isTrue();
         assertThat(count()).isEqualTo(3);
+        var snapshot = service.receiptSnapshot(contractId, cashier);
+        assertThat(snapshot.receiptCount()).isEqualTo(3);
+        assertThat(snapshot.financeConfirmedPaidAmount()).isEqualByComparingTo("1000");
+        assertThat(snapshot.syncStatus()).isEqualTo("APPLIED");
     }
     @Test void timeoutPreservesCommittedReceiptAndRetryDoesNotReceiveMoneyAgain() {
         failSync.set(true);String key=key();
@@ -108,7 +112,16 @@ class SalesReceiptsPostgresTest {
         failSync.set(true);String paymentKey=key();
         var payment=service.payment(contractId,paymentKey,amount("300"),cashier).receipt();
         assertThat(payment.syncStatus()).isEqualTo("PENDING");
+        var snapshot = service.receiptSnapshot(contractId, cashier);
+        assertThat(snapshot.pendingCount()).isEqualTo(1);
+        assertThat(snapshot.financeConfirmedPaidAmount()).isEqualByComparingTo("500");
+        assertThat(snapshot.syncStatus()).isEqualTo("PENDING");
+        assertThat(contract.get().paidAmount()).isEqualByComparingTo(snapshot.salesConfirmedPaidAmount());
+        assertThatThrownBy(()->service.payment(contractId,key(),amount("100"),cashier))
+                .isInstanceOfSatisfying(FinanceException.class,e->assertThat(e.getCode()).isEqualTo("SALES_RECEIPT_PENDING_SYNC"));
         failSync.set(false);
+        assertThat(service.payment(contractId,paymentKey,amount("300"),cashier).receipt().transactionId())
+                .isEqualTo(payment.transactionId());
         assertThat(service.sync(payment.transactionId(),cashier).syncStatus()).isEqualTo("APPLIED");
         assertThat(contract.get().paidAmount()).isEqualByComparingTo("500");
         assertThat(count()).isEqualTo(2);
@@ -120,6 +133,11 @@ class SalesReceiptsPostgresTest {
         }).when(sales).confirmPayment(any(),any());
         var payment=service.payment(contractId,key(),amount("300"),cashier).receipt();
         assertThat(payment.syncStatus()).isEqualTo("PENDING");
+        var snapshot = service.receiptSnapshot(contractId, cashier);
+        assertThat(snapshot.pendingCount()).isEqualTo(1);
+        assertThat(snapshot.financeConfirmedPaidAmount()).isEqualByComparingTo("500");
+        assertThat(snapshot.syncStatus()).isEqualTo("PENDING");
+        assertThat(contract.get().paidAmount()).isEqualByComparingTo(snapshot.salesConfirmedPaidAmount());
         assertThat(service.sync(payment.transactionId(),cashier).syncStatus()).isEqualTo("APPLIED");
         verify(sales,times(1)).confirmPayment(contractId,new BigDecimal("500.00"));
         assertThat(count()).isEqualTo(2);
@@ -157,5 +175,136 @@ class SalesReceiptsPostgresTest {
             assertThat(count()).isEqualTo(2);
             assertThat(contract.get().paidAmount()).isEqualByComparingTo("800");
         }finally{executor.shutdownNow();}
+    }
+    @Test void mismatchInEitherDirectionBlocksNewPaymentWithoutInsertingReceiptUntilReconciled() {
+        contract.set(new SalesGateway.Contract(contractId,reservationId,leadId,vin,new BigDecimal("820000000.00"),new BigDecimal("0.00"),"DRAFT"));
+        service.deposit(reservationId,key(),amount("50000000"),cashier);
+
+        // Only DEPOSIT is APPLIED while Sales contract.paidAmount=0: receiptSnapshot reports MISMATCH,
+        // yet first-time deposit-application payment is allowed.
+        var initialDepositOnlySnapshot=service.receiptSnapshot(contractId,cashier);
+        assertThat(initialDepositOnlySnapshot.financeConfirmedPaidAmount()).isEqualByComparingTo("50000000");
+        assertThat(initialDepositOnlySnapshot.salesConfirmedPaidAmount()).isEqualByComparingTo("0");
+        assertThat(initialDepositOnlySnapshot.pendingCount()).isZero();
+        assertThat(initialDepositOnlySnapshot.syncStatus()).isEqualTo("MISMATCH");
+
+        String paymentKey=key();
+        var second=service.payment(contractId,paymentKey,amount("100000000"),cashier).receipt();
+        assertThat(second.syncStatus()).isEqualTo("APPLIED");
+        assertThat(count()).isEqualTo(2);
+
+        // Simulate Finance = 150M (all APPLIED, pendingCount=0) while Sales = 50M (MISMATCH)
+        contract.set(new SalesGateway.Contract(contractId,reservationId,leadId,vin,new BigDecimal("820000000.00"),new BigDecimal("50000000.00"),"DEPOSITED"));
+        var mismatchSnapshot=service.receiptSnapshot(contractId,cashier);
+        assertThat(mismatchSnapshot.financeConfirmedPaidAmount()).isEqualByComparingTo("150000000");
+        assertThat(mismatchSnapshot.salesConfirmedPaidAmount()).isEqualByComparingTo("50000000");
+        assertThat(mismatchSnapshot.pendingCount()).isZero();
+        assertThat(mismatchSnapshot.syncStatus()).isEqualTo("MISMATCH");
+
+        assertThatThrownBy(()->service.payment(contractId,key(),amount("20000000"),cashier))
+                .isInstanceOfSatisfying(FinanceException.class,e->assertThat(e.getCode()).isEqualTo("SALES_RECONCILIATION_REQUIRED"));
+        assertThat(count()).isEqualTo(2);
+        // Retry with same idempotency key & payload preserves exact transactionId
+        assertThat(service.payment(contractId,paymentKey,amount("100000000"),cashier).receipt().transactionId())
+                .isEqualTo(second.transactionId());
+
+        // Simulate Sales > Finance (Sales = 200M, Finance = 150M)
+        contract.set(new SalesGateway.Contract(contractId,reservationId,leadId,vin,new BigDecimal("820000000.00"),new BigDecimal("200000000.00"),"DEPOSITED"));
+        assertThat(service.receiptSnapshot(contractId,cashier).syncStatus()).isEqualTo("MISMATCH");
+        assertThatThrownBy(()->service.payment(contractId,key(),amount("20000000"),cashier))
+                .isInstanceOfSatisfying(FinanceException.class,e->assertThat(e.getCode()).isEqualTo("SALES_RECONCILIATION_REQUIRED"));
+        assertThat(count()).isEqualTo(2);
+
+        // Reconcile Sales back to 50M -> syncBalance -> APPLIED -> new payment succeeds
+        contract.set(new SalesGateway.Contract(contractId,reservationId,leadId,vin,new BigDecimal("820000000.00"),new BigDecimal("50000000.00"),"DEPOSITED"));
+        assertThat(service.syncBalance(contractId,cashier).syncStatus()).isEqualTo("APPLIED");
+        assertThat(service.receiptSnapshot(contractId,cashier).syncStatus()).isEqualTo("APPLIED");
+        var third=service.payment(contractId,key(),amount("20000000"),cashier);
+        assertThat(third.receipt().syncStatus()).isEqualTo("APPLIED");
+        assertThat(contract.get().paidAmount()).isEqualByComparingTo("170000000");
+        assertThat(count()).isEqualTo(3);
+    }
+    @Test void concurrentDifferentCashiersBlockedWhenPendingSync() throws Exception {
+        contract.set(new SalesGateway.Contract(contractId,reservationId,leadId,vin,new BigDecimal("820000000.00"),new BigDecimal("0.00"),"DRAFT"));
+        service.deposit(reservationId,key(),amount("50000000"),cashier);
+        failSync.set(true);
+        var pending=service.payment(contractId,key(),amount("100000000"),cashier).receipt();
+        assertThat(pending.syncStatus()).isEqualTo("PENDING");
+        assertThat(count()).isEqualTo(2);
+        var before=service.receiptSnapshot(contractId,cashier);
+        assertThat(before.financeConfirmedPaidAmount()).isEqualByComparingTo("150000000");
+        assertThat(before.salesConfirmedPaidAmount()).isEqualByComparingTo("0");
+        assertThat(before.pendingCount()).isEqualTo(1);
+
+        Authentication cashierA=new TestingAuthenticationToken(UUID.randomUUID().toString(),"n/a","ROLE_FINANCE_CASHIER");
+        Authentication cashierB=new TestingAuthenticationToken(UUID.randomUUID().toString(),"n/a","ROLE_FINANCE_CASHIER");
+        assertThat(cashierA.getName()).isNotEqualTo(cashierB.getName());
+        var observedActors=ConcurrentHashMap.<String>newKeySet();
+        ExecutorService executor=Executors.newFixedThreadPool(2);
+        CountDownLatch ready=new CountDownLatch(2),go=new CountDownLatch(1);
+        Callable<String> attemptA=()->runConcurrentPayment(cashierA,"20000000",ready,go,observedActors);
+        Callable<String> attemptB=()->runConcurrentPayment(cashierB,"20000000",ready,go,observedActors);
+        try {
+            var fA=executor.submit(attemptA);var fB=executor.submit(attemptB);
+            assertThat(ready.await(10,TimeUnit.SECONDS)).isTrue();
+            go.countDown();
+            assertThat(fA.get(20,TimeUnit.SECONDS)).isEqualTo("SALES_RECEIPT_PENDING_SYNC");
+            assertThat(fB.get(20,TimeUnit.SECONDS)).isEqualTo("SALES_RECEIPT_PENDING_SYNC");
+            assertThat(observedActors).containsExactlyInAnyOrder(cashierA.getName(),cashierB.getName());
+            assertThat(count()).isEqualTo(2);
+            var after=service.receiptSnapshot(contractId,cashier);
+            assertThat(after.financeConfirmedPaidAmount()).isEqualByComparingTo("150000000");
+            assertThat(after.salesConfirmedPaidAmount()).isEqualByComparingTo("0");
+            assertThat(after.pendingCount()).isEqualTo(1);
+        }finally{executor.shutdownNow();}
+    }
+    @Test void concurrentDifferentCashiersBlockedWhenMismatchExists() throws Exception {
+        contract.set(new SalesGateway.Contract(contractId,reservationId,leadId,vin,new BigDecimal("820000000.00"),new BigDecimal("0.00"),"DRAFT"));
+        service.deposit(reservationId,key(),amount("50000000"),cashier);
+        var second=service.payment(contractId,key(),amount("100000000"),cashier).receipt();
+        assertThat(second.syncStatus()).isEqualTo("APPLIED");
+        contract.set(new SalesGateway.Contract(contractId,reservationId,leadId,vin,new BigDecimal("820000000.00"),new BigDecimal("50000000.00"),"DEPOSITED"));
+        var before=service.receiptSnapshot(contractId,cashier);
+        assertThat(before.financeConfirmedPaidAmount()).isEqualByComparingTo("150000000");
+        assertThat(before.salesConfirmedPaidAmount()).isEqualByComparingTo("50000000");
+        assertThat(before.pendingCount()).isZero();
+        assertThat(before.syncStatus()).isEqualTo("MISMATCH");
+
+        Authentication cashierA=new TestingAuthenticationToken(UUID.randomUUID().toString(),"n/a","ROLE_FINANCE_CASHIER");
+        Authentication cashierB=new TestingAuthenticationToken(UUID.randomUUID().toString(),"n/a","ROLE_FINANCE_CASHIER");
+        assertThat(cashierA.getName()).isNotEqualTo(cashierB.getName());
+        var observedActors=ConcurrentHashMap.<String>newKeySet();
+        ExecutorService executor=Executors.newFixedThreadPool(2);
+        CountDownLatch ready=new CountDownLatch(2),go=new CountDownLatch(1);
+        Callable<String> attemptA=()->runConcurrentPayment(cashierA,"20000000",ready,go,observedActors);
+        Callable<String> attemptB=()->runConcurrentPayment(cashierB,"20000000",ready,go,observedActors);
+        try {
+            var fA=executor.submit(attemptA);var fB=executor.submit(attemptB);
+            assertThat(ready.await(10,TimeUnit.SECONDS)).isTrue();
+            go.countDown();
+            assertThat(fA.get(20,TimeUnit.SECONDS)).isEqualTo("SALES_RECONCILIATION_REQUIRED");
+            assertThat(fB.get(20,TimeUnit.SECONDS)).isEqualTo("SALES_RECONCILIATION_REQUIRED");
+            assertThat(observedActors).containsExactlyInAnyOrder(cashierA.getName(),cashierB.getName());
+            assertThat(count()).isEqualTo(2);
+            var after=service.receiptSnapshot(contractId,cashier);
+            assertThat(after.financeConfirmedPaidAmount()).isEqualByComparingTo("150000000");
+            assertThat(contract.get().paidAmount()).isEqualByComparingTo("50000000");
+            assertThat(after.pendingCount()).isZero();
+        }finally{executor.shutdownNow();}
+    }
+    private String runConcurrentPayment(Authentication actor,String amt,CountDownLatch ready,CountDownLatch go,java.util.Set<String> observedActors) throws Exception {
+        SecurityContextHolder.getContext().setAuthentication(actor);
+        observedActors.add(actor.getName());
+        ready.countDown();
+        assertThat(go.await(10,TimeUnit.SECONDS)).isTrue();
+        try {
+            service.payment(contractId,key(),amount(amt),actor);
+            return "SUCCESS";
+        } catch (FinanceException e) {
+            assertThat(e.getStatus().value()).isEqualTo(409);
+            return e.getCode();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 }

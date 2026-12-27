@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@mekong/auth';
@@ -21,11 +21,13 @@ import {
 } from '@mekong/sales/features/services/registration-expenses';
 import {
   FinanceReceiptError,
+  getContractReceiptSummary,
   getSalesReceipt,
   recordSalesReceipt,
   syncContractBalance,
   syncSalesReceipt,
   type ContractBalanceSync,
+  type ContractReceiptSummary,
   type ReceiptAttempt,
   type ReceiptKind,
   type ReceiptMethod,
@@ -74,6 +76,13 @@ type CashierTab = ReceiptKind | 'registration-collect' | 'registration-spent';
 function resolveTab(raw: string | null): CashierTab {
   if (raw === 'payment' || raw === 'registration-collect' || raw === 'registration-spent') return raw;
   return 'deposit';
+}
+
+function sameMoney(a: number | string | null | undefined, b: number | string | null | undefined): boolean {
+  if (a == null || b == null) return false;
+  const na = Number(a);
+  const nb = Number(b);
+  return Number.isFinite(na) && Number.isFinite(nb) && Math.round(na * 100) === Math.round(nb * 100);
 }
 
 function CashierForm({ userId, token }: { userId: string; token: string }) {
@@ -126,8 +135,20 @@ function VehicleCashierPanel({
   const [lookupId, setLookupId] = useState('');
   const [formError, setFormError] = useState('');
   const [syncedBalance, setSyncedBalance] = useState<ContractBalanceSync | null>(null);
+  const [receiptSummary, setReceiptSummary] = useState<ContractReceiptSummary | null>(null);
+  const [summaryError, setSummaryError] = useState('');
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState('');
+  const contextSeqRef = useRef(0);
+  const activeContextRef = useRef({ userId, sourceId, kind });
+  activeContextRef.current = { userId, sourceId, kind };
+
+  useEffect(() => {
+    contextSeqRef.current += 1;
+    setSyncedBalance(null);
+    setReceiptSummary(null);
+    setSummaryError('');
+  }, [userId, sourceId, kind]);
 
   function remember(value: PendingReceipt) {
     sessionStorage.setItem(storageKey, JSON.stringify(value));
@@ -177,6 +198,10 @@ function VehicleCashierPanel({
     kind === 'payment' && selected && syncedBalance?.contractId === selected.id
       ? syncedBalance
       : null;
+  const activeSummary =
+    kind === 'payment' && selected && receiptSummary?.contractId === selected.id
+      ? receiptSummary
+      : null;
   const effectiveRemaining =
     selected == null
       ? null
@@ -197,6 +222,7 @@ function VehicleCashierPanel({
     if (value.syncStatus !== 'APPLIED') return;
     setAmount('');
     setSyncedBalance(null);
+    setReceiptSummary(null);
     await Promise.all(
       [
         'contracts',
@@ -218,12 +244,14 @@ function VehicleCashierPanel({
           [
             'OVERPAYMENT_NOT_ALLOWED',
             'SALES_RECONCILIATION_REQUIRED',
+            'SALES_RECEIPT_PENDING_SYNC',
             'SALES_DEPOSIT_ALREADY_RECORDED',
             'SALES_DEPOSIT_NOT_PENDING',
           ].includes(failure.code ?? ''))
       ) {
         remember({});
         setSyncedBalance(null);
+        setReceiptSummary(null);
         void queryClient.invalidateQueries({ queryKey: ['sales'] });
       }
     },
@@ -239,31 +267,117 @@ function VehicleCashierPanel({
       setReceipt(found);
     },
   });
+  const summaryCheck = useMutation({
+    mutationFn: async (vars: { contractId: string; userId: string; seq: number }) =>
+      getContractReceiptSummary(vars.contractId, token),
+    onSuccess: (summary, vars) => {
+      if (
+        vars.seq !== contextSeqRef.current ||
+        vars.userId !== activeContextRef.current.userId ||
+        vars.contractId !== activeContextRef.current.sourceId
+      ) {
+        return;
+      }
+      if (summary.contractId !== vars.contractId) {
+        setReceiptSummary(null);
+        setSummaryError('Kết quả tổng hợp phiếu thu sai hợp đồng.');
+        return;
+      }
+      setReceiptSummary(summary);
+      setSummaryError('');
+      setFormError('');
+    },
+    onError: (err, vars) => {
+      if (
+        vars.seq !== contextSeqRef.current ||
+        vars.userId !== activeContextRef.current.userId ||
+        vars.contractId !== activeContextRef.current.sourceId
+      ) {
+        return;
+      }
+      setReceiptSummary(null);
+      setSummaryError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Không kiểm tra được tổng hợp phiếu thu. Vui lòng kiểm tra lại.',
+      );
+    },
+  });
   const balanceSync = useMutation({
-    mutationFn: (contractId: string) => syncContractBalance(contractId, token),
-    onSuccess: async (balance) => {
+    mutationFn: async (vars: { contractId: string; userId: string; seq: number }) =>
+      syncContractBalance(vars.contractId, token),
+    onSuccess: async (balance, vars) => {
+      if (
+        vars.seq !== contextSeqRef.current ||
+        vars.userId !== activeContextRef.current.userId ||
+        vars.contractId !== activeContextRef.current.sourceId
+      ) {
+        return;
+      }
+      if (balance.contractId !== vars.contractId) {
+        setSyncedBalance(null);
+        setSummaryError('Kết quả đối soát số dư sai hợp đồng.');
+        return;
+      }
       setSyncedBalance(balance);
       setFormError('');
       if (balance.syncStatus === 'APPLIED') {
         await queryClient.invalidateQueries({ queryKey: ['sales', 'contracts'] });
+        if (
+          vars.seq === contextSeqRef.current &&
+          vars.userId === activeContextRef.current.userId &&
+          vars.contractId === activeContextRef.current.sourceId
+        ) {
+          summaryCheck.mutate({ contractId: vars.contractId, userId: vars.userId, seq: vars.seq });
+        }
       }
     },
-    onError: () => {
+    onError: (_err, vars) => {
+      if (
+        vars.seq !== contextSeqRef.current ||
+        vars.userId !== activeContextRef.current.userId ||
+        vars.contractId !== activeContextRef.current.sourceId
+      ) {
+        return;
+      }
       setSyncedBalance(null);
     },
   });
-  const busy = record.isPending || sync.isPending || lookup.isPending || balanceSync.isPending;
+  const busy =
+    record.isPending ||
+    sync.isPending ||
+    lookup.isPending ||
+    balanceSync.isPending ||
+    summaryCheck.isPending;
   const unresolved = Boolean(pending.attempt || pending.receipt);
+  const balanceSummaryMismatch =
+    activeBalance?.syncStatus === 'APPLIED' &&
+    activeSummary?.syncStatus === 'APPLIED' &&
+    (!sameMoney(activeBalance.financeConfirmedPaidAmount, activeSummary.financeConfirmedPaidAmount) ||
+      !sameMoney(activeBalance.salesConfirmedPaidAmount, activeSummary.salesConfirmedPaidAmount));
+  const summaryReady =
+    activeSummary != null &&
+    activeSummary.syncStatus === 'APPLIED' &&
+    activeSummary.pendingCount === 0;
   const balanceBlocked =
-    kind === 'payment' && !pending.attempt && activeBalance?.syncStatus !== 'APPLIED';
-  const failure = record.error ?? sync.error ?? lookup.error ?? balanceSync.error;
+    kind === 'payment' &&
+    !pending.attempt &&
+    (busy ||
+      Boolean(summaryError) ||
+      activeBalance?.syncStatus !== 'APPLIED' ||
+      !summaryReady ||
+      balanceSummaryMismatch);
+  const failure =
+    record.error ?? sync.error ?? lookup.error ?? balanceSync.error ?? summaryCheck.error;
 
   function selectSource(nextKind: ReceiptKind, id = '') {
     setFilter('');
     setAmount('');
     setFormError('');
     setSyncedBalance(null);
+    setReceiptSummary(null);
     balanceSync.reset();
+    summaryCheck.reset();
     record.reset();
     onSelectTab(nextKind, id);
   }
@@ -414,16 +528,59 @@ function VehicleCashierPanel({
                         Xem hợp đồng
                       </Link>
                     </p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={busy || sourceQuery.isError}
-                      onClick={() => balanceSync.mutate(selected.id)}
-                    >
-                      {balanceSync.isPending ? 'Đang đối soát…' : 'Đối soát số dư'}
-                    </Button>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busy || sourceQuery.isError}
+                        onClick={() =>
+                          summaryCheck.mutate({
+                            contractId: selected.id,
+                            userId,
+                            seq: contextSeqRef.current,
+                          })
+                        }
+                      >
+                        {summaryCheck.isPending ? 'Đang kiểm tra…' : 'Kiểm tra phiếu thu'}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busy || sourceQuery.isError}
+                        onClick={() =>
+                          balanceSync.mutate({
+                            contractId: selected.id,
+                            userId,
+                            seq: contextSeqRef.current,
+                          })
+                        }
+                      >
+                        {balanceSync.isPending ? 'Đang đối soát…' : 'Đối soát số dư'}
+                      </Button>
+                    </div>
                   </div>
+                  {activeSummary && (
+                    <p role="status" className="text-ink-2">
+                      Tổng hợp phiếu thu ({activeSummary.syncStatus}): {activeSummary.receiptCount} phiếu ·{' '}
+                      {activeSummary.pendingCount} chờ đồng bộ · Finance xác nhận{' '}
+                      {formatVND(Number(activeSummary.financeConfirmedPaidAmount))} · Sales ghi nhận{' '}
+                      {formatVND(Number(activeSummary.salesConfirmedPaidAmount))}.
+                    </p>
+                  )}
+                  {(summaryError ||
+                    balanceSummaryMismatch ||
+                    (activeSummary &&
+                      (activeSummary.syncStatus !== 'APPLIED' || activeSummary.pendingCount > 0))) && (
+                    <p role="status" className="text-amber-800">
+                      {summaryError
+                        ? `Không kiểm tra được tổng hợp phiếu thu (${summaryError}). Khóa ghi khoản thu mới; vui lòng bấm Kiểm tra phiếu thu lại.`
+                        : balanceSummaryMismatch
+                          ? 'Số dư đã đối soát và tổng hợp phiếu thu không khớp số tiền. Khóa ghi khoản thu mới; vui lòng bấm Đối soát số dư lại.'
+                          : `Khóa ghi khoản thu mới vì tổng hợp phiếu thu đang ở trạng thái ${activeSummary?.syncStatus} (${activeSummary?.pendingCount ?? 0} phiếu chờ đồng bộ).`}
+                    </p>
+                  )}
                   {activeBalance?.syncStatus === 'PENDING' && (
                     <p role="status" className="text-amber-800">
                       Đang chờ đồng bộ (PENDING) — Theo ghi nhận của Finance:{' '}

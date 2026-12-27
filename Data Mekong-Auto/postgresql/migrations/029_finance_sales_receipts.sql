@@ -8,6 +8,7 @@ DECLARE
     v_normalized text;
     v_count integer;
     v_existing boolean;
+    v_has_registration boolean;
 BEGIN
     IF current_database() <> 'mekong_finance' THEN
         RAISE EXCEPTION 'MIGRATION-029: wrong database, expected mekong_finance';
@@ -27,14 +28,25 @@ BEGIN
     v_normalized := regexp_replace(replace(replace(replace(v_definition,
         '::text[]',''),'::character varying',''),'::text',''),'[[:space:]()]','','g');
     v_existing := to_regclass('public.sales_receipt_links') IS NOT NULL;
-    IF NOT v_existing THEN
-        IF v_normalized IS DISTINCT FROM 'reference_type=ANYARRAY[''INVOICE'',''SALES_CONTRACT'',''JOB_CARD'']' THEN
-            RAISE EXCEPTION 'MIGRATION-029: unsupported legacy reference_type CHECK';
-        END IF;
+    v_has_registration := to_regclass('public.registration_expense_transactions') IS NOT NULL;
+    -- Upgrade the legacy constraint independently of table creation. If a
+    -- pre-existing receipt schema fails validation below, the DDL rolls back.
+    IF NOT v_has_registration AND v_normalized = 'reference_type=ANYARRAY[''INVOICE'',''SALES_CONTRACT'',''JOB_CARD'']' THEN
         EXECUTE format('ALTER TABLE public.transactions DROP CONSTRAINT %I',v_name);
         ALTER TABLE public.transactions ADD CONSTRAINT ck_transactions_reference_type CHECK (
             reference_type IN ('INVOICE','SALES_CONTRACT','JOB_CARD','SALES_RESERVATION')
         );
+    ELSIF NOT v_existing THEN
+        RAISE EXCEPTION 'MIGRATION-029: unsupported legacy reference_type CHECK';
+    ELSIF v_has_registration THEN
+        IF v_normalized IS DISTINCT FROM 'reference_type=ANYARRAY[''INVOICE'',''SALES_CONTRACT'',''JOB_CARD'',''SALES_RESERVATION'',''REGISTRATION_EXPENSE'']' THEN
+            RAISE EXCEPTION 'MIGRATION-029: reference_type CHECK mismatch on replay';
+        END IF;
+    ELSIF v_normalized IS DISTINCT FROM 'reference_type=ANYARRAY[''INVOICE'',''SALES_CONTRACT'',''JOB_CARD'',''SALES_RESERVATION'']' THEN
+        RAISE EXCEPTION 'MIGRATION-029: reference_type CHECK mismatch on replay';
+    END IF;
+
+    IF NOT v_existing THEN
         CREATE TABLE public.sales_receipt_links (
             transaction_id uuid PRIMARY KEY REFERENCES public.transactions(transaction_id) ON DELETE RESTRICT,
             kind varchar(24) NOT NULL CHECK (kind IN ('DEPOSIT','CONTRACT_PAYMENT')),
@@ -53,10 +65,6 @@ BEGIN
         );
         CREATE UNIQUE INDEX uq_sales_receipt_deposit ON public.sales_receipt_links(reservation_id) WHERE kind='DEPOSIT';
         CREATE INDEX ix_sales_receipt_contract ON public.sales_receipt_links(contract_id);
-    ELSE
-        IF v_normalized IS DISTINCT FROM 'reference_type=ANYARRAY[''INVOICE'',''SALES_CONTRACT'',''JOB_CARD'',''SALES_RESERVATION'']' THEN
-            RAISE EXCEPTION 'MIGRATION-029: reference_type CHECK mismatch on replay';
-        END IF;
     END IF;
     -- Refuse partial/drifted receipt schemas rather than silently repairing them.
     SELECT count(*) INTO v_count FROM (VALUES

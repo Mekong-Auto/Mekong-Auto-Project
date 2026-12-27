@@ -361,6 +361,7 @@ describe('ContractPreDeliveryAccessories', () => {
     expect(syncCalls).toBe(1);
     expect(screen.queryByText('Danh sách phụ kiện thiếu từ Workshop (2 SKU)')).toBeNull();
     expect(screen.getByText('Đạt QC')).toBeDefined();
+    expect(screen.getByText('Chưa có tiến độ riêng')).toBeDefined();
     expect(screen.getByText('Đã hoàn tất lắp đặt')).toBeDefined();
     expect(screen.getByText(/11:00.*27\/12\/2026/)).toBeDefined();
   });

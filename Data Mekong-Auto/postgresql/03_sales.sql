@@ -527,9 +527,11 @@ DECLARE
     v_total_price NUMERIC(15,2);
     v_pdi_passed BOOLEAN;
     v_contract_vin VARCHAR(17);
+    v_signature_verified BOOLEAN;
 BEGIN
-    SELECT contract_status, paid_amount, total_price, pdi_passed_snapshot, vin
-      INTO v_contract_status, v_paid_amount, v_total_price, v_pdi_passed, v_contract_vin
+    SELECT contract_status, paid_amount, total_price, pdi_passed_snapshot, vin,
+           signed_at IS NOT NULL AND workflow_status = 'VERIFIED'
+      INTO v_contract_status, v_paid_amount, v_total_price, v_pdi_passed, v_contract_vin, v_signature_verified
       FROM sales_contracts
      WHERE contract_id = NEW.contract_id;
 
@@ -544,6 +546,12 @@ BEGIN
     IF v_contract_status <> 'FULLY_PAID' OR v_paid_amount < v_total_price THEN
         RAISE EXCEPTION 'Chốt chặn bàn giao: Hợp đồng chưa thanh toán đủ 100%% (Trạng thái: %, Đã thu: % / %)',
             v_contract_status, v_paid_amount, v_total_price;
+    END IF;
+
+    -- Historical demo handovers precede document storage. Migration 055
+    -- additionally requires the latest verified upload for new completions.
+    IF NEW.status = 'COMPLETED' AND v_signature_verified IS DISTINCT FROM TRUE THEN
+        RAISE EXCEPTION 'HANDOVER_CONTRACT_NOT_VERIFIED';
     END IF;
 
     IF NEW.status = 'COMPLETED' AND v_pdi_passed IS DISTINCT FROM TRUE THEN

@@ -42,6 +42,11 @@ const HANDOVER_ERROR_MESSAGES: Record<string, string> = {
   UNAUTHORIZED: 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.',
   FORBIDDEN: 'Bạn không có quyền thực hiện thao tác trên hợp đồng hoặc biên bản bàn giao này.',
   CONTRACT_NOT_FOUND: 'Không tìm thấy hợp đồng liên quan.',
+  HANDOVER_SIGNATURE_EVIDENCE_REQUIRED: 'Bản ký cũ thiếu bằng chứng xác minh nội dung. Cần quản lý đối chiếu lại trước khi bàn giao.',
+  HANDOVER_CONTRACT_NOT_VERIFIED: 'Cần ký hợp đồng và xác minh bản ký mới nhất trước khi bàn giao.',
+  HANDOVER_SIGNED_DOCUMENT_NOT_FOUND: 'Không tìm thấy bản hợp đồng đã ký trong kho chứng từ.',
+  CONTRACT_SIGNED_DOCUMENT_MISMATCH: 'Nội dung bản ký đã thay đổi. Vui lòng yêu cầu quản lý kiểm tra lại.',
+  CONTRACT_DOCUMENT_STORAGE_UNAVAILABLE: 'Chưa truy cập được kho bản ký hợp đồng. Vui lòng thử lại sau.',
   HANDOVER_NOT_FOUND: 'Không tìm thấy biên bản bàn giao.',
   HANDOVER_ALREADY_EXISTS:
     'Hợp đồng đã có biên bản bàn giao với nội dung khác. Vui lòng tải lại biên bản hiện có.',

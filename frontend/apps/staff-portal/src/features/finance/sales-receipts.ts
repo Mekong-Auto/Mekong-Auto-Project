@@ -25,6 +25,17 @@ export interface ContractBalanceSync {
   syncStatus: 'APPLIED' | 'PENDING';
 }
 
+export type ReceiptSummaryStatus = 'NO_RECEIPT' | 'PENDING' | 'APPLIED' | 'MISMATCH';
+
+export interface ContractReceiptSummary {
+  contractId: string;
+  financeConfirmedPaidAmount: number | string;
+  salesConfirmedPaidAmount: number | string;
+  receiptCount: number;
+  pendingCount: number;
+  syncStatus: ReceiptSummaryStatus;
+}
+
 export const RECEIPT_REQUEST_TIMEOUT_MS = 15_000;
 
 export class FinanceReceiptError extends Error {
@@ -151,4 +162,27 @@ export async function syncContractBalance(
     throw new Error('Finance trả kết quả đối soát số dư không đúng định dạng.');
   }
   return balance;
+}
+
+export async function getContractReceiptSummary(
+  contractId: string,
+  token: string,
+  options?: { timeoutMs?: number },
+): Promise<ContractReceiptSummary> {
+  const summary = (await requestJson(
+    `contracts/${encodeURIComponent(contractId)}/receipt-summary`,
+    token,
+    { method: 'GET', timeoutMs: options?.timeoutMs },
+  )) as ContractReceiptSummary | null;
+  if (
+    !summary?.contractId ||
+    summary.financeConfirmedPaidAmount == null ||
+    summary.salesConfirmedPaidAmount == null ||
+    typeof summary.receiptCount !== 'number' ||
+    typeof summary.pendingCount !== 'number' ||
+    !['NO_RECEIPT', 'PENDING', 'APPLIED', 'MISMATCH'].includes(summary.syncStatus)
+  ) {
+    throw new Error('Finance trả tổng hợp phiếu thu không đúng định dạng.');
+  }
+  return summary;
 }

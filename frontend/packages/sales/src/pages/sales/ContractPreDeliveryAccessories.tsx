@@ -802,6 +802,7 @@ export function ContractPreDeliveryAccessories({
                   <tr>
                     <th className="px-3 py-2">Mã SKU</th>
                     <th className="px-3 py-2">Tên phụ kiện</th>
+                    <th className="px-3 py-2">Tiến độ lắp đặt</th>
                     <th className="px-3 py-2 text-right">SL</th>
                     <th className="px-3 py-2 text-right">Bắt buộc trước bàn giao</th>
                   </tr>
@@ -811,6 +812,9 @@ export function ContractPreDeliveryAccessories({
                     <tr key={item.salesItemId}>
                       <td className="px-3 py-2 font-mono font-semibold text-ink">{item.partNumber}</td>
                       <td className="px-3 py-2 text-ink">{item.itemName ?? '—'}</td>
+                      <td className="px-3 py-2">
+                        {item.executionStatus && current.jobCardId ? workshopExecutionStatusLabel(item.executionStatus) : 'Chưa có tiến độ riêng'}
+                      </td>
                       <td className="px-3 py-2 text-right tabular-nums">{item.quantityRequested}</td>
                       <td className="px-3 py-2 text-right">
                         {item.mandatoryBeforeHandover ? 'Bắt buộc' : 'Tùy chọn'}

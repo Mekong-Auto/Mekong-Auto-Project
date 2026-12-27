@@ -121,6 +121,23 @@ class ContractWorkflowServiceTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void changedObjectWithSameSizeCannotBeVerified() {
+        UUID docId = UUID.randomUUID();
+        currentContract = pendingVerificationContract(docId);
+        when(actors.current()).thenReturn(new CurrentActor(staffId, Set.of("SALES_MANAGER")));
+        var storage = mock(ContractDocumentStorage.class);
+        when(storageProvider.getIfAvailable()).thenReturn(storage);
+        var changed = mock(StoredContent.class);
+        when(storage.openRead(contractId, docId)).thenReturn(changed);
+        when(changed.metadata()).thenReturn(new Metadata("application/pdf", 3L));
+        when(changed.stream()).thenReturn(new ByteArrayInputStream(new byte[]{3, 2, 1}));
+        assertThatThrownBy(() -> service.verifySignature(contractId))
+                .isInstanceOf(ContractException.class).hasFieldOrPropertyWithValue("code", "CONTRACT_SIGNED_DOCUMENT_MISMATCH");
+        verify(changed).close();
+        verify(contractService, never()).sign(contractId);
+    }
+
+    @Test
     void verifySignatureSucceedsWhenPendingSignedDocumentIsReadableOnStorage() throws Exception {
         UUID docId = UUID.randomUUID();
         ContractDocumentStorage storage = mock(ContractDocumentStorage.class);
@@ -128,7 +145,7 @@ class ContractWorkflowServiceTest {
         when(storage.openRead(contractId, docId)).thenReturn(new StoredContent() {
             @Override
             public Metadata metadata() {
-                return new Metadata("application/pdf", 128L);
+                return new Metadata("application/pdf", 3L);
             }
 
             @Override
@@ -218,7 +235,9 @@ class ContractWorkflowServiceTest {
                     java.sql.ResultSet rs = mock(java.sql.ResultSet.class);
                     when(rs.getObject("document_id", UUID.class)).thenReturn(docId);
                     when(rs.getString("content_type")).thenReturn("application/pdf");
-                    when(rs.getLong("size_bytes")).thenReturn(128L);
+                    when(rs.getLong("size_bytes")).thenReturn(3L);
+                    when(rs.getString("content_sha256")).thenReturn(
+                            "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81");
                     when(rs.getString("document_status")).thenReturn("PENDING");
                     when(rs.getObject("uploaded_at", OffsetDateTime.class)).thenReturn(OffsetDateTime.now());
                     when(rs.getObject("verified_at", OffsetDateTime.class)).thenReturn(null);

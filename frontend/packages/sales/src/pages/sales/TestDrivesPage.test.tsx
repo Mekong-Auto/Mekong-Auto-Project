@@ -218,3 +218,29 @@ describe('TestDrivesPage — Phân công lại lịch lái thử', () => {
     expect(screen.queryByLabelText('Phân công lại nhân viên')).toBeNull();
   });
 });
+
+describe('Customer test drive intake', () => {
+  it('uses the manager-only assignment route and preserves a conflict on screen', async () => {
+    const row = { id: 'req-1', requestCode: 'TD-X01', contactFullName: 'Anh An', status: 'PENDING',
+      preferredStartAt: FUTURE_START, preferredEndAt: FUTURE_END, assignedSalesStaffId: null };
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/leads/assignees')) return Response.json({ data: [STAFF_1] });
+      if (url.endsWith('/test-drive-requests/req-1/assignment')) {
+        expect(init?.method).toBe('PATCH');
+        expect(JSON.parse(String(init?.body))).toEqual({ salesStaffId: STAFF_1.id });
+        return Response.json({ code: 'TEST_DRIVE_CONCURRENT_CHANGE' }, { status: 409 });
+      }
+      if (url.endsWith('/test-drive-requests/req-1')) return Response.json({ data: row });
+      if (url.includes('/test-drive-requests?')) return Response.json({ data: [row] });
+      return Response.json({ data: [] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem yêu cầu' }));
+    fireEvent.change(await screen.findByLabelText('Phân công yêu cầu'), { target: { value: STAFF_1.id } });
+    fireEvent.click(screen.getByRole('button', { name: 'Phân công yêu cầu' }));
+    expect(await screen.findByText(/Dữ liệu vừa thay đổi/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Xác nhận lịch' })).toBeTruthy();
+  });
+});

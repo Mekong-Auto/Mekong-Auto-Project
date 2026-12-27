@@ -2,6 +2,7 @@ package com.mekong.sales;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.mekong.sales.client.ContractDocumentStorage;
 import com.mekong.sales.client.VehicleClient;
 import com.mekong.sales.client.VehicleInfo;
 import com.mekong.sales.client.WorkshopSummarySnapshot;
@@ -49,10 +50,14 @@ class VehicleHandoverServiceTest {
     private final CurrentActorProvider actors = mock(CurrentActorProvider.class);
     private final VehicleClient client = mock(VehicleClient.class);
     private final ObjectProvider<VehicleClient> provider = mock();
+    private final UUID documentId = UUID.randomUUID();
+    private final ObjectProvider<ContractDocumentStorage> storageProvider = mock();
+    private final ContractDocumentStorage storage = mock(ContractDocumentStorage.class);
+    private final ContractDocumentStorage.StoredContent content = mock(ContractDocumentStorage.StoredContent.class);
     private final EntityManager em = mock(EntityManager.class);
     private final VehicleHandoverService service = new VehicleHandoverService(
             contracts, contractItems, handovers, accessoryRequests, accessoryItems,
-            reservations, customers, actors, provider, em, CLOCK);
+            reservations, customers, actors, provider, storageProvider, em, CLOCK);
     private final VinReservation reservation = new VinReservation(VIN, UUID.randomUUID(), UUID.randomUUID(), owner,
             VinHoldType.STOCK_HOLD, OffsetDateTime.ofInstant(NOW.plusSeconds(60), ZoneOffset.UTC));
     private final SalesContract contract = new SalesContract("HDMB-2026-TEST", reservation, customerId,
@@ -68,6 +73,18 @@ class VehicleHandoverServiceTest {
         ReflectionTestUtils.setField(contract, "id", contractId);
         ReflectionTestUtils.setField(contract, "contractStatus", ContractStatus.FULLY_PAID);
         ReflectionTestUtils.setField(contract, "paidAmount", new BigDecimal("100.00"));
+        contract.sign(OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC));
+        contract.setWorkflowStatus(ContractWorkflowStatus.VERIFIED);
+        var document = mock(ContractRepository.VerifiedDocument.class);
+        when(document.getId()).thenReturn(documentId);
+        when(document.getSize()).thenReturn(3L);
+        when(document.getType()).thenReturn("application/pdf");
+        when(document.getHash()).thenReturn("039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81");
+        when(content.metadata()).thenReturn(new ContractDocumentStorage.Metadata("application/pdf", 3L));
+        when(content.stream()).thenAnswer(call -> new java.io.ByteArrayInputStream(new byte[]{1,2,3}));
+        when(contracts.latestVerifiedDocument(contractId)).thenReturn(Optional.of(document));
+        when(storageProvider.getIfAvailable()).thenReturn(storage);
+        when(storage.openRead(contractId, documentId)).thenReturn(content);
         body.putObject("checklistResult").put("keys", true);
         row = new VehicleHandover(contract, HandoverDetails.create(body));
         ReflectionTestUtils.setField(row, "id", id);
@@ -241,6 +258,8 @@ class VehicleHandoverServiceTest {
         assertCode(() -> service.patch(id, body), 422, "HANDOVER_NOT_EDITABLE");
         verify(handovers, times(1)).saveAndFlush(row);
         verify(client, times(1)).findByVin(VIN);
+        verify(storage).openRead(contractId, documentId);
+        verify(content).close();
     }
 
     @Test void completeLeavesAlreadyConvertedReservationIntact() {
@@ -251,17 +270,73 @@ class VehicleHandoverServiceTest {
         assertThat(reservation.getStatus()).isEqualTo(VinReservationStatus.CONVERTED_CONTRACT);
     }
 
-    @Test void createAndCompleteSucceedWithoutSignedAt() {
+    @Test void unsignedPaidContractAllowsDraftButBlocksCompletion() {
+        ReflectionTestUtils.setField(contract, "signedAt", null);
         assertThat(contract.getSignedAt()).isNull();
         when(handovers.findByContractId(contractId)).thenReturn(Optional.empty());
         var created = service.create(contractId, body);
         assertThat(created.response().status()).isEqualTo(HandoverStatus.DRAFT);
 
         when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
-        when(client.findByVin(VIN)).thenReturn(Optional.of(new VehicleInfo(VIN, "SOLD", "PASSED", 1, 1)));
-        var completed = service.complete(id);
-        assertThat(completed.status()).isEqualTo(HandoverStatus.COMPLETED);
-        assertThat(contract.getSignedAt()).isNull();
+        assertCode(() -> service.complete(id), 422, "HANDOVER_CONTRACT_NOT_VERIFIED");
+        assertThat(row.getStatus()).isEqualTo(HandoverStatus.DRAFT);
+        verifyNoInteractions(storage, client);
+    }
+
+    @Test void requiresVerifiedWorkflowAndLatestDocument() {
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
+        contract.setWorkflowStatus(ContractWorkflowStatus.PENDING_SIGNATURE_VERIFICATION);
+        assertCode(() -> service.complete(id), 422, "HANDOVER_CONTRACT_NOT_VERIFIED");
+        contract.setWorkflowStatus(ContractWorkflowStatus.VERIFIED);
+        when(contracts.latestVerifiedDocument(contractId)).thenReturn(Optional.empty());
+        assertCode(() -> service.complete(id), 422, "HANDOVER_CONTRACT_NOT_VERIFIED");
+        verifyNoInteractions(storage, client, reservations);
+        verify(handovers, never()).saveAndFlush(any());
+    }
+
+    @Test void missingObjectOrUnavailableStorageKeepsDraftAndReservationUnchanged() {
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
+        when(storage.openRead(contractId, documentId))
+                .thenThrow(new ContractDocumentStorage.DocumentNotFoundException("missing"))
+                .thenThrow(new ContractDocumentStorage.StorageUnavailableException("offline", null));
+        assertCode(() -> service.complete(id), 422, "HANDOVER_SIGNED_DOCUMENT_NOT_FOUND");
+        assertCode(() -> service.complete(id), 503, "CONTRACT_DOCUMENT_STORAGE_UNAVAILABLE");
+        when(storageProvider.getIfAvailable()).thenReturn(null);
+        assertCode(() -> service.complete(id), 503, "CONTRACT_DOCUMENT_STORAGE_UNAVAILABLE");
+        assertThat(row.getStatus()).isEqualTo(HandoverStatus.DRAFT);
+        verifyNoInteractions(client, reservations);
+        verify(handovers, never()).saveAndFlush(any());
+    }
+
+    @Test void missingHashOrMismatchedContentKeepsDraftAndReservationUnchanged() {
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
+        when(contracts.latestVerifiedDocument(contractId)).thenReturn(Optional.of(new ContractRepository.VerifiedDocument() {
+            public UUID getId() { return documentId; }
+            public String getHash() { return null; }
+            public long getSize() { return 3L; }
+            public String getType() { return "application/pdf"; }
+        }));
+        assertCode(() -> service.complete(id), 422, "HANDOVER_SIGNATURE_EVIDENCE_REQUIRED");
+        verifyNoInteractions(storage);
+
+        when(contracts.latestVerifiedDocument(contractId)).thenReturn(Optional.of(new ContractRepository.VerifiedDocument() {
+            public UUID getId() { return documentId; }
+            public String getHash() { return "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81"; }
+            public long getSize() { return 3L; }
+            public String getType() { return "application/pdf"; }
+        }));
+        when(content.metadata()).thenReturn(new ContractDocumentStorage.Metadata("application/pdf", 3L));
+        when(content.stream()).thenAnswer(call -> new java.io.ByteArrayInputStream(new byte[]{9, 8, 7}));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.complete(id))
+                .isInstanceOf(com.mekong.sales.exception.ContractException.class)
+                .satisfies(ex -> {
+                    var contractEx = (com.mekong.sales.exception.ContractException) ex;
+                    assertThat(contractEx.getStatus()).isEqualTo(422);
+                    assertThat(contractEx.getCode()).isEqualTo("CONTRACT_SIGNED_DOCUMENT_MISMATCH");
+                });
+        assertThat(row.getStatus()).isEqualTo(HandoverStatus.DRAFT);
+        verifyNoInteractions(client, reservations);
+        verify(handovers, never()).saveAndFlush(any());
     }
 
     @Test void completeBlockedWhenActiveAccessoryRequestNotReady() {

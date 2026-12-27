@@ -11,5 +11,6 @@ public record ContractSignedDocumentResponse(
         ContractSignedDocumentStatus status,
         OffsetDateTime uploadedAt,
         OffsetDateTime verifiedAt,
-        String verificationNote) {
+        String verificationNote,
+        String contentSha256) {
 }

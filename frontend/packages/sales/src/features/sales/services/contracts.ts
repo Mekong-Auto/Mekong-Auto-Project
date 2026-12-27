@@ -48,6 +48,7 @@ export interface ContractSignedDocument {
   uploadedAt: string;
   verifiedAt: string | null;
   verificationNote: string | null;
+  contentSha256?: string | null;
 }
 
 export interface ContractWorkflow {

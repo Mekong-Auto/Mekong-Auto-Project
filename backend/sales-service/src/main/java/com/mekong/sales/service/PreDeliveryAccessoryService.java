@@ -42,6 +42,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
@@ -807,6 +808,24 @@ public class PreDeliveryAccessoryService {
             throw new PreDeliveryAccessoryException(409, "WORKSHOP_SNAPSHOT_CONFLICT");
         }
 
+        if (!summary.itemProgress().isEmpty()) {
+            var activeItems = items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(
+                    req.getId(), req.getRequestVersion());
+            var ids = activeItems.stream().map(PreDeliveryAccessoryItem::getId).collect(java.util.stream.Collectors.toSet());
+            var seen = new java.util.HashSet<UUID>();
+            for (var item : summary.itemProgress()) {
+                if (summary.jobCardId() == null || !summary.jobCardId().equals(item.jobCardId())
+                        || !ids.contains(item.salesItemId()) || !seen.add(item.salesItemId())
+                        || !java.util.Set.of("NOT_STARTED", "PENDING", "SCHEDULED", "WAITING_PARTS", "IN_PROGRESS", "COMPLETED", "CANCELLED")
+                                .contains(Objects.toString(item.status(), ""))) {
+                    throw new PreDeliveryAccessoryException(409, "WORKSHOP_ITEM_EVIDENCE_MISMATCH");
+                }
+                if (summary.mandatoryItemsCompleted() && !"COMPLETED".equals(item.status())
+                        && activeItems.stream().anyMatch(i -> i.getId().equals(item.salesItemId()) && i.isMandatoryBeforeHandover())) {
+                    throw new PreDeliveryAccessoryException(409, "WORKSHOP_ITEM_EVIDENCE_MISMATCH");
+                }
+            }
+        }
         req.applyWorkshopSummary(summary, incomingNode);
         return true;
     }
@@ -961,13 +980,24 @@ public class PreDeliveryAccessoryService {
     private static PreDeliveryAccessoryResponse toResponse(
             PreDeliveryAccessoryRequest req,
             List<PreDeliveryAccessoryItem> currentItems) {
+        Map<String, String> progress = new java.util.HashMap<>();
+        JsonNode snapshot = req.getLastSummarySnapshot();
+        if (snapshot != null && snapshot.path("requestVersion").asInt() == req.getRequestVersion()
+                && Objects.equals(snapshot.path("workItemsHash").asText(), req.getWorkItemsHash())
+                && req.getJobCardId() != null) {
+            for (JsonNode item : snapshot.path("itemProgress")) {
+                if (req.getJobCardId().toString().equals(item.path("jobCardId").asText())) {
+                    progress.put(item.path("salesItemId").asText(), item.path("status").asText(null));
+                }
+            }
+        }
         List<PreDeliveryAccessoryResponse.Item> responseItems = currentItems.stream()
                 .map(i -> new PreDeliveryAccessoryResponse.Item(
                         i.getId(),
                         i.getPartNumber(),
                         i.getItemName(),
                         i.getQuantityRequested(),
-                        i.isMandatoryBeforeHandover()))
+                        i.isMandatoryBeforeHandover(), progress.get(i.getId().toString())))
                 .toList();
         return new PreDeliveryAccessoryResponse(
                 req.getId(),

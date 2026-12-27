@@ -37,6 +37,25 @@ public class SalesReceiptStore {
     public boolean otherContract(UUID reservation, UUID contract) {
         return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM public.sales_receipt_links WHERE reservation_id=? AND contract_id IS NOT NULL AND contract_id<>?)", Boolean.class, reservation, contract));
     }
+    public boolean hasContractPayment(UUID contract) {
+        return Boolean.TRUE.equals(db.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM public.transactions t JOIN public.sales_receipt_links l USING(transaction_id) WHERE t.status='CONFIRMED' AND l.kind='CONTRACT_PAYMENT' AND l.contract_id=?)",
+                Boolean.class, contract));
+    }
+    public record ReceiptSummary(BigDecimal received, long count, long pending) {}
+
+    public ReceiptSummary summary(UUID reservation, UUID contract) {
+        return db.queryForObject("""
+                SELECT COALESCE(SUM(t.amount), 0), COUNT(*),
+                       COUNT(*) FILTER (WHERE l.sync_status = 'PENDING')
+                FROM public.transactions t
+                JOIN public.sales_receipt_links l USING(transaction_id)
+                WHERE t.status = 'CONFIRMED' AND l.reservation_id = ?
+                  AND (l.kind = 'DEPOSIT' OR (l.kind = 'CONTRACT_PAYMENT' AND l.contract_id = ?))
+                """, (rs, n) -> new ReceiptSummary(rs.getBigDecimal(1), rs.getLong(2), rs.getLong(3)),
+                reservation, contract);
+    }
+
     public BigDecimal total(UUID reservation, UUID contract) {
         return db.queryForObject("""
                 SELECT COALESCE(SUM(t.amount),0) FROM public.transactions t
