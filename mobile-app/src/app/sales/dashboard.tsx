@@ -2337,6 +2337,24 @@ function SalesWorkScreen() {
         visible={securityModalOpen}
         role="CAR_SALES_STAFF"
         identityMode={!USE_MOCK_API}
+        pendingWorkItems={[
+          ...(USE_MOCK_API ? history.quotations : liveQuotations)
+            .filter((item) => item.approval_status === 'DRAFT')
+            .map((item) => ({
+              id: `quote:${item.quotation_id}`,
+              kind: 'draft' as const,
+              title: item.quotation_code ?? 'Báo giá nháp',
+              detail: 'Báo giá nháp chưa gửi duyệt',
+            })),
+          ...(USE_MOCK_API ? history.testDrives : liveTestDrives)
+            .filter((item) => item.status === 'SCHEDULED')
+            .map((item) => ({
+              id: `td:${item.appointment_id}`,
+              kind: 'task' as const,
+              title: `Lịch lái thử · ${item.customer_name}`,
+              detail: item.vehicle_inventory_id,
+            })),
+        ]}
         onClose={() => setSecurityModalOpen(false)}
         onStatusChange={setBiometricActive}
         onQuickLock={() => {

@@ -378,10 +378,10 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const reducedMotion = useReducedMotion();
 
-  const trackWidth = compact ? 226 : 254;
-  const trackHeight = compact ? 70 : 80;
-  const pad = compact ? 6 : 7;
-  const orbSize = trackHeight - pad * 2 - 3; // borderWidth 1.5 * 2 = 3
+  const trackWidth = compact ? 204 : 224;
+  const trackHeight = compact ? 54 : 56;
+  const pad = compact ? 3.5 : 4.5;
+  const orbSize = trackHeight - pad * 2 - 3; // borderWidth 1.5 * 2 = 3 => 44px minimum touch target
   const maxTravel = trackWidth - pad * 2 - 3 - orbSize;
   const posFor = (mode: ThemeMode) =>
     mode === 'day' ? 0 : mode === 'dusk' ? maxTravel / 2 : maxTravel;
@@ -517,7 +517,8 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
     }
   };
 
-  const iconSize = compact ? 36 : 42;
+  const iconSize = compact ? 28 : 30;
+  const inactiveIconSize = compact ? 19 : 20;
 
   return (
     <View
@@ -653,7 +654,7 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
         </Animated.View>
       </Animated.View>
 
-      {/* 3 Interactive Stop Hit Targets */}
+      {/* 3 Interactive Stop Hit Targets (>= 44px touch area) */}
       <Pressable
         accessibilityRole="radio"
         accessibilityState={{ checked: value === 'day' }}
@@ -664,7 +665,7 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
         ]}
         onPress={() => handleSelect('day')}
       >
-        <Svg width={24} height={24} viewBox="0 0 24 24" fill="none">
+        <Svg width={inactiveIconSize} height={inactiveIconSize} viewBox="0 0 24 24" fill="none">
           <Circle cx="12" cy="12" r="4" stroke={inactiveColor} strokeWidth="1.8" />
           <Path
             d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"
@@ -685,7 +686,7 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
         ]}
         onPress={() => handleSelect('dusk')}
       >
-        <Svg width={24} height={24} viewBox="0 0 24 24" fill="none">
+        <Svg width={inactiveIconSize} height={inactiveIconSize} viewBox="0 0 24 24" fill="none">
           <Path
             d="M12 5v2M5.6 8.6l1.4 1.4M18.4 8.6l-1.4 1.4"
             stroke={inactiveColor}
@@ -717,7 +718,7 @@ export function MoodThemeSwitch({ value, onChange, compact = false }: MoodThemeS
         ]}
         onPress={() => handleSelect('night')}
       >
-        <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
+        <Svg width={inactiveIconSize - 1} height={inactiveIconSize - 1} viewBox="0 0 24 24" fill="none">
           <Path
             d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10Z"
             stroke={inactiveColor}
@@ -743,6 +744,8 @@ const styles = StyleSheet.create({
   },
   stopBtn: {
     zIndex: 2,
+    minWidth: 44,
+    minHeight: 44,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',

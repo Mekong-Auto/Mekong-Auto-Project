@@ -1561,6 +1561,15 @@ function TechnicianWorkScreen() {
         visible={securityModalOpen}
         role="TECHNICIAN"
         identityMode={USE_IDENTITY_WORKSHOP}
+        realtimeConnected={useNativeWorkshopSocket && socketState === 'CONNECTED'}
+        pendingWorkItems={tasks
+          .filter((item) => item.status === 'IN_PROGRESS' || item.status === 'PAUSED')
+          .map((item) => ({
+            id: `tech-task:${item.task_id}`,
+            kind: 'task' as const,
+            title: item.task_name,
+            detail: `${bayLabel(item)} · ${item.status === 'IN_PROGRESS' ? 'Đang sửa chữa' : 'Tạm dừng'}`,
+          }))}
         onClose={() => setSecurityModalOpen(false)}
         onStatusChange={setBiometricActive}
         onQuickLock={() => {

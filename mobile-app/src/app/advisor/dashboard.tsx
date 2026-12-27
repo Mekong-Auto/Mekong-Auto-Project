@@ -2484,6 +2484,14 @@ function ServiceAdvisorWorkScreen() {
         visible={securityModalOpen}
         role="SERVICE_ADVISOR"
         identityMode={USE_IDENTITY_WORKSHOP}
+        pendingWorkItems={receptions
+          .filter((item) => item.status === 'WAITING' || item.status === 'CHECKING')
+          .map((item) => ({
+            id: `reception:${item.id}`,
+            kind: 'task' as const,
+            title: item.receptionNumber,
+            detail: `${receptionStatusLabel(item.status)} · ${item.vin}`,
+          }))}
         onClose={() => setSecurityModalOpen(false)}
         onStatusChange={setBiometricActive}
         onQuickLock={() => {

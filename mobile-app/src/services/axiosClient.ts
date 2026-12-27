@@ -151,10 +151,21 @@ let isHandling401 = false;
 // ============================================================================
 // TRẠNG THÁI MẤT MẠNG TOÀN CỤC (Tự ẩn ngay khi bất kỳ request nào thành công)
 // ============================================================================
+export interface NetworkSyncSnapshot {
+  issue: string | null;
+  lastSyncedAt: number | null;
+}
+
 let currentNetworkIssue: string | null = null;
+let lastNetworkSyncedAt: number | null = null;
+let networkSyncSnapshot: NetworkSyncSnapshot = { issue: null, lastSyncedAt: null };
 const networkListeners = new Set<() => void>();
 
 function notifyNetworkListeners() {
+  networkSyncSnapshot = {
+    issue: currentNetworkIssue,
+    lastSyncedAt: lastNetworkSyncedAt,
+  };
   networkListeners.forEach((listener) => listener());
 }
 
@@ -166,8 +177,12 @@ export function reportNetworkError(message: string): void {
 }
 
 export function reportNetworkSuccess(): void {
-  if (currentNetworkIssue === null) return;
+  const now = Date.now();
+  const hadIssue = currentNetworkIssue !== null;
+  const shouldRefreshStamp = lastNetworkSyncedAt === null || now - lastNetworkSyncedAt >= 1000;
   currentNetworkIssue = null;
+  lastNetworkSyncedAt = now;
+  if (!hadIssue && !shouldRefreshStamp) return;
   notifyNetworkListeners();
 }
 
@@ -177,6 +192,10 @@ export function clearNetworkBanner(): void {
 
 export function getNetworkIssueSnapshot(): string | null {
   return currentNetworkIssue;
+}
+
+export function getNetworkSyncSnapshot(): NetworkSyncSnapshot {
+  return networkSyncSnapshot;
 }
 
 export function subscribeNetworkIssue(listener: () => void): () => void {
@@ -221,16 +240,31 @@ type IdentityTokens = {
   user: {
     id: string;
     username?: string;
-    displayName?: string;
+    displayName?: string | null;
+    email?: string | null;
+    phone?: string | null;
+    department?: string | null;
     roles: string[];
     mustChangePassword?: boolean;
   };
+};
+
+export type StaffSessionProfile = {
+  userId: string;
+  username?: string;
+  displayName?: string;
+  email?: string;
+  phone?: string;
+  department?: string;
+  signedInAt: number;
+  expiresAt: number;
 };
 
 type StaffSession = {
   role: MobileStaffRole;
   tokens: IdentityTokens;
   username?: string;
+  signedInAt: number;
   expiresAt: number;
   refresh?: Promise<string>;
 };
@@ -435,11 +469,13 @@ export const identitySession = {
     }
     const resolvedUsername =
       (typeof tokens.user.username === 'string' && tokens.user.username.trim()) || cleanIdentifier.toLowerCase();
+    const now = Date.now();
     staffSession = {
       role,
       tokens,
       username: resolvedUsername,
-      expiresAt: Date.now() + tokens.expiresIn * 1000,
+      signedInAt: now,
+      expiresAt: now + tokens.expiresIn * 1000,
     };
     await persistStaffSession(staffSession);
     return role;
@@ -502,6 +538,7 @@ export const identitySession = {
       role: persisted.role,
       tokens: persisted.tokens,
       username: persisted.username,
+      signedInAt: Date.now(),
       expiresAt: forceRefresh ? 0 : persisted.expiresAt,
     };
     staffSession = candidate;
@@ -557,6 +594,23 @@ export const identitySession = {
       staffSession.username ||
       undefined
     );
+  },
+
+  profile(role: MobileStaffRole): StaffSessionProfile | null {
+    if (staffSession?.role !== role) return null;
+    const u = staffSession.tokens.user;
+    const clean = (value?: string | null) =>
+      typeof value === 'string' && value.trim() ? value.trim() : undefined;
+    return {
+      userId: u.id.toLowerCase(),
+      username: clean(u.username) ?? staffSession.username,
+      displayName: clean(u.displayName),
+      email: clean(u.email),
+      phone: clean(u.phone),
+      department: clean(u.department),
+      signedInAt: staffSession.signedInAt,
+      expiresAt: staffSession.expiresAt,
+    };
   },
 
   async accessToken(role?: MobileStaffRole): Promise<string> {

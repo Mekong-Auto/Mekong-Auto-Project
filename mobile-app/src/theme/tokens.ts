@@ -51,7 +51,7 @@ export const COLORS = {
   brand700: '#005F69', // Primary Staff CTA surface (Mekong Peacock)
   mist: '#F4F8F9',     // Bright Porcelain daylight canvas
   mist2: '#E6F0F2',    // Recessed porcelain-mist tray / segment track
-  muted: '#526C70',    // Calm readable metadata ink (5.7:1 AA+ on white)
+  muted: '#3F5B5F',    // High-contrast readable metadata ink (7.17:1 AAA on white, 6.62:1 AA+ on canvas)
   line: '#DDE9EC',     // Crisp architectural porcelain hairline
 
   // --- Backwards-compatible aliases across all screens ---

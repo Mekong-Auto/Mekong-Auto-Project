@@ -1504,3 +1504,79 @@ test('Android biometric uses compact v2 SecureStore without accessToken, passes 
   assert.equal(await biometricAuth.isEnrolledForRole('SERVICE_ADVISOR'), false);
   assert.equal(axiosMod.identitySession.userId('SERVICE_ADVISOR'), staffId);
 });
+
+test('exposes real Identity session profile fields and tracks live network sync timestamps across failures and recovery', async () => {
+  const env = { EXPO_PUBLIC_API_BASE_URL: 'https://gateway.example.test/api/v1' };
+  let failNext = false;
+  const mod = loadAxiosModule(async (config) => {
+    if (config.url.endsWith('/login')) {
+      return {
+        config,
+        status: 200,
+        data: {
+          data: {
+            accessToken: 'jwt-profile-test',
+            refreshToken: 'refresh-profile-test',
+            expiresIn: 3600,
+            tokenType: 'Bearer',
+            user: {
+              id: staffId,
+              username: 'service.advisor',
+              displayName: 'Nguyễn Minh Trí',
+              email: 'tri.nguyen@mekongauto3s.vn',
+              phone: '0909888777',
+              department: 'Xưởng Dịch vụ 3S',
+              roles: ['ROLE_SERVICE_ADVISOR'],
+            },
+          },
+        },
+      };
+    }
+    if (config.url.endsWith('/logout')) {
+      return { config, status: 200, data: {} };
+    }
+    if (failNext) {
+      throw new axios.AxiosError('Network Error', 'ERR_NETWORK', config);
+    }
+    return { config, status: 200, data: { data: [] } };
+  }, env);
+
+  assert.equal(mod.identitySession.profile('SERVICE_ADVISOR'), null);
+  assert.equal(mod.getNetworkSyncSnapshot().lastSyncedAt, null);
+  assert.equal(mod.getNetworkSyncSnapshot().issue, null);
+
+  await mod.identitySession.signIn('service.advisor', 'MekongAuto@2026', ['SERVICE_ADVISOR']);
+  const profile = mod.identitySession.profile('SERVICE_ADVISOR');
+  assert.ok(profile);
+  assert.equal(profile.userId, staffId);
+  assert.equal(profile.username, 'service.advisor');
+  assert.equal(profile.displayName, 'Nguyễn Minh Trí');
+  assert.equal(profile.email, 'tri.nguyen@mekongauto3s.vn');
+  assert.equal(profile.phone, '0909888777');
+  assert.equal(profile.department, 'Xưởng Dịch vụ 3S');
+  assert.ok(profile.signedInAt > 0);
+  assert.ok(profile.expiresAt > profile.signedInAt);
+  assert.equal(mod.identitySession.profile('TECHNICIAN'), null);
+
+  // Successful Identity login stamps lastSyncedAt immediately
+  const afterLoginSync = mod.getNetworkSyncSnapshot();
+  assert.equal(afterLoginSync.issue, null);
+  assert.ok(typeof afterLoginSync.lastSyncedAt === 'number' && afterLoginSync.lastSyncedAt > 0);
+
+  // Offline HTTP error sets issue while preserving lastSyncedAt
+  failNext = true;
+  await assert.rejects(mod.axiosClient.get('/workshop/receptions'), /kết nối/i);
+  const offlineSnap = mod.getNetworkSyncSnapshot();
+  assert.ok(offlineSnap.issue && offlineSnap.issue.length > 0);
+  assert.equal(offlineSnap.lastSyncedAt, afterLoginSync.lastSyncedAt);
+
+  // Next successful request clears issue and refreshes snapshot
+  failNext = false;
+  await mod.axiosClient.get('/workshop/receptions');
+  const recoveredSnap = mod.getNetworkSyncSnapshot();
+  assert.equal(recoveredSnap.issue, null);
+  assert.ok(recoveredSnap.lastSyncedAt >= afterLoginSync.lastSyncedAt);
+
+  await mod.identitySession.signOut();
+  assert.equal(mod.identitySession.profile('SERVICE_ADVISOR'), null);
+});

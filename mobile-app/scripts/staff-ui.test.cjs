@@ -195,6 +195,8 @@ test('advisorIntakeDraft persists, restores, expires after 24h, and detects mean
     },
     {
       localStorage: {
+        get length() { return map.size; },
+        key: (index) => [...map.keys()][index] ?? null,
         getItem: (key) => map.get(key) ?? null,
         setItem: (key, value) => map.set(key, value),
         removeItem: (key) => map.delete(key),
@@ -236,8 +238,39 @@ test('advisorIntakeDraft persists, restores, expires after 24h, and detects mean
   assert.equal(restored.photos.length, 1);
   assert.equal(restored.customerName, 'Nguyễn Minh Quân');
 
-  // Expired after 24h returns null and cleans up storage
+  // listAdvisorIntakeDrafts sorts newest-first and safely purges expired entries without skipping live drafts
+  draftMod.saveAdvisorIntakeDraft({
+    vin: 'RL4BZ3CDX00000002',
+    intakeOdometer: '21000',
+    selectedMilestone: 20000,
+    fuelLevel: '1/2',
+    selectedZones: ['Cản trước'],
+    initialSymptoms: 'Kiểm tra phanh trước',
+    customerId: '11111111-1111-4111-8111-111111111202',
+    photos: [],
+    savedAt: new Date(now + 2 * 60 * 60 * 1000).toISOString(),
+  });
+  draftMod.saveAdvisorIntakeDraft({
+    vin: 'RL4BZ3CDX00000003',
+    intakeOdometer: '31000',
+    selectedMilestone: 30000,
+    fuelLevel: '1/4',
+    selectedZones: ['Cản sau'],
+    initialSymptoms: 'Thay dầu định kỳ',
+    customerId: '11111111-1111-4111-8111-111111111203',
+    photos: [],
+    savedAt: new Date(now + 5 * 60 * 60 * 1000).toISOString(),
+  });
+
+  // At now + 25h: VIN 001 is expired (>24h), while 002 and 003 remain valid & sorted newest-first
+  const listed = draftMod.listAdvisorIntakeDrafts(now + 25 * 60 * 60 * 1000);
+  assert.deepEqual(
+    Array.from(listed, (item) => item.vin),
+    ['RL4BZ3CDX00000003', 'RL4BZ3CDX00000002'],
+  );
+  assert.equal(draftMod.countAdvisorIntakeDrafts(now + 25 * 60 * 60 * 1000), 2);
   assert.equal(draftMod.readAdvisorIntakeDraft('RL4BZ3CDX00000001', now + 25 * 60 * 60 * 1000), null);
+  assert.equal(draftMod.clearAllAdvisorIntakeDrafts(), 2);
   assert.equal(map.size, 0);
 });
 
@@ -353,6 +386,8 @@ test('Day, Dusk, and Night (Idea 1) design tokens meet >= 4.5:1 WCAG contrast ac
       const checks = [
         ['ink on canvas', t.ink, t.canvas],
         ['ink on surface', t.ink, t.surface],
+        ['ink3 on canvas', t.ink3, t.canvas],
+        ['ink3 on surface', t.ink3, t.surface],
         ['muted on canvas', t.muted, t.canvas],
         ['muted on surface', t.muted, t.surface],
         ['badgeInk on badgeBg', t.badgeInk, t.badgeBg],
