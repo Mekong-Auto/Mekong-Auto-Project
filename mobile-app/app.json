@@ -66,6 +66,15 @@
           "cameraPermission": "Cho phép Mekong Auto 3S sử dụng máy ảnh để chụp ảnh tình trạng xe và giấy phép lái thử.",
           "microphonePermission": false
         }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false
+        }
       ]
     ],
     "experiments": {

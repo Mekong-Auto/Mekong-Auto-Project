@@ -425,3 +425,97 @@ test('staffPreferences persists Day/Dusk/Night, haptic/sound, text scale, and de
   assert.equal(reloaded.deviceMode, 'shared');
   assert.equal(prefsMod.textScaleMultiplierFor(reloaded.textScaleMode), 1.12);
 });
+
+test('moodSounds plays distinct native WAV chimes via expo-audio with playsInSilentMode and respects mute toggle', async () => {
+  let audioModeSet = null;
+  const created = new Map();
+  const hapticsLog = [];
+  let soundEnabled = true;
+
+  const soundsMod = load('utils/moodSounds.ts', (name) => {
+    if (name === 'react-native') return { Platform: { OS: 'ios' } };
+    if (name.endsWith('.wav')) return name;
+    if (name === '../services/staffPreferences') {
+      return {
+        getStaffPreferencesSnapshot: () => ({ hapticAndSoundEnabled: soundEnabled }),
+      };
+    }
+    if (name === './haptics') {
+      return {
+        hapticLight: () => hapticsLog.push('light'),
+        hapticSelection: () => hapticsLog.push('selection'),
+        hapticMedium: () => hapticsLog.push('medium'),
+      };
+    }
+    if (name === 'expo-audio') {
+      return {
+        setAudioModeAsync: async (mode) => {
+          audioModeSet = mode;
+        },
+        createAudioPlayer: (source) => {
+          const player = {
+            source,
+            volume: 1,
+            playing: false,
+            currentTime: 0,
+            playCount: 0,
+            seekCount: 0,
+            pauseCount: 0,
+            play() {
+              this.playing = true;
+              this.playCount += 1;
+            },
+            pause() {
+              this.playing = false;
+              this.pauseCount += 1;
+            },
+            async seekTo(sec) {
+              this.currentTime = sec;
+              this.seekCount += 1;
+            },
+          };
+          created.set(source, player);
+          return player;
+        },
+      };
+    }
+    return {};
+  });
+
+  soundsMod.preloadMoodSounds();
+  await Promise.resolve();
+  assert.equal(audioModeSet?.playsInSilentMode, true);
+  assert.equal(audioModeSet?.interruptionMode, 'mixWithOthers');
+  assert.equal(created.size, 3);
+
+  soundsMod.playMoodFeedback('day');
+  await new Promise((r) => setTimeout(r, 10));
+  const dayPlayer = created.get('../../assets/sounds/mood-day.wav');
+  const duskPlayer = created.get('../../assets/sounds/mood-dusk.wav');
+  const nightPlayer = created.get('../../assets/sounds/mood-night.wav');
+  assert.equal(dayPlayer.playCount, 1);
+
+  // Switching to dusk pauses day and plays dusk chime
+  soundsMod.playMoodFeedback('dusk');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(dayPlayer.pauseCount, 1);
+  assert.equal(duskPlayer.playCount, 1);
+
+  // Switching to night plays night chime; replaying day seeks back to 0 first
+  soundsMod.playMoodFeedback('night');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(nightPlayer.playCount, 1);
+
+  soundsMod.playMoodFeedback('day');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(dayPlayer.seekCount, 1);
+  assert.equal(dayPlayer.playCount, 2);
+
+  // When muted, playMoodFeedback does not play audio or fire haptics
+  soundEnabled = false;
+  const beforeHaptics = hapticsLog.length;
+  soundsMod.playMoodFeedback('night');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(nightPlayer.playCount, 1);
+  assert.equal(hapticsLog.length, beforeHaptics);
+});

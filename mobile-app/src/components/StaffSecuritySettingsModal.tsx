@@ -3,6 +3,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  type LayoutChangeEvent,
   Modal,
   Platform,
   Pressable,
@@ -32,11 +33,15 @@ import {
   type BiometricCapability,
   type BiometricEnrollment,
 } from '../services/biometricAuth';
-import { themeModeLabelVi } from '../services/staffPreferences';
+import {
+  themeModeLabelVi,
+  type StaffDeviceMode,
+  type TextScaleMode,
+} from '../services/staffPreferences';
 import { useRoleTheme, useStaffPreferences } from '../theme/RoleThemeContext';
 import { COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
 import { hapticError, hapticSelection, hapticSuccess } from '../utils/haptics';
-import { playSwitchTick } from '../utils/moodSounds';
+import { playSwitchTick, preloadMoodSounds } from '../utils/moodSounds';
 import { copyOrShareStaffText, dialCustomerPhone, staffInitials } from '../utils/staffQuickActions';
 import { useToast } from './LiquidToast';
 import { MoodThemeSwitch } from './MoodThemeSwitch';
@@ -57,7 +62,27 @@ type FeedbackNotice = {
   text: string;
 };
 
+type ExpandedDrawer = 'font' | 'device' | 'drafts' | 'it' | null;
+
 const WORKSHOP_SUPPORT_PHONE = '19001800';
+const FEEDBACK_AUTO_HIDE_MS = 3600;
+
+function getCurrentShiftInfo(): { label: string; progressPct: number } {
+  const now = new Date();
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  const label =
+    minutes < 12 * 60
+      ? 'Ca sáng'
+      : minutes < 18 * 60
+      ? 'Ca chiều'
+      : 'Ca tối';
+  // Standard Mekong Auto 3S shift window 08:00 -> 17:30 (570 mins)
+  const shiftStart = 8 * 60;
+  const shiftDuration = 9.5 * 60;
+  const rawPct = ((minutes - shiftStart) / shiftDuration) * 100;
+  const progressPct = Math.max(8, Math.min(100, Math.round(rawPct)));
+  return { label, progressPct };
+}
 
 function BentoToggleSwitch({
   value,
@@ -122,12 +147,14 @@ function BentoToggleSwitch({
 }
 
 /**
- * Staff Settings Hub — Approved Layout B (Bento Command Deck) with Idea 1 Slate Peacock Dark + Dusk Tokens:
- *  - Compact muted Staff Badge (zero bright cyan slab in dark mode)
- *  - Thumb-reach 3-Stop Celestial Theme Toggle (Sáng · Chiều dịu · Tối) + 3 distinct sounds
- *  - 2×2 Bento Quick Tiles: real Switches for Biometric & Haptic/Sound + consistent › chevrons for Text Size & Device Mode
- *  - Drafts & IT Diagnostics drill-in row (›)
- *  - Quick Lock (when enrolled) + Call Manager + dedicated dark destructive Sign Out (#FF9C8C / #3A201E)
+ * Staff Settings Hub — Clean Bento Command Deck:
+ *  1. Title & close button (no redundant subtitle)
+ *  2. Edge-to-edge muted Staff Card with shift label, "Đang ca" badge & bottom shift hairline
+ *  3. 3-Stop Celestial Theme Toggle (Sáng · Chiều dịu · Tối) with native & web audio
+ *  4. 2×2 Bento Tiles: Face ID, Rung & âm thanh, Cỡ chữ ›, Thiết bị › (with inline explanations)
+ *  5. Separated rows: Bản nháp › and Hỗ trợ IT ›
+ *  6. Action row: Khóa nhanh & Gọi quản lý
+ *  7. Dedicated bottom Đăng xuất with inline confirmation
  */
 export function StaffSecuritySettingsModal({
   visible,
@@ -160,7 +187,9 @@ export function StaffSecuritySettingsModal({
   >(null);
   const [feedback, setFeedback] = useState<FeedbackNotice | null>(null);
   const [draftCount, setDraftCount] = useState(0);
-  const [itToolsOpen, setItToolsOpen] = useState(false);
+  const [openDrawer, setOpenDrawer] = useState<ExpandedDrawer>(null);
+  const [confirmingSignOut, setConfirmingSignOut] = useState(false);
+  const [badgeSize, setBadgeSize] = useState({ width: 0, height: 0 });
 
   if (visible !== prevVisible) {
     setPrevVisible(visible);
@@ -168,13 +197,15 @@ export function StaffSecuritySettingsModal({
       setLoading(true);
       setFeedback(null);
       setHiddenForAndroidPrompt(false);
-      setItToolsOpen(false);
+      setOpenDrawer(null);
+      setConfirmingSignOut(false);
       setDraftCount(countAdvisorIntakeDrafts());
     } else {
       setLoading(false);
       setFeedback(null);
       setHiddenForAndroidPrompt(false);
-      setItToolsOpen(false);
+      setOpenDrawer(null);
+      setConfirmingSignOut(false);
     }
   }
 
@@ -186,6 +217,7 @@ export function StaffSecuritySettingsModal({
 
   useEffect(() => {
     if (!visible) return;
+    preloadMoodSounds();
     let active = true;
     void Promise.all([
       biometricAuth.getCapability(),
@@ -206,6 +238,15 @@ export function StaffSecuritySettingsModal({
       active = false;
     };
   }, [currentUserId, identityMode, onStatusChange, role, visible]);
+
+  // Auto-hide transient feedback banners after a few seconds so they never clutter the sheet
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => {
+      setFeedback(null);
+    }, FEEDBACK_AUTO_HIDE_MS);
+    return () => clearTimeout(timer);
+  }, [feedback]);
 
   const isEnrolledForCurrent = Boolean(enrolledProfile);
   const biometricLabel = enrolledProfile?.label ?? capability?.label ?? 'Vân tay / Face ID';
@@ -236,12 +277,17 @@ export function StaffSecuritySettingsModal({
       ? `Thiết bị chưa cài đặt ${capability.label}. Vào Cài đặt điện thoại → Bảo mật để thêm trước.`
       : null;
 
+  const handleBadgeLayout = (event: LayoutChangeEvent) => {
+    const { width: w, height: h } = event.nativeEvent.layout;
+    if (w > 0 && h > 0 && (Math.abs(w - badgeSize.width) > 0.5 || Math.abs(h - badgeSize.height) > 0.5)) {
+      setBadgeSize({ width: w, height: h });
+    }
+  };
+
   const handleEnableBiometric = async () => {
     if (working || !identityMode || !currentUserId) return;
     setFeedback(null);
     setWorking(true);
-    // On Android (especially Xiaomi/MIUI), RN <Modal> occupies a separate Dialog window above
-    // FragmentActivity; hiding it briefly guarantees BiometricPrompt renders cleanly on top.
     const shouldTemporarilyHide = Platform.OS === 'android';
     if (shouldTemporarilyHide) {
       setHiddenForAndroidPrompt(true);
@@ -261,12 +307,12 @@ export function StaffSecuritySettingsModal({
         showToast(`Đã bật mở khóa nhanh bằng ${res.profile.label}`, 'success');
         setFeedback({
           tone: 'success',
-          text: `Đã bật ${res.profile.label} cho ${res.profile.username}. Khi rời máy, chọn "Khóa nhanh" để mở lại bằng 1 chạm.`,
+          text: `Đã bật ${res.profile.label} cho ${res.profile.username}.`,
         });
       } else if (res.cancelled) {
         setFeedback({
           tone: 'info',
-          text: `Bạn đã hủy xác thực — chưa bật ${biometricLabel}.`,
+          text: `Đã hủy xác thực — chưa bật ${biometricLabel}.`,
         });
       } else {
         hapticError();
@@ -292,7 +338,7 @@ export function StaffSecuritySettingsModal({
       showToast(`Đã tắt ${biometricLabel} trên máy này`, 'info');
       setFeedback({
         tone: 'info',
-        text: `Đã tắt ${biometricLabel} trên thiết bị này. Ca làm việc hiện tại vẫn tiếp tục bình thường.`,
+        text: `Đã tắt ${biometricLabel}. Ca làm việc hiện tại vẫn tiếp tục bình thường.`,
       });
     } finally {
       setWorking(false);
@@ -301,6 +347,7 @@ export function StaffSecuritySettingsModal({
 
   const handleToggleBiometricSwitch = () => {
     if (working || loading) return;
+    setConfirmingSignOut(false);
     if (isEnrolledForCurrent) {
       playSwitchTick(false);
       void handleDisableBiometric();
@@ -318,54 +365,55 @@ export function StaffSecuritySettingsModal({
   };
 
   const handleToggleHapticSound = () => {
+    setConfirmingSignOut(false);
     const next = !preferences.hapticAndSoundEnabled;
     setHapticAndSoundEnabled(next);
     if (next) {
       playSwitchTick(true, true);
-      showToast('Đã bật rung Haptic & âm thanh gạt', 'success');
+      showToast('Đã bật rung & âm thanh', 'success');
     } else {
-      showToast('Đã tắt rung Haptic & âm thanh', 'info');
+      showToast('Đã tắt rung & âm thanh', 'info');
     }
   };
 
-  const handleCycleTextSize = () => {
-    const next = preferences.textScaleMode === 'normal' ? 'large' : 'normal';
+  const handleSelectTextSize = (next: TextScaleMode) => {
     setTextScaleMode(next);
     playSwitchTick(next === 'large');
-    showToast(
-      next === 'large'
-        ? 'Cỡ chữ ngoài xưởng: Lớn (dễ đọc dưới nắng)'
-        : 'Cỡ chữ ngoài xưởng: Vừa (mặc định)',
-      'info',
-    );
+    setOpenDrawer(null);
+    showToast(next === 'large' ? 'Đã chọn cỡ chữ Lớn' : 'Đã chọn cỡ chữ Vừa', 'info');
   };
 
-  const handleToggleDeviceMode = async () => {
-    const next = preferences.deviceMode === 'personal' ? 'shared' : 'personal';
+  const handleSelectDeviceMode = async (next: StaffDeviceMode) => {
     setDeviceMode(next);
     playSwitchTick(next === 'personal');
+    setOpenDrawer(null);
     if (next === 'shared' && isEnrolledForCurrent) {
       await biometricAuth.clearEnrollment();
       setEnrolledProfile(null);
       onStatusChange?.(false);
       setFeedback({
         tone: 'info',
-        text: 'Đã chuyển sang Máy dùng chung và tự gỡ sinh trắc học đã lưu để đảm bảo an toàn RBAC.',
+        text: 'Đã chuyển sang Máy dùng chung và tự gỡ sinh trắc học đã lưu.',
       });
     }
     showToast(
-      next === 'shared'
-        ? 'Chế độ thiết bị: Máy dùng chung (không lưu vân tay)'
-        : 'Chế độ thiết bị: Máy cá nhân',
+      next === 'shared' ? 'Đã chuyển sang Máy dùng chung' : 'Đã chuyển sang Máy cá nhân',
       'info',
     );
   };
 
+  const handleToggleDrawer = (target: Exclude<ExpandedDrawer, null>) => {
+    setConfirmingSignOut(false);
+    const opening = openDrawer !== target;
+    playSwitchTick(opening);
+    setOpenDrawer(opening ? target : null);
+  };
+
   const handleCopyDiagnosticCode = async () => {
     const diagCode = `MK3S-${role.slice(0, 3)}-${preferences.themeMode.toUpperCase()}-${Platform.OS.toUpperCase()}-${identityMode ? 'LIVE' : 'DEMO'}-D${draftCount}`;
-    const res = await copyOrShareStaffText(diagCode, 'Mã chẩn đoán IT');
+    const res = await copyOrShareStaffText(diagCode, 'Mã hỗ trợ IT');
     showToast(
-      res.ok ? `Đã sao chép mã chẩn đoán: ${diagCode}` : `Mã chẩn đoán IT: ${diagCode}`,
+      res.ok ? `Đã sao chép mã hỗ trợ IT: ${diagCode}` : `Mã hỗ trợ IT: ${diagCode}`,
       'info',
     );
   };
@@ -374,29 +422,38 @@ export function StaffSecuritySettingsModal({
     const cleared = clearAllAdvisorIntakeDrafts();
     setDraftCount(0);
     playSwitchTick(false);
+    setOpenDrawer(null);
     showToast(
-      cleared > 0 ? `Đã dọn ${cleared} bản nháp tiếp nhận cục bộ` : 'Không có bản nháp nào cần dọn',
+      cleared > 0 ? `Đã dọn ${cleared} bản nháp cục bộ` : 'Không có bản nháp nào cần dọn',
       'success',
     );
   };
 
   const handleCallManager = async () => {
+    setConfirmingSignOut(false);
     playSwitchTick(true);
     const res = await dialCustomerPhone(WORKSHOP_SUPPORT_PHONE);
     if (!res.ok) {
-      const copied = await copyOrShareStaffText(WORKSHOP_SUPPORT_PHONE, 'Số điều phối xưởng');
+      const copied = await copyOrShareStaffText(WORKSHOP_SUPPORT_PHONE, 'Số quản lý xưởng');
       showToast(
         copied.ok
-          ? `Đã sao chép số điều phối xưởng: ${WORKSHOP_SUPPORT_PHONE}`
-          : `Hotline điều phối Mekong 3S: ${WORKSHOP_SUPPORT_PHONE}`,
+          ? `Đã sao chép số quản lý: ${WORKSHOP_SUPPORT_PHONE}`
+          : `Hotline quản lý Mekong 3S: ${WORKSHOP_SUPPORT_PHONE}`,
         'info',
       );
     }
   };
 
+  const handleConfirmSignOutPress = () => {
+    hapticSelection();
+    onClose();
+    void onSignOut();
+  };
+
   const isNarrow = width < 380;
   const fontLabel = preferences.textScaleMode === 'large' ? 'Lớn' : 'Vừa';
   const deviceLabel = preferences.deviceMode === 'shared' ? 'Máy dùng chung' : 'Máy cá nhân';
+  const shiftInfo = getCurrentShiftInfo();
 
   return (
     <Modal
@@ -441,7 +498,7 @@ export function StaffSecuritySettingsModal({
             />
           </View>
 
-          {/* Header */}
+          {/* 1. Header: Title + Close button only */}
           <View style={styles.headerRow}>
             <View style={styles.headerLeft}>
               <View
@@ -457,22 +514,14 @@ export function StaffSecuritySettingsModal({
                   accessible={false}
                 />
               </View>
-              <View style={styles.headerTextWrap}>
-                <Text
-                  accessibilityRole="header"
-                  style={[styles.title, { color: theme.ink }]}
-                  maxFontSizeMultiplier={MOTION.maxFontScale}
-                >
-                  Cài đặt &amp; Ca làm việc
-                </Text>
-                <Text
-                  style={[styles.subtitle, { color: theme.muted }]}
-                  maxFontSizeMultiplier={MOTION.maxFontScale}
-                  numberOfLines={1}
-                >
-                  {currentUsername} · {roleDisplayNameVi(role)}
-                </Text>
-              </View>
+              <Text
+                accessibilityRole="header"
+                style={[styles.title, { color: theme.ink }]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={MOTION.maxFontScale}
+              >
+                Cài đặt &amp; Ca làm việc
+              </Text>
             </View>
 
             <TouchableOpacity
@@ -496,102 +545,115 @@ export function StaffSecuritySettingsModal({
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
-            {/* 1. Compact Muted Staff Badge (Deep muted brand surface, crisp light ink) */}
+            {/* 2. Staff Account Card & Shift Status (Zero-padding outer container so SVG never clips) */}
             <View
+              onLayout={handleBadgeLayout}
               style={[
                 styles.staffBadgeCard,
-                { borderColor: 'rgba(255, 255, 255, 0.14)' },
+                {
+                  backgroundColor: theme.badgeBg,
+                  borderColor: 'rgba(255, 255, 255, 0.14)',
+                },
               ]}
             >
-              <Svg
-                pointerEvents="none"
-                width="100%"
-                height="100%"
-                viewBox="0 0 320 84"
-                preserveAspectRatio="none"
-                style={StyleSheet.absoluteFill}
-              >
-                <Defs>
-                  <LinearGradient
-                    id={`bentoBadgeGrad-${theme.key}-${theme.mode}`}
-                    x1="0%"
-                    y1="0%"
-                    x2="100%"
-                    y2="100%"
+              {badgeSize.width > 0 && badgeSize.height > 0 && (
+                <Svg
+                  pointerEvents="none"
+                  width={badgeSize.width}
+                  height={badgeSize.height}
+                  viewBox="0 0 320 84"
+                  preserveAspectRatio="none"
+                  style={StyleSheet.absoluteFill}
+                >
+                  <Defs>
+                    <LinearGradient
+                      id={`bentoBadgeGrad-${theme.key}-${theme.mode}`}
+                      x1="0%"
+                      y1="0%"
+                      x2="100%"
+                      y2="100%"
+                    >
+                      <Stop offset="0%" stopColor={theme.badgeBg} />
+                      <Stop offset="100%" stopColor={theme.badgeBgEnd} />
+                    </LinearGradient>
+                  </Defs>
+                  <Rect
+                    x="0"
+                    y="0"
+                    width="320"
+                    height="84"
+                    fill={`url(#bentoBadgeGrad-${theme.key}-${theme.mode})`}
+                  />
+                </Svg>
+              )}
+
+              <View style={styles.staffBadgeContent}>
+                <View style={styles.staffBadgeAvatar}>
+                  <Text
+                    style={[styles.staffBadgeInitials, { color: theme.badgeInk }]}
+                    maxFontSizeMultiplier={1.15}
                   >
-                    <Stop offset="0%" stopColor={theme.badgeBg} />
-                    <Stop offset="100%" stopColor={theme.badgeBgEnd} />
-                  </LinearGradient>
-                </Defs>
-                <Rect
-                  x="0"
-                  y="0"
-                  width="320"
-                  height="84"
-                  fill={`url(#bentoBadgeGrad-${theme.key}-${theme.mode})`}
-                />
-              </Svg>
-              <View style={styles.staffBadgeAvatar}>
-                <Text
-                  style={[styles.staffBadgeInitials, { color: theme.badgeInk }]}
-                  maxFontSizeMultiplier={1.15}
-                >
-                  {staffInitials(currentUsername)}
-                </Text>
+                    {staffInitials(currentUsername)}
+                  </Text>
+                </View>
+
+                <View style={styles.staffBadgeMeta}>
+                  <Text
+                    style={[styles.staffBadgeName, { color: theme.badgeInk }]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={MOTION.maxFontScale}
+                  >
+                    {currentUsername}
+                  </Text>
+                  <Text
+                    style={[styles.staffBadgeRole, { color: theme.badgeInk }]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={MOTION.maxFontScale}
+                  >
+                    {theme.label} · {shiftInfo.label}
+                  </Text>
+                </View>
+
+                <View style={styles.staffLivePill}>
+                  <View
+                    style={[
+                      styles.staffLiveDot,
+                      { backgroundColor: identityMode ? '#4FD69C' : '#F2C265' },
+                    ]}
+                  />
+                  <Text
+                    style={[styles.staffLiveText, { color: theme.badgeInk }]}
+                    maxFontSizeMultiplier={1.1}
+                  >
+                    {identityMode ? 'Đang ca' : 'Mẫu'}
+                  </Text>
+                </View>
               </View>
-              <View style={styles.staffBadgeMeta}>
-                <Text
-                  style={[styles.staffBadgeName, { color: theme.badgeInk }]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={MOTION.maxFontScale}
-                >
-                  {currentUsername}
-                </Text>
-                <Text
-                  style={[styles.staffBadgeRole, { color: theme.badgeInk }]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={MOTION.maxFontScale}
-                >
-                  {roleDisplayNameVi(role)} · {theme.label}
-                </Text>
-              </View>
-              <View style={styles.staffLivePill}>
+
+              {/* Thin bottom shift progress bar */}
+              <View style={styles.shiftProgressTrack} accessible={false}>
                 <View
                   style={[
-                    styles.staffLiveDot,
-                    { backgroundColor: identityMode ? '#4FD69C' : '#F2C265' },
+                    styles.shiftProgressFill,
+                    { width: `${shiftInfo.progressPct}%` },
                   ]}
                 />
-                <Text
-                  style={[styles.staffLiveText, { color: theme.badgeInk }]}
-                  maxFontSizeMultiplier={1.1}
-                >
-                  {identityMode ? 'Live' : 'Mẫu'}
-                </Text>
               </View>
             </View>
 
-            {/* 2. Instant 3-Stop Celestial Theme Toggle Card (Thumb-Reach Hero) */}
+            {/* 3. Display Mode — 3-Stop Celestial Switch (No redundant top-right mode label) */}
             <View
               style={[
                 styles.cardBlock,
                 { backgroundColor: theme.surface, borderColor: theme.border },
               ]}
             >
-              <View style={styles.cardHeaderRow}>
-                <Text
-                  style={[styles.groupEyebrow, { color: theme.muted }]}
-                  maxFontSizeMultiplier={MOTION.maxFontScale}
-                >
-                  CHẾ ĐỘ HIỂN THỊ
-                </Text>
-                <Text
-                  style={[styles.activeModeBadge, { color: theme.interactiveAccent }]}
-                  maxFontSizeMultiplier={MOTION.maxFontScale}
-                >
-                  {themeModeLabelVi(preferences.themeMode)}
-                </Text>
-              </View>
+              <Text
+                style={[styles.groupEyebrow, { color: theme.muted }]}
+                maxFontSizeMultiplier={MOTION.maxFontScale}
+              >
+                CHẾ ĐỘ HIỂN THỊ
+              </Text>
 
               <View style={styles.moodSwitchCenter}>
                 <MoodThemeSwitch
@@ -621,9 +683,9 @@ export function StaffSecuritySettingsModal({
               </View>
             </View>
 
-            {/* 3. Layout B — 2×2 Bento Command Deck (Real Switches + Consistent › Chevrons) */}
+            {/* 4. 2×2 Bento Quick Grid: Face ID, Rung & âm thanh, Cỡ chữ ›, Thiết bị › */}
             <View style={styles.bentoGrid}>
-              {/* Tile 1: Biometric Quick Unlock (Real Toggle Switch) */}
+              {/* Tile 1: Biometric */}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Mở khóa bằng ${biometricLabel}`}
@@ -665,7 +727,7 @@ export function StaffSecuritySettingsModal({
                   {isEnrolledForCurrent
                     ? 'Mở khóa 1 chạm'
                     : canToggleBiometric
-                    ? 'Chạm để kích hoạt'
+                    ? 'Chạm để bật'
                     : Platform.OS === 'web'
                     ? 'Chỉ trên App'
                     : preferences.deviceMode === 'shared'
@@ -674,13 +736,14 @@ export function StaffSecuritySettingsModal({
                 </Text>
               </Pressable>
 
-              {/* Tile 2: Haptic & Sound (Real Toggle Switch) */}
+              {/* Tile 2: Rung & âm thanh (no redundant subtitle) */}
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Rung Haptic và âm thanh"
+                accessibilityLabel="Rung và âm thanh"
                 onPress={handleToggleHapticSound}
                 style={({ pressed }) => [
                   styles.bentoTile,
+                  styles.bentoTileCentered,
                   {
                     backgroundColor: theme.surface,
                     borderColor: theme.border,
@@ -691,39 +754,32 @@ export function StaffSecuritySettingsModal({
                 <View style={styles.bentoTileTop}>
                   <Text
                     style={[styles.bentoTileTitle, { color: theme.ink }]}
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={1.15}
+                    numberOfLines={2}
+                    maxFontSizeMultiplier={1.12}
                   >
-                    Rung · Âm
+                    Rung &amp; âm thanh
                   </Text>
                   <BentoToggleSwitch
                     value={preferences.hapticAndSoundEnabled}
                     onColor={theme.success}
                     offColor={theme.switchOffTrack}
                     borderColor={theme.border}
-                    accessibilityLabel="Bật tắt rung Haptic và âm thanh"
+                    accessibilityLabel="Bật tắt rung và âm thanh"
                     onToggle={handleToggleHapticSound}
                   />
                 </View>
-                <Text
-                  style={[styles.bentoTileSub, { color: theme.muted }]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.15}
-                >
-                  Phản hồi chạm
-                </Text>
               </Pressable>
 
-              {/* Tile 3: Text Size (Drill-in selector with ›) */}
+              {/* Tile 3: Cỡ chữ › */}
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Cỡ chữ ngoài xưởng: ${fontLabel}`}
-                onPress={handleCycleTextSize}
+                accessibilityLabel={`Cỡ chữ: ${fontLabel}`}
+                onPress={() => handleToggleDrawer('font')}
                 style={({ pressed }) => [
                   styles.bentoTile,
                   {
                     backgroundColor: theme.surface,
-                    borderColor: theme.border,
+                    borderColor: openDrawer === 'font' ? theme.interactiveAccent : theme.border,
                     opacity: pressed ? 0.85 : 1,
                   },
                 ]}
@@ -737,9 +793,9 @@ export function StaffSecuritySettingsModal({
                     Cỡ chữ
                   </Text>
                   <Ionicons
-                    name="chevron-forward"
+                    name={openDrawer === 'font' ? 'chevron-down' : 'chevron-forward'}
                     size={16}
-                    color={theme.muted}
+                    color={openDrawer === 'font' ? theme.interactiveAccent : theme.muted}
                     accessible={false}
                   />
                 </View>
@@ -748,20 +804,20 @@ export function StaffSecuritySettingsModal({
                   numberOfLines={1}
                   maxFontSizeMultiplier={1.15}
                 >
-                  {fontLabel} · Ngoài xưởng
+                  {fontLabel}
                 </Text>
               </Pressable>
 
-              {/* Tile 4: Device Mode (Drill-in selector with ›) */}
+              {/* Tile 4: Thiết bị › */}
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Chế độ thiết bị: ${deviceLabel}`}
-                onPress={() => void handleToggleDeviceMode()}
+                accessibilityLabel={`Thiết bị: ${deviceLabel}`}
+                onPress={() => handleToggleDrawer('device')}
                 style={({ pressed }) => [
                   styles.bentoTile,
                   {
                     backgroundColor: theme.surface,
-                    borderColor: theme.border,
+                    borderColor: openDrawer === 'device' ? theme.interactiveAccent : theme.border,
                     opacity: pressed ? 0.85 : 1,
                   },
                 ]}
@@ -775,9 +831,9 @@ export function StaffSecuritySettingsModal({
                     Thiết bị
                   </Text>
                   <Ionicons
-                    name="chevron-forward"
+                    name={openDrawer === 'device' ? 'chevron-down' : 'chevron-forward'}
                     size={16}
-                    color={theme.muted}
+                    color={openDrawer === 'device' ? theme.interactiveAccent : theme.muted}
                     accessible={false}
                   />
                 </View>
@@ -791,26 +847,115 @@ export function StaffSecuritySettingsModal({
               </Pressable>
             </View>
 
-            {/* Optional contextual biometric hint or feedback notice */}
-            {!!capability?.androidFaceHint && (
+            {/* Inline selector for Cỡ chữ */}
+            {openDrawer === 'font' && (
               <View
                 style={[
-                  styles.noticeBox,
+                  styles.inlineOptionCard,
                   { backgroundColor: theme.surface, borderColor: theme.border },
                 ]}
               >
-                <Ionicons
-                  name="phone-portrait-outline"
-                  size={15}
-                  color={theme.interactiveAccent}
-                  accessible={false}
-                />
-                <Text style={[styles.noticeText, { color: theme.muted }]}>
-                  {capability.androidFaceHint}
-                </Text>
+                {(
+                  [
+                    {
+                      key: 'normal' as const,
+                      title: 'Vừa',
+                      desc: 'Cỡ tiêu chuẩn, hiển thị gọn nhiều dòng thông tin.',
+                    },
+                    {
+                      key: 'large' as const,
+                      title: 'Lớn',
+                      desc: 'Dễ đọc hơn khi thao tác ngoài nắng hoặc dưới đèn xưởng.',
+                    },
+                  ] as const
+                ).map((opt, idx) => {
+                  const selected = preferences.textScaleMode === opt.key;
+                  return (
+                    <Pressable
+                      key={opt.key}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected }}
+                      onPress={() => handleSelectTextSize(opt.key)}
+                      style={[
+                        styles.inlineOptionRow,
+                        idx > 0 && { borderTopWidth: 1, borderTopColor: theme.border },
+                      ]}
+                    >
+                      <View style={styles.inlineOptionMeta}>
+                        <Text style={[styles.inlineOptionTitle, { color: theme.ink }]}>
+                          {opt.title}
+                        </Text>
+                        <Text style={[styles.inlineOptionDesc, { color: theme.muted }]}>
+                          {opt.desc}
+                        </Text>
+                      </View>
+                      <Ionicons
+                        name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={20}
+                        color={selected ? theme.interactiveAccent : theme.muted}
+                        accessible={false}
+                      />
+                    </Pressable>
+                  );
+                })}
               </View>
             )}
 
+            {/* Inline selector for Thiết bị */}
+            {openDrawer === 'device' && (
+              <View
+                style={[
+                  styles.inlineOptionCard,
+                  { backgroundColor: theme.surface, borderColor: theme.border },
+                ]}
+              >
+                {(
+                  [
+                    {
+                      key: 'personal' as const,
+                      title: 'Máy cá nhân',
+                      desc: 'Cho phép bật Face ID / Vân tay để mở khóa nhanh ca làm việc.',
+                    },
+                    {
+                      key: 'shared' as const,
+                      title: 'Máy dùng chung',
+                      desc: 'Không lưu sinh trắc học trên máy theo chuẩn bảo mật RBAC.',
+                    },
+                  ] as const
+                ).map((opt, idx) => {
+                  const selected = preferences.deviceMode === opt.key;
+                  return (
+                    <Pressable
+                      key={opt.key}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected }}
+                      onPress={() => void handleSelectDeviceMode(opt.key)}
+                      style={[
+                        styles.inlineOptionRow,
+                        idx > 0 && { borderTopWidth: 1, borderTopColor: theme.border },
+                      ]}
+                    >
+                      <View style={styles.inlineOptionMeta}>
+                        <Text style={[styles.inlineOptionTitle, { color: theme.ink }]}>
+                          {opt.title}
+                        </Text>
+                        <Text style={[styles.inlineOptionDesc, { color: theme.muted }]}>
+                          {opt.desc}
+                        </Text>
+                      </View>
+                      <Ionicons
+                        name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={20}
+                        color={selected ? theme.interactiveAccent : theme.muted}
+                        accessible={false}
+                      />
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+
+            {/* Transient feedback banner (auto-hides after 3.6s) */}
             {feedback && (
               <View
                 style={[
@@ -867,40 +1012,67 @@ export function StaffSecuritySettingsModal({
               </View>
             )}
 
-            {/* 4. Drill-in Row: Drafts & IT Support (Consistent › chevron) */}
+            {!!capability?.androidFaceHint && (
+              <View
+                style={[
+                  styles.noticeBox,
+                  { backgroundColor: theme.surface, borderColor: theme.border },
+                ]}
+              >
+                <Ionicons
+                  name="phone-portrait-outline"
+                  size={15}
+                  color={theme.interactiveAccent}
+                  accessible={false}
+                />
+                <Text style={[styles.noticeText, { color: theme.muted }]}>
+                  {capability.androidFaceHint}
+                </Text>
+              </View>
+            )}
+
+            {/* 5. Separated rows: Bản nháp & Hỗ trợ IT */}
             <View
               style={[
                 styles.drillCard,
                 { backgroundColor: theme.surface, borderColor: theme.border },
               ]}
             >
+              {/* Row A: Bản nháp */}
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Bản nháp và hỗ trợ IT"
-                onPress={() => {
-                  playSwitchTick(!itToolsOpen);
-                  setItToolsOpen((v) => !v);
-                }}
+                accessibilityLabel={draftCount > 0 ? `Bản nháp (${draftCount})` : 'Bản nháp'}
+                onPress={() => handleToggleDrawer('drafts')}
                 style={({ pressed }) => [
                   styles.drillRow,
                   { opacity: pressed ? 0.85 : 1 },
                 ]}
               >
-                <Text
-                  style={[styles.drillRowLabel, { color: theme.ink }]}
-                  maxFontSizeMultiplier={MOTION.maxFontScale}
-                >
-                  Bản nháp &amp; Hỗ trợ IT
-                </Text>
-                <View style={styles.drillRowRight}>
-                  <Text
-                    style={[styles.drillRowValue, { color: theme.muted }]}
-                    maxFontSizeMultiplier={1.15}
-                  >
-                    {draftCount > 0 ? `${draftCount} nháp` : 'Sẵn sàng'}
-                  </Text>
+                <View style={styles.drillRowLeft}>
                   <Ionicons
-                    name={itToolsOpen ? 'chevron-down' : 'chevron-forward'}
+                    name="document-text-outline"
+                    size={16}
+                    color={theme.muted}
+                    accessible={false}
+                  />
+                  <Text
+                    style={[styles.drillRowLabel, { color: theme.ink }]}
+                    maxFontSizeMultiplier={MOTION.maxFontScale}
+                  >
+                    {draftCount > 0 ? `Bản nháp (${draftCount})` : 'Bản nháp'}
+                  </Text>
+                </View>
+                <View style={styles.drillRowRight}>
+                  {draftCount === 0 && (
+                    <Text
+                      style={[styles.drillRowValue, { color: theme.muted }]}
+                      maxFontSizeMultiplier={1.15}
+                    >
+                      Trống
+                    </Text>
+                  )}
+                  <Ionicons
+                    name={openDrawer === 'drafts' ? 'chevron-down' : 'chevron-forward'}
                     size={16}
                     color={theme.muted}
                     accessible={false}
@@ -908,10 +1080,80 @@ export function StaffSecuritySettingsModal({
                 </View>
               </Pressable>
 
-              {itToolsOpen && (
+              {openDrawer === 'drafts' && (
                 <View style={[styles.itExpanded, { borderTopColor: theme.border }]}>
                   <Text style={[styles.itPolicyText, { color: theme.muted }]}>
-                    Chuẩn RBAC 1 máy / 1 tài khoản: mỗi lần mở khóa đều xoay vòng phiên trực tiếp với Identity Server và tự gỡ {biometricLabel} khi đăng xuất hẳn.
+                    {draftCount > 0
+                      ? `Đang lưu tạm ${draftCount} phiếu tiếp nhận chưa hoàn tất trên máy này (tự hết hạn sau 24 giờ).`
+                      : 'Hiện không có bản nháp tiếp nhận nào đang lưu tạm trên thiết bị này.'}
+                  </Text>
+                  {draftCount > 0 && (
+                    <View style={styles.itActionRow}>
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        activeOpacity={0.82}
+                        style={[
+                          styles.itMiniBtn,
+                          { backgroundColor: theme.errorSoft, borderColor: theme.errorBg },
+                        ]}
+                        onPress={handleClearDrafts}
+                      >
+                        <Ionicons
+                          name="trash-outline"
+                          size={14}
+                          color={theme.error}
+                          accessible={false}
+                        />
+                        <Text
+                          style={[styles.itMiniBtnText, { color: theme.error }]}
+                          maxFontSizeMultiplier={1.15}
+                        >
+                          Dọn {draftCount} bản nháp
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </View>
+              )}
+
+              <View style={[styles.rowHairline, { backgroundColor: theme.border }]} />
+
+              {/* Row B: Hỗ trợ IT */}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Hỗ trợ IT"
+                onPress={() => handleToggleDrawer('it')}
+                style={({ pressed }) => [
+                  styles.drillRow,
+                  { opacity: pressed ? 0.85 : 1 },
+                ]}
+              >
+                <View style={styles.drillRowLeft}>
+                  <Ionicons
+                    name="shield-checkmark-outline"
+                    size={16}
+                    color={theme.muted}
+                    accessible={false}
+                  />
+                  <Text
+                    style={[styles.drillRowLabel, { color: theme.ink }]}
+                    maxFontSizeMultiplier={MOTION.maxFontScale}
+                  >
+                    Hỗ trợ IT
+                  </Text>
+                </View>
+                <Ionicons
+                  name={openDrawer === 'it' ? 'chevron-down' : 'chevron-forward'}
+                  size={16}
+                  color={theme.muted}
+                  accessible={false}
+                />
+              </Pressable>
+
+              {openDrawer === 'it' && (
+                <View style={[styles.itExpanded, { borderTopColor: theme.border }]}>
+                  <Text style={[styles.itPolicyText, { color: theme.muted }]}>
+                    Phiên bảo mật RBAC 1 máy / 1 tài khoản — xoay vòng token trực tiếp với Identity Server và tự gỡ {biometricLabel} khi đăng xuất hẳn.
                   </Text>
                   <View style={styles.itActionRow}>
                     <TouchableOpacity
@@ -933,83 +1175,55 @@ export function StaffSecuritySettingsModal({
                         style={[styles.itMiniBtnText, { color: theme.interactiveAccent }]}
                         maxFontSizeMultiplier={1.15}
                       >
-                        Copy mã IT
+                        Sao chép mã hỗ trợ
                       </Text>
                     </TouchableOpacity>
-                    {draftCount > 0 && (
-                      <TouchableOpacity
-                        accessibilityRole="button"
-                        activeOpacity={0.82}
-                        style={[
-                          styles.itMiniBtn,
-                          { backgroundColor: theme.errorSoft, borderColor: theme.errorBg },
-                        ]}
-                        onPress={handleClearDrafts}
-                      >
-                        <Ionicons
-                          name="trash-outline"
-                          size={14}
-                          color={theme.error}
-                          accessible={false}
-                        />
-                        <Text
-                          style={[styles.itMiniBtnText, { color: theme.error }]}
-                          maxFontSizeMultiplier={1.15}
-                        >
-                          Dọn {draftCount} nháp
-                        </Text>
-                      </TouchableOpacity>
-                    )}
                   </View>
                 </View>
               )}
             </View>
 
-            {/* Quick Lock drill-in row when biometric is active */}
-            {isEnrolledForCurrent && (
-              <TouchableOpacity
-                accessibilityRole="button"
-                disabled={working}
-                activeOpacity={0.82}
-                style={[
-                  styles.quickLockRow,
-                  { backgroundColor: theme.surface, borderColor: theme.border },
-                ]}
-                onPress={() => {
-                  hapticSelection();
-                  onClose();
-                  onQuickLock();
-                }}
-              >
-                <Ionicons
-                  name={biometricIcon}
-                  size={17}
-                  color={theme.interactiveAccent}
-                  accessible={false}
-                />
-                <Text
-                  style={[styles.quickLockLabel, { color: theme.ink }]}
-                  maxFontSizeMultiplier={MOTION.maxFontScale}
+            {/* 6. Action Row: Khóa nhanh + Gọi quản lý */}
+            <View style={styles.supportActionsRow}>
+              {isEnrolledForCurrent && (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  disabled={working}
+                  activeOpacity={0.82}
+                  style={[
+                    styles.supportBtn,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                  onPress={() => {
+                    hapticSelection();
+                    onClose();
+                    onQuickLock();
+                  }}
                 >
-                  Khóa nhanh ca ({biometricShortLabel})
-                </Text>
-                <Ionicons
-                  name="chevron-forward"
-                  size={16}
-                  color={theme.muted}
-                  accessible={false}
-                />
-              </TouchableOpacity>
-            )}
+                  <Ionicons
+                    name={biometricIcon}
+                    size={16}
+                    color={theme.interactiveAccent}
+                    accessible={false}
+                  />
+                  <Text
+                    style={[styles.supportBtnText, { color: theme.ink }]}
+                    maxFontSizeMultiplier={MOTION.maxFontScale}
+                  >
+                    Khóa nhanh
+                  </Text>
+                </TouchableOpacity>
+              )}
 
-            {/* 5. Bottom Action Pair: Call Manager (accent) + Sign Out (dedicated dark destructive) */}
-            <View style={styles.bottomActionsRow}>
               <TouchableOpacity
                 accessibilityRole="button"
                 disabled={working}
                 activeOpacity={0.82}
                 style={[
-                  styles.bottomBtn,
+                  styles.supportBtn,
                   {
                     backgroundColor: theme.soft,
                     borderColor: theme.border,
@@ -1024,28 +1238,30 @@ export function StaffSecuritySettingsModal({
                   accessible={false}
                 />
                 <Text
-                  style={[styles.bottomBtnText, { color: theme.interactiveAccent }]}
+                  style={[styles.supportBtnText, { color: theme.interactiveAccent }]}
                   maxFontSizeMultiplier={MOTION.maxFontScale}
                 >
-                  Gọi Quản lý
+                  Gọi quản lý
                 </Text>
               </TouchableOpacity>
+            </View>
 
+            {/* 7. Dedicated Bottom Sign Out with Inline Confirmation */}
+            {!confirmingSignOut ? (
               <TouchableOpacity
                 accessibilityRole="button"
                 disabled={working}
                 activeOpacity={0.82}
                 style={[
-                  styles.bottomBtn,
+                  styles.signOutBtn,
                   {
                     backgroundColor: theme.errorSoft,
                     borderColor: theme.errorBg,
                   },
                 ]}
                 onPress={() => {
-                  hapticSelection();
-                  onClose();
-                  void onSignOut();
+                  playSwitchTick(false);
+                  setConfirmingSignOut(true);
                 }}
               >
                 <Ionicons
@@ -1055,13 +1271,70 @@ export function StaffSecuritySettingsModal({
                   accessible={false}
                 />
                 <Text
-                  style={[styles.bottomBtnText, { color: theme.error }]}
+                  style={[styles.signOutBtnText, { color: theme.error }]}
                   maxFontSizeMultiplier={MOTION.maxFontScale}
                 >
                   Đăng xuất
                 </Text>
               </TouchableOpacity>
-            </View>
+            ) : (
+              <View
+                style={[
+                  styles.signOutConfirmBox,
+                  { backgroundColor: theme.errorSoft, borderColor: theme.errorBg },
+                ]}
+              >
+                <Text
+                  style={[styles.signOutConfirmText, { color: theme.error }]}
+                  maxFontSizeMultiplier={MOTION.maxFontScale}
+                >
+                  Đăng xuất khỏi {currentUsername}?
+                  {isEnrolledForCurrent
+                    ? ` Thao tác này sẽ tắt ${biometricShortLabel} trên máy này.`
+                    : ''}
+                </Text>
+                <View style={styles.signOutConfirmRow}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    activeOpacity={0.82}
+                    style={[
+                      styles.signOutCancelBtn,
+                      { backgroundColor: theme.surface, borderColor: theme.border },
+                    ]}
+                    onPress={() => {
+                      playSwitchTick(true);
+                      setConfirmingSignOut(false);
+                    }}
+                  >
+                    <Text
+                      style={[styles.signOutCancelText, { color: theme.ink }]}
+                      maxFontSizeMultiplier={1.15}
+                    >
+                      Hủy
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    activeOpacity={0.82}
+                    style={[
+                      styles.signOutProceedBtn,
+                      { backgroundColor: theme.error },
+                    ]}
+                    onPress={handleConfirmSignOutPress}
+                  >
+                    <Text
+                      style={[
+                        styles.signOutProceedText,
+                        { color: theme.isDark ? '#1A0B0A' : COLORS.white },
+                      ]}
+                      maxFontSizeMultiplier={1.15}
+                    >
+                      Đăng xuất ngay
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
           </ScrollView>
         </Animated.View>
       </View>
@@ -1113,25 +1386,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   headerIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerTextWrap: {
-    flex: 1,
-  },
   title: {
+    flex: 1,
     fontFamily: FONTS.extraBold,
     fontSize: 17,
     lineHeight: 22,
-  },
-  subtitle: {
-    fontFamily: FONTS.medium,
-    fontSize: 12.5,
-    marginTop: 1,
   },
   closeBtn: {
     width: 36,
@@ -1152,8 +1418,11 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.lg,
     borderWidth: 1,
     overflow: 'hidden',
+  },
+  staffBadgeContent: {
     paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.md,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.md - 2,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm + 2,
@@ -1180,12 +1449,12 @@ const styles = StyleSheet.create({
   },
   staffBadgeName: {
     fontFamily: FONTS.extraBold,
-    fontSize: 14.5,
+    fontSize: 15,
   },
   staffBadgeRole: {
     fontFamily: FONTS.medium,
-    fontSize: 12,
-    opacity: 0.88,
+    fontSize: 12.5,
+    opacity: 0.86,
   },
   staffLivePill: {
     flexDirection: 'row',
@@ -1193,8 +1462,8 @@ const styles = StyleSheet.create({
     gap: 5,
     backgroundColor: 'rgba(255, 255, 255, 0.14)',
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
   staffLiveDot: {
     width: 7,
@@ -1205,26 +1474,27 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     fontSize: 11.5,
   },
+  shiftProgressTrack: {
+    height: 3,
+    width: '100%',
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  shiftProgressFill: {
+    height: '100%',
+    backgroundColor: 'rgba(255, 255, 255, 0.56)',
+    borderTopRightRadius: 2,
+    borderBottomRightRadius: 2,
+  },
   cardBlock: {
     borderRadius: RADIUS.lg,
     borderWidth: 1,
     padding: SPACING.md,
     gap: SPACING.sm + 2,
   },
-  cardHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: SPACING.sm,
-  },
   groupEyebrow: {
     fontFamily: FONTS.bold,
     fontSize: 11.5,
     letterSpacing: 0.7,
-  },
-  activeModeBadge: {
-    fontFamily: FONTS.bold,
-    fontSize: 12.5,
   },
   moodSwitchCenter: {
     alignItems: 'center',
@@ -1252,13 +1522,16 @@ const styles = StyleSheet.create({
   bentoTile: {
     width: '48.6%',
     flexGrow: 1,
-    minHeight: 78,
+    minHeight: 74,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
     paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.md,
+    paddingVertical: SPACING.md - 2,
     justifyContent: 'space-between',
     gap: SPACING.xs + 2,
+  },
+  bentoTileCentered: {
+    justifyContent: 'center',
   },
   bentoTileTop: {
     flexDirection: 'row',
@@ -1269,6 +1542,7 @@ const styles = StyleSheet.create({
   bentoTileTitle: {
     fontFamily: FONTS.bold,
     fontSize: 13.5,
+    lineHeight: 18,
     flexShrink: 1,
   },
   bentoTileSub: {
@@ -1282,6 +1556,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 2,
     justifyContent: 'center',
+    flexShrink: 0,
   },
   bentoSwitchKnob: {
     width: 20,
@@ -1293,6 +1568,32 @@ const styles = StyleSheet.create({
   switchLoader: {
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  inlineOptionCard: {
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  inlineOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm + 4,
+  },
+  inlineOptionMeta: {
+    flex: 1,
+    gap: 2,
+  },
+  inlineOptionTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 13.5,
+  },
+  inlineOptionDesc: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    lineHeight: 16,
   },
   noticeBox: {
     flexDirection: 'row',
@@ -1315,13 +1616,19 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   drillRow: {
-    minHeight: 48,
+    minHeight: 46,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm + 2,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
+  },
+  drillRowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
   },
   drillRowLabel: {
     fontFamily: FONTS.bold,
@@ -1333,8 +1640,12 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   drillRowValue: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.medium,
     fontSize: 12.5,
+  },
+  rowHairline: {
+    height: 1,
+    marginHorizontal: SPACING.md,
   },
   itExpanded: {
     borderTopWidth: 1,
@@ -1364,29 +1675,13 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     fontSize: 12.5,
   },
-  quickLockRow: {
+  supportActionsRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  supportBtn: {
+    flex: 1,
     minHeight: 46,
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm + 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-  },
-  quickLockLabel: {
-    flex: 1,
-    fontFamily: FONTS.bold,
-    fontSize: 13.5,
-  },
-  bottomActionsRow: {
-    flexDirection: 'row',
-    gap: SPACING.sm,
-    marginTop: 2,
-  },
-  bottomBtn: {
-    flex: 1,
-    minHeight: 48,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     flexDirection: 'row',
@@ -1395,8 +1690,63 @@ const styles = StyleSheet.create({
     gap: 7,
     paddingHorizontal: SPACING.md,
   },
-  bottomBtnText: {
+  supportBtnText: {
     fontFamily: FONTS.bold,
     fontSize: 13.5,
+  },
+  signOutBtn: {
+    minHeight: 48,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: SPACING.md,
+    marginTop: 2,
+  },
+  signOutBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 14,
+  },
+  signOutConfirmBox: {
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    padding: SPACING.md,
+    gap: SPACING.sm + 2,
+    marginTop: 2,
+  },
+  signOutConfirmText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  signOutConfirmRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  signOutCancelBtn: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  signOutCancelText: {
+    fontFamily: FONTS.bold,
+    fontSize: 13.5,
+  },
+  signOutProceedBtn: {
+    flex: 1.2,
+    minHeight: 42,
+    borderRadius: RADIUS.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  signOutProceedText: {
+    fontFamily: FONTS.bold,
+    fontSize: 13.5,
+    color: COLORS.white,
   },
 });

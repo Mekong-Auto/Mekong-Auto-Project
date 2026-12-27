@@ -1,10 +1,110 @@
 // src/utils/moodSounds.ts
+import {
+  createAudioPlayer,
+  setAudioModeAsync,
+  type AudioPlayer,
+  type AudioSource,
+} from 'expo-audio';
 import { Platform } from 'react-native';
 import {
   getStaffPreferencesSnapshot,
   type ThemeMode,
 } from '../services/staffPreferences';
 import { hapticLight, hapticMedium, hapticSelection } from './haptics';
+
+type NativeSoundKey = ThemeMode | 'tickOn' | 'tickOff';
+
+const NATIVE_SOUND_SOURCES: Record<NativeSoundKey, AudioSource> = {
+  day: require('../../assets/sounds/mood-day.wav') as AudioSource,
+  dusk: require('../../assets/sounds/mood-dusk.wav') as AudioSource,
+  night: require('../../assets/sounds/mood-night.wav') as AudioSource,
+  tickOn: require('../../assets/sounds/switch-on.wav') as AudioSource,
+  tickOff: require('../../assets/sounds/switch-off.wav') as AudioSource,
+};
+
+const MOOD_KEYS: readonly ThemeMode[] = ['day', 'dusk', 'night'];
+
+let audioModePromise: Promise<void> | null = null;
+const nativePlayers = new Map<NativeSoundKey, AudioPlayer>();
+const hasPlayedOnce = new Set<NativeSoundKey>();
+
+function ensureNativeAudioMode(): Promise<void> {
+  if (Platform.OS === 'web') return Promise.resolve();
+  if (!audioModePromise) {
+    audioModePromise = setAudioModeAsync({
+      playsInSilentMode: true,
+      shouldPlayInBackground: false,
+      interruptionMode: 'mixWithOthers',
+    }).catch(() => {
+      // Allow retry if native session wasn't ready yet.
+      audioModePromise = null;
+    });
+  }
+  return audioModePromise;
+}
+
+function getOrCreateNativePlayer(key: NativeSoundKey): AudioPlayer | null {
+  if (Platform.OS === 'web') return null;
+  const existing = nativePlayers.get(key);
+  if (existing) return existing;
+  try {
+    const player = createAudioPlayer(NATIVE_SOUND_SOURCES[key], {
+      updateInterval: 1000,
+      keepAudioSessionActive: false,
+    });
+    player.volume = 1.0;
+    nativePlayers.set(key, player);
+    return player;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Warms up iOS/Android audio session and pre-loads the 3 celestial chime players
+ * when the Settings sheet opens so the first toggle plays with zero latency.
+ */
+export function preloadMoodSounds(): void {
+  if (Platform.OS === 'web') return;
+  void ensureNativeAudioMode();
+  for (const key of MOOD_KEYS) {
+    getOrCreateNativePlayer(key);
+  }
+}
+
+async function playNativeSound(key: NativeSoundKey, isMoodChime: boolean): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    await ensureNativeAudioMode();
+    if (isMoodChime) {
+      for (const other of MOOD_KEYS) {
+        if (other === key) continue;
+        const otherPlayer = nativePlayers.get(other);
+        if (otherPlayer?.playing) {
+          try {
+            otherPlayer.pause();
+          } catch {
+            // Non-fatal pause error.
+          }
+        }
+      }
+    }
+    const player = getOrCreateNativePlayer(key);
+    if (!player) return;
+    player.volume = 1.0;
+    if (hasPlayedOnce.has(key) || player.playing || player.currentTime > 0) {
+      try {
+        await player.seekTo(0);
+      } catch {
+        // Proceed to play even if seekTo resolves after load.
+      }
+    }
+    player.play();
+    hasPlayedOnce.add(key);
+  } catch {
+    // Non-fatal native playback error.
+  }
+}
 
 interface WebAudioOscillator {
   type: 'sine' | 'triangle' | 'square' | 'sawtooth';
@@ -132,6 +232,7 @@ export function playMoodFeedback(mode: ThemeMode, forcePlay = false): void {
     if (mode === 'day') hapticLight();
     else if (mode === 'dusk') hapticSelection();
     else hapticMedium();
+    void playNativeSound(mode, true);
     return;
   }
 
@@ -173,6 +274,7 @@ export function playSwitchTick(isOn: boolean, forcePlay = false): void {
   if (!forcePlay && !getStaffPreferencesSnapshot().hapticAndSoundEnabled) return;
   if (Platform.OS !== 'web') {
     hapticSelection();
+    void playNativeSound(isOn ? 'tickOn' : 'tickOff', false);
     return;
   }
   try {
