@@ -44,8 +44,10 @@
       "format": "webp",
       "quality": 88,
       "available": true,
-      "sizeBytes": 65258,
-      "qaStatus": "PASS"
+      "sizeBytes": 91210,
+      "qaStatus": "PASS",
+      "transparent": true,
+      "pureBlackAlphaShadow": true
     },
     {
       "id": "2ps-white-black-roof",
@@ -61,9 +63,11 @@
       "format": "webp",
       "quality": 88,
       "available": true,
-      "sizeBytes": 66160,
+      "sizeBytes": 92616,
       "qaStatus": "PASS",
-      "edgeShiftPx": 0.03
+      "edgeShiftPx": 0.03,
+      "transparent": true,
+      "pureBlackAlphaShadow": true
     },
     {
       "id": "218-black",
@@ -79,9 +83,11 @@
       "format": "webp",
       "quality": 88,
       "available": true,
-      "sizeBytes": 70404,
+      "sizeBytes": 94174,
       "qaStatus": "PASS",
-      "edgeShiftPx": 0.1
+      "edgeShiftPx": 0.1,
+      "transparent": true,
+      "pureBlackAlphaShadow": true
     },
     {
       "id": "1d6-silver",
@@ -97,9 +103,11 @@
       "format": "webp",
       "quality": 88,
       "available": true,
-      "sizeBytes": 70812,
+      "sizeBytes": 94588,
       "qaStatus": "PASS",
-      "edgeShiftPx": 0.04
+      "edgeShiftPx": 0.04,
+      "transparent": true,
+      "pureBlackAlphaShadow": true
     },
     {
       "id": "4v8-bronze",
@@ -115,9 +123,11 @@
       "format": "webp",
       "quality": 88,
       "available": true,
-      "sizeBytes": 72246,
+      "sizeBytes": 96574,
       "qaStatus": "PASS",
-      "edgeShiftPx": 0.05
+      "edgeShiftPx": 0.05,
+      "transparent": true,
+      "pureBlackAlphaShadow": true
     },
     {
       "id": "2vn-bronze-black-roof",
@@ -133,9 +143,11 @@
       "format": "webp",
       "quality": 88,
       "available": true,
-      "sizeBytes": 70664,
+      "sizeBytes": 95992,
       "qaStatus": "PASS",
-      "edgeShiftPx": 0.05
+      "edgeShiftPx": 0.05,
+      "transparent": true,
+      "pureBlackAlphaShadow": true
     },
     {
       "id": "1g3-gray",
@@ -151,9 +163,11 @@
       "format": "webp",
       "quality": 88,
       "available": true,
-      "sizeBytes": 70890,
+      "sizeBytes": 94542,
       "qaStatus": "PASS",
-      "edgeShiftPx": 0.05
+      "edgeShiftPx": 0.05,
+      "transparent": true,
+      "pureBlackAlphaShadow": true
     }
   ],
   "exterior": [

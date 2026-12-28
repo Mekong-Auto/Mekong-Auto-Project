@@ -40,8 +40,10 @@
       "format": "webp",
       "quality": 88,
       "available": true,
-      "sizeBytes": 64160,
-      "qaStatus": "PASS"
+      "sizeBytes": 86586,
+      "qaStatus": "PASS",
+      "transparent": true,
+      "pureBlackAlphaShadow": true
     },
     {
       "id": "218-black",
@@ -57,9 +59,11 @@
       "format": "webp",
       "quality": 88,
       "available": true,
-      "sizeBytes": 67092,
+      "sizeBytes": 88146,
       "qaStatus": "PASS",
-      "edgeShiftPx": 0.04
+      "edgeShiftPx": 0.04,
+      "transparent": true,
+      "pureBlackAlphaShadow": true
     },
     {
       "id": "3r3-red",
@@ -75,9 +79,11 @@
       "format": "webp",
       "quality": 88,
       "available": true,
-      "sizeBytes": 74594,
+      "sizeBytes": 97576,
       "qaStatus": "PASS",
-      "edgeShiftPx": 0.08
+      "edgeShiftPx": 0.08,
+      "transparent": true,
+      "pureBlackAlphaShadow": true
     },
     {
       "id": "1k3-gray",
@@ -93,9 +99,11 @@
       "format": "webp",
       "quality": 88,
       "available": true,
-      "sizeBytes": 70116,
+      "sizeBytes": 92474,
       "qaStatus": "PASS",
-      "edgeShiftPx": 0.02
+      "edgeShiftPx": 0.02,
+      "transparent": true,
+      "pureBlackAlphaShadow": true
     },
     {
       "id": "1d4-silver",
@@ -111,9 +119,11 @@
       "format": "webp",
       "quality": 88,
       "available": true,
-      "sizeBytes": 68318,
+      "sizeBytes": 90074,
       "qaStatus": "PASS",
-      "edgeShiftPx": 0.02
+      "edgeShiftPx": 0.02,
+      "transparent": true,
+      "pureBlackAlphaShadow": true
     }
   ],
   "exterior": [

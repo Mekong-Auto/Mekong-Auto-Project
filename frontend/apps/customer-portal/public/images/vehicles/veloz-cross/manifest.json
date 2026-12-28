@@ -8,13 +8,9 @@
   "basePath": "/images/vehicles/veloz-cross",
   "masterColorCode": "089",
   "completion": {
-    "ready": 18,
+    "ready": 20,
     "total": 20,
-    "pendingShots": [
-      "feat-02",
-      "hero-veloz-cross"
-    ],
-    "notes": "feat-01 currently has minor right-edge clipping on the final 'Z' of 'V E L O Z' and can optionally be re-framed once image generation quota resets."
+    "pendingShots": []
   },
   "colors": [
     {
@@ -30,7 +26,10 @@
       "height": 800,
       "aspectRatio": "2:1",
       "pixelLockedToMaster": true,
-      "status": "ready"
+      "status": "ready",
+      "transparent": true,
+      "pureBlackAlphaShadow": true,
+      "sizeBytes": 107582
     },
     {
       "shotId": "1B-1",
@@ -45,7 +44,10 @@
       "height": 800,
       "aspectRatio": "2:1",
       "pixelLockedToMaster": true,
-      "status": "ready"
+      "status": "ready",
+      "transparent": true,
+      "pureBlackAlphaShadow": true,
+      "sizeBytes": 110006
     },
     {
       "shotId": "1B-2",
@@ -60,7 +62,10 @@
       "height": 800,
       "aspectRatio": "2:1",
       "pixelLockedToMaster": true,
-      "status": "ready"
+      "status": "ready",
+      "transparent": true,
+      "pureBlackAlphaShadow": true,
+      "sizeBytes": 113520
     },
     {
       "shotId": "1B-3",
@@ -75,7 +80,10 @@
       "height": 800,
       "aspectRatio": "2:1",
       "pixelLockedToMaster": true,
-      "status": "ready"
+      "status": "ready",
+      "transparent": true,
+      "pureBlackAlphaShadow": true,
+      "sizeBytes": 112648
     },
     {
       "shotId": "1B-4",
@@ -90,7 +98,10 @@
       "height": 800,
       "aspectRatio": "2:1",
       "pixelLockedToMaster": true,
-      "status": "ready"
+      "status": "ready",
+      "transparent": true,
+      "pureBlackAlphaShadow": true,
+      "sizeBytes": 117200
     }
   ],
   "exterior": [
@@ -244,7 +255,7 @@
       "width": 1600,
       "height": 1200,
       "aspectRatio": "4:3",
-      "status": "pending_quota",
+      "status": "ready",
       "alt": "Cận cảnh mâm hợp kim phay 17 inch 2 tông màu bạc đen trên Toyota Veloz Cross CVT Top"
     },
     {
@@ -267,7 +278,8 @@
     "width": 2400,
     "height": 1350,
     "aspectRatio": "16:9",
-    "status": "pending_quota",
-    "alt": "Toyota Veloz Cross CVT Top lăn bánh trên đại lộ ven hồ đô thị Việt Nam lúc hoàng hôn"
+    "colorCode": "P20",
+    "status": "ready",
+    "alt": "Toyota Veloz Cross CVT Top màu Bạc Ánh Tím P20 lăn bánh trên đại lộ ven hồ đô thị Việt Nam lúc hoàng hôn"
   }
 }
