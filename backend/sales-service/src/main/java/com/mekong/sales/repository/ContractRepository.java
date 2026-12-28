@@ -68,6 +68,21 @@ public interface ContractRepository extends JpaRepository<SalesContract, UUID>, 
             @Param("from") OffsetDateTime from,
             @Param("to") OffsetDateTime to);
 
+    @Query("""
+            select c
+            from SalesContract c
+            where c.signedAt is not null
+              and c.signedAt >= :from
+              and c.signedAt < :to
+              and c.contractStatus <> com.mekong.sales.entity.ContractStatus.CANCELLED
+            order by c.signedAt asc, c.id asc
+            """)
+    List<SalesContract> findSignedContractsInRange(
+            @Param("from") OffsetDateTime from,
+            @Param("to") OffsetDateTime to);
+
+    List<SalesContract> findByReservationIdIn(Collection<UUID> reservationIds);
+
     @Query(value = """
             select count(*) as "signedContractCount",
                    count(f.contract_id) as "confirmedVehicleCount",

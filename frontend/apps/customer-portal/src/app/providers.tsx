@@ -1,31 +1,64 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { AuthProvider } from '@mekong/auth';
+import { AuthProvider, useAuth } from '@mekong/auth';
+
+function createCustomerQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: 5 * 60 * 1000,
+        retry: 1,
+        refetchOnWindowFocus: false,
+      },
+    },
+  });
+}
+
+function getAuthQueryScopeKey(
+  isInitializing: boolean,
+  isAuthenticated: boolean,
+  userId?: string,
+): string {
+  if (isInitializing) return 'initializing';
+  if (isAuthenticated && userId) return `user:${userId}`;
+  return 'anonymous';
+}
+
+function ScopedQueryClientBoundary({ children }: { children: ReactNode }) {
+  const [queryClient] = useState(createCustomerQueryClient);
+
+  useEffect(() => {
+    return () => {
+      void queryClient.cancelQueries();
+      queryClient.clear();
+    };
+  }, [queryClient]);
+
+  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+}
+
+/**
+ * Tạo QueryClient và cây QueryObserver/MutationObserver riêng theo danh tính đăng nhập,
+ * bảo đảm tài khoản B không đọc cache hay giữ observer cũ của tài khoản A.
+ */
+export function AuthScopedQueryProvider({ children }: { children: ReactNode }) {
+  const { user, isAuthenticated, isInitializing } = useAuth();
+  const scopeKey = getAuthQueryScopeKey(isInitializing, isAuthenticated, user?.id);
+
+  return <ScopedQueryClientBoundary key={scopeKey}>{children}</ScopedQueryClientBoundary>;
+}
 
 /**
  * Provider gốc cho Customer Portal.
- * Thứ tự: Router → QueryClient → Auth (theo quy ước FRONTEND_TEAM_CONVENTION §1).
+ * Đặt AuthProvider ngoài AuthScopedQueryProvider để mỗi phiên đăng nhập có QueryClient riêng.
  */
 export function AppProviders({ children }: { children: ReactNode }) {
-  const [queryClient] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            staleTime: 5 * 60 * 1000,
-            retry: 1,
-            refetchOnWindowFocus: false,
-          },
-        },
-      }),
-  );
-
   return (
     <BrowserRouter>
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider>{children}</AuthProvider>
-      </QueryClientProvider>
+      <AuthProvider>
+        <AuthScopedQueryProvider>{children}</AuthScopedQueryProvider>
+      </AuthProvider>
     </BrowserRouter>
   );
 }

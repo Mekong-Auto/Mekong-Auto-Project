@@ -46,6 +46,7 @@ class PromotionControllerTest {
     @MockitoBean BankLoanDossierRepository bankLoanDossiers;
     @MockitoBean VehicleHandoverRepository handovers;
     @MockitoBean PreDeliveryAccessoryRequestRepository preDeliveryAccessoryRequests;
+    @MockitoBean com.mekong.sales.repository.CustomerTestDriveRequestRepository customerTestDriveRequests;
     @MockitoBean PreDeliveryAccessoryItemRepository preDeliveryAccessoryItems;
     @MockitoBean PreDeliveryAccessoryOperationRepository preDeliveryAccessoryOperations;
     @MockitoBean LeadActivityRepository leadActivities;

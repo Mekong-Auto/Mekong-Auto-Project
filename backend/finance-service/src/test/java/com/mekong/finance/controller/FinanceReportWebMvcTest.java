@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.mekong.finance.domain.PaymentMethod;
 import com.mekong.finance.domain.PaymentPurpose;
 import com.mekong.finance.dto.CollectionReportResponse;
+import com.mekong.finance.dto.SalesStaffRevenueReportResponse;
 import com.mekong.finance.exception.GlobalExceptionHandler;
 import com.mekong.finance.security.SecurityConfig;
 import com.mekong.finance.service.FinanceReportService;
@@ -111,5 +112,62 @@ class FinanceReportWebMvcTest {
                         .param("from", "2026-12-01T00:00:00+07:00")
                         .with(gmJwt))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void salesStaffRevenueAllowsAuthorizedRolesAndRejectsOthers() throws Exception {
+        UUID staffId = UUID.randomUUID();
+        OffsetDateTime debtAsOf = OffsetDateTime.parse("2026-12-24T12:20:00Z");
+        when(reportService.getSalesStaffRevenue(any(), any(), any(), any())).thenReturn(new SalesStaffRevenueReportResponse(
+                OffsetDateTime.parse("2026-12-01T00:00:00Z"),
+                OffsetDateTime.parse("2026-12-25T00:00:00Z"),
+                debtAsOf,
+                "VND",
+                "COMPLETE",
+                1L,
+                new BigDecimal("800000000.00"),
+                2L,
+                new BigDecimal("250000000.00"),
+                1L,
+                new BigDecimal("200000000.00"),
+                new BigDecimal("550000000.00"),
+                0L,
+                new BigDecimal("0.00"),
+                List.of(new SalesStaffRevenueReportResponse.StaffRevenueRow(
+                        staffId, 1L, new BigDecimal("800000000.00"),
+                        2L, new BigDecimal("250000000.00"),
+                        1L, new BigDecimal("200000000.00"),
+                        new BigDecimal("800000000.00"), new BigDecimal("250000000.00"), new BigDecimal("550000000.00")))));
+
+        mockMvc.perform(get("/api/v1/finance/reports/sales-staff-revenue")
+                        .param("from", "2026-12-01T00:00:00+07:00")
+                        .param("to", "2026-12-25T00:00:00+07:00"))
+                .andExpect(status().isUnauthorized());
+
+        for (String role : List.of("ROLE_FINANCE_CASHIER", "ROLE_CUSTOMER")) {
+            mockMvc.perform(get("/api/v1/finance/reports/sales-staff-revenue")
+                            .param("from", "2026-12-01T00:00:00+07:00")
+                            .param("to", "2026-12-25T00:00:00+07:00")
+                            .with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString()))
+                                    .authorities(new SimpleGrantedAuthority(role))))
+                    .andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(reportService);
+
+        for (String role : List.of("ROLE_GENERAL_MANAGER", "ROLE_SALES_MANAGER", "ROLE_SYSTEM_ADMIN", "ROLE_CAR_SALES_STAFF")) {
+            mockMvc.perform(get("/api/v1/finance/reports/sales-staff-revenue")
+                            .param("from", "2026-12-01T00:00:00+07:00")
+                            .param("to", "2026-12-25T00:00:00+07:00")
+                            .with(jwt().jwt(j -> j.subject(staffId.toString()))
+                                    .authorities(new SimpleGrantedAuthority(role))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.currency").value("VND"))
+                    .andExpect(jsonPath("$.debtAsOf").value("2026-12-24T12:20:00Z"))
+                    .andExpect(jsonPath("$.dataStatus").value("COMPLETE"))
+                    .andExpect(jsonPath("$.totalSignedSalesAmount").value(800000000.00))
+                    .andExpect(jsonPath("$.totalCollectedAmount").value(250000000.00))
+                    .andExpect(jsonPath("$.totalOutstandingDebtAmount").value(550000000.00))
+                    .andExpect(jsonPath("$.staff[0].salesStaffId").value(staffId.toString()));
+        }
     }
 }

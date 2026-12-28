@@ -10,6 +10,7 @@ import { SalesReportRoute } from '../pages/sales/SalesReportRoute';
 import { CreateQuotePage } from '@mekong/sales/pages/CreateQuotePage';
 import { QuotesPage } from '@mekong/sales/pages/QuotesPage';
 import { TestDrivesPage } from '@mekong/sales/pages/TestDrivesPage';
+import { VehicleHandoversPage } from '@mekong/sales/pages/VehicleHandoversPage';
 import { VinHoldsPage } from '@mekong/sales/pages/VinHoldsPage';
 
 /** Route module Sales/CRM — ownership của FE 1. */
@@ -59,6 +60,14 @@ export const salesRoutes: RouteObject[] = [
     ),
   },
   {
+    path: 'sales/vehicle-handovers',
+    element: (
+      <RequireRole roles={['CAR_SALES_STAFF', 'SALES_MANAGER']}>
+        <VehicleHandoversPage />
+      </RequireRole>
+    ),
+  },
+  {
     path: 'sales/test-drives',
     element: (
       <RequirePermission permission="LEAD_VIEW">
@@ -85,9 +94,11 @@ export const salesRoutes: RouteObject[] = [
   {
     path: 'sales/approvals',
     element: (
-      <RequirePermission permission="QUOTE_APPROVE">
-        <SalesApprovalsView />
-      </RequirePermission>
+      <RequireRole roles={['SALES_MANAGER']}>
+        <RequirePermission permission="QUOTE_APPROVE">
+          <SalesApprovalsView />
+        </RequirePermission>
+      </RequireRole>
     ),
   },
   {

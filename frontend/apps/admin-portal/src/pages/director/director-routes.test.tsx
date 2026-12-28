@@ -80,4 +80,45 @@ describe('Quyền xem dữ liệu điều hành', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Hợp đồng' }));
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/sales/contracts'), requestOptions);
   });
+
+  it('chặn SYSTEM_ADMIN truy cập /admin/approvals vì BE chưa cấp quyền đọc workflow hợp đồng', () => {
+    auth.roles = ['SYSTEM_ADMIN'];
+    openPage('/admin/approvals');
+
+    expect(screen.getByText(/403/)).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('cho phép GENERAL_MANAGER vào /admin/reports để xem tổng quan và bảng tiền theo nhân viên', () => {
+    openPage('/admin/reports');
+
+    expect(screen.getByRole('heading', { name: 'Báo cáo' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /Bảng tiền theo nhân viên/i })).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/v1/finance/reports/sales-staff-revenue'),
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer director-test-token' }),
+      }),
+    );
+  });
+
+  it('chuyển từ /admin/approvals sang /admin/reports và quay lại trong cùng phiên GENERAL_MANAGER', () => {
+    openPage('/admin/approvals');
+    expect(screen.getByRole('heading', { name: 'Theo dõi phê duyệt Sales' })).toBeTruthy();
+
+    fireEvent.click(within(screen.getByRole('navigation')).getByRole('link', { name: 'Báo cáo' }));
+    expect(screen.getByRole('heading', { name: 'Báo cáo' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /Bảng tiền theo nhân viên/i })).toBeTruthy();
+
+    fireEvent.click(within(screen.getByRole('navigation')).getByRole('link', { name: 'Phê duyệt' }));
+    expect(screen.getByRole('heading', { name: 'Theo dõi phê duyệt Sales' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Duyệt|Từ chối|Xác minh/i })).toBeNull();
+  });
+
+  it('chặn GENERAL_MANAGER truy cập hàng chờ thao tác /admin/sales-manager/approvals', () => {
+    openPage('/admin/sales-manager/approvals');
+
+    expect(screen.getByText(/403/)).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

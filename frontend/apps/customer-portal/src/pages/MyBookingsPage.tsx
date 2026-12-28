@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { useAuth } from '@mekong/auth';
 import {
   addMonths,
   eachDayOfInterval,
@@ -37,6 +38,7 @@ import { Button, buttonStyles } from '../components/ui/Button';
 import { Skeleton } from '../components/ui/Skeleton';
 import { DatePicker } from '../components/ui/DatePicker';
 import { TimeSlotPicker, TIME_SLOTS } from '../components/ui/TimeSlotPicker';
+import { TestDriveRequestsSection } from '../components/customer/TestDriveRequestsSection';
 import { cn } from '../lib/cn';
 
 type BadgeTone = 'brand' | 'success' | 'warning' | 'danger' | 'neutral';
@@ -84,21 +86,23 @@ function timeOf(iso: string) {
   return iso.slice(11, 16);
 }
 
-// TODO(api): chưa có endpoint danh sách lịch lái thử của tài khoản — xem BE-P1-07 trong WORKSHOP_BE_TASKS_2026-12-01.md
-const NO_TEST_DRIVES: CustomerAppointment[] = [];
-
 function metaOf(status: string) {
   return statusMeta[status] ?? { label: status, tone: 'neutral' as BadgeTone, dot: 'bg-ink/40' };
 }
 
 export function MyBookingsPage() {
+  const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab') ?? searchParams.get('filter');
   const { data, isPending, isFetching, isError, error, refetch } = useQuery({
-    queryKey: ['my-appointments'],
+    queryKey: ['my-appointments', user?.id ?? null],
     queryFn: listMyAppointments,
     retry: false,
   });
 
-  const [filter, setFilter] = useState<CalendarFilter>('all');
+  const [filter, setFilter] = useState<CalendarFilter>(
+    initialTab === 'test-drive' ? 'test-drive' : initialTab === 'service' ? 'service' : 'all',
+  );
   const [cursor, setCursor] = useState(() => startOfMonth(new Date()));
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
@@ -111,7 +115,7 @@ export function MyBookingsPage() {
   const [rescheduling, setRescheduling] = useState(false);
 
   const serviceAppointments = useMemo(() => data ?? [], [data]);
-  const visibleAppointments = filter === 'test-drive' ? NO_TEST_DRIVES : serviceAppointments;
+  const visibleAppointments = filter === 'test-drive' ? [] : serviceAppointments;
 
   const byDay = useMemo(() => {
     const map = new Map<string, CustomerAppointment[]>();
@@ -227,7 +231,7 @@ export function MyBookingsPage() {
           Xem lịch theo tháng, bấm vào một ngày để xem chi tiết và huỷ khi cần.
         </p>
       </div>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
           onClick={() => refetch()}
@@ -245,7 +249,7 @@ export function MyBookingsPage() {
     </div>
   );
 
-  if (isPending) {
+  if (filter === 'service' && isPending) {
     return (
       <div className="space-y-4">
         {header}
@@ -254,7 +258,7 @@ export function MyBookingsPage() {
     );
   }
 
-  if (isError) {
+  if (filter === 'service' && isError) {
     return (
       <div className="space-y-4">
         {header}
@@ -320,14 +324,25 @@ export function MyBookingsPage() {
         })}
       </div>
 
-      {filter === 'test-drive' ? (
-        <p className="rounded-2xl border border-dashed border-line bg-white px-4 py-3 text-[12.5px] text-muted">
-          Chưa có lịch lái thử nào được ghi nhận. Đăng ký lái thử xong, lịch sẽ hiển thị tại đây —{' '}
-          <Link to="/customer/test-drives" className="font-semibold text-brand-600">
-            đăng ký lái thử
-          </Link>
-          .
-        </p>
+      {filter !== 'service' ? <TestDriveRequestsSection /> : null}
+
+      {filter !== 'test-drive' && isError ? (
+        <div role="alert" className="rounded-4xl border border-red-200 bg-red-50 p-6 text-center">
+          <span className="mx-auto inline-flex size-10 items-center justify-center rounded-full bg-white text-red-600">
+            <AlertTriangle size={18} />
+          </span>
+          <h2 className="mt-3 text-base font-extrabold text-ink">Chưa tải được lịch dịch vụ Workshop</h2>
+          <p className="mx-auto mt-1 max-w-md text-[12.5px] leading-relaxed text-muted">
+            {describeApiError(error, 'Vui lòng thử lại sau hoặc gọi hotline 1900 6868.')}
+          </p>
+          <Button size="sm" className="mt-4" onClick={() => refetch()}>
+            <RefreshCw size={14} /> Thử lại
+          </Button>
+        </div>
+      ) : null}
+
+      {filter !== 'test-drive' && isPending ? (
+        <Skeleton className="h-[460px] rounded-4xl" />
       ) : null}
 
       {actionError && !selectedDay ? (
@@ -336,6 +351,7 @@ export function MyBookingsPage() {
         </p>
       ) : null}
 
+      {filter !== 'test-drive' && !isPending && !isError ? (
       <div className="rounded-4xl border border-line bg-white p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -467,6 +483,7 @@ export function MyBookingsPage() {
           })}
         </div>
       </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-2 rounded-3xl bg-mist px-4 py-3 text-[12.5px] text-muted">
         <Gauge size={14} className="text-muted" />
