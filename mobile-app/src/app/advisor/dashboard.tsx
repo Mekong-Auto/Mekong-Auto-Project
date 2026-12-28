@@ -57,7 +57,7 @@ import {
   WorkshopHttpError,
   workshopIntakeService,
 } from '../../services/workshopIntakeService';
-import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT, type RoleThemePalette } from '../../theme/tokens';
+import { AUTOMOTIVE, COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT, type RoleThemePalette } from '../../theme/tokens';
 import { RoleThemeProvider, useRoleTheme, useThemedColors, useThemedStyles, type ThemedColors } from '../../theme/RoleThemeContext';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
@@ -267,6 +267,7 @@ function ServiceAdvisorWorkScreen() {
   const [vehicleLifecycleError, setVehicleLifecycleError] = useState(false);
   const [securityModalOpen, setSecurityModalOpen] = useState(false);
   const [biometricActive, setBiometricActive] = useState(false);
+  const [vinCopied, setVinCopied] = useState(false);
 
   useEffect(() => {
     if (!USE_IDENTITY_WORKSHOP) return;
@@ -289,6 +290,7 @@ function ServiceAdvisorWorkScreen() {
   const scannerActive = useRef(false);
   const pendingScannedVinRef = useRef<string | null>(null);
   const scannerDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const vinCopiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const submitLock = useRef(false);
   const pickerLock = useRef(false);
   const draftCardNumber = useRef<string | null>(null);
@@ -591,6 +593,7 @@ function ServiceAdvisorWorkScreen() {
 
   useEffect(() => () => {
     if (scannerDismissTimerRef.current) clearTimeout(scannerDismissTimerRef.current);
+    if (vinCopiedTimerRef.current) clearTimeout(vinCopiedTimerRef.current);
   }, []);
 
   const handlePickPhoto = async (camera: boolean) => {
@@ -1505,12 +1508,28 @@ function ServiceAdvisorWorkScreen() {
                     </Text>
                   </View>
                   <TouchableOpacity
-                    style={styles.copyVinPill}
+                    style={[
+                      styles.copyVinIconBtn,
+                      { backgroundColor: vinCopied ? COLORS.successSoft : COLORS.seaGlassSoft },
+                    ]}
+                    hitSlop={HIT_SLOP}
+                    activeOpacity={0.78}
                     accessibilityRole="button"
-                    accessibilityLabel={`Sao chép số khung ${vehicle.vin}`}
+                    accessibilityLabel={
+                      vinCopied
+                        ? `Đã sao chép số khung ${vehicle.vin}`
+                        : `Sao chép số khung ${vehicle.vin}`
+                    }
                     onPress={async () => {
+                      hapticSelection();
                       const res = await copyOrShareStaffText(vehicle.vin, 'Số khung VIN');
                       if (res.ok) {
+                        setVinCopied(true);
+                        if (vinCopiedTimerRef.current) clearTimeout(vinCopiedTimerRef.current);
+                        vinCopiedTimerRef.current = setTimeout(() => {
+                          setVinCopied(false);
+                          vinCopiedTimerRef.current = null;
+                        }, 1800);
                         showToast(
                           res.mode === 'copied'
                             ? `Đã sao chép VIN: ${vehicle.vin}`
@@ -1522,8 +1541,12 @@ function ServiceAdvisorWorkScreen() {
                       }
                     }}
                   >
-                    <Ionicons name="copy-outline" size={14} color={COLORS.peacockDark} accessible={false} />
-                    <Text style={styles.copyVinPillText}>Sao chép</Text>
+                    <Ionicons
+                      name={vinCopied ? 'checkmark' : 'copy-outline'}
+                      size={18}
+                      color={vinCopied ? COLORS.success : COLORS.peacockDark}
+                      accessible={false}
+                    />
                   </TouchableOpacity>
                 </View>
 
@@ -2936,18 +2959,13 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     minWidth: 0,
     gap: 2,
   },
-  copyVinPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: MOTION.touchMinSize,
-    paddingHorizontal: 6,
+  copyVinIconBtn: {
+    width: 40,
+    height: 40,
+    flexShrink: 0,
     borderRadius: RADIUS.sm,
-  },
-  copyVinPillText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12.5,
-    color: COLORS.peacockDark,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   quickSymptomWrap: {
     flexDirection: 'row',

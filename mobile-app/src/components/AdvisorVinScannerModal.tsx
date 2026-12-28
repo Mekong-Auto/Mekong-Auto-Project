@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { CameraView, type BarcodeSettings } from 'expo-camera';
 
-import { COLORS, FONTS, RADIUS, SPACING } from '../theme/tokens';
+import { COLORS, FONTS, HIT_SLOP, RADIUS, SPACING } from '../theme/tokens';
 import { hapticSelection } from '../utils/haptics';
 
 const WEB_VIN_SCANNER: BarcodeSettings = { barcodeTypes: ['qr'] };
@@ -43,42 +43,37 @@ export function AdvisorVinScannerModal({
             <Text style={styles.scannerTitle} numberOfLines={1}>
               Quét mã vạch / QR số VIN
             </Text>
-            {Platform.OS !== 'web' && (
-              <TouchableOpacity
-                style={[styles.torchScannerBtn, torchEnabled && styles.torchScannerBtnActive]}
-                onPress={() => {
-                  hapticSelection();
-                  setTorchEnabled((prev) => !prev);
-                }}
-                accessibilityRole="button"
-                accessibilityState={{ selected: torchEnabled }}
-                accessibilityLabel={torchEnabled ? 'Tắt đèn pin' : 'Bật đèn pin hỗ trợ quét VIN'}
-              >
-                <Ionicons
-                  name={torchEnabled ? 'flashlight' : 'flashlight-outline'}
-                  size={17}
-                  color={torchEnabled ? '#1B1406' : '#F4F9FA'}
-                  accessible={false}
-                />
-                <Text
-                  style={[
-                    styles.torchScannerText,
-                    torchEnabled && styles.torchScannerTextActive,
-                  ]}
+            <View style={styles.scannerHeaderActions}>
+              {Platform.OS !== 'web' && (
+                <TouchableOpacity
+                  style={[styles.headerIconBtn, torchEnabled && styles.torchBtnActive]}
+                  hitSlop={HIT_SLOP}
+                  onPress={() => {
+                    hapticSelection();
+                    setTorchEnabled((prev) => !prev);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: torchEnabled }}
+                  accessibilityLabel={torchEnabled ? 'Tắt đèn pin' : 'Bật đèn pin hỗ trợ quét VIN'}
                 >
-                  {torchEnabled ? 'Đèn bật' : 'Đèn pin'}
-                </Text>
+                  <Ionicons
+                    name={torchEnabled ? 'flashlight' : 'flashlight-outline'}
+                    size={19}
+                    color={torchEnabled ? '#1B1406' : '#F4F9FA'}
+                    accessible={false}
+                  />
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                style={styles.headerIconBtn}
+                hitSlop={HIT_SLOP}
+                onPress={handleClose}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng quét VIN"
+              >
+                <Ionicons name="close" size={20} color="#F4F9FA" accessible={false} />
               </TouchableOpacity>
-            )}
-            <TouchableOpacity
-              style={styles.closeScanner}
-              onPress={handleClose}
-              accessibilityRole="button"
-              accessibilityLabel="Đóng quét VIN"
-            >
-              <Ionicons name="close" size={18} color="#FF9C8C" accessible={false} />
-              <Text style={styles.closeScannerText}>Đóng</Text>
-            </TouchableOpacity>
+            </View>
           </View>
           <View style={styles.scannerViewport}>
             <CameraView
@@ -117,7 +112,7 @@ const styles = StyleSheet.create({
   scannerHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.md,
+    gap: SPACING.sm,
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.sm,
     backgroundColor: '#0B1A1E',
@@ -128,41 +123,25 @@ const styles = StyleSheet.create({
     color: '#F4F9FA',
     fontSize: 16,
   },
-  closeScanner: {
-    minHeight: 48,
+  scannerHeaderActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    justifyContent: 'center',
-    paddingHorizontal: SPACING.md,
+    gap: SPACING.sm,
+    flexShrink: 0,
   },
-  closeScannerText: {
-    fontFamily: FONTS.bold,
-    color: '#FF9C8C',
-    fontSize: 14,
-  },
-  torchScannerBtn: {
-    minHeight: 44,
-    paddingHorizontal: SPACING.md,
-    borderRadius: RADIUS.sm,
+  headerIconBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: RADIUS.round,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.28)',
+    borderColor: 'rgba(255,255,255,0.24)',
     backgroundColor: 'rgba(255,255,255,0.14)',
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    justifyContent: 'center',
   },
-  torchScannerBtnActive: {
+  torchBtnActive: {
     backgroundColor: '#FDE68A',
     borderColor: '#FDE68A',
-  },
-  torchScannerText: {
-    fontFamily: FONTS.bold,
-    fontSize: 13,
-    color: '#F4F9FA',
-  },
-  torchScannerTextActive: {
-    color: '#1B1406',
   },
   scannerViewport: { flex: 1, position: 'relative' },
   cameraPreview: { flex: 1 },
