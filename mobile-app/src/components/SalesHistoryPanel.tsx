@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Keyboard, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, TYPOGRAPHY } from '../theme/tokens';
 import { EmptyStateCard } from './EmptyStateCard';
 import type { LuxuryReceiptData } from './LuxuryModal';
 import { RoleSkeletonCard } from './RoleSkeletonCard';
@@ -73,7 +73,11 @@ export function SalesHistoryPanel({
         <Text style={[styles.title, { color: theme.ink }]} accessibilityRole="header">{detailTitle}</Text>
         <View style={styles.recordHeader}>
           <Text selectable style={[styles.code, { color: theme.ink }]}>{detail.code}</Text>
-          {detail.badgeText && <Text style={[styles.badge, { color: theme.primaryDark, backgroundColor: theme.soft }]} maxFontSizeMultiplier={MOTION.maxFontScale}>{detail.badgeText}</Text>}
+          {detail.badgeText && (
+            <Text style={[styles.statusLabel, { color: theme.primaryDark }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
+              {detail.badgeText}
+            </Text>
+          )}
         </View>
         <View style={[styles.detailRow, { borderTopColor: theme.line }]}>
           <Text style={[styles.detailLabel, { color: theme.muted }]}>{detail.primaryLabel}</Text>
@@ -162,10 +166,10 @@ export function SalesHistoryPanel({
             });
             const hasAnyDate = parsed.some((p) => p.ts !== null);
             if (!hasAnyDate) {
-              return filtered.map(({ receipt, summary }) => (
+              return filtered.map(({ receipt, summary }, idx) => (
                 <TouchableOpacity
                   key={receipt.code}
-                  style={[styles.listItem, { borderColor: theme.border }]}
+                  style={[styles.listRow, idx > 0 && { borderTopWidth: 1, borderTopColor: theme.line }]}
                   onPress={() => selectRecord(receipt.code)}
                   accessibilityRole="button"
                   accessibilityLabel={`Xem phiếu ${receipt.code} của ${receipt.primaryValue}`}
@@ -173,7 +177,11 @@ export function SalesHistoryPanel({
                   <View style={styles.itemContent}>
                     <View style={styles.recordHeader}>
                       <Text style={[styles.customer, { color: theme.ink }]}>{receipt.primaryValue}</Text>
-                      {receipt.badgeText && <Text style={[styles.badge, { color: theme.primaryDark, backgroundColor: theme.soft }]} maxFontSizeMultiplier={MOTION.maxFontScale}>{receipt.badgeText}</Text>}
+                      {receipt.badgeText && (
+                        <Text style={[styles.statusLabel, { color: theme.primaryDark }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                          {receipt.badgeText}
+                        </Text>
+                      )}
                     </View>
                     <Text style={[styles.caption, { color: theme.muted }]}>{summary}</Text>
                     <Text style={[styles.listCode, { color: theme.muted }]}>{receipt.code}</Text>
@@ -256,11 +264,10 @@ export function SalesHistoryPanel({
 
                         <TouchableOpacity
                           style={[
-                            styles.timelineCard,
-                            {
-                              backgroundColor: isNext ? theme.soft : theme.surface,
-                              borderColor: isNext ? theme.accent : theme.border,
-                            },
+                            styles.timelineRowCard,
+                            isNext
+                              ? [styles.timelineRowCardNext, { backgroundColor: theme.soft }]
+                              : !isLast && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.line },
                           ]}
                           onPress={() => selectRecord(entry.receipt.code)}
                           accessibilityRole="button"
@@ -271,10 +278,7 @@ export function SalesHistoryPanel({
                               <Text style={[styles.customer, { color: theme.ink }]}>{entry.receipt.primaryValue}</Text>
                               {entry.receipt.badgeText && (
                                 <Text
-                                  style={[
-                                    styles.badge,
-                                    { color: theme.primaryDark, backgroundColor: isNext ? theme.surface : theme.soft },
-                                  ]}
+                                  style={[styles.statusLabel, { color: theme.primaryDark }]}
                                   maxFontSizeMultiplier={MOTION.maxFontScale}
                                 >
                                   {entry.receipt.badgeText}
@@ -292,10 +296,10 @@ export function SalesHistoryPanel({
                 </View>
               );
             });
-          })() : filtered.map(({ receipt, summary }) => (
+          })() : filtered.map(({ receipt, summary }, idx) => (
             <TouchableOpacity
               key={receipt.code}
-              style={[styles.listItem, { borderColor: theme.border }]}
+              style={[styles.listRow, idx > 0 && { borderTopWidth: 1, borderTopColor: theme.line }]}
               onPress={() => selectRecord(receipt.code)}
               accessibilityRole="button"
               accessibilityLabel={`Xem phiếu ${receipt.code} của ${receipt.primaryValue}`}
@@ -303,7 +307,11 @@ export function SalesHistoryPanel({
               <View style={styles.itemContent}>
                 <View style={styles.recordHeader}>
                   <Text style={[styles.customer, { color: theme.ink }]}>{receipt.primaryValue}</Text>
-                  {receipt.badgeText && <Text style={[styles.badge, { color: theme.primaryDark, backgroundColor: theme.soft }]} maxFontSizeMultiplier={MOTION.maxFontScale}>{receipt.badgeText}</Text>}
+                  {receipt.badgeText && (
+                    <Text style={[styles.statusLabel, { color: theme.primaryDark }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                      {receipt.badgeText}
+                    </Text>
+                  )}
                 </View>
                 <Text style={[styles.caption, { color: theme.muted }]}>{summary}</Text>
                 <Text style={[styles.listCode, { color: theme.muted }]}>{receipt.code}</Text>
@@ -322,47 +330,50 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceGlass,
     borderColor: COLORS.surfaceGlassBorder,
     borderWidth: 1,
-    borderRadius: AUTOMOTIVE.panelRadius,
+    borderRadius: RADIUS.card,
     padding: SPACING.lg,
-    gap: SPACING.md,
+    gap: SPACING.sm,
     ...SHADOWS.card,
   },
-  title: { ...TYPOGRAPHY.h2, color: AUTOMOTIVE.midnight },
+  title: { ...TYPOGRAPHY.h2, color: COLORS.ink },
   inlineButton: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 44, gap: SPACING.xs },
   link: { color: COLORS.peacock, fontFamily: FONTS.bold },
   search: {
-    backgroundColor: AUTOMOTIVE.canvas, color: COLORS.text, minHeight: 48,
-    paddingHorizontal: SPACING.md, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: AUTOMOTIVE.border,
+    backgroundColor: COLORS.mist, color: COLORS.text, minHeight: 46,
+    paddingHorizontal: SPACING.md, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.line,
+    marginBottom: SPACING.xs,
   },
-  listItem: {
-    borderColor: AUTOMOTIVE.border, borderWidth: 1, borderRadius: RADIUS.lg,
-    flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, padding: SPACING.md,
+  listRow: {
+    flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, paddingVertical: SPACING.md,
   },
-  itemContent: { flex: 1, gap: SPACING.xs },
-  recordHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: SPACING.sm, rowGap: SPACING.xs },
-  code: { flexShrink: 1, color: COLORS.text, fontFamily: FONTS.bold, fontSize: 14 },
-  listCode: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 12, lineHeight: 18 },
-  badge: {
-    color: COLORS.peacockDark, backgroundColor: COLORS.seaGlassSoft,
-    paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs, borderRadius: RADIUS.pill,
-    fontSize: 12, fontFamily: FONTS.bold,
+  itemContent: { flex: 1, gap: 3 },
+  recordHeader: {
+    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between',
+    columnGap: SPACING.sm, rowGap: 2,
   },
-  customer: { flexShrink: 1, color: COLORS.navy, fontFamily: FONTS.bold, fontSize: 16 },
-  caption: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 13, lineHeight: 19 },
+  code: { flexShrink: 1, color: COLORS.text, fontFamily: FONTS.bold, fontSize: 14, fontVariant: ['tabular-nums'] },
+  listCode: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 12, lineHeight: 18, fontVariant: ['tabular-nums'] },
+  statusLabel: {
+    fontSize: 11.5,
+    fontFamily: FONTS.bold,
+    letterSpacing: 0.2,
+  },
+  customer: { flexShrink: 1, color: COLORS.navy, fontFamily: FONTS.bold, fontSize: 15.5 },
+  caption: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 13, lineHeight: 19, fontVariant: ['tabular-nums'] },
   detailRow: { paddingTop: SPACING.md, gap: SPACING.xs, borderTopColor: COLORS.line, borderTopWidth: 1 },
   detailLabel: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 13 },
-  detailValue: { color: COLORS.text, fontSize: 15, fontFamily: FONTS.semibold, },
-  highlight: { color: COLORS.brand700, fontFamily: FONTS.bold },
-  timelineGroup: { gap: SPACING.sm },
+  detailValue: { color: COLORS.text, fontSize: 15, fontFamily: FONTS.semibold },
+  timelineGroup: { gap: SPACING.xs, marginTop: SPACING.xs },
   timelineGroupHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: 2,
+    marginBottom: 4,
   },
   timelineGroupTitle: {
     fontFamily: FONTS.extraBold,
-    fontSize: 12,
+    fontSize: 11.5,
     letterSpacing: 0.7,
     textTransform: 'uppercase',
   },
@@ -377,9 +388,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   timelineTimeCol: {
-    width: 50,
+    width: 48,
     alignItems: 'flex-end',
-    paddingTop: 4,
+    paddingTop: 6,
   },
   timelineTimeText: {
     fontFamily: FONTS.extraBold,
@@ -388,13 +399,13 @@ const styles = StyleSheet.create({
   },
   timelineDateText: {
     fontFamily: FONTS.medium,
-    fontSize: 12,
+    fontSize: 11.5,
     fontVariant: ['tabular-nums'],
     marginTop: 1,
   },
   timelineNextTag: {
     fontFamily: FONTS.bold,
-    fontSize: 12,
+    fontSize: 11,
     marginTop: 2,
   },
   timelineAxisCol: {
@@ -402,26 +413,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   timelineDot: {
-    width: 12,
-    height: 12,
-    borderRadius: RADIUS.pill,
-    marginTop: 7,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    marginTop: 9,
   },
   timelineLine: {
-    width: 2,
+    width: 1.5,
     flex: 1,
     marginVertical: 4,
     borderRadius: 1,
   },
-  timelineCard: {
+  timelineRowCard: {
     flex: 1,
     minWidth: 0,
-    borderWidth: 1,
-    borderRadius: RADIUS.lg,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
-    padding: SPACING.md,
-    marginBottom: 4,
+    paddingVertical: SPACING.sm,
+    paddingHorizontal: 4,
+    marginBottom: 2,
+  },
+  timelineRowCardNext: {
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 10,
+    marginBottom: 6,
   },
 });

@@ -52,7 +52,7 @@ import { ApiRequestError, identitySession, USE_MOCK_API } from '../../services/a
 import { biometricAuth } from '../../services/biometricAuth';
 import { staffInitials } from '../../utils/staffQuickActions';
 import { SalesQuotationPromotions } from '../../components/SalesQuotationPromotions';
-import { AUTOMOTIVE, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT, type RoleThemePalette } from '../../theme/tokens';
+import { FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT, type RoleThemePalette } from '../../theme/tokens';
 import { RoleThemeProvider, useRoleTheme, useThemedColors, useThemedStyles, type ThemedColors } from '../../theme/RoleThemeContext';
 import { useLuxuryModal, type LuxuryReceiptData } from '../../components/LuxuryModal';
 import { useRefresh } from '../../hooks/useRefresh';
@@ -1365,38 +1365,30 @@ function SalesWorkScreen() {
       const normalizedStatus = status?.toUpperCase();
       if (normalizedStatus === 'UNSUPPORTED_INPUT') {
         return (
-          <View style={[styles.aiBadge, { backgroundColor: COLORS.warningSoft }]}>
-            <Text style={[styles.aiBadgeText, { color: COLORS.warning }]}>Không hỗ trợ AI</Text>
-          </View>
+          <Text style={[styles.aiInlineText, { color: COLORS.warning }]}>Không hỗ trợ AI</Text>
         );
       }
       if (normalizedStatus === 'UNAVAILABLE' || normalizedStatus === 'INVALID_RESPONSE') {
         return (
-          <View style={[styles.aiBadge, { backgroundColor: COLORS.warningSoft }]}>
-            <Text style={[styles.aiBadgeText, { color: COLORS.warning }]}>AI tạm không khả dụng</Text>
-          </View>
+          <Text style={[styles.aiInlineText, { color: COLORS.warning }]}>AI tạm không khả dụng</Text>
         );
       }
       if (normalizedStatus === 'INSUFFICIENT_DATA') {
         return (
-          <View style={styles.aiBadge}>
-            <Text style={styles.aiBadgeText}>Chưa đủ dữ liệu AI</Text>
-          </View>
+          <Text style={[styles.aiInlineText, { color: theme.muted }]}>Chưa đủ dữ liệu AI</Text>
         );
       }
       return (
-        <View style={styles.aiBadge}>
-          <Text style={styles.aiBadgeText}>
-            {normalizedStatus === 'DISABLED' ? 'Chấm AI đang tắt' : 'Chưa chấm AI'}
-          </Text>
-        </View>
+        <Text style={[styles.aiInlineText, { color: theme.muted }]}>
+          {normalizedStatus === 'DISABLED' ? 'Chấm AI đang tắt' : 'Chưa chấm AI'}
+        </Text>
       );
     }
     if (cls === 'HOT') {
       return (
-        <View style={[styles.aiBadge, { backgroundColor: COLORS.errorSoft, borderColor: COLORS.errorBg }]}>
+        <View style={styles.aiInline}>
           <View style={[styles.aiDot, { backgroundColor: COLORS.error }]} />
-          <Text style={[styles.aiBadgeText, { color: COLORS.error }]}>
+          <Text style={[styles.aiInlineText, { color: COLORS.error }]}>
             Nóng · {score}đ
           </Text>
         </View>
@@ -1404,18 +1396,18 @@ function SalesWorkScreen() {
     }
     if (cls === 'WARM') {
       return (
-        <View style={[styles.aiBadge, { backgroundColor: COLORS.warningSoft, borderColor: COLORS.warningBg }]}>
+        <View style={styles.aiInline}>
           <View style={[styles.aiDot, { backgroundColor: COLORS.warningBright }]} />
-          <Text style={[styles.aiBadgeText, { color: COLORS.warning }]}>
+          <Text style={[styles.aiInlineText, { color: COLORS.warning }]}>
             Ấm · {score}đ
           </Text>
         </View>
       );
     }
     return (
-      <View style={[styles.aiBadge, { backgroundColor: theme.soft, borderColor: theme.border }]}>
+      <View style={styles.aiInline}>
         <View style={[styles.aiDot, { backgroundColor: theme.accent }]} />
-        <Text style={[styles.aiBadgeText, { color: theme.primaryDark }]}>
+        <Text style={[styles.aiInlineText, { color: theme.primaryDark }]}>
           Lạnh · {score}đ
         </Text>
       </View>
@@ -1843,7 +1835,7 @@ function SalesWorkScreen() {
                         key={chip.key}
                         style={[
                           styles.filterChip,
-                          { backgroundColor: theme.mist, borderColor: theme.line },
+                          { backgroundColor: theme.mist2, borderColor: 'transparent' },
                           isActive && activeChipStyle,
                         ]}
                         accessibilityRole="button" accessibilityState={{ selected: isActive }}
@@ -1856,7 +1848,7 @@ function SalesWorkScreen() {
                           maxFontSizeMultiplier={MOTION.maxFontScale}
                           style={[
                             styles.filterChipText,
-                            { color: theme.muted },
+                            { color: theme.ink3 },
                             isActive && activeTextStyle,
                           ]}
                         >
@@ -1896,9 +1888,9 @@ function SalesWorkScreen() {
                       <StaggeredEntrance key={lead.lead_id} delay={idx < 6 ? idx * 28 : 0}>
                       <View
                         style={[
-                          styles.leadItem,
-                          { borderColor: theme.line },
-                          isSelected && [styles.leadItemSelected, { borderColor: theme.interactiveAccent, backgroundColor: theme.soft }],
+                          styles.leadRowItem,
+                          idx > 0 && { borderTopWidth: 1, borderTopColor: theme.line },
+                          isSelected && [styles.leadRowSelected, { backgroundColor: theme.soft }],
                         ]}
                       >
                         <TouchableOpacity
@@ -1953,7 +1945,7 @@ function SalesWorkScreen() {
                         </TouchableOpacity>
 
                         {draftQuote && (
-                          <View style={[styles.leadDraftAlert, { backgroundColor: COLORS.warningSoft, borderColor: COLORS.warningBg }]}>
+                          <View style={[styles.leadDraftAlert, { backgroundColor: COLORS.warningSoft }]}>
                             <View style={styles.leadDraftCopy}>
                               <Ionicons name="document-text-outline" size={14} color={COLORS.warning} accessible={false} />
                               <Text style={[styles.leadDraftText, { color: COLORS.warning }]} numberOfLines={1}>
@@ -1972,11 +1964,11 @@ function SalesWorkScreen() {
                           </View>
                         )}
 
-                        <View style={[styles.leadActionBar, { borderTopColor: theme.line }]}>
+                        <View style={styles.leadActionBar}>
                           {Boolean(lead.customer_phone) && (
                             <View style={styles.leadContactPair}>
                               <TouchableOpacity
-                                style={[styles.leadIconPill, { backgroundColor: theme.mist, borderColor: theme.line }]}
+                                style={[styles.leadIconBtn, { backgroundColor: isSelected ? theme.surface : theme.mist2 }]}
                                 accessibilityRole="button"
                                 accessibilityLabel={`Gọi ${lead.customer_name}, ${lead.customer_phone}`}
                                 onPress={() => handleCallLead(lead.customer_phone)}
@@ -1984,7 +1976,7 @@ function SalesWorkScreen() {
                                 <Ionicons name="call-outline" size={16} color={theme.interactiveAccent} accessible={false} />
                               </TouchableOpacity>
                               <TouchableOpacity
-                                style={[styles.leadIconPill, { backgroundColor: theme.mist, borderColor: theme.line }]}
+                                style={[styles.leadIconBtn, { backgroundColor: isSelected ? theme.surface : theme.mist2 }]}
                                 accessibilityRole="button"
                                 accessibilityLabel={`Nhắn tin cho ${lead.customer_name}`}
                                 onPress={() => handleSmsLead(lead.customer_phone)}
@@ -1995,7 +1987,7 @@ function SalesWorkScreen() {
                           )}
                           <View style={styles.leadCtaPair}>
                             <TouchableOpacity
-                              style={[styles.leadSecondaryCta, { backgroundColor: theme.soft, borderColor: theme.accent }]}
+                              style={[styles.leadSecondaryCta, { backgroundColor: isSelected ? theme.surface : theme.soft }]}
                               accessibilityRole="button"
                               accessibilityLabel={`Lập báo giá cho ${lead.customer_name}`}
                               onPress={() => openQuoteForLead(lead)}
@@ -2051,8 +2043,8 @@ function SalesWorkScreen() {
                           key={model.id}
                           style={[
                             styles.quoteModelChip,
-                            { borderColor: theme.border, backgroundColor: theme.canvas },
-                            isActive && { backgroundColor: theme.soft, borderColor: theme.accent, borderWidth: 1.5 },
+                            { borderColor: 'transparent', backgroundColor: theme.mist2 },
+                            isActive && { backgroundColor: theme.soft, borderColor: theme.accent },
                           ]}
                           accessibilityRole="button"
                           accessibilityState={{ selected: isActive }}
@@ -2066,7 +2058,7 @@ function SalesWorkScreen() {
                             maxFontSizeMultiplier={MOTION.maxFontScale}
                             style={[
                               styles.quoteModelChipText,
-                              { color: theme.ink },
+                              { color: theme.ink3 },
                               isActive && { fontFamily: FONTS.bold, color: theme.primaryDark },
                             ]}
                           >
@@ -2099,8 +2091,8 @@ function SalesWorkScreen() {
                     accessibilityState={{ selected: isSelected }}
                     style={[
                       styles.variantSelectBtn,
-                      { borderColor: theme.border, backgroundColor: theme.canvas },
-                      isSelected && { backgroundColor: theme.soft, borderColor: theme.accent, borderWidth: 1.5 },
+                      { borderColor: theme.line, backgroundColor: theme.surfaceSubtle },
+                      isSelected && { backgroundColor: theme.soft, borderColor: theme.accent },
                     ]}
                     onPress={() => {
                       hapticSelection();
@@ -2213,22 +2205,22 @@ function SalesWorkScreen() {
                 </View>
               )}
 
-              {validQuote && <View style={[styles.quoteSummary, { backgroundColor: theme.mist, borderColor: theme.line }]}>
+              {validQuote && <View style={[styles.quoteSummary, { borderTopColor: theme.line }]}>
                 <View style={styles.summaryRow}>
-                  <Text style={[styles.summaryLabel, { color: theme.muted }]}>Giá niêm yết:</Text>
+                  <Text style={[styles.summaryLabel, { color: theme.muted }]}>Giá niêm yết</Text>
                   <Text style={[styles.summaryVal, { color: theme.ink }]}>
                     {basePrice.toLocaleString('vi-VN')} đ
                   </Text>
                 </View>
                 <View style={styles.summaryRow}>
-                  <Text style={[styles.summaryLabel, { color: theme.muted }]}>Chiết khấu ưu đãi:</Text>
+                  <Text style={[styles.summaryLabel, { color: theme.muted }]}>Chiết khấu ưu đãi</Text>
                   <Text style={[styles.summaryVal, { color: COLORS.error }]}>
                     - {discountAmount.toLocaleString('vi-VN')} đ
                   </Text>
                 </View>
                 <View style={styles.summaryRow}>
                   <Text style={[styles.summaryLabel, { color: theme.muted }]}>
-                    {USE_MOCK_API ? 'Thuế trước bạ tạm tính (10%):' : 'Phí đăng ký dự tính:'}
+                    {USE_MOCK_API ? 'Thuế trước bạ tạm tính (10%)' : 'Phí đăng ký dự tính'}
                   </Text>
                   <Text style={[styles.summaryVal, { color: theme.ink }]}>
                     {registrationFee.toLocaleString('vi-VN')} đ
@@ -2236,7 +2228,7 @@ function SalesWorkScreen() {
                 </View>
                 <View style={styles.summaryRow}>
                   <Text style={[styles.summaryLabel, { color: theme.muted }]}>
-                    {USE_MOCK_API ? 'Bảo hiểm + Phí đăng ký biển số:' : 'Bảo hiểm vật chất dự tính:'}
+                    {USE_MOCK_API ? 'Bảo hiểm + Phí đăng ký biển số' : 'Bảo hiểm vật chất dự tính'}
                   </Text>
                   <Text style={[styles.summaryVal, { color: theme.ink }]}>
                     {(insuranceFee + (USE_MOCK_API ? PLATE_FEE : 0)).toLocaleString('vi-VN')} đ
@@ -2244,7 +2236,7 @@ function SalesWorkScreen() {
                 </View>
                 <View style={[styles.summaryRow, styles.summaryTotalRow, { borderTopColor: theme.line }]}>
                   <Text style={[styles.totalLabel, { color: theme.ink }]}>
-                    {USE_MOCK_API ? 'Tổng lăn bánh ước tính:' : 'Tổng tiền báo giá dự kiến:'}
+                    {USE_MOCK_API ? 'Tổng lăn bánh ước tính' : 'Tổng tiền báo giá dự kiến'}
                   </Text>
                   <Text style={[styles.totalVal, { color: theme.primaryDark }]}>
                     {totalRollingPrice.toLocaleString('vi-VN')} đ
@@ -2296,14 +2288,9 @@ function SalesWorkScreen() {
                 </Text>
               </View>
               {requiresManagerApproval && (
-                <View
-                  style={[
-                    styles.quoteStickyBadge,
-                    { backgroundColor: COLORS.warningSoft, borderColor: COLORS.warningBg },
-                  ]}
-                >
-                  <Ionicons name="warning-outline" size={12} color={COLORS.warning} accessible={false} />
-                  <Text style={[styles.quoteStickyBadgeText, { color: COLORS.warning }]}>Trình duyệt</Text>
+                <View style={styles.quoteStickyAlert}>
+                  <Ionicons name="warning-outline" size={13} color={COLORS.warning} accessible={false} />
+                  <Text style={[styles.quoteStickyAlertText, { color: COLORS.warning }]}>Trình duyệt</Text>
                 </View>
               )}
             </View>
@@ -2314,7 +2301,7 @@ function SalesWorkScreen() {
                 style={{ flex: 0.92 }}
                 contentStyle={[
                   styles.quoteStickyPresentBtn,
-                  { backgroundColor: theme.soft, borderColor: theme.accent },
+                  { backgroundColor: theme.soft },
                   (!validQuote || !selectedVariantCar) && styles.quoteStickyDisabled,
                 ]}
                 disabled={!validQuote || !selectedVariantCar}
@@ -2421,7 +2408,7 @@ function SalesWorkScreen() {
               accessibilityLabel="Đóng đặt lịch lái thử"
               disabled={submittingTD}
               onPress={() => setTestDriveModalOpen(false)}
-              style={[styles.tdModalCloseBtn, { backgroundColor: theme.mist }]}
+              style={[styles.tdModalCloseBtn, { backgroundColor: theme.mist2 }]}
             >
               <Ionicons name="close" size={22} color={theme.ink} accessible={false} />
             </Pressable>
@@ -2469,7 +2456,7 @@ function SalesWorkScreen() {
                       </Text>
                     </View>
                     <TouchableOpacity
-                      style={[styles.inlineVinShortcut, { backgroundColor: theme.soft, borderColor: theme.accent }]}
+                      style={styles.inlineVinShortcut}
                       accessibilityRole="button"
                       accessibilityLabel="Mở kho VIN"
                       onPress={() => {
@@ -2490,7 +2477,7 @@ function SalesWorkScreen() {
                             key={car.vin}
                             style={[
                               styles.testDriveChip,
-                              { borderColor: theme.line, backgroundColor: theme.mist },
+                              { borderColor: 'transparent', backgroundColor: theme.mist2 },
                               active && { backgroundColor: theme.soft, borderColor: theme.accent },
                             ]}
                             accessibilityRole="button"
@@ -2505,7 +2492,7 @@ function SalesWorkScreen() {
                               maxFontSizeMultiplier={MOTION.maxFontScale}
                               style={[
                                 styles.testDriveChipText,
-                                { color: theme.muted },
+                                { color: theme.ink3 },
                                 active && { color: theme.primaryDark, fontFamily: FONTS.bold },
                               ]}
                             >
@@ -2561,7 +2548,7 @@ function SalesWorkScreen() {
                 </Text>
                 <View style={styles.photoRow}>
                   <TouchableOpacity
-                    style={[styles.photoBtn, { backgroundColor: theme.soft, borderColor: theme.accent }]}
+                    style={[styles.photoBtn, { backgroundColor: theme.soft }]}
                     onPress={handleTakeLicensePhoto}
                     disabled={submittingTD}
                   >
@@ -2569,7 +2556,7 @@ function SalesWorkScreen() {
                     <Text style={[styles.photoBtnText, { color: theme.primaryDark }]}>Chụp ảnh</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    style={[styles.photoBtnOutline, { borderColor: theme.borderInput }]}
+                    style={[styles.photoBtnOutline, { backgroundColor: theme.mist, borderColor: theme.line }]}
                     onPress={handlePickLicensePhoto}
                     disabled={submittingTD}
                   >
@@ -2754,141 +2741,30 @@ function SalesWorkScreen() {
 
 const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: theme.canvas },
-  featuredVehicle: {
-    borderRadius: AUTOMOTIVE.panelRadius,
-    overflow: 'hidden',
-    marginBottom: SPACING.md,
-    backgroundColor: COLORS.surfaceGlass,
-    borderWidth: 1,
-    borderColor: COLORS.surfaceGlassBorder,
-    ...SHADOWS.card,
-  },
-  featuredHeaderRow: {
-    paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.lg,
-    backgroundColor: theme.stage,
-  },
-  featuredCopy: { gap: 3 },
-  featuredLabel: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-    letterSpacing: 1.0,
-    color: COLORS.peacockDark,
-  },
-  featuredTitle: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 25,
-    lineHeight: 31,
-    letterSpacing: -0.4,
-    color: COLORS.ink,
-    marginTop: 2,
-  },
-  featuredTrim: {
-    fontFamily: FONTS.medium,
-    fontSize: 13,
-    lineHeight: 18,
-    color: COLORS.muted,
-  },
-  featuredStage: {
-    alignItems: 'center',
-    backgroundColor: theme.stage,
-    paddingHorizontal: SPACING.md,
-    paddingTop: SPACING.xs,
-    paddingBottom: SPACING.sm,
-  },
-  featuredImage: {
-    width: '100%',
-    aspectRatio: 2.4,
-    minHeight: 124,
-    maxHeight: 176,
-  },
-  featuredFloorLine: {
-    width: '72%',
-    height: 1.5,
-    borderRadius: 1,
-    backgroundColor: 'rgba(0, 95, 105, 0.14)',
-    marginTop: -4,
-  },
   testDriveSwitcherRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
-    paddingHorizontal: SPACING.lg,
-    paddingBottom: SPACING.sm,
   },
   testDriveChip: {
-    minHeight: 40,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: RADIUS.pill,
+    minHeight: 38,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: RADIUS.xs,
     borderWidth: 1,
-    borderColor: COLORS.line,
-    backgroundColor: COLORS.surfaceSubtle,
     justifyContent: 'center',
-  },
-  testDriveChipActive: {
-    backgroundColor: COLORS.seaGlassSoft,
-    borderColor: COLORS.seaGlass,
   },
   testDriveChipText: {
     fontFamily: FONTS.semibold,
     fontSize: 12,
-    color: COLORS.muted,
-  },
-  testDriveChipTextActive: {
-    fontFamily: FONTS.bold,
-    color: COLORS.peacockDark,
-  },
-  featuredFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: SPACING.md,
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.line,
-  },
-  featuredPrice: {
-    flexShrink: 1,
-    fontFamily: FONTS.extraBold,
-    fontSize: 18,
-    lineHeight: 24,
-    letterSpacing: -0.4,
-    fontVariant: ['tabular-nums'],
-    color: COLORS.ink,
-  },
-  featuredAction: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    minHeight: MOTION.touchMinSize,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: COLORS.seaGlassSoft,
-    borderWidth: 1.25,
-    borderColor: COLORS.seaGlass,
-    borderRadius: RADIUS.pill,
-  },
-  featuredActionText: {
-    fontFamily: FONTS.bold,
-    fontSize: 13,
-    color: COLORS.peacockDark,
   },
   historySegment: {
     marginBottom: SPACING.md,
   },
-  tabBar: { flexDirection: 'row', paddingHorizontal: SPACING.xs, paddingVertical: SPACING.xs },
-  tabItem: { flex: 1, minHeight: 58, gap: 3, paddingVertical: SPACING.xs, paddingHorizontal: 2, alignItems: 'center' },
-  tabIcon: { minWidth: 44, minHeight: 32, alignItems: 'center', justifyContent: 'center', borderRadius: RADIUS.pill },
-  tabIconActive: { backgroundColor: theme.badgeBg },
-  tabText: { textAlign: 'center', fontFamily: FONTS.medium, fontSize: 12, lineHeight: 16, color: theme.muted },
-  tabTextActive: { color: theme.ink, fontFamily: FONTS.bold },
   scrollContent: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: SPACING.xxl },
   card: {
     backgroundColor: COLORS.surfaceGlass,
-    borderRadius: AUTOMOTIVE.panelRadius,
+    borderRadius: RADIUS.card,
     padding: SPACING.lg,
     marginBottom: SPACING.lg,
     borderWidth: 1,
@@ -2912,109 +2788,56 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   chipFilterRow: {
     flexDirection: 'row',
     gap: 6,
-    marginBottom: SPACING.md,
+    marginBottom: SPACING.sm,
   },
   filterChip: {
     flex: 1,
-    minHeight: 44,
-    paddingVertical: 8,
+    minHeight: 40,
+    paddingVertical: 7,
     paddingHorizontal: 4,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.surfaceSubtle,
+    borderRadius: RADIUS.xs,
     borderWidth: 1,
-    borderColor: COLORS.line,
     alignItems: 'center',
     justifyContent: 'center',
   },
   filterChipActive: {
     backgroundColor: COLORS.seaGlassSoft,
     borderColor: COLORS.seaGlass,
-    borderWidth: 1.5,
   },
   filterChipActiveHot: {
     backgroundColor: COLORS.errorSoft,
     borderColor: COLORS.error,
-    borderWidth: 1.5,
   },
   filterChipActiveWarm: {
     backgroundColor: COLORS.warningSoft,
     borderColor: COLORS.warningBright,
-    borderWidth: 1.5,
   },
   filterChipText: {
     textAlign: 'center',
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.semibold,
     fontSize: 12,
     color: COLORS.muted,
   },
   filterChipTextActive: {
+    fontFamily: FONTS.bold,
     color: COLORS.peacockDark,
   },
   filterChipTextActiveHot: {
+    fontFamily: FONTS.bold,
     color: COLORS.error,
   },
   filterChipTextActiveWarm: {
+    fontFamily: FONTS.bold,
     color: COLORS.warning,
   },
 
-  searchBarWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: theme.surface,
-    borderWidth: 1,
-    borderColor: theme.border,
+  leadRowItem: {
+    paddingVertical: SPACING.md,
+  },
+  leadRowSelected: {
+    marginHorizontal: -SPACING.sm,
+    paddingHorizontal: SPACING.sm,
     borderRadius: RADIUS.md,
-    paddingHorizontal: 14,
-    minHeight: 52,
-    marginBottom: 14,
-    gap: 8,
-  },
-  searchInput: {
-    flex: 1,
-    minWidth: 0,
-    fontFamily: FONTS.semibold,
-    fontSize: 13,
-    color: COLORS.text,
-  },
-
-  emptyStateBox: {
-    alignItems: 'center',
-    paddingVertical: 26,
-    paddingHorizontal: 16,
-    backgroundColor: COLORS.mist,
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    marginTop: 4,
-  },
-  emptyStateTitle: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 14,
-    color: COLORS.text,
-    marginTop: 10,
-    textAlign: 'center',
-  },
-  resetFilterBtn: {
-    marginTop: 12,
-    backgroundColor: COLORS.peacock,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: RADIUS.pill,
-  },
-  resetFilterBtnText: {
-    fontFamily: FONTS.bold,
-    color: COLORS.white,
-    fontSize: 12,
-  },
-
-  leadItem: {
-    paddingHorizontal: SPACING.md,
-    paddingTop: SPACING.md,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    marginTop: SPACING.sm,
-    backgroundColor: COLORS.surface,
   },
   leadRingLayout: {
     flexDirection: 'row',
@@ -3024,26 +2847,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   leadInfoCol: {
     flex: 1,
     minWidth: 0,
-  },
-  presentationBtn: {
-    marginTop: SPACING.md,
-    minHeight: 46,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1.25,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    paddingHorizontal: SPACING.lg,
-  },
-  presentationBtnText: {
-    fontFamily: FONTS.bold,
-    fontSize: 13.5,
-  },
-  leadItemSelected: {
-    borderColor: COLORS.accent,
-    borderWidth: 1.5,
-    backgroundColor: COLORS.accentSoft,
   },
   leadTopRow: {
     flexDirection: 'row',
@@ -3060,27 +2863,24 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     lineHeight: 18,
     fontVariant: ['tabular-nums'],
     color: COLORS.muted,
-    marginTop: 3,
+    marginTop: 2,
   },
-  aiBadge: {
-    maxWidth: '100%',
+  aiInline: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    backgroundColor: COLORS.mist,
   },
   aiDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
   },
-  aiBadgeText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.muted },
-  leadCar: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20, color: COLORS.text, marginTop: 6 },
+  aiInlineText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
+  },
+  leadCar: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20, color: COLORS.text, marginTop: 4 },
   leadStatusTag: { fontFamily: FONTS.medium, fontSize: 12, lineHeight: 18, color: COLORS.muted, marginTop: 2 },
   leadDraftAlert: {
     flexDirection: 'row',
@@ -3090,8 +2890,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     marginTop: SPACING.sm,
     paddingHorizontal: 10,
     paddingVertical: 7,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
+    borderRadius: RADIUS.sm,
   },
   leadDraftCopy: {
     flex: 1,
@@ -3108,7 +2907,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   leadDraftSendBtn: {
     minHeight: 32,
     paddingHorizontal: 10,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -3122,20 +2921,17 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    borderTopWidth: 1,
     marginTop: SPACING.sm,
-    paddingTop: SPACING.sm,
   },
   leadContactPair: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
-  leadIconPill: {
+  leadIconBtn: {
     width: 40,
     height: 40,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
+    borderRadius: RADIUS.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -3149,8 +2945,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   leadSecondaryCta: {
     minHeight: 40,
     paddingHorizontal: 12,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
+    borderRadius: RADIUS.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -3161,7 +2956,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   leadPrimaryCta: {
     minHeight: 40,
     paddingHorizontal: 13,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -3186,7 +2981,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   tdModalCloseBtn: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: RADIUS.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -3225,7 +3020,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     alignItems: 'center',
     gap: 8,
     padding: SPACING.md,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     borderWidth: 1,
   },
   tdModalErrorText: {
@@ -3265,7 +3060,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   inlineZoomClose: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: RADIUS.sm,
     backgroundColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -3313,18 +3108,14 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontVariant: ['tabular-nums'],
     letterSpacing: -0.2,
   },
-  quoteStickyBadge: {
+  quoteStickyAlert: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
   },
-  quoteStickyBadgeText: {
+  quoteStickyAlertText: {
     fontFamily: FONTS.bold,
-    fontSize: 11,
+    fontSize: 11.5,
   },
   quoteStickyBtnRow: {
     flexDirection: 'row',
@@ -3332,10 +3123,9 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     gap: SPACING.sm,
   },
   quoteStickyPresentBtn: {
-    minHeight: 44,
+    minHeight: MOTION.touchMinSize,
     paddingHorizontal: 10,
-    borderRadius: RADIUS.md,
-    borderWidth: 1.25,
+    borderRadius: RADIUS.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -3346,9 +3136,9 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontSize: 13,
   },
   quoteStickyPrimaryBtn: {
-    minHeight: 44,
+    minHeight: MOTION.touchMinSize,
     paddingHorizontal: 14,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -3372,7 +3162,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     backgroundColor: COLORS.mist,
     borderWidth: 1,
     borderColor: COLORS.line,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.md,
     paddingHorizontal: 12,
     height: 46,
   },
@@ -3393,7 +3183,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     backgroundColor: COLORS.mist,
     borderWidth: 1,
     borderColor: COLORS.line,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.md,
     paddingHorizontal: 12,
     height: 46,
     fontFamily: FONTS.semibold,
@@ -3403,11 +3193,9 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   photoRow: { flexDirection: 'row', gap: 10 },
   photoBtn: {
     flex: 1,
-    height: 44,
+    minHeight: MOTION.touchMinSize,
     backgroundColor: COLORS.seaGlassSoft,
-    borderWidth: 1.25,
-    borderColor: COLORS.seaGlass,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.sm,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
@@ -3416,15 +3204,15 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   photoBtnText: {
     fontFamily: FONTS.bold,
     color: COLORS.peacockDark,
-    fontSize: 12,
+    fontSize: 12.5,
   },
   photoBtnOutline: {
     flex: 1,
-    height: 44,
-    backgroundColor: COLORS.surface,
+    minHeight: MOTION.touchMinSize,
+    backgroundColor: COLORS.surfaceSubtle,
     borderWidth: 1,
-    borderColor: COLORS.borderInput,
-    borderRadius: RADIUS.pill,
+    borderColor: COLORS.line,
+    borderRadius: RADIUS.sm,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
@@ -3433,13 +3221,13 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   photoBtnOutlineText: {
     fontFamily: FONTS.bold,
     color: COLORS.ink3,
-    fontSize: 12,
+    fontSize: 12.5,
   },
 
   licensePreviewWrap: {
     marginTop: 10,
     position: 'relative',
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.md,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: COLORS.line,
@@ -3458,7 +3246,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     backgroundColor: 'rgba(10,12,16,0.72)',
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.xs,
   },
   licenseOverlayText: {
     fontFamily: FONTS.bold,
@@ -3485,188 +3273,39 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontSize: 14,
   },
 
-  inventorySection: { paddingBottom: SPACING.sm },
-  vinCard: {
-    padding: SPACING.md,
-    borderRadius: AUTOMOTIVE.panelRadius,
-    borderWidth: 1,
-    borderColor: COLORS.surfaceGlassBorder,
-    marginBottom: SPACING.md,
-    backgroundColor: COLORS.surfaceGlass,
-    ...SHADOWS.card,
-  },
-  vinStage: { position: 'relative', paddingTop: 25, paddingHorizontal: SPACING.sm, paddingBottom: SPACING.xs },
-  vinCode: {
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-    lineHeight: 18,
-    color: theme.muted,
-    marginTop: SPACING.xs,
-  },
-  statusPill: {
-    alignSelf: 'flex-start',
-    position: 'absolute',
-    top: SPACING.sm,
-    left: SPACING.sm,
-    maxWidth: '92%',
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
-  },
-  statusPillText: { fontFamily: FONTS.bold, fontSize: 12 },
-
-  vinDetails: { marginTop: SPACING.md },
-  vinCarThumb: {
-    aspectRatio: 2.35,
-    minHeight: 106,
-    maxHeight: 220,
-  },
-  carTitle: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 22,
-    lineHeight: 29,
-    color: theme.ink,
-  },
-  carVariant: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20, color: theme.muted },
-  carSpecRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 8,
-  },
-  carSpecChip: {
-    maxWidth: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: theme.canvas,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
-    borderColor: theme.border,
-  },
-  colorSwatchDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.18)',
-  },
-  carSpecText: {
-    flexShrink: 1,
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-    color: COLORS.text,
-  },
-  carPriceRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: SPACING.xs,
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 10,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.line,
-  },
-  carPriceLabel: {
-    fontFamily: FONTS.medium,
-    fontSize: 12,
-    color: COLORS.muted,
-  },
-  carPrice: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 19,
-    lineHeight: 25,
-    color: theme.ink,
-  },
-  holdBtnRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm, marginTop: SPACING.md },
-  holdBtn: {
-    flex: 1,
-    minHeight: 48,
-    backgroundColor: COLORS.brand700,
-    borderRadius: RADIUS.md,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 6,
-  },
-  holdBtnText: {
-    fontFamily: FONTS.bold,
-    color: COLORS.white,
-    fontSize: 12,
-  },
-  conflictBtn: {
-    flex: 1,
-    minHeight: 48,
-    paddingHorizontal: SPACING.sm,
-    backgroundColor: COLORS.errorSoft,
-    borderWidth: 1,
-    borderColor: COLORS.errorBright,
-    borderRadius: RADIUS.md,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  conflictBtnText: {
-    textAlign: 'center',
-    fontFamily: FONTS.extraBold,
-    color: COLORS.error,
-    fontSize: 12,
-  },
-
   quoteModelChipWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 6,
     marginBottom: 4,
   },
   quoteModelChip: {
-    minHeight: 40,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: RADIUS.pill,
+    minHeight: 38,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: RADIUS.xs,
     borderWidth: 1,
-    borderColor: theme.border,
-    backgroundColor: theme.canvas,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  quoteModelChipActive: {
-    backgroundColor: COLORS.seaGlassSoft,
-    borderColor: COLORS.seaGlass,
-    borderWidth: 1.5,
-  },
   quoteModelChipText: {
     fontFamily: FONTS.semibold,
-    fontSize: 13,
-    color: COLORS.text,
-  },
-  quoteModelChipTextActive: {
-    fontFamily: FONTS.bold,
-    color: COLORS.peacockDark,
+    fontSize: 12.5,
   },
 
   variantSelectBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    padding: 12,
-    borderRadius: RADIUS.lg,
+    padding: 11,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
-    borderColor: theme.border,
     marginBottom: 8,
-    backgroundColor: theme.canvas,
-  },
-  variantSelectBtnActive: {
-    backgroundColor: COLORS.seaGlassSoft,
-    borderColor: COLORS.seaGlass,
-    borderWidth: 1.5,
   },
   quoteCarThumb: {
     width: 72,
     height: 44,
-    borderRadius: RADIUS.sm,
+    borderRadius: RADIUS.xs,
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.line,
@@ -3681,6 +3320,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontSize: 12,
     color: COLORS.muted,
     marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
 
   discountHeaderRow: {
@@ -3700,10 +3340,8 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   warningBox: {
     marginTop: 8,
     padding: 10,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.sm,
     backgroundColor: COLORS.warningSoft,
-    borderWidth: 1,
-    borderColor: COLORS.warningBg,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -3717,27 +3355,26 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
 
   quoteSummary: {
-    marginTop: 16,
-    padding: 14,
-    borderRadius: RADIUS.lg,
-    backgroundColor: COLORS.mist,
-    borderWidth: 1,
-    borderColor: COLORS.line,
+    marginTop: SPACING.md,
+    paddingTop: SPACING.md,
+    borderTopWidth: 1,
   },
   summaryRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginBottom: 6,
   },
-  summaryLabel: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
+  summaryLabel: { fontFamily: FONTS.medium, fontSize: 12.5, color: COLORS.muted },
   summaryVal: {
     fontFamily: FONTS.bold,
-    fontSize: 12,
+    fontSize: 12.5,
+    fontVariant: ['tabular-nums'],
     color: COLORS.text,
   },
   summaryTotalRow: {
     marginTop: 8,
-    paddingTop: 8,
+    paddingTop: 10,
+    marginBottom: 0,
     borderTopWidth: 1,
     borderTopColor: COLORS.line,
   },
@@ -3763,7 +3400,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   addLeadBtn: {
     minHeight: MOTION.touchMinSize,
     paddingHorizontal: SPACING.md,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.sm,
     backgroundColor: COLORS.brand700,
     flexDirection: 'row',
     alignItems: 'center',
@@ -3771,13 +3408,13 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   addLeadBtnText: {
     fontFamily: FONTS.bold,
-    fontSize: 12,
+    fontSize: 12.5,
     color: COLORS.white,
   },
   inlineTestDriveCar: {
-    marginTop: SPACING.sm,
+    marginTop: SPACING.xs,
     padding: SPACING.md,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
     gap: SPACING.sm,
   },
@@ -3789,7 +3426,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   inlineTestDriveThumb: {
     width: 68,
     height: 48,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     borderWidth: 1,
     backgroundColor: COLORS.surface,
   },
@@ -3800,7 +3437,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   inlineTestDriveEyebrow: {
     fontFamily: FONTS.bold,
-    fontSize: 12,
+    fontSize: 11.5,
     letterSpacing: 0.4,
   },
   inlineTestDriveModel: {
@@ -3813,16 +3450,14 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontVariant: ['tabular-nums'],
   },
   inlineVinShortcut: {
-    minHeight: 44,
-    paddingHorizontal: 11,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
+    minHeight: MOTION.touchMinSize,
+    paddingHorizontal: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
   inlineVinShortcutText: {
     fontFamily: FONTS.bold,
-    fontSize: 12,
+    fontSize: 12.5,
   },
   moneyInputBox: {
     fontVariant: ['tabular-nums'],
@@ -3834,10 +3469,8 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   quoteErrorBox: {
     marginTop: SPACING.md,
     padding: SPACING.md,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     backgroundColor: COLORS.errorSoft,
-    borderWidth: 1,
-    borderColor: COLORS.errorBg,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.xs,

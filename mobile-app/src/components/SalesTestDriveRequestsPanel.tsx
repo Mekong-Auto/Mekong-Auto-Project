@@ -29,7 +29,7 @@ import {
   type SalesTestDriveRequestRecord,
 } from '../services/salesService';
 import { ApiRequestError } from '../services/axiosClient';
-import { AUTOMOTIVE, FONTS, MOTION, RADIUS, SHADOWS, SPACING, type RoleThemePalette } from '../theme/tokens';
+import { FONTS, MOTION, RADIUS, SHADOWS, SPACING, type RoleThemePalette } from '../theme/tokens';
 import { useRoleTheme, useThemedColors, useThemedStyles, type ThemedColors } from '../theme/RoleThemeContext';
 import { EmptyStateCard } from './EmptyStateCard';
 import { MotionPressable } from './MotionPrimitives';
@@ -75,34 +75,26 @@ function statusMeta(
   status: CustomerTestDriveRequestStatus,
   COLORS: ThemedColors,
   theme: RoleThemePalette,
-): { label: string; bg: string; border: string; ink: string } {
+): { label: string; ink: string } {
   switch (status) {
     case 'PENDING':
       return {
         label: 'Chờ xử lý',
-        bg: COLORS.warningSoft,
-        border: COLORS.warningBg,
         ink: COLORS.warning,
       };
     case 'CONFIRMED':
       return {
         label: 'Đã xác nhận',
-        bg: COLORS.successSoft,
-        border: COLORS.successBg,
         ink: COLORS.successStrong,
       };
     case 'REJECTED':
       return {
         label: 'Đã từ chối',
-        bg: COLORS.errorSoft,
-        border: COLORS.errorBg,
         ink: COLORS.error,
       };
     default:
       return {
         label: 'Khách đã hủy',
-        bg: theme.mist2,
-        border: theme.line,
         ink: theme.muted,
       };
   }
@@ -389,15 +381,15 @@ export function SalesTestDriveRequestsPanel({
               }}
               style={[
                 styles.filterChip,
-                { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder },
-                active && { backgroundColor: theme.soft, borderColor: theme.interactiveAccent },
+                { backgroundColor: theme.mist2 },
+                active && { backgroundColor: theme.primary },
               ]}
             >
                 <Text
                   style={[
                     styles.filterChipText,
-                    { color: theme.muted },
-                    active && { color: theme.primaryDark, fontFamily: FONTS.bold },
+                    { color: theme.ink3 },
+                    active && { color: COLORS.white, fontFamily: FONTS.bold },
                   ]}
                   maxFontSizeMultiplier={MOTION.maxFontScale}
                 >
@@ -442,8 +434,9 @@ export function SalesTestDriveRequestsPanel({
                 <Text selectable style={[styles.requestCode, { color: theme.primaryDark }]}>
                   {req.requestCode}
                 </Text>
-                <View style={[styles.statusBadge, { backgroundColor: meta.bg, borderColor: meta.border }]}>
-                  <Text style={[styles.statusBadgeText, { color: meta.ink }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                <View style={styles.statusInline}>
+                  <View style={[styles.statusDot, { backgroundColor: meta.ink }]} />
+                  <Text style={[styles.statusInlineText, { color: meta.ink }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
                     {meta.label}
                   </Text>
                 </View>
@@ -461,7 +454,7 @@ export function SalesTestDriveRequestsPanel({
                 </View>
                 <View style={styles.contactBtnPair}>
                   <TouchableOpacity
-                    style={[styles.contactIconBtn, { backgroundColor: theme.mist, borderColor: theme.line }]}
+                    style={[styles.contactIconBtn, { backgroundColor: theme.mist2 }]}
                     accessibilityRole="button"
                     accessibilityLabel={`Gọi khách hàng ${req.contactFullName}`}
                     onPress={() => onCallPhone(req.contactPhone)}
@@ -469,7 +462,7 @@ export function SalesTestDriveRequestsPanel({
                     <Ionicons name="call-outline" size={16} color={theme.interactiveAccent} accessible={false} />
                   </TouchableOpacity>
                   <TouchableOpacity
-                    style={[styles.contactIconBtn, { backgroundColor: theme.mist, borderColor: theme.line }]}
+                    style={[styles.contactIconBtn, { backgroundColor: theme.mist2 }]}
                     accessibilityRole="button"
                     accessibilityLabel={`Nhắn tin cho ${req.contactFullName}`}
                     onPress={() => onSmsPhone(req.contactPhone)}
@@ -479,7 +472,7 @@ export function SalesTestDriveRequestsPanel({
                 </View>
               </View>
 
-              <View style={[styles.detailBox, { backgroundColor: theme.mist, borderColor: theme.line }]}>
+              <View style={[styles.detailSection, { borderTopColor: theme.line }]}>
                 <View style={styles.detailLine}>
                   <Ionicons name="car-sport-outline" size={14} color={theme.primaryDark} accessible={false} />
                   <Text style={[styles.detailTextBold, { color: theme.ink }]} numberOfLines={1}>
@@ -509,7 +502,7 @@ export function SalesTestDriveRequestsPanel({
               </View>
 
               {req.status === 'CONFIRMED' && (req.appointmentVin || req.appointmentDate) && (
-                <View style={[styles.outcomeStrip, { backgroundColor: COLORS.successSoft, borderColor: COLORS.successBg }]}>
+                <View style={[styles.outcomeRow, { borderTopColor: theme.line }]}>
                   <Ionicons name="checkmark-circle-outline" size={15} color={COLORS.successStrong} accessible={false} />
                   <Text style={[styles.outcomeText, { color: COLORS.successStrong }]}>
                     Đã lên lịch
@@ -520,7 +513,7 @@ export function SalesTestDriveRequestsPanel({
               )}
 
               {(req.rejectionReason || req.cancellationReason) && (
-                <View style={[styles.outcomeStrip, { backgroundColor: COLORS.errorSoft, borderColor: COLORS.errorBg }]}>
+                <View style={[styles.outcomeRow, { borderTopColor: theme.line }]}>
                   <Ionicons name="information-circle-outline" size={15} color={COLORS.error} accessible={false} />
                   <Text style={[styles.outcomeText, { color: COLORS.error }]}>
                     Lý do: {req.rejectionReason ?? req.cancellationReason}
@@ -531,7 +524,7 @@ export function SalesTestDriveRequestsPanel({
               {req.status === 'PENDING' && (
                 <View style={styles.cardActions}>
                   <TouchableOpacity
-                    style={[styles.rejectOutlineBtn, { backgroundColor: COLORS.errorSoft, borderColor: COLORS.errorBg }]}
+                    style={[styles.rejectOutlineBtn, { backgroundColor: COLORS.errorSoft }]}
                     accessibilityRole="button"
                     accessibilityLabel={`Từ chối yêu cầu ${req.requestCode}`}
                     onPress={() => openRejectModal(req)}
@@ -688,7 +681,7 @@ export function SalesTestDriveRequestsPanel({
                               key={car.vin}
                               style={[
                                 styles.vinChip,
-                                { backgroundColor: theme.mist, borderColor: theme.line },
+                                { backgroundColor: theme.mist2, borderColor: 'transparent' },
                                 active && { backgroundColor: theme.soft, borderColor: theme.interactiveAccent },
                               ]}
                               accessibilityRole="button"
@@ -743,7 +736,7 @@ export function SalesTestDriveRequestsPanel({
                     <Text style={[styles.fieldLabel, { color: theme.ink }]}>Ảnh giấy phép lái xe *</Text>
                     <View style={styles.photoBtnRow}>
                       <TouchableOpacity
-                        style={[styles.photoBtn, { backgroundColor: theme.soft, borderColor: theme.accent }]}
+                        style={[styles.photoBtn, { backgroundColor: theme.soft, borderColor: 'transparent' }]}
                         disabled={submittingConfirm}
                         onPress={() => void pickLicensePhoto(true)}
                       >
@@ -751,7 +744,7 @@ export function SalesTestDriveRequestsPanel({
                         <Text style={[styles.photoBtnText, { color: theme.primaryDark }]}>Chụp ảnh</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
-                        style={[styles.photoBtn, { backgroundColor: theme.mist, borderColor: theme.borderInput }]}
+                        style={[styles.photoBtn, { backgroundColor: theme.mist, borderColor: theme.line }]}
                         disabled={submittingConfirm}
                         onPress={() => void pickLicensePhoto(false)}
                       >
@@ -914,7 +907,7 @@ export function SalesTestDriveRequestsPanel({
                   key={preset}
                   style={[
                     styles.vinChip,
-                    { backgroundColor: theme.mist, borderColor: theme.line },
+                    { backgroundColor: theme.mist2, borderColor: 'transparent' },
                     rejectReason === preset && { backgroundColor: theme.soft, borderColor: theme.interactiveAccent },
                   ]}
                   onPress={() => {
@@ -951,7 +944,7 @@ export function SalesTestDriveRequestsPanel({
 
             <View style={styles.cardActions}>
               <TouchableOpacity
-                style={[styles.rejectCancelBtn, { backgroundColor: theme.mist, borderColor: theme.line }]}
+                style={[styles.rejectCancelBtn, { backgroundColor: theme.mist2 }]}
                 disabled={submittingReject}
                 onPress={() => setRejectTarget(null)}
               >
@@ -981,14 +974,13 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     gap: SPACING.md,
   },
   filterRow: {
-    gap: 8,
+    gap: 6,
     paddingVertical: 2,
   },
   filterChip: {
     minHeight: 38,
     paddingHorizontal: 12,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
+    borderRadius: RADIUS.xs,
     justifyContent: 'center',
   },
   filterChipText: {
@@ -996,7 +988,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontSize: 12.5,
   },
   requestCard: {
-    borderRadius: AUTOMOTIVE.panelRadius,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
     padding: SPACING.lg,
     gap: 10,
@@ -1012,15 +1004,19 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontSize: 13.5,
     fontVariant: ['tabular-nums'],
   },
-  statusBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
+  statusInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
-  statusBadgeText: {
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  statusInlineText: {
     fontFamily: FONTS.bold,
-    fontSize: 11.5,
+    fontSize: 12,
   },
   customerRow: {
     flexDirection: 'row',
@@ -1044,15 +1040,13 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   contactIconBtn: {
     width: 40,
     height: 40,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
+    borderRadius: RADIUS.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  detailBox: {
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    padding: SPACING.md,
+  detailSection: {
+    borderTopWidth: 1,
+    paddingTop: SPACING.sm,
     gap: 6,
   },
   detailLine: {
@@ -1072,14 +1066,12 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontSize: 12.5,
     lineHeight: 18,
   },
-  outcomeStrip: {
+  outcomeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
+    paddingTop: SPACING.sm,
+    borderTopWidth: 1,
   },
   outcomeText: {
     flex: 1,
@@ -1095,9 +1087,8 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   rejectOutlineBtn: {
     flex: 0.9,
-    minHeight: 44,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
+    minHeight: MOTION.touchMinSize,
+    borderRadius: RADIUS.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1109,8 +1100,8 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontSize: 13,
   },
   confirmPrimaryBtn: {
-    minHeight: 44,
-    borderRadius: RADIUS.md,
+    minHeight: MOTION.touchMinSize,
+    borderRadius: RADIUS.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1123,7 +1114,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     color: COLORS.white,
   },
   errorCard: {
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
     padding: SPACING.lg,
     gap: SPACING.sm,
@@ -1146,7 +1137,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     alignSelf: 'flex-start',
     minHeight: 40,
     paddingHorizontal: 14,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.sm,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1168,9 +1159,9 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     borderBottomWidth: 1,
   },
   modalCloseBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 44,
+    height: 44,
+    borderRadius: RADIUS.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1190,7 +1181,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     paddingBottom: 32,
   },
   modalCard: {
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
     padding: SPACING.lg,
     gap: SPACING.sm,
@@ -1213,7 +1204,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     alignItems: 'center',
     gap: SPACING.sm,
     padding: 11,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     borderWidth: 1,
     minHeight: 50,
   },
@@ -1229,13 +1220,13 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   chipWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 6,
   },
   vinChip: {
     minHeight: 38,
     paddingHorizontal: 11,
     paddingVertical: 7,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.xs,
     borderWidth: 1,
     justifyContent: 'center',
   },
@@ -1268,8 +1259,8 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   photoBtn: {
     flex: 1,
-    minHeight: 44,
-    borderRadius: RADIUS.md,
+    minHeight: MOTION.touchMinSize,
+    borderRadius: RADIUS.sm,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1292,7 +1283,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     alignItems: 'center',
     gap: 8,
     padding: SPACING.md,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     borderWidth: 1,
   },
   inlineErrorText: {
@@ -1308,7 +1299,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   modalSubmitBtn: {
     minHeight: 48,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1320,7 +1311,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     padding: SPACING.lg,
   },
   rejectCard: {
-    borderRadius: RADIUS.modal,
+    borderRadius: RADIUS.xl,
     borderWidth: 1,
     padding: SPACING.lg,
     gap: SPACING.md,
@@ -1341,9 +1332,8 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   rejectCancelBtn: {
     flex: 0.9,
-    minHeight: 44,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
+    minHeight: MOTION.touchMinSize,
+    borderRadius: RADIUS.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },

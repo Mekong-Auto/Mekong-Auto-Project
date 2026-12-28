@@ -14,7 +14,6 @@ import {
 import Animated, { type ScrollHandlerProcessed, type SharedValue } from 'react-native-reanimated';
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 import {
-  AUTOMOTIVE,
   FONTS,
   HIT_SLOP,
   MOTION,
@@ -80,14 +79,14 @@ const formatInventoryStatusVi = (status: VehicleInventoryStatus): string => {
 const formatPdiStatusVi = (
   status: VehicleInventoryItem['pdi_status'],
   COLORS: ThemedColors,
-): { label: string; color: string; bg: string } => {
+): { label: string; color: string } => {
   switch (status) {
     case 'PASSED':
-      return { label: 'PDI đạt', color: COLORS.success, bg: COLORS.successSoft };
+      return { label: 'PDI đạt', color: COLORS.success };
     case 'FAILED':
-      return { label: 'PDI chưa đạt', color: COLORS.error, bg: COLORS.errorSoft };
+      return { label: 'PDI chưa đạt', color: COLORS.error };
     default:
-      return { label: 'Chờ PDI', color: COLORS.warning, bg: COLORS.warningSoft };
+      return { label: 'Chờ PDI', color: COLORS.warning };
   }
 };
 
@@ -305,8 +304,8 @@ export function SalesInventoryList({
         <View style={[styles.vinCard, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
           <View style={[styles.vinStage, { backgroundColor: theme.stage }]}>
             <View style={styles.stageTopRow}>
-              <View style={[styles.colorTag, { borderColor: theme.line }]}>
-                <Svg width={16} height={16} viewBox="0 0 16 16" accessible={false}>
+              <View style={styles.colorTag}>
+                <Svg width={15} height={15} viewBox="0 0 16 16" accessible={false}>
                   <Defs>
                     <RadialGradient id={`paint-${swatchUid}`} cx="32%" cy="30%" rx="68%" ry="68%">
                       <Stop offset="0%" stopColor={paintStops.light} />
@@ -320,11 +319,11 @@ export function SalesInventoryList({
                   {colorLabel}
                 </Text>
               </View>
-              <View style={[styles.statusPill, { borderColor: theme.line }]}>
+              <View style={styles.statusInline}>
                 <View style={[styles.statusDot, { backgroundColor: statusDotColor }]} />
                 <Text
                   maxFontSizeMultiplier={MOTION.maxFontScale}
-                  style={[styles.statusPillText, { color: theme.ink }]}
+                  style={[styles.statusInlineText, { color: theme.ink }]}
                 >
                   {statusLabel}
                 </Text>
@@ -357,7 +356,7 @@ export function SalesInventoryList({
                 accessibilityRole="button"
                 accessibilityLabel={`Sao chép số khung ${car.vin}`}
                 hitSlop={HIT_SLOP}
-                style={[styles.copyVinChip, { backgroundColor: theme.soft, borderColor: theme.border }]}
+                style={styles.copyVinAction}
                 onPress={async () => {
                   const res = await copyOrShareStaffText(car.vin, 'Số khung VIN');
                   if (res.ok) {
@@ -370,7 +369,7 @@ export function SalesInventoryList({
                   }
                 }}
               >
-                <Ionicons name="copy-outline" size={13} color={theme.primaryDark} accessible={false} />
+                <Ionicons name="copy-outline" size={14} color={theme.primaryDark} accessible={false} />
                 <Text style={[styles.copyVinText, { color: theme.primaryDark }]}>Sao chép</Text>
               </TouchableOpacity>
             </View>
@@ -387,9 +386,9 @@ export function SalesInventoryList({
                   {hasListedPrice ? `${car.listed_price!.toLocaleString('vi-VN')} đ` : 'Xem tại Báo giá'}
                 </Text>
               </View>
-              <View style={[styles.pdiBadge, { backgroundColor: pdiInfo.bg }]}>
+              <View style={styles.statusInline}>
                 <View style={[styles.statusDot, { backgroundColor: pdiInfo.color }]} />
-                <Text style={[styles.pdiBadgeText, { color: pdiInfo.color }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                <Text style={[styles.pdiInlineText, { color: pdiInfo.color }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
                   {pdiInfo.label}
                 </Text>
               </View>
@@ -479,7 +478,7 @@ export function SalesInventoryList({
               haptic="light"
               disabled={workingVin}
               onPress={onCancelVinHold}
-              contentStyle={[styles.resetFilterBtn, { backgroundColor: theme.soft, borderColor: theme.accent }]}
+              contentStyle={[styles.resetFilterBtn, { backgroundColor: theme.soft }]}
             >
               <Text style={[styles.resetFilterBtnText, { color: theme.primaryDark }]}>Hủy chọn báo giá</Text>
             </MotionPressable>
@@ -516,14 +515,6 @@ export function SalesInventoryList({
               <View style={styles.reservationList}>
                 {reservations.slice(0, 6).map((item) => {
                   const badge = formatReservationStatusVi(item.status);
-                  const badgeBg =
-                    badge.tone === 'warning'
-                      ? COLORS.warningSoft
-                      : badge.tone === 'success'
-                      ? COLORS.successSoft
-                      : badge.tone === 'brand'
-                      ? theme.soft
-                      : theme.mist;
                   const badgeColor =
                     badge.tone === 'warning'
                       ? COLORS.warning
@@ -546,9 +537,10 @@ export function SalesInventoryList({
                         <Text selectable style={[styles.reservationVin, { color: theme.ink }]} numberOfLines={1}>
                           {item.vin}
                         </Text>
-                        <View style={[styles.reservationBadge, { backgroundColor: badgeBg }]}>
+                        <View style={styles.statusInline}>
+                          <View style={[styles.statusDot, { backgroundColor: badgeColor }]} />
                           <Text
-                            style={[styles.reservationBadgeText, { color: badgeColor }]}
+                            style={[styles.reservationStatusText, { color: badgeColor }]}
                             maxFontSizeMultiplier={MOTION.maxFontScale}
                           >
                             {badge.label}
@@ -641,14 +633,14 @@ export function SalesInventoryList({
                 }}
                 style={[
                   styles.quickFilterChip,
-                  { backgroundColor: theme.surface, borderColor: theme.line },
-                  active && { backgroundColor: theme.primary, borderColor: theme.primary },
+                  { backgroundColor: theme.mist2 },
+                  active && { backgroundColor: theme.primary },
                 ]}
               >
                 <Text
                   style={[
                     styles.quickFilterText,
-                    { color: theme.muted },
+                    { color: theme.ink3 },
                     active && { color: COLORS.white },
                   ]}
                   maxFontSizeMultiplier={MOTION.maxFontScale}
@@ -756,11 +748,10 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     marginBottom: SPACING.xs,
   },
   quickFilterChip: {
-    minHeight: 36,
+    minHeight: 38,
     paddingHorizontal: 11,
     paddingVertical: 6,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
+    borderRadius: RADIUS.xs,
     justifyContent: 'center',
   },
   quickFilterText: {
@@ -770,17 +761,15 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   vinRightActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
     flexShrink: 1,
   },
-  copyVinChip: {
+  copyVinAction: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
+    minHeight: 36,
+    paddingHorizontal: 4,
   },
   copyVinText: {
     fontFamily: FONTS.bold,
@@ -790,10 +779,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     ...TYPOGRAPHY.caption,
     color: COLORS.muted,
     marginBottom: SPACING.sm,
-  },
-  highlightLead: {
-    fontFamily: FONTS.bold,
-    color: COLORS.ink,
   },
   fieldLabel: {
     ...TYPOGRAPHY.bodyBold,
@@ -828,7 +813,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   vinHoldCard: {
     padding: SPACING.lg,
-    borderRadius: AUTOMOTIVE.panelRadius,
+    borderRadius: RADIUS.card,
     borderWidth: 1.5,
     borderColor: COLORS.seaGlass,
     marginBottom: SPACING.md,
@@ -836,7 +821,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     ...SHADOWS.card,
   },
   vinCard: {
-    borderRadius: AUTOMOTIVE.panelRadius,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
     borderColor: COLORS.surfaceGlassBorder,
     marginBottom: SPACING.md,
@@ -861,37 +846,26 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: theme.glassSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
-    borderColor: COLORS.line,
     flexShrink: 1,
   },
   colorTagText: {
     flexShrink: 1,
     fontFamily: FONTS.bold,
-    fontSize: 12,
+    fontSize: 12.5,
     color: COLORS.ink,
   },
-  statusPill: {
+  statusInline: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: COLORS.surface,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
-    borderColor: COLORS.line,
+    gap: 5,
+    flexShrink: 0,
   },
   statusDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
   },
-  statusPillText: {
+  statusInlineText: {
     fontFamily: FONTS.bold,
     fontSize: 12,
     color: COLORS.ink,
@@ -918,7 +892,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     justifyContent: 'space-between',
     gap: SPACING.sm,
     paddingHorizontal: SPACING.lg,
-    paddingVertical: 10,
+    paddingVertical: 8,
     backgroundColor: COLORS.surfaceSubtle,
     borderTopWidth: 1,
     borderBottomWidth: 1,
@@ -962,13 +936,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     color: COLORS.muted,
     marginTop: 2,
   },
-  colorSwatchDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.18)',
-  },
   carPriceRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
@@ -1004,15 +971,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     lineHeight: 22,
     color: COLORS.muted,
   },
-  pdiBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.pill,
-  },
-  pdiBadgeText: {
+  pdiInlineText: {
     fontFamily: FONTS.bold,
     fontSize: 12,
   },
@@ -1030,7 +989,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     minHeight: 48,
     paddingHorizontal: SPACING.md,
     backgroundColor: COLORS.brand700,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
@@ -1045,9 +1004,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     minHeight: 48,
     paddingHorizontal: SPACING.sm,
     backgroundColor: COLORS.errorSoft,
-    borderWidth: 1,
-    borderColor: COLORS.errorBright,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
@@ -1065,7 +1022,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     gap: 10,
     padding: 12,
     minHeight: 52,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: theme.border,
     marginBottom: 8,
@@ -1085,10 +1042,8 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     marginTop: 8,
     minHeight: MOTION.touchMinSize,
     backgroundColor: COLORS.seaGlassSoft,
-    borderWidth: 1.25,
-    borderColor: COLORS.seaGlass,
-    paddingHorizontal: 16,
-    borderRadius: RADIUS.pill,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS.sm,
     alignItems: 'center',
     justifyContent: 'center',
     alignSelf: 'flex-start',
@@ -1096,10 +1051,10 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   resetFilterBtnText: {
     fontFamily: FONTS.bold,
     color: COLORS.peacockDark,
-    fontSize: 12,
+    fontSize: 12.5,
   },
   reservationPanel: {
-    borderRadius: AUTOMOTIVE.panelRadius,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
     padding: SPACING.md,
     marginBottom: SPACING.md,
@@ -1146,12 +1101,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontSize: 13,
     fontVariant: ['tabular-nums'],
   },
-  reservationBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: RADIUS.pill,
-  },
-  reservationBadgeText: {
+  reservationStatusText: {
     fontFamily: FONTS.bold,
     fontSize: 12,
   },
@@ -1167,21 +1117,19 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   cancelReservationBtn: {
     marginTop: 6,
-    minHeight: 44,
+    minHeight: MOTION.touchMinSize,
     alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.sm,
     backgroundColor: COLORS.errorSoft,
-    borderWidth: 1,
-    borderColor: COLORS.errorBg,
   },
   cancelReservationText: {
     fontFamily: FONTS.bold,
-    fontSize: 12,
+    fontSize: 12.5,
     color: COLORS.error,
   },
 });

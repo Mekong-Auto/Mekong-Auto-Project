@@ -27,15 +27,15 @@ type SalesLeadPickerBarProps = {
   contextHint?: string;
 };
 
-function aiTierLabel(lead: Lead, theme: RoleThemePalette): { label: string; bg: string; color: string } | null {
+function aiTierLabel(lead: Lead, theme: RoleThemePalette): { label: string; color: string } | null {
   if (!lead.ai_classification || lead.ai_score === null) return null;
   if (lead.ai_classification === 'HOT') {
-    return { label: `Nóng · ${lead.ai_score}đ`, bg: theme.errorSoft, color: theme.error };
+    return { label: `Nóng · ${lead.ai_score}đ`, color: theme.error };
   }
   if (lead.ai_classification === 'WARM') {
-    return { label: `Ấm · ${lead.ai_score}đ`, bg: theme.warningSoft, color: theme.warning };
+    return { label: `Ấm · ${lead.ai_score}đ`, color: theme.warning };
   }
-  return { label: `Lạnh · ${lead.ai_score}đ`, bg: theme.mist, color: theme.muted };
+  return { label: `Lạnh · ${lead.ai_score}đ`, color: theme.muted };
 }
 
 export function SalesLeadPickerBar({
@@ -75,7 +75,7 @@ export function SalesLeadPickerBar({
         style={[
           styles.bar,
           selectedLead
-            ? { backgroundColor: theme.soft, borderColor: theme.accent }
+            ? { backgroundColor: theme.mist, borderColor: theme.line }
             : { backgroundColor: theme.warningSoft, borderColor: theme.warningBg },
         ]}
         onPress={() => {
@@ -112,11 +112,9 @@ export function SalesLeadPickerBar({
                 </Text>
               )}
               {selectedTier && (
-                <View style={[styles.tierPill, { backgroundColor: selectedTier.bg }]}>
-                  <Text style={[styles.tierText, { color: selectedTier.color }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                    {selectedTier.label}
-                  </Text>
-                </View>
+                <Text style={[styles.tierText, { color: selectedTier.color }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                  {selectedLead.customer_phone ? '· ' : ''}{selectedTier.label}
+                </Text>
               )}
             </View>
           ) : contextHint ? (
@@ -125,8 +123,8 @@ export function SalesLeadPickerBar({
             </Text>
           ) : null}
         </View>
-        <View style={[styles.switchPill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.switchPillText, { color: theme.primaryDark }]}>
+        <View style={styles.switchAction}>
+          <Text style={[styles.switchActionText, { color: theme.primaryDark }]}>
             {selectedLead ? 'Đổi' : 'Chọn'}
           </Text>
           <Ionicons name="chevron-down" size={14} color={theme.primaryDark} accessible={false} />
@@ -258,11 +256,9 @@ export function SalesLeadPickerBar({
                           {lead.customer_name}
                         </Text>
                         {tier && (
-                          <View style={[styles.tierPill, { backgroundColor: tier.bg }]}>
-                            <Text style={[styles.tierText, { color: tier.color }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                              {tier.label}
-                            </Text>
-                          </View>
+                          <Text style={[styles.tierText, { color: tier.color }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                            {tier.label}
+                          </Text>
                         )}
                       </View>
                       <Text style={[styles.leadRowMeta, { color: theme.muted }]} numberOfLines={1}>
@@ -293,24 +289,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
-    minHeight: 62,
+    minHeight: 60,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm,
-    borderRadius: RADIUS.lg,
-    borderWidth: 1.25,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
     marginBottom: SPACING.md,
   },
   barIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: RADIUS.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
   barBody: { flex: 1, minWidth: 0, gap: 2 },
   barCaption: {
     fontFamily: FONTS.bold,
-    fontSize: 12,
+    fontSize: 11.5,
     letterSpacing: 0.4,
   },
   barName: {
@@ -329,25 +325,19 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontVariant: ['tabular-nums'],
   },
-  tierPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: RADIUS.pill,
-  },
   tierText: {
     fontFamily: FONTS.bold,
     fontSize: 12,
+    fontVariant: ['tabular-nums'],
   },
-  switchPill: {
+  switchAction: {
     minHeight: 44,
-    paddingHorizontal: 12,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
+    paddingHorizontal: 6,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
-  switchPillText: {
+  switchActionText: {
     fontFamily: FONTS.bold,
     fontSize: 12.5,
   },
@@ -364,7 +354,7 @@ const styles = StyleSheet.create({
   closeBtn: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: RADIUS.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -381,7 +371,7 @@ const styles = StyleSheet.create({
   createBtn: {
     minHeight: 44,
     paddingHorizontal: 12,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.sm,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -403,7 +393,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingLeft: SPACING.md,
     paddingRight: SPACING.xs,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
   },
   searchInput: {
@@ -428,10 +418,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
-    minHeight: 64,
+    minHeight: 62,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.md,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
   },
   leadRowCopy: { flex: 1, minWidth: 0, gap: 4 },
@@ -474,7 +464,7 @@ const styles = StyleSheet.create({
     marginTop: SPACING.xs,
     minHeight: 46,
     paddingHorizontal: SPACING.lg,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.sm,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.xs,

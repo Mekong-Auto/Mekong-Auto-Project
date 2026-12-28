@@ -6,7 +6,7 @@ import {
 import Animated, { type ScrollHandlerProcessed, type SharedValue } from 'react-native-reanimated';
 import { ApiRequestError, USE_MOCK_API } from '../services/axiosClient';
 import { salesService, type SalesCustomerSort } from '../services/salesService';
-import { AUTOMOTIVE, COLORS, RADIUS, SPACING, STAFF_CONTENT, TYPOGRAPHY } from '../theme/tokens';
+import { COLORS, RADIUS, SPACING, STAFF_CONTENT, TYPOGRAPHY } from '../theme/tokens';
 import { type DockScrollSlackBridge, useDockBottomInset } from './AutomotiveSurface';
 import { MotionPressable, SkeletonBox } from './MotionPrimitives';
 import { PaginationBar } from './PaginationBar';
@@ -172,7 +172,7 @@ function CustomerDetail({
               <View style={styles.quickActionRow}>
                 {!!result.data.phone && (
                   <TouchableOpacity
-                    style={[styles.quickActionBtn, { backgroundColor: theme.soft, borderColor: theme.accent }]}
+                    style={[styles.quickActionBtn, { backgroundColor: theme.soft, borderColor: 'transparent' }]}
                     accessibilityRole="button"
                     accessibilityLabel={`Gọi điện cho ${result.data.fullName}`}
                     onPress={() => {
@@ -324,13 +324,12 @@ export function SalesCustomerDirectory({
             ] as const).map(([sort, label]) => (
               <Pressable key={sort} accessibilityRole="button" accessibilityState={{ selected: sort === query.sort }}
                 style={[
-                  styles.textButton,
-                  styles.sort,
-                  { borderColor: theme.border, backgroundColor: theme.cardGlass },
-                  sort === query.sort && [styles.selected, { borderColor: theme.accent, backgroundColor: theme.soft }],
+                  styles.sortBtn,
+                  { backgroundColor: theme.mist2, borderColor: 'transparent' },
+                  sort === query.sort && { borderColor: theme.accent, backgroundColor: theme.soft },
                 ]}
                 onPress={() => setQuery((current) => ({ ...current, sort, page: 1 }))}>
-                <Text style={sort === query.sort ? [styles.link, { color: theme.primaryDark }] : [styles.support, { color: theme.muted }]}>{label}</Text>
+                <Text style={sort === query.sort ? [styles.link, { color: theme.primaryDark }] : [styles.support, { color: theme.ink3 }]}>{label}</Text>
               </Pressable>
             ))}
           </View>
@@ -346,20 +345,25 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   content: { ...STAFF_CONTENT, padding: SPACING.lg, paddingBottom: SPACING.xxl },
   searchBar: {
-    flexDirection: 'row', alignItems: 'center', backgroundColor: AUTOMOTIVE.glass,
-    borderWidth: 1, borderColor: AUTOMOTIVE.border, borderRadius: RADIUS.lg,
+    flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.surfaceGlass,
+    borderWidth: 1, borderColor: COLORS.line, borderRadius: RADIUS.md,
   },
   input: { ...TYPOGRAPHY.body, minHeight: 50, flex: 1, minWidth: 0, paddingHorizontal: SPACING.md, color: COLORS.text },
   iconButton: { width: 48, height: 48, justifyContent: 'center', alignItems: 'center' },
   submit: { margin: 3, backgroundColor: COLORS.brand700, borderRadius: RADIUS.sm },
   sortRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm, marginVertical: SPACING.md },
-  sort: { borderColor: AUTOMOTIVE.border, borderWidth: 1, backgroundColor: AUTOMOTIVE.glass, borderRadius: RADIUS.md },
-  selected: { borderColor: COLORS.seaGlass, borderWidth: 1.5, backgroundColor: COLORS.seaGlassSoft },
+  sortBtn: {
+    minHeight: 40,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADIUS.xs,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
   panel: {
     padding: SPACING.lg, backgroundColor: COLORS.surfaceGlass, borderWidth: 1,
-    borderColor: COLORS.surfaceGlassBorder, borderRadius: AUTOMOTIVE.panelRadius, gap: SPACING.xs,
+    borderColor: COLORS.surfaceGlassBorder, borderRadius: RADIUS.card, gap: SPACING.xs,
   },
-  sectionTitle: { ...TYPOGRAPHY.h2, color: AUTOMOTIVE.midnight, marginBottom: SPACING.sm },
+  sectionTitle: { ...TYPOGRAPHY.h2, color: COLORS.ink, marginBottom: SPACING.sm },
   support: { ...TYPOGRAPHY.body, color: COLORS.muted },
   customerRow: {
     flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, minHeight: 68,
@@ -367,7 +371,6 @@ const styles = StyleSheet.create({
   },
   rowCopy: { flex: 1, minWidth: 0, gap: 2 },
   customerName: { ...TYPOGRAPHY.h3, color: COLORS.navy },
-  pressed: { backgroundColor: AUTOMOTIVE.active },
   textButton: {
     minHeight: 48, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center',
     gap: SPACING.xs, paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs,
@@ -380,7 +383,7 @@ const styles = StyleSheet.create({
   quickActionBtn: {
     flex: 1,
     minHeight: 44,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -391,7 +394,7 @@ const styles = StyleSheet.create({
   quickActionText: { ...TYPOGRAPHY.bodyBold, fontSize: 13.5 },
   createLeadCta: {
     minHeight: 48,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
