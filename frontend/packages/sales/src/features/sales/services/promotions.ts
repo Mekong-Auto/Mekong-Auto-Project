@@ -30,5 +30,5 @@ export async function listActivePromotions(accessToken: string, signal?: AbortSi
 export function estimatedPromotionDiscount(promotion: SalesPromotion, basePrice: number): number {
   const value = Number(promotion.discountValue);
   const discount = promotion.discountType === 'AMOUNT' ? value : basePrice * value / 100;
-  return Math.round(Math.min(basePrice, discount, Number(promotion.terms.max_discount ?? Infinity)) * 100) / 100;
+  return Math.round(Math.min(discount, Number(promotion.terms.max_discount ?? Infinity)) * 100) / 100;
 }
