@@ -647,6 +647,126 @@ test('moodSounds plays distinct native WAV chimes via expo-audio with playsInSil
   assert.equal(hapticsLog.length, beforeHaptics);
 });
 
+test('moodSounds activates session before play, waits for cold WAV load, recovers failed players, and refreshes after foreground', async () => {
+  const events = [];
+  let appStateListener = null;
+  let createCalls = 0;
+  let audioModeCalls = 0;
+  let activeCalls = 0;
+  const playersBySource = new Map();
+
+  const soundsMod = load(
+    'utils/moodSounds.ts',
+    (name) => {
+      if (name === 'react-native') {
+        return {
+          Platform: { OS: 'ios' },
+          AppState: {
+            currentState: 'active',
+            addEventListener: (_evt, cb) => {
+              appStateListener = cb;
+              return { remove() {} };
+            },
+          },
+        };
+      }
+      if (name.endsWith('.wav')) return name;
+      if (name === '../services/staffPreferences') {
+        return { getStaffPreferencesSnapshot: () => ({ hapticAndSoundEnabled: true }) };
+      }
+      if (name === './haptics') {
+        return { hapticLight() {}, hapticSelection() {}, hapticMedium() {} };
+      }
+      if (name === 'expo-audio') {
+        return {
+          setAudioModeAsync: async () => {
+            audioModeCalls += 1;
+            events.push('setAudioMode');
+          },
+          setIsAudioActiveAsync: async (active) => {
+            activeCalls += 1;
+            events.push(`setActive:${active}`);
+          },
+          createAudioPlayer: (source) => {
+            createCalls += 1;
+            const listeners = new Set();
+            const isFirstDay = source.includes('mood-day') && createCalls === 1;
+            const player = {
+              source,
+              volume: 1,
+              muted: false,
+              playing: false,
+              currentTime: 0,
+              isLoaded: !isFirstDay,
+              currentStatus: { error: null, mediaServicesDidReset: false },
+              playCount: 0,
+              removed: false,
+              addListener(_evt, cb) {
+                listeners.add(cb);
+                return { remove: () => listeners.delete(cb) };
+              },
+              emitStatus(status) {
+                if (typeof status.isLoaded === 'boolean') this.isLoaded = status.isLoaded;
+                if ('error' in status) this.currentStatus.error = status.error;
+                listeners.forEach((cb) => cb(status));
+              },
+              play() {
+                events.push(`play:${source}`);
+                this.playing = true;
+                this.playCount += 1;
+              },
+              pause() {
+                this.playing = false;
+              },
+              remove() {
+                this.removed = true;
+              },
+              async seekTo(sec) {
+                this.currentTime = sec;
+              },
+            };
+            playersBySource.set(source, player);
+            return player;
+          },
+        };
+      }
+      return {};
+    },
+    { setTimeout, clearTimeout },
+  );
+
+  // 1. Cold tap while player.isLoaded is still false -> waits for playbackStatusUpdate before playing
+  soundsMod.playMoodFeedback('day');
+  await new Promise((r) => setTimeout(r, 15));
+  const firstDayPlayer = playersBySource.get('../../assets/sounds/mood-day.wav');
+  assert.equal(firstDayPlayer.playCount, 0);
+  assert.deepEqual(events.slice(0, 2), ['setAudioMode', 'setActive:true']);
+
+  firstDayPlayer.emitStatus({ isLoaded: true, error: null });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(firstDayPlayer.playCount, 1);
+
+  // 2. If cached player becomes errored (e.g. decoder lost), next tap disposes and recreates cleanly
+  firstDayPlayer.currentStatus.error = 'AVPlayerItem failed';
+  soundsMod.playMoodFeedback('day');
+  await new Promise((r) => setTimeout(r, 15));
+  const recoveredDayPlayer = playersBySource.get('../../assets/sounds/mood-day.wav');
+  assert.equal(firstDayPlayer.removed, true);
+  assert.notEqual(recoveredDayPlayer, firstDayPlayer);
+  assert.equal(recoveredDayPlayer.playCount, 1);
+
+  // 3. Returning from background marks audio session stale and re-activates before playing
+  const prevAudioModeCalls = audioModeCalls;
+  const prevActiveCalls = activeCalls;
+  appStateListener?.('background');
+  appStateListener?.('active');
+  soundsMod.playMoodFeedback('dusk');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(audioModeCalls, prevAudioModeCalls + 1);
+  assert.equal(activeCalls, prevActiveCalls + 1);
+  assert.equal(playersBySource.get('../../assets/sounds/mood-dusk.wav').playCount, 1);
+});
+
 test('advisorRecentVins tracks real looked-up VINs newest-first, caps at 5, expires after 12h, and clears on sign-out', () => {
   const store = new Map();
   const makeLocalStorage = () => ({

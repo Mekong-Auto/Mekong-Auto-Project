@@ -2,10 +2,12 @@
 import {
   createAudioPlayer,
   setAudioModeAsync,
+  setIsAudioActiveAsync,
   type AudioPlayer,
   type AudioSource,
+  type AudioStatus,
 } from 'expo-audio';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import {
   getStaffPreferencesSnapshot,
   type ThemeMode,
@@ -23,31 +25,93 @@ const NATIVE_SOUND_SOURCES: Record<NativeSoundKey, AudioSource> = {
 };
 
 const MOOD_KEYS: readonly ThemeMode[] = ['day', 'dusk', 'night'];
+const PLAYER_READY_TIMEOUT_MS = 1200;
 
 let audioModePromise: Promise<void> | null = null;
+let audioSessionStale = true;
+let appStateSubscribed = false;
+let lastAppState: string = AppState?.currentState ?? 'active';
+
 const nativePlayers = new Map<NativeSoundKey, AudioPlayer>();
 const hasPlayedOnce = new Set<NativeSoundKey>();
 let latestMoodRequestId = 0;
 
-function ensureNativeAudioMode(): Promise<void> {
-  if (Platform.OS === 'web') return Promise.resolve();
-  if (!audioModePromise) {
-    audioModePromise = setAudioModeAsync({
-      playsInSilentMode: true,
-      shouldPlayInBackground: false,
-      interruptionMode: 'mixWithOthers',
-    }).catch(() => {
-      // Allow retry if native session wasn't ready yet.
+function ensureAppStateWatcher(): void {
+  if (Platform.OS === 'web' || appStateSubscribed) return;
+  if (typeof AppState?.addEventListener !== 'function') return;
+  appStateSubscribed = true;
+  AppState.addEventListener('change', (nextState) => {
+    const prev = lastAppState;
+    lastAppState = nextState;
+    // After returning from background (or system sheets/video/camera), iOS/Android
+    // can deactivate or change AVAudioSession — mark stale so next sound re-activates it.
+    if (prev !== 'active' && nextState === 'active') {
+      audioSessionStale = true;
       audioModePromise = null;
-    });
+    }
+  });
+}
+
+function ensureNativeAudioMode(forceRefresh = false): Promise<void> {
+  if (Platform.OS === 'web') return Promise.resolve();
+  ensureAppStateWatcher();
+  if (forceRefresh || audioSessionStale || !audioModePromise) {
+    audioSessionStale = false;
+    const run = (async () => {
+      try {
+        await setAudioModeAsync({
+          playsInSilentMode: true,
+          shouldPlayInBackground: false,
+          interruptionMode: 'mixWithOthers',
+        });
+        // Synchronously activate AVAudioSession BEFORE player.play() so short 0.3–0.6s
+        // chimes are never swallowed while expo-audio activates the session asynchronously.
+        if (typeof setIsAudioActiveAsync === 'function') {
+          await setIsAudioActiveAsync(true);
+        }
+      } catch {
+        audioSessionStale = true;
+        audioModePromise = null;
+      }
+    })();
+    audioModePromise = run;
   }
   return audioModePromise;
+}
+
+function disposeNativePlayer(key: NativeSoundKey): void {
+  const existing = nativePlayers.get(key);
+  nativePlayers.delete(key);
+  hasPlayedOnce.delete(key);
+  if (!existing) return;
+  try {
+    if (typeof existing.remove === 'function') {
+      existing.remove();
+    }
+  } catch {
+    // Player may already be released natively.
+  }
+}
+
+function isPlayerUnhealthy(player: AudioPlayer): boolean {
+  try {
+    const status = player.currentStatus as Partial<AudioStatus> | undefined;
+    if (!status) return false;
+    return Boolean(status.error || status.mediaServicesDidReset);
+  } catch {
+    return true;
+  }
 }
 
 function getOrCreateNativePlayer(key: NativeSoundKey): AudioPlayer | null {
   if (Platform.OS === 'web') return null;
   const existing = nativePlayers.get(key);
-  if (existing) return existing;
+  if (existing) {
+    if (!isPlayerUnhealthy(existing)) {
+      return existing;
+    }
+    disposeNativePlayer(key);
+  }
   try {
     const player = createAudioPlayer(NATIVE_SOUND_SOURCES[key], {
       updateInterval: 1000,
@@ -61,13 +125,62 @@ function getOrCreateNativePlayer(key: NativeSoundKey): AudioPlayer | null {
   }
 }
 
+function waitForPlayerReady(player: AudioPlayer): Promise<boolean> {
+  if (typeof player.isLoaded !== 'boolean' || player.isLoaded) {
+    return Promise.resolve(true);
+  }
+  if (typeof player.addListener !== 'function') {
+    return Promise.resolve(true);
+  }
+
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    let subscription: { remove?: () => void } | null = null;
+    const finish = (ready: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        subscription?.remove?.();
+      } catch {
+        // Ignore cleanup errors.
+      }
+      resolve(ready);
+    };
+
+    const timer = setTimeout(() => {
+      finish(Boolean(player.isLoaded));
+    }, PLAYER_READY_TIMEOUT_MS);
+
+    try {
+      subscription = player.addListener('playbackStatusUpdate', (status: AudioStatus) => {
+        if (status?.error) {
+          finish(false);
+          return;
+        }
+        if (status?.isLoaded) {
+          finish(true);
+        }
+      });
+    } catch {
+      finish(true);
+      return;
+    }
+
+    // Re-check synchronously in case isLoaded flipped between initial check and addListener.
+    if (player.isLoaded) {
+      finish(true);
+    }
+  });
+}
+
 /**
- * Warms up iOS/Android audio session and pre-loads the 3 celestial chime players
- * when the Settings sheet opens so the first toggle plays with zero latency.
+ * Re-asserts the iOS/Android audio session (e.g. after Welcome expo-video, Camera scanner,
+ * or returning from background) and pre-loads the 3 celestial chime players when Settings opens.
  */
 export function preloadMoodSounds(): void {
   if (Platform.OS === 'web') return;
-  void ensureNativeAudioMode();
+  void ensureNativeAudioMode(true);
   for (const key of MOOD_KEYS) {
     getOrCreateNativePlayer(key);
   }
@@ -77,7 +190,7 @@ async function playNativeSound(key: NativeSoundKey, isMoodChime: boolean): Promi
   if (Platform.OS === 'web') return;
   const reqId = isMoodChime ? ++latestMoodRequestId : 0;
   try {
-    await ensureNativeAudioMode();
+    await ensureNativeAudioMode(audioSessionStale);
     if (isMoodChime && reqId !== latestMoodRequestId) return;
     if (isMoodChime) {
       for (const other of MOOD_KEYS) {
@@ -92,9 +205,28 @@ async function playNativeSound(key: NativeSoundKey, isMoodChime: boolean): Promi
         }
       }
     }
-    const player = getOrCreateNativePlayer(key);
+
+    let player = getOrCreateNativePlayer(key);
     if (!player) return;
+
+    let ready = await waitForPlayerReady(player);
+    if (isMoodChime && reqId !== latestMoodRequestId) return;
+
+    // If the cached player failed to load or lost its native pipeline, recreate once and retry.
+    if (!ready || isPlayerUnhealthy(player)) {
+      disposeNativePlayer(key);
+      player = getOrCreateNativePlayer(key);
+      if (!player) return;
+      ready = await waitForPlayerReady(player);
+      if (isMoodChime && reqId !== latestMoodRequestId) return;
+      if (!ready) return;
+    }
+
+    if ('muted' in player && player.muted) {
+      player.muted = false;
+    }
     player.volume = 1.0;
+
     if (player.playing) {
       try {
         player.pause();
@@ -170,12 +302,38 @@ function getWebAudioContext(): WebAudioContextLike | null {
     if (!sharedAudioCtx) {
       sharedAudioCtx = new Ctx();
     }
-    if (sharedAudioCtx.state === 'suspended') {
-      void sharedAudioCtx.resume();
-    }
     return sharedAudioCtx;
   } catch {
     return null;
+  }
+}
+
+function runWithResumedWebAudio(fn: (ctx: WebAudioContextLike) => void): void {
+  const ctx = getWebAudioContext();
+  if (!ctx) return;
+  if (ctx.state === 'suspended') {
+    try {
+      const resumed = ctx.resume();
+      if (resumed && typeof (resumed as Promise<void>).then === 'function') {
+        void (resumed as Promise<void>)
+          .then(() => {
+            try {
+              fn(ctx);
+            } catch {
+              // Non-fatal audio playback error.
+            }
+          })
+          .catch(() => {});
+        return;
+      }
+    } catch {
+      return;
+    }
+  }
+  try {
+    fn(ctx);
+  } catch {
+    // Non-fatal audio playback error.
   }
 }
 
@@ -248,9 +406,7 @@ export function playMoodFeedback(mode: ThemeMode, forcePlay = false): void {
     return;
   }
 
-  try {
-    const ctx = getWebAudioContext();
-    if (!ctx) return;
+  runWithResumedWebAudio((ctx) => {
     const t = ctx.currentTime;
 
     if (mode === 'day') {
@@ -277,9 +433,7 @@ export function playMoodFeedback(mode: ThemeMode, forcePlay = false): void {
     playVoice(ctx, t, 185.0, 0.22, 0.62, 0.13, 'sine', 680);
     playVoice(ctx, t, 146.83, 0.22, 0.66, 0.075, 'triangle', 480);
     playVoice(ctx, t, 880.0, 0.3, 0.26, 0.025, 'sine');
-  } catch {
-    // Non-fatal audio playback error.
-  }
+  });
 }
 
 export function playSwitchTick(isOn: boolean, forcePlay = false): void {
@@ -289,11 +443,7 @@ export function playSwitchTick(isOn: boolean, forcePlay = false): void {
     void playNativeSound(isOn ? 'tickOn' : 'tickOff', false);
     return;
   }
-  try {
-    const ctx = getWebAudioContext();
-    if (!ctx) return;
+  runWithResumedWebAudio((ctx) => {
     playTactileClick(ctx, ctx.currentTime, isOn ? 1150 : 760, 0.055);
-  } catch {
-    // Non-fatal audio playback error.
-  }
+  });
 }
