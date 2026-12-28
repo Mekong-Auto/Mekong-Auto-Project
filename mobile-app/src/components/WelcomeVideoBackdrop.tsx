@@ -1,6 +1,7 @@
 // src/components/WelcomeVideoBackdrop.tsx
-import React, { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AppState, Image as RNImage, Platform, StyleSheet, View } from 'react-native';
+import { File, Paths } from 'expo-file-system';
 import { Image, type ImageSource } from 'expo-image';
 import { useVideoPlayer, VideoView, type VideoSource } from 'expo-video';
 import Animated, {
@@ -14,27 +15,124 @@ import Animated, {
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+const MIN_VALID_VIDEO_BYTES = 64 * 1024;
 const noopSubscribe = () => () => {};
 const getClientSnapshot = () => true;
 const getServerSnapshot = () => Platform.OS !== 'web';
+
+const resolvedLocalVideoCache = new Map<string, string>();
+const inFlightVideoDownloads = new Map<string, Promise<string | null>>();
+
+export function buildWelcomeVideoCacheFilename(uri: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < uri.length; i += 1) {
+    hash ^= uri.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `welcome-ambient-${(hash >>> 0).toString(16)}.mp4`;
+}
+
+function extractRawVideoUri(source: VideoSource): string | null {
+  if (typeof source === 'number') {
+    return RNImage.resolveAssetSource?.(source)?.uri ?? null;
+  }
+  if (typeof source === 'string') return source;
+  if (source && typeof source === 'object') {
+    if (typeof source.uri === 'string' && source.uri) return source.uri;
+    if (typeof source.assetId === 'number') {
+      return RNImage.resolveAssetSource?.(source.assetId)?.uri ?? null;
+    }
+  }
+  return null;
+}
+
+function readExistingLocalVideoUri(rawUri: string): string | null {
+  if (Platform.OS === 'web') return rawUri;
+  if (!/^https?:\/\//i.test(rawUri)) return rawUri;
+
+  const fromMem = resolvedLocalVideoCache.get(rawUri);
+  if (fromMem) return fromMem;
+
+  try {
+    const cacheFile = new File(Paths.cache, buildWelcomeVideoCacheFilename(rawUri));
+    if (cacheFile.exists && cacheFile.size >= MIN_VALID_VIDEO_BYTES) {
+      resolvedLocalVideoCache.set(rawUri, cacheFile.uri);
+      return cacheFile.uri;
+    }
+  } catch {
+    // Cache inspection failed; fall back to download.
+  }
+  return null;
+}
+
+export async function ensureLocalWelcomeVideoUri(
+  rawUri: string,
+  forceRedownload = false,
+): Promise<string | null> {
+  if (Platform.OS === 'web') return rawUri;
+  if (!/^https?:\/\//i.test(rawUri)) return rawUri;
+
+  if (!forceRedownload) {
+    const existing = readExistingLocalVideoUri(rawUri);
+    if (existing) return existing;
+  } else {
+    resolvedLocalVideoCache.delete(rawUri);
+    try {
+      const stale = new File(Paths.cache, buildWelcomeVideoCacheFilename(rawUri));
+      if (stale.exists) stale.delete();
+    } catch {
+      // Non-fatal cleanup error.
+    }
+  }
+
+  const existingTask = inFlightVideoDownloads.get(rawUri);
+  if (existingTask) return existingTask;
+
+  const task = (async (): Promise<string | null> => {
+    try {
+      const target = new File(Paths.cache, buildWelcomeVideoCacheFilename(rawUri));
+      const downloaded = await File.downloadFileAsync(rawUri, target, { idempotent: true });
+      if (downloaded.exists && downloaded.size >= MIN_VALID_VIDEO_BYTES) {
+        resolvedLocalVideoCache.set(rawUri, downloaded.uri);
+        return downloaded.uri;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  })().finally(() => {
+    if (inFlightVideoDownloads.get(rawUri) === task) {
+      inFlightVideoDownloads.delete(rawUri);
+    }
+  });
+
+  inFlightVideoDownloads.set(rawUri, task);
+  return task;
+}
 
 interface WelcomeAmbientVideoPlayerProps {
   source: VideoSource;
   playbackRate: number;
   onReady: () => void;
+  onPlaybackError?: () => void;
 }
 
 /**
- * Isolated expo-video player so native hooks only mount on client when a video asset
- * exists and system Reduce Motion is off. Uses textureView on Android so our SVG veil
- * and Liquid Glass slider composite cleanly above the video without surface z-order issues.
+ * Isolated expo-video player so native hooks only mount on client once a local/cached
+ * video source is resolved and system Reduce Motion is off. Uses textureView on Android
+ * so our SVG veil and Liquid Glass slider composite cleanly above the video.
  */
 function WelcomeAmbientVideoPlayer({
   source,
   playbackRate,
   onReady,
+  onPlaybackError,
 }: WelcomeAmbientVideoPlayerProps) {
   const revealedRef = useRef(false);
+  const mountedRef = useRef(true);
+  const resumeAttemptsRef = useRef(0);
+  const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const revealOnce = useCallback(() => {
     if (revealedRef.current) return;
     revealedRef.current = true;
@@ -60,24 +158,101 @@ function WelcomeAmbientVideoPlayer({
     },
   );
 
+  const ensurePlaying = useCallback(() => {
+    if (!mountedRef.current) return;
+    try {
+      if (!player.playing) {
+        player.play();
+      }
+    } catch {
+      // Player may already be released on unmount
+    }
+  }, [player]);
+
   useEffect(() => {
+    mountedRef.current = true;
+    resumeAttemptsRef.current = 0;
+
     if (player.status === 'readyToPlay') {
+      ensurePlaying();
       revealOnce();
     }
-    const sub = player.addListener('statusChange', ({ status }) => {
+
+    const statusSub = player.addListener('statusChange', ({ status }) => {
       if (status === 'readyToPlay') {
+        resumeAttemptsRef.current = 0;
+        ensurePlaying();
         revealOnce();
+      } else if (status === 'error') {
+        onPlaybackError?.();
       }
     });
+
+    const playingSub = player.addListener('playingChange', ({ isPlaying }) => {
+      if (isPlaying) {
+        resumeAttemptsRef.current = 0;
+        revealOnce();
+        return;
+      }
+      // Recover if iOS AVPlayer paused unexpectedly (e.g. after AVAudioSession update
+      // from expo-audio, Face ID sheet, or initial async item attachment).
+      if (
+        mountedRef.current &&
+        player.status === 'readyToPlay' &&
+        (AppState.currentState ?? 'active') === 'active' &&
+        resumeAttemptsRef.current < 3
+      ) {
+        resumeAttemptsRef.current += 1;
+        if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
+        resumeTimerRef.current = setTimeout(() => {
+          resumeTimerRef.current = null;
+          ensurePlaying();
+        }, 120);
+      }
+    });
+
+    const endSub = player.addListener('playToEnd', () => {
+      if (!mountedRef.current) return;
+      try {
+        player.replay();
+      } catch {
+        ensurePlaying();
+      }
+    });
+
+    // VideoManager.onAppBackgrounded() pauses AVPlayer on iOS without auto-resuming on foreground.
+    const appStateSub =
+      Platform.OS !== 'web' && typeof AppState?.addEventListener === 'function'
+        ? AppState.addEventListener('change', (nextState) => {
+            if (nextState === 'active') {
+              resumeAttemptsRef.current = 0;
+              ensurePlaying();
+            }
+          })
+        : null;
+
     return () => {
-      sub.remove();
+      mountedRef.current = false;
+      if (resumeTimerRef.current) {
+        clearTimeout(resumeTimerRef.current);
+        resumeTimerRef.current = null;
+      }
+      statusSub.remove();
+      playingSub.remove();
+      endSub.remove();
+      appStateSub?.remove();
       try {
         player.pause();
       } catch {
         // Player may already be released on unmount
       }
     };
-  }, [player, revealOnce]);
+  }, [ensurePlaying, onPlaybackError, player, revealOnce]);
+
+  const handleFirstFrame = useCallback(() => {
+    ensurePlaying();
+    revealOnce();
+  }, [ensurePlaying, revealOnce]);
 
   return (
     <VideoView
@@ -93,7 +268,7 @@ function WelcomeAmbientVideoPlayer({
       fullscreenOptions={{ enable: false }}
       playsInline
       pointerEvents="none"
-      onFirstFrameRender={revealOnce}
+      onFirstFrameRender={handleFirstFrame}
     />
   );
 }
@@ -109,8 +284,8 @@ export interface WelcomeVideoBackdropProps {
  * Mẫu B — Dark Cinematic Glass ("Kính tối") Welcome Backdrop for Mekong Auto 3S:
  * 1. Instant poster frame rendered immediately (0ms black flash) with subtle Ken Burns drift
  *    when static or loading.
- * 2. Real muted ambient video (`expo-video`) crossfades smoothly above the poster once the
- *    first frame renders, automatically disabled under system Reduce Motion.
+ * 2. Real muted ambient video (`expo-video`) downloaded once to local cache (`file://`) so iOS
+ *    AVPlayer never stalls streaming 4.6MB over Metro HTTP, with auto-resume on ready/foreground.
  * 3. Two-zone Deep Peacock Dark Glass veil guarantees >12:1 legibility for the white
  *    MekongAuto brand bar, headline, and Liquid Glass "Trượt để bắt đầu" track.
  */
@@ -124,8 +299,53 @@ export function WelcomeVideoBackdrop({
   const stageOpacity = useSharedValue(reducedMotion ? 1 : 0);
   const driftScale = useSharedValue(1);
   const videoOpacity = useSharedValue(0);
+  const [videoReady, setVideoReady] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
 
   const canPlayVideo = Boolean(videoSource) && !reducedMotion && isClient;
+
+  const rawUri = canPlayVideo && videoSource ? extractRawVideoUri(videoSource) : null;
+  const syncLocalUri =
+    canPlayVideo && rawUri && retryCount === 0 ? readExistingLocalVideoUri(rawUri) : null;
+  const [downloadedEntry, setDownloadedEntry] = useState<{
+    rawUri: string;
+    retryCount: number;
+    source: VideoSource;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!canPlayVideo || !rawUri || Platform.OS === 'web') return;
+    const forceRedownload = retryCount > 0;
+    if (!forceRedownload && syncLocalUri) return;
+
+    let cancelled = false;
+    void ensureLocalWelcomeVideoUri(rawUri, forceRedownload).then((localUri) => {
+      if (cancelled) return;
+      setDownloadedEntry({
+        rawUri,
+        retryCount,
+        source: localUri ? { uri: localUri } : { uri: rawUri, useCaching: true },
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [canPlayVideo, rawUri, retryCount, syncLocalUri]);
+
+  const resolvedSource: VideoSource | null = !canPlayVideo || !videoSource
+    ? null
+    : Platform.OS === 'web'
+    ? videoSource
+    : !rawUri
+    ? videoSource
+    : syncLocalUri
+    ? { uri: syncLocalUri }
+    : downloadedEntry &&
+      downloadedEntry.rawUri === rawUri &&
+      downloadedEntry.retryCount === retryCount
+    ? downloadedEntry.source
+    : null;
 
   useEffect(() => {
     if (reducedMotion) {
@@ -137,7 +357,7 @@ export function WelcomeVideoBackdrop({
     stageOpacity.set(0);
     stageOpacity.set(withTiming(1, { duration: 420, easing: EASE_OUT }));
 
-    if (canPlayVideo) {
+    if (canPlayVideo && videoReady) {
       driftScale.set(1);
       return;
     }
@@ -152,10 +372,17 @@ export function WelcomeVideoBackdrop({
         false,
       ),
     );
-  }, [canPlayVideo, driftScale, reducedMotion, stageOpacity, videoOpacity]);
+  }, [canPlayVideo, driftScale, reducedMotion, stageOpacity, videoOpacity, videoReady]);
 
   const handleVideoReady = useCallback(() => {
-    videoOpacity.set(withTiming(1, { duration: 420, easing: EASE_OUT }));
+    setVideoReady(true);
+    videoOpacity.set(withTiming(1, { duration: 360, easing: EASE_OUT }));
+  }, [videoOpacity]);
+
+  const handlePlaybackError = useCallback(() => {
+    setVideoReady(false);
+    videoOpacity.set(0);
+    setRetryCount((prev) => (prev < 1 ? prev + 1 : prev));
   }, [videoOpacity]);
 
   const posterMotionStyle = useAnimatedStyle(() => ({
@@ -182,12 +409,14 @@ export function WelcomeVideoBackdrop({
       </Animated.View>
 
       {/* Real ambient video crossfading smoothly over poster on first rendered frame */}
-      {canPlayVideo && videoSource ? (
+      {canPlayVideo && resolvedSource ? (
         <Animated.View style={[styles.mediaLayer, videoFadeStyle]}>
           <WelcomeAmbientVideoPlayer
-            source={videoSource}
+            key={`welcome-video-${retryCount}`}
+            source={resolvedSource}
             playbackRate={playbackRate}
             onReady={handleVideoReady}
+            onPlaybackError={handlePlaybackError}
           />
         </Animated.View>
       ) : null}

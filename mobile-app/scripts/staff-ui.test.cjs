@@ -931,3 +931,67 @@ test('EmptyStateCard maps all 4 illustration kinds to crisp Ionicons without rea
   );
   assert.equal(typeof emptyMod.EmptyStateCard, 'function');
 });
+
+test('WelcomeVideoBackdrop caches HTTP video to local file:// once and recovers on forceRedownload', async () => {
+  let downloadCalls = 0;
+  let deletedCount = 0;
+  const disk = new Map();
+
+  class FakeFile {
+    constructor(_dir, name) {
+      this.name = name;
+      this.uri = `file:///cache/${name}`;
+    }
+    get exists() {
+      return disk.has(this.name);
+    }
+    get size() {
+      return disk.get(this.name) ?? 0;
+    }
+    delete() {
+      if (disk.delete(this.name)) deletedCount += 1;
+    }
+    static async downloadFileAsync(_url, target) {
+      downloadCalls += 1;
+      disk.set(target.name, 4_617_407);
+      return target;
+    }
+  }
+
+  const videoMod = load('components/WelcomeVideoBackdrop.tsx', (name) => {
+    if (name === 'react') return {};
+    if (name === 'react/jsx-runtime') return { jsx: () => null, jsxs: () => null, Fragment: 'Fragment' };
+    if (name === 'react-native') return { AppState: { currentState: 'active' }, Image: {}, Platform: { OS: 'ios' }, StyleSheet: { create: (s) => s, absoluteFill: {} }, View: 'View' };
+    if (name === 'expo-file-system') return { File: FakeFile, Paths: { cache: 'cache' } };
+    if (name === 'expo-image') return { Image: 'Image' };
+    if (name === 'expo-video') return { useVideoPlayer: () => ({}), VideoView: 'VideoView' };
+    if (name === 'react-native-reanimated') return { default: { View: 'AnimatedView' }, Easing: { bezier: () => () => 0, inOut: () => () => 0, sin: () => 0 }, useAnimatedStyle: () => ({}), useSharedValue: () => ({ get: () => 0, set: () => {} }), withRepeat: (x) => x, withSequence: (x) => x, withTiming: (x) => x };
+    if (name === 'react-native-svg') return { default: 'Svg', Defs: 'Defs', LinearGradient: 'LinearGradient', Rect: 'Rect', Stop: 'Stop' };
+    return {};
+  });
+
+  const httpUrl = 'http://192.168.1.5:8081/assets/assets/videos/welcome-fortuner.mp4?platform=ios';
+  const fileName = videoMod.buildWelcomeVideoCacheFilename(httpUrl);
+  assert.match(fileName, /^welcome-ambient-[0-9a-f]+\.mp4$/);
+
+  // First call downloads once to local file:// cache
+  const firstUri = await videoMod.ensureLocalWelcomeVideoUri(httpUrl);
+  assert.equal(firstUri, `file:///cache/${fileName}`);
+  assert.equal(downloadCalls, 1);
+
+  // Second call reuses cached file:// URI without re-downloading over Metro HTTP
+  const secondUri = await videoMod.ensureLocalWelcomeVideoUri(httpUrl);
+  assert.equal(secondUri, firstUri);
+  assert.equal(downloadCalls, 1);
+
+  // Already-local file:// URIs (standalone builds) pass through untouched
+  const localPassthrough = await videoMod.ensureLocalWelcomeVideoUri('file:///bundle/welcome.mp4');
+  assert.equal(localPassthrough, 'file:///bundle/welcome.mp4');
+  assert.equal(downloadCalls, 1);
+
+  // forceRedownload purges corrupt cache and downloads cleanly
+  const redownloaded = await videoMod.ensureLocalWelcomeVideoUri(httpUrl, true);
+  assert.equal(redownloaded, firstUri);
+  assert.equal(deletedCount, 1);
+  assert.equal(downloadCalls, 2);
+});
