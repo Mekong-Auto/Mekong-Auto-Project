@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -12,7 +12,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { buyingJourney, pillars, serviceBenefits, testimonials } from '../data/content';
-import { vehicleModels } from '../data/catalog';
+import { findModel, modelColors, vehicleModels, type VehicleModelDetail } from '../data/catalog';
 import { formatVND } from '../lib/format';
 import { Badge } from '../components/ui/Badge';
 import { buttonStyles } from '../components/ui/Button';
@@ -20,16 +20,22 @@ import { Input } from '../components/ui/Field';
 import { Container, Eyebrow, SectionHeading } from '../components/ui/Section';
 import { Reveal } from '../components/ui/Reveal';
 import { Stars } from '../components/ui/Stars';
-import { ModelCard } from '../components/vehicle/ModelCard';
 import { ColorSwatches } from '../components/vehicle/ColorSwatches';
 import { CamryHeroExperience } from '../components/home/CamryHeroExperience';
+import { VehicleShowcaseSection } from '../components/home/VehicleShowcaseSection';
+import { BrandFilmSection } from '../components/home/BrandFilmSection';
 
 export function HomePage() {
+  const [selectedModel, setSelectedModel] = useState<VehicleModelDetail>(
+    () => findModel('corolla-cross') ?? vehicleModels[0],
+  );
+
   return (
     <>
       <CamryHeroExperience />
-      <ModelsSection />
-      <ConfiguratorTeaser />
+      <VehicleShowcaseSection onActiveModelChange={setSelectedModel} />
+      <ConfiguratorTeaser model={selectedModel} />
+      <BrandFilmSection model={selectedModel} />
       <PillarsSection />
       <ServiceSection />
       <VinSection />
@@ -40,108 +46,109 @@ export function HomePage() {
   );
 }
 
-function ModelsSection() {
-  return (
-    <section id="models" className="scroll-mt-24 bg-white py-20 sm:py-28">
-      <Container>
-        <Reveal>
-          <SectionHeading
-            eyebrow="Dòng xe"
-            title={
-              <>
-                Ba dòng xe.
-                <br className="hidden sm:block" /> Một chuẩn mực.
-              </>
-            }
-            description="Từ sedan hạng D đến SUV đô thị và bán tải địa hình — mỗi dòng xe đều được đại lý chuẩn bị sẵn để bạn trải nghiệm ngay tại showroom Biên Hòa."
-            action={
-              <Link
-                to="/customer/vehicles"
-                className="inline-flex items-center gap-2 text-[13px] font-bold text-ink transition-colors hover:text-brand-600"
-              >
-                Xem tất cả dòng xe
-                <ArrowUpRight size={16} />
-              </Link>
-            }
-          />
-        </Reveal>
+function ConfiguratorTeaser({ model }: { model: VehicleModelDetail }) {
+  const swatches = useMemo(() => modelColors(model), [model]);
+  const defaultCode = useMemo(() => {
+    const matched = swatches.find((item) => item.code === model.showcaseColorCode);
+    return matched?.code ?? swatches[0]?.code ?? '';
+  }, [model.showcaseColorCode, swatches]);
 
-        <div className="mt-12 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
-          {vehicleModels.map((model, index) => (
-            <Reveal key={model.modelCode} delay={index * 90}>
-              <ModelCard model={model} />
-            </Reveal>
-          ))}
-        </div>
-      </Container>
-    </section>
-  );
-}
+  const [colorCode, setColorCode] = useState(defaultCode);
 
-function ConfiguratorTeaser() {
-  const model = vehicleModels[1];
-  const swatches = model.trims[0].colors;
-  const [colorCode, setColorCode] = useState(swatches[0]?.code ?? '');
+  useEffect(() => {
+    setColorCode(defaultCode);
+  }, [defaultCode, model.modelCode]);
+
   const color = swatches.find((item) => item.code === colorCode) ?? swatches[0];
+  const displayPrice = model.priceFrom + (color?.priceDelta ?? 0);
+  const detailHref = color?.code
+    ? `/customer/vehicles/${model.modelCode}?color=${encodeURIComponent(color.code)}`
+    : `/customer/vehicles/${model.modelCode}`;
 
   return (
-    <section className="bg-mist py-20 sm:py-24">
+    <section className="relative overflow-hidden bg-ink py-16 text-white sm:py-20">
       <Container>
-        <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-16">
+        <div className="grid items-center gap-10 lg:grid-cols-[0.95fr_1.1fr] lg:gap-14">
           <Reveal>
-            <Eyebrow>Cấu hình trực tuyến</Eyebrow>
-            <h2 className="mt-3 text-3xl leading-[1.06] font-extrabold tracking-[-0.03em] text-ink sm:text-4xl lg:text-[44px]">
+            <Eyebrow tone="light" className="text-brand-300">
+              Cấu hình trực tuyến
+            </Eyebrow>
+            <h2 className="mt-3 text-3xl leading-[1.06] font-extrabold tracking-[-0.03em] text-white sm:text-4xl lg:text-[42px]">
               Chọn màu bạn thích.
               <br />
               Phần còn lại để chúng tôi lo.
             </h2>
-            <p className="mt-4 max-w-md text-[15px] leading-relaxed text-muted">
+            <p className="mt-4 max-w-md text-[15px] leading-relaxed text-white/60">
               Xem trước màu sắc và phiên bản của từng dòng xe, kèm giá niêm yết và ước tính trả góp. Mọi
               cấu hình đều có thể đặt lịch lái thử ngay sau đó.
             </p>
 
             <div className="mt-7">
-              <p className="text-[12px] font-semibold tracking-[0.14em] text-muted uppercase">
-                {model.name} · {color?.name}
+              <p className="text-[12px] font-semibold tracking-[0.14em] text-white/55 uppercase">
+                {model.name} · <span className="text-white">{color?.name}</span>
               </p>
               <div className="mt-3">
-                <ColorSwatches colors={swatches} value={colorCode} onChange={setColorCode} />
+                <ColorSwatches
+                  colors={swatches}
+                  value={color?.code ?? ''}
+                  onChange={setColorCode}
+                  tone="dark"
+                />
               </div>
             </div>
 
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link
-                to={`/customer/vehicles/${model.modelCode}`}
-                className={buttonStyles({ variant: 'primary' })}
-              >
+            <div className="mt-8 flex flex-wrap items-center gap-4">
+              <Link to={detailHref} className={buttonStyles({ variant: 'light' })}>
                 Tuỳ chỉnh chi tiết
                 <ArrowUpRight size={16} />
               </Link>
-              <span className="text-[13px] text-muted">
-                Giá từ <span className="font-bold text-ink">{formatVND(model.priceFrom)}</span>
+              <span className="text-[13px] text-white/60">
+                Giá từ{' '}
+                <span className="font-bold text-white tabular-nums">{formatVND(displayPrice)}</span>
               </span>
             </div>
           </Reveal>
 
           <Reveal delay={120}>
-            <div className="relative overflow-hidden rounded-4xl bg-[radial-gradient(125%_125%_at_50%_0%,#fbfcfd_0%,#eef1f5_45%,#dfe4ea_100%)] sm:rounded-5xl">
-              <div className="relative aspect-[2.05/1] w-full">
+            <Link
+              to={detailHref}
+              aria-label={`Xem chi tiết ${model.name} màu ${color?.name ?? ''}`}
+              className="group relative block overflow-hidden rounded-4xl border border-white/10 bg-[radial-gradient(82%_68%_at_50%_62%,rgba(255,255,255,0.22)_0%,rgba(148,163,184,0.12)_40%,rgba(20,24,33,0.94)_78%,#0c0f15_100%)] transition-all duration-300 hover:border-white/20 hover:shadow-[0_24px_60px_rgba(0,0,0,0.45)] sm:rounded-5xl"
+            >
+              {/* Soft studio floor spotlight pool so dark & light vehicle silhouettes both read sharply */}
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-[radial-gradient(64%_42%_at_50%_76%,rgba(255,255,255,0.24)_0%,rgba(148,163,184,0.08)_55%,transparent_100%)]"
+              />
+
+              <span className="pointer-events-none absolute top-3 right-3 z-10 inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[10.5px] font-bold text-white backdrop-blur-md transition-all duration-300 group-hover:border-white group-hover:bg-white group-hover:text-ink sm:top-5 sm:right-5 sm:px-3 sm:py-1.5 sm:text-[11px]">
+                Xem chi tiết
+                <ArrowUpRight size={13} />
+              </span>
+
+              <div key={model.modelCode} className="relative aspect-[1.78/1] w-full sm:aspect-[1.82/1]">
                 {swatches.map((item) => (
                   <img
                     key={item.code}
                     src={item.image}
                     alt={`${model.name} màu ${item.name}`}
-                    className={`absolute inset-0 m-auto max-h-[84%] w-auto max-w-[92%] object-contain transition-opacity duration-500 ${
-                      item.code === color?.code ? 'opacity-100' : 'opacity-0'
+                    className={`absolute inset-0 m-auto h-full w-full object-contain transition-all duration-500 sm:-translate-y-1.5 ${
+                      item.code === color?.code
+                        ? 'scale-[1.04] opacity-100 sm:scale-[1.06] group-hover:scale-[1.09]'
+                        : 'pointer-events-none scale-[1.01] opacity-0'
                     }`}
                   />
                 ))}
               </div>
-              <div className="absolute right-4 bottom-4 rounded-2xl bg-white/85 px-4 py-3 backdrop-blur">
-                <p className="text-[10px] font-bold tracking-[0.16em] text-muted uppercase">Giá niêm yết</p>
-                <p className="text-[15px] font-extrabold text-ink">{formatVND(model.priceFrom)}</p>
+              <div className="hidden rounded-2xl border border-white/12 bg-ink/75 px-4 py-2.5 backdrop-blur-md sm:absolute sm:right-5 sm:bottom-5 sm:block">
+                <p className="text-[10px] font-bold tracking-[0.16em] text-white/55 uppercase">
+                  Giá niêm yết
+                </p>
+                <p className="text-[15px] font-extrabold text-white tabular-nums">
+                  {formatVND(displayPrice)}
+                </p>
               </div>
-            </div>
+            </Link>
           </Reveal>
         </div>
       </Container>

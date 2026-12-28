@@ -1,5 +1,5 @@
 import { useState, useRef, useMemo } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
@@ -74,16 +74,24 @@ export function VehicleDetailPage() {
     );
   }
 
-  return (
-    <VehicleDetail
-      model={model}
-      related={(allModels ?? []).filter((item) => item.modelCode !== model.modelCode)}
-    />
-  );
+  const related = (allModels ?? [])
+    .filter((item) => item.modelCode !== model.modelCode)
+    .sort((a, b) => Number(b.segment === model.segment) - Number(a.segment === model.segment))
+    .slice(0, 3);
+
+  return <VehicleDetail key={model.modelCode} model={model} related={related} />;
 }
 
 function VehicleDetail({ model, related }: { model: VehicleModelDetail; related: VehicleModelDetail[] }) {
-  const [trimId, setTrimId] = useState(model.trims[0].id);
+  const [searchParams] = useSearchParams();
+  const requestedColor = searchParams.get('color');
+  const [trimId, setTrimId] = useState(() => {
+    if (requestedColor) {
+      const matchedTrim = model.trims.find((t) => t.colors.some((c) => c.code === requestedColor));
+      if (matchedTrim) return matchedTrim.id;
+    }
+    return model.trims[0].id;
+  });
   const trim = model.trims.find((item) => item.id === trimId) ?? model.trims[0];
 
   const specValue = (label: string) =>
@@ -306,7 +314,7 @@ function VehicleDetail({ model, related }: { model: VehicleModelDetail; related:
                 <ArrowUpRight size={15} />
               </Link>
             </div>
-            <div className="mt-8 grid gap-8 sm:grid-cols-2">
+            <div className="mt-8 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
               {related.map((item) => (
                 <ModelCard key={item.modelCode} model={item} />
               ))}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowUpRight, Phone } from 'lucide-react';
 import type { ColorOption, VehicleModelDetail } from '../../data/catalog';
 import { cn } from '../../lib/cn';
@@ -21,8 +21,15 @@ export function Configurator({
   trimId: string;
   onTrimChange: (id: string) => void;
 }) {
+  const [searchParams] = useSearchParams();
+  const requestedColor = searchParams.get('color');
   const trim = model.trims.find((item) => item.id === trimId) ?? model.trims[0];
-  const [colorCode, setColorCode] = useState(() => defaultColorCode(trim.colors));
+  const [colorCode, setColorCode] = useState(() => {
+    if (requestedColor && trim.colors.some((item) => item.code === requestedColor)) {
+      return requestedColor;
+    }
+    return defaultColorCode(trim.colors);
+  });
   const color =
     trim.colors.find((item) => item.code === colorCode) ??
     trim.colors.find((item) => !item.priceDelta) ??

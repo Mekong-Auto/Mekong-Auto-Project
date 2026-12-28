@@ -49,7 +49,7 @@ export function VehicleCatalogPage() {
                 hợp với bạn.
               </h1>
               <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-muted">
-                Ba dòng xe, {vehicleModels.reduce((total, model) => total + model.trims.length, 0)} phiên
+                {vehicleModels.length} dòng xe, {vehicleModels.reduce((total, model) => total + model.trims.length, 0)} phiên
                 bản và{' '}
                 {vehicleModels.reduce((total, model) => total + modelColors(model).length, 0)} lựa chọn màu
                 ngoại thất. Mỗi phiên bản đều có sẵn xe lái thử tại showroom Biên Hòa.
@@ -59,12 +59,15 @@ export function VehicleCatalogPage() {
             <div className="flex flex-wrap gap-6 lg:text-right">
               <div>
                 <p className="text-[11px] font-bold tracking-[0.16em] text-muted uppercase">Dòng xe</p>
-                <p className="text-2xl font-extrabold text-ink tabular-nums">{models?.length ?? 3}</p>
+                <p className="text-2xl font-extrabold text-ink tabular-nums">
+                  {models?.length ?? vehicleModels.length}
+                </p>
               </div>
               <div>
                 <p className="text-[11px] font-bold tracking-[0.16em] text-muted uppercase">Phiên bản</p>
                 <p className="text-2xl font-extrabold text-ink tabular-nums">
-                  {models?.reduce((total, model) => total + model.trims.length, 0) ?? 12}
+                  {models?.reduce((total, model) => total + model.trims.length, 0) ??
+                    vehicleModels.reduce((total, model) => total + model.trims.length, 0)}
                 </p>
               </div>
               <div>
