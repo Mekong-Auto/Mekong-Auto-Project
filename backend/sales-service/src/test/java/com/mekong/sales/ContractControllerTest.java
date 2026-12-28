@@ -1,11 +1,13 @@
 package com.mekong.sales;
 
+import com.mekong.sales.dto.response.CancelContractResponse;
 import com.mekong.sales.dto.response.ContractItemResponse;
 import com.mekong.sales.dto.response.ContractResponse;
 import com.mekong.sales.dto.response.ContractWorkflowResponse;
 import com.mekong.sales.entity.ContractItemType;
 import com.mekong.sales.entity.ContractPaymentMethod;
 import com.mekong.sales.entity.ContractStatus;
+import com.mekong.sales.entity.VinReservationStatus;
 import com.mekong.sales.exception.ContractException;
 import com.mekong.sales.service.ContractService;
 import com.mekong.sales.service.ContractWorkflowService;
@@ -60,6 +62,8 @@ class ContractControllerTest {
                     .andExpect(status().is(write ? 200 : 403));
             mvc.perform(post(BASE + "/" + ID + "/sign").headers(headers(role)))
                     .andExpect(status().is(write ? 200 : 403));
+            mvc.perform(post(BASE + "/" + ID + "/cancel").headers(headers(role)).contentType("application/json")
+                    .content("{\"reason\":\"Khách đổi ý\"}")).andExpect(status().is(write ? 200 : 403));
             mvc.perform(get(BASE + "/review-queue").headers(headers(role)))
                     .andExpect(status().is(manager ? 200 : 403));
             mvc.perform(post(BASE + "/" + ID + "/workflow/submit").headers(headers(role)))
@@ -73,8 +77,7 @@ class ContractControllerTest {
     @Test void anonymousAndStaffFilterAndInvalidFields() throws Exception {
         mvc.perform(get(BASE)).andExpect(status().isUnauthorized());
         mvc.perform(post(BASE + "/" + ID + "/sign")).andExpect(status().isUnauthorized());
-        mvc.perform(post(BASE + "/" + ID + "/cancel").headers(headers("SALES_MANAGER")))
-                .andExpect(status().isNotFound());
+        mvc.perform(post(BASE + "/" + ID + "/cancel")).andExpect(status().isUnauthorized());
         mvc.perform(get(BASE + "?salesStaffId=invalid").headers(headers("CAR_SALES_STAFF"))).andExpect(status().isForbidden());
         for (String name : new String[]{"vin", "customerId", "salesStaffId", "totalPrice", "contractStatus"}) {
             mvc.perform(post(BASE).headers(headers("SALES_MANAGER")).contentType("application/json")
@@ -84,6 +87,30 @@ class ContractControllerTest {
                 .andExpect(status().isBadRequest());
         mvc.perform(patch(BASE + "/" + ID).headers(headers("SALES_MANAGER")).contentType("application/json")
                 .content("{\"paymentMethodExpected\":null}")).andExpect(status().isBadRequest());
+    }
+
+    @Test void cancellationReturnsStateAndRejectsMissingOrUnexpectedInput() throws Exception {
+        var id = UUID.fromString(ID);
+        var cancelled = new ContractResponse(id, "HDMB-2026-0001", null, null, id, id, null, id,
+                "MR0BA8CD4N0024201", BigDecimal.TEN, BigDecimal.ZERO, ContractStatus.CANCELLED,
+                ContractPaymentMethod.CASH, null, false, List.of(), null, null);
+        when(service.cancel(id, "Khách đổi xe")).thenReturn(new CancelContractResponse(cancelled, VinReservationStatus.CANCELLED));
+        mvc.perform(post(BASE + "/" + ID + "/cancel").headers(headers("CAR_SALES_STAFF"))
+                        .contentType("application/json").content("{\"reason\":\"  Khách đổi xe  \"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.contract.contractStatus").value("CANCELLED"))
+                .andExpect(jsonPath("$.data.reservationStatus").value("CANCELLED"));
+        verify(service).cancel(id, "Khách đổi xe");
+        clearInvocations(service);
+        for (String body : List.of("{}", "{\"reason\":\" \"}", "{\"reason\":123}",
+                "{\"reason\":\"Khách đổi xe\",\"contractStatus\":\"CANCELLED\"}", "{\"reason\":\"" + "x".repeat(501) + "\"}")) {
+            mvc.perform(post(BASE + "/" + ID + "/cancel").headers(headers("SALES_MANAGER"))
+                            .contentType("application/json").content(body)).andExpect(status().isBadRequest());
+        }
+        verify(service, never()).cancel(any(), any());
+        when(service.cancel(id, "Khách đổi xe")).thenThrow(new ContractException(422, "LOAN_DOSSIER_EXISTS"));
+        mvc.perform(post(BASE + "/" + ID + "/cancel").headers(headers("SALES_MANAGER"))
+                        .contentType("application/json").content("{\"reason\":\"Khách đổi xe\"}"))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("LOAN_DOSSIER_EXISTS"));
     }
 
     @Test void createAndGetReturnSnapshotItems() throws Exception {

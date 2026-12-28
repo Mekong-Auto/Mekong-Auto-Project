@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CustomerResponse } from '../../features/sales/types';
-import type { ContractWorkflowStatus, SalesContract } from '../../features/sales/services/contracts';
+import type { ContractWorkflow, ContractWorkflowStatus, SalesContract } from '../../features/sales/services/contracts';
 import { EMPTY_PRINT_DRAFT, contractPrintDraftKey, saveContractPrintDraft } from '../../features/sales/lib/contract-print-draft';
 import { ContractDetailPage } from './ContractDetailPage';
 
@@ -31,14 +31,16 @@ const customer: CustomerResponse = {
 };
 
 function renderContract(customerResponse: CustomerResponse, currentContract = contract, status: ContractWorkflowStatus = 'DRAFT') {
+  let workflow: ContractWorkflow = { contractId: currentContract.id, status, events: [], latestSignedDocument: null };
   const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
     const { pathname } = new URL(String(input));
     if (pathname.endsWith('/contracts/contract-1')) return Response.json({ data: currentContract });
     if (pathname.endsWith('/contracts/contract-1/workflow')) {
-      return Response.json({ data: { contractId: currentContract.id, status, events: [], latestSignedDocument: null } });
+      return Response.json({ data: workflow });
     }
     if (pathname.endsWith('/contracts/contract-1/workflow/signed-document')) {
-      return Response.json({ data: { contractId: currentContract.id, status: 'PENDING_SIGNATURE_VERIFICATION', events: [], latestSignedDocument: null } });
+      workflow = { ...workflow, status: 'PENDING_SIGNATURE_VERIFICATION' };
+      return Response.json({ data: workflow });
     }
     if (pathname.endsWith('/customers/customer-1')) return Response.json({ data: customerResponse });
     if (pathname.endsWith('/leads/lead-1')) return Response.json({ data: { id: 'lead-1' } });

@@ -1,4 +1,4 @@
-import { getSalesApi, postSalesApi, SalesApiError } from './sales-api';
+import { getSalesApi, patchSalesApi, postSalesApi, SalesApiError } from './sales-api';
 import type { CreateQuotationRequest, PaginationMeta, QuotationResponse } from '../types';
 
 export interface QuotationListResult {
@@ -104,6 +104,16 @@ export async function getQuotation(id: string, accessToken: string): Promise<Quo
     throw new SalesApiError('Sales API trả về chi tiết báo giá không đúng cấu trúc mong đợi.');
   }
   return payload.data;
+}
+
+export type PatchQuotationRequest = Omit<CreateQuotationRequest, 'leadId' | 'validUntil'> & { validUntil: string | null };
+
+export async function updateDraftQuotation(id: string, request: PatchQuotationRequest, accessToken: string): Promise<QuotationResponse> {
+  const { data } = await patchSalesApi<QuotationResponse>(`quotations/${encodeURIComponent(id)}`, accessToken, request);
+  if (!isQuotationResponse(data) || data.id !== id || data.approvalStatus !== 'DRAFT') {
+    throw new SalesApiError('Sales API trả về báo giá nháp không đúng cấu trúc mong đợi.');
+  }
+  return data;
 }
 
 export async function createQuotation(

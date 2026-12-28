@@ -6,6 +6,8 @@ import { useContractLegalPrint } from './use-contract-legal-print';
 import { ContractPreDeliveryAccessories } from './ContractPreDeliveryAccessories';
 import { ContractRegistrationExpense } from './ContractRegistrationExpense';
 import { ContractVehicleHandover } from './ContractVehicleHandover';
+import { ContractReviewActions, ContractScanDownload } from './ContractReviewActions';
+import { ContractCancellation } from './ContractCancellation';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useParams } from 'react-router-dom';
@@ -27,13 +29,13 @@ import {
 import { getCustomer } from '../../features/sales/services/customers';
 import { EMPTY_PRINT_DRAFT, contractPrintDraftKey, customerPrintFields, leadPrintFields } from '../../features/sales/lib/contract-print-draft';
 import { formatVietnameseMoney } from '../../features/sales/lib/vietnamese-money-words';
+import { refreshContractWorkflow } from '../../features/sales/hooks/refresh-contract-workflow';
 import {
   contractBalance,
   contractErrorMessage,
   getContract,
   getContractLead,
   getContractWorkflow,
-  downloadSignedContractDocument,
   quotationDiscountBreakdown,
   submitContractForReview,
   uploadSignedContractDocument,
@@ -123,6 +125,7 @@ function workflowActionLabel(action: ContractWorkflowAction): string {
     SIGNED_DOCUMENT_UPLOADED: 'Tải lên bản scan đã ký',
     DOCUMENT_RESUBMISSION_REQUESTED: 'Yêu cầu nộp lại bản scan',
     SIGNATURE_VERIFIED: 'Quản lý xác minh chữ ký',
+    CONTRACT_CANCELLED: 'Hủy hợp đồng',
   };
   return labels[action];
 }
@@ -135,9 +138,11 @@ export function ContractDetailPage() {
   const queryClient = useQueryClient();
   const accessToken = session?.accessToken;
   const canWrite = user?.roles.some((role) => ['CAR_SALES_STAFF', 'SALES_MANAGER'].includes(role.replace(/^ROLE_/, ''))) ?? false;
+  const canReview = user?.roles.some((role) => role.replace(/^ROLE_/, '') === 'SALES_MANAGER') ?? false;
   const cashier = user?.roles.some((role) => role.replace(/^ROLE_/, '') === 'FINANCE_CASHIER') ?? false;
   const [paymentMethod, setPaymentMethod] = useState<SalesContractPaymentMethod | ''>('');
   const [signedFileSelection, setSignedFileSelection] = useState<{ contractId: string; file: File }>();
+  const [reviewFeedback, setReviewFeedback] = useState<{ contractId: string; message: string }>();
   const [editingLegalPrintFor, setEditingLegalPrintFor] = useState<string>();
   const legalPrint = useContractLegalPrint();
 
@@ -167,6 +172,7 @@ export function ContractDetailPage() {
     },
   });
   const workflowStatus = workflowQuery.data?.status;
+  const latestSignedDocument = workflowQuery.data?.latestSignedDocument;
   const canUploadSignedDocument = Boolean(canWrite && contract && !contract.signedAt
     && contract.contractStatus !== 'CANCELLED' && workflowStatus === 'APPROVED' && !workflowQuery.isError);
   const leadQuery = useQuery({
@@ -229,10 +235,7 @@ export function ContractDetailPage() {
       if (!accessToken || !contract) throw new Error('Không có thông tin hợp đồng để gửi duyệt.');
       return submitContractForReview(contract.id, accessToken);
     },
-    onSuccess: async (workflow) => {
-      queryClient.setQueryData(['sales', 'contract-workflow', workflow.contractId], workflow);
-      await queryClient.invalidateQueries({ queryKey: ['sales', 'contracts'] });
-    },
+    onSuccess: (workflow) => refreshContractWorkflow(queryClient, workflow),
   });
   const uploadMutation = useMutation({
     mutationFn: () => {
@@ -241,27 +244,9 @@ export function ContractDetailPage() {
       if (signedFileError) throw new Error(signedFileError);
       return uploadSignedContractDocument(contract.id, signedFile, accessToken);
     },
-    onSuccess: async (workflow) => {
-      queryClient.setQueryData(['sales', 'contract-workflow', workflow.contractId], workflow);
+    onSuccess: (workflow) => {
       setSignedFileSelection((current) => current?.contractId === workflow.contractId ? undefined : current);
-      await queryClient.invalidateQueries({ queryKey: ['sales', 'contracts'] });
-    },
-  });
-  const downloadMutation = useMutation({
-    mutationFn: () => {
-      const document = workflowQuery.data?.latestSignedDocument;
-      if (!accessToken || !contract || !document) throw new Error('Chưa có bản scan để tải.');
-      return downloadSignedContractDocument(contract.id, document.id, accessToken);
-    },
-    onSuccess: (blob) => {
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      const contentType = workflowQuery.data?.latestSignedDocument?.contentType;
-      const extension = contentType === 'application/pdf' ? '.pdf' : contentType === 'image/jpeg' ? '.jpg' : '.png';
-      anchor.download = `${contract?.contractNumber ?? 'contract'}-signed${extension}`;
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return refreshContractWorkflow(queryClient, workflow);
     },
   });
 
@@ -291,6 +276,9 @@ export function ContractDetailPage() {
     && (workflowStatus === 'DRAFT' || workflowStatus === 'CHANGES_REQUESTED')
     && !contract.signedAt;
   const lead = leadQuery.data;
+  const canCancel = (canReview || (canWrite && contract.salesStaffId === user?.id))
+    && contract.contractStatus === 'DRAFT' && paid === 0 && !contract.signedAt
+    && Boolean(workflowStatus && workflowStatus !== 'VERIFIED' && !workflowQuery.isError);
   const customer = customerQuery.data;
   const customerName = customer?.fullName ?? contract.customer?.fullName ?? lead?.customer?.fullName ?? lead?.contactFullName;
   const displayedCustomerName = customerName ?? 'Chưa có thông tin';
@@ -425,10 +413,10 @@ export function ContractDetailPage() {
         </span>
       </div>
 
-      {paymentMutation.isError || submitMutation.isError || uploadMutation.isError || downloadMutation.isError ? (
+      {paymentMutation.isError || submitMutation.isError || uploadMutation.isError ? (
         <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
           {contractErrorMessage(
-            paymentMutation.error ?? submitMutation.error ?? uploadMutation.error ?? downloadMutation.error,
+            paymentMutation.error ?? submitMutation.error ?? uploadMutation.error,
           )}
         </div>
       ) : null}
@@ -717,6 +705,12 @@ export function ContractDetailPage() {
               ) : workflowQuery.isPending ? (
                 <p role="status" className="text-[10px] text-muted">Đang tải trạng thái quy trình…</p>
               ) : null}
+              {reviewFeedback?.contractId === contract.id && (
+                <p role="status" className="rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">{reviewFeedback.message}</p>
+              )}
+              {accessToken && !accessToken.startsWith('demo.') && (
+                <ContractCancellation key={contract.id} contract={contract} accessToken={accessToken} allowed={canCancel} />
+              )}
               <div className="flex items-start gap-2.5">
                 <CalendarClock size={15} className="mt-0.5 text-muted" />
                 <div>
@@ -750,7 +744,7 @@ export function ContractDetailPage() {
                       {submitMutation.isPending ? 'Đang gửi…' : 'Gửi quản lý kiểm tra'}
                     </Button>
                   ) : null}
-                  {workflowStatus === 'PENDING_REVIEW' ? (
+                  {workflowStatus === 'PENDING_REVIEW' && !canReview ? (
                     <p role="status" className="rounded-xl bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">
                       Hợp đồng đã chuyển vào hàng chờ SALES_MANAGER. Chỉ in và ký với khách sau khi được duyệt.
                     </p>
@@ -758,6 +752,11 @@ export function ContractDetailPage() {
                   {canUploadSignedDocument ? (
                     <section aria-labelledby="contract-signing-guide" className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
                       <h3 id="contract-signing-guide" className="text-xs font-bold text-emerald-950">Ký và nộp bản scan</h3>
+                      {latestSignedDocument?.status === 'REJECTED' && (
+                        <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
+                          Quản lý yêu cầu nộp lại bản scan. {latestSignedDocument.verificationNote}
+                        </p>
+                      )}
                       <ol className="list-decimal space-y-1.5 pl-5 text-xs leading-relaxed text-emerald-950">
                         <li>Bấm <strong>In hợp đồng (3 trang)</strong> để hai bên ký tươi.</li>
                         <li>Scan hoặc chụp bản đã ký dưới dạng PDF, JPG hoặc PNG, tối đa 10 MB.</li>
@@ -791,33 +790,35 @@ export function ContractDetailPage() {
                       </Button>
                     </section>
                   ) : null}
-                  {workflowStatus === 'PENDING_SIGNATURE_VERIFICATION' ? (
+                  {workflowStatus === 'PENDING_SIGNATURE_VERIFICATION' && !canReview ? (
                     <div className="space-y-2 rounded-xl bg-blue-50 p-3">
                       <p role="status" className="text-[10px] leading-5 text-blue-900">
                         Đã gửi bản scan vào hàng chờ xác minh của SALES_MANAGER. Hệ thống chỉ ghi nhận đã ký sau khi quản lý xác minh.
                       </p>
-                      {workflowQuery.data?.latestSignedDocument ? (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="w-full"
-                          disabled={downloadMutation.isPending}
-                          onClick={() => downloadMutation.mutate()}
-                        >
-                          <Download size={13} /> {downloadMutation.isPending ? 'Đang tải…' : 'Tải bản scan đã nộp'}
-                        </Button>
-                      ) : null}
+                      {accessToken && latestSignedDocument && (
+                        <ContractScanDownload key={latestSignedDocument.id} contractId={contract.id}
+                          contractNumber={contract.contractNumber} accessToken={accessToken}
+                          documentId={latestSignedDocument.id} label="Tải bản scan đã nộp" />
+                      )}
                     </div>
                   ) : null}
                 </>
               ) : null}
+              {canReview && accessToken && !accessToken.startsWith('demo.') && !workflowQuery.isError
+                && !contract.signedAt && contract.contractStatus !== 'CANCELLED'
+                && (workflowStatus === 'PENDING_REVIEW' || workflowStatus === 'PENDING_SIGNATURE_VERIFICATION') && (
+                <ContractReviewActions key={`${contract.id}:${workflowStatus}:${latestSignedDocument?.id ?? ''}`} contractId={contract.id}
+                  contractNumber={contract.contractNumber} accessToken={accessToken} status={workflowStatus}
+                  scan={latestSignedDocument} onSuccess={(message) => setReviewFeedback({ contractId: contract.id, message })} />
+              )}
               {workflowStatus === 'VERIFIED' && (
                 <div className="space-y-2 rounded-xl bg-emerald-50 p-3 text-[10px] leading-5 text-emerald-900">
                   <p>Quản lý đã xác minh bản ký. Thời điểm ghi nhận: {dateTime(contract.signedAt)}.</p>
-                  {workflowQuery.data?.latestSignedDocument && <Button variant="outline" size="sm"
-                    disabled={downloadMutation.isPending} onClick={() => downloadMutation.mutate()}>
-                    <Download size={13} /> Tải bản ký đã xác minh
-                  </Button>}
+                  {accessToken && latestSignedDocument && (
+                    <ContractScanDownload key={latestSignedDocument.id} contractId={contract.id}
+                      contractNumber={contract.contractNumber} accessToken={accessToken}
+                      documentId={latestSignedDocument.id} label="Tải bản ký đã xác minh" />
+                  )}
                 </div>
               )}
             </div>

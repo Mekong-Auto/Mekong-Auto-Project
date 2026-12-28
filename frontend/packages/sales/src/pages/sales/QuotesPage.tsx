@@ -640,8 +640,10 @@ export function QuotesPage() {
   );
 
   const contractsByQuotation = new Map<string, string>();
+  const usedReservations = new Set<string>();
   for (const contract of contractsQuery.data?.items ?? []) {
-    if (contract.quotationId && !contractsByQuotation.has(contract.quotationId)) {
+    if (contract.reservationId) usedReservations.add(contract.reservationId);
+    if (contract.contractStatus !== 'CANCELLED' && contract.quotationId && !contractsByQuotation.has(contract.quotationId)) {
       contractsByQuotation.set(contract.quotationId, contract.id);
     }
   }
@@ -650,7 +652,7 @@ export function QuotesPage() {
   const reservationStatusByQuotation = new Map<string, VinReservationResponse['status']>();
   for (const hold of reservationsQuery.data?.items ?? []) {
     if (!hold.quotationId) continue;
-    if (isLockedReservation(hold, now) && !lockedByQuotation.has(hold.quotationId)) {
+    if (isLockedReservation(hold, now) && !usedReservations.has(hold.id) && !lockedByQuotation.has(hold.quotationId)) {
       lockedByQuotation.set(hold.quotationId, hold);
     }
     if (hold.status === 'LOCKED' || hold.status === 'CONVERTED_CONTRACT') {
@@ -970,7 +972,14 @@ export function QuotesPage() {
                 header: 'Trạng thái',
                 render: (row) => {
                   const status = quoteStatus(row.approvalStatus);
-                  return <Badge tone={status.tone}>{status.label}</Badge>;
+                  return (
+                    <div className="space-y-1">
+                      <Badge tone={status.tone}>{status.label}</Badge>
+                      {row.approvalStatus === 'REJECTED' && row.rejectionReason && (
+                        <p className="max-w-52 break-words text-[11px] text-rose-700">Lý do: {row.rejectionReason}</p>
+                      )}
+                    </div>
+                  );
                 },
               },
               {
@@ -988,9 +997,8 @@ export function QuotesPage() {
                   const canDecide = canApprove &&
                     row.approvalStatus === 'PENDING' &&
                     row.salesStaffId !== user?.id;
-                  const canSubmit = row.approvalStatus === 'DRAFT' &&
-                    row.salesStaffId === user?.id &&
-                    canCreate;
+                  const canRevise = canCreate && (canApprove || row.salesStaffId === user?.id);
+                  const canSubmit = row.approvalStatus === 'DRAFT' && canRevise;
                   const nextStep = nextQuotationStep(row);
                   return (
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -1006,6 +1014,16 @@ export function QuotesPage() {
                         <Eye size={14} /> Xem
                       </Button>
                       {nextStep && <Link className={buttonClass('outline', 'sm')} to={nextStep.to}>{nextStep.label}</Link>}
+                      {canSubmit && (
+                        <Link className={buttonClass('outline', 'sm')} to={`${salesBasePath}/quotes/new?${new URLSearchParams({ quotationId: row.id })}`}>
+                          Chỉnh sửa
+                        </Link>
+                      )}
+                      {canRevise && row.approvalStatus === 'REJECTED' && (
+                        <Link className={buttonClass('outline', 'sm')} to={`${salesBasePath}/quotes/new?${new URLSearchParams({ copyFrom: row.id })}`}>
+                          Tạo lại từ báo giá này
+                        </Link>
+                      )}
                       {canSubmit ? (
                         <Button
                           size="sm"

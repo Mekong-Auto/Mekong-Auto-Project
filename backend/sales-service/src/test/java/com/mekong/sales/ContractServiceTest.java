@@ -66,7 +66,7 @@ class ContractServiceTest {
         when(reservations.lockByIdAndOwner(reservationId, a)).thenReturn(Optional.of(reservation));
         when(jdbc.queryForObject(eq("SELECT clock_timestamp()"), org.mockito.ArgumentMatchers.<RowMapper<OffsetDateTime>>any()))
                 .thenReturn(now);
-        when(jdbc.queryForObject(anyString(), eq(Boolean.class), any())).thenReturn(true);
+        when(jdbc.queryForObject(contains("sales_contract_signed_documents"), eq(Boolean.class), any())).thenReturn(true);
         quotation.setLeadId(l);
         quotation.setSalesStaffId(a);
         quotation.setVariantId(1);
@@ -142,7 +142,7 @@ class ContractServiceTest {
         verify(quotes, times(5)).lockById(q);
         assertThat(tx.rollbacks).isEqualTo(5);
         clearInvocations(quotes, contracts, numbers);
-        doThrow(unique("sales_contracts_vin_key")).when(contracts).saveAndFlush(any(SalesContract.class));
+        doThrow(unique("uq_sales_contracts_active_vin")).when(contracts).saveAndFlush(any(SalesContract.class));
         assertCode("CONTRACT_VIN_ALREADY_USED", 409);
         verify(quotes).lockById(q);
         verify(numbers).next(2026, 0);
@@ -566,6 +566,101 @@ class ContractServiceTest {
         assertCode("LEAD_UNASSIGNED", 422);
         verify(contracts, never()).saveAndFlush(any());
         verifyNoInteractions(items);
+    }
+
+    @Test void staffOwnerCancelsUnpaidDraftAndReleasesPendingReservationWithAudit() {
+        var draft = cancellationFixture(false);
+        var result = service.cancel(contractId, "  Khách đổi xe  ");
+        assertThat(result.contract().contractStatus()).isEqualTo(ContractStatus.CANCELLED);
+        assertThat(result.reservationStatus()).isEqualTo(VinReservationStatus.CANCELLED);
+        assertThat(reservation.getReleaseReason()).isEqualTo("Khách đổi xe");
+        assertThat(reservation.getApprovedByManagerId()).isNull();
+        assertThat(draft.getVin()).isEqualTo(reservation.getVin());
+        assertThat(draft.getWorkflowStatus()).isEqualTo(ContractWorkflowStatus.PENDING_REVIEW);
+        assertThat(tx.commits).isEqualTo(1);
+        var order = inOrder(contracts, handovers, reservations, jdbc);
+        order.verify(contracts).lockByIdAndOwner(contractId, a);
+        order.verify(handovers).lockByContractId(contractId);
+        order.verify(reservations).lockById(reservationId);
+        order.verify(contracts).flush();
+        order.verify(jdbc).update(contains("'CONTRACT_CANCELLED'"), eq(contractId), eq("PENDING_REVIEW"),
+                eq("PENDING_REVIEW"), eq(a), eq("Khách đổi xe"));
+        assertCancellationCode("CONTRACT_CANCELLED");
+        verify(jdbc, times(1)).update(contains("'CONTRACT_CANCELLED'"), any(), any(), any(), any(), any());
+    }
+
+    @Test void staffKeepsLockedVinWhileManagerUsesExistingReleaseRuleAndKeepsDepositReference() {
+        UUID depositId = UUID.randomUUID();
+        reservation.confirmDeposit(depositId);
+        cancellationFixture(false);
+        assertThat(service.cancel(contractId, "Khách đổi xe").reservationStatus()).isEqualTo(VinReservationStatus.LOCKED);
+        assertThat(reservation.getReleaseReason()).isNull();
+        cancellationFixture(true);
+        assertThat(service.cancel(contractId, "Quản lý giải phóng VIN").reservationStatus()).isEqualTo(VinReservationStatus.CANCELLED);
+        assertThat(reservation.getDepositId()).isEqualTo(depositId);
+        assertThat(reservation.getApprovedByManagerId()).isEqualTo(b);
+    }
+
+    @Test void cancellationChecksOwnerAndDoesNotBroadenWriteAccessForStaffWithReadOnlyRoles() {
+        when(actors.current()).thenReturn(new CurrentActor(b, Set.of("CAR_SALES_STAFF", "GENERAL_MANAGER")));
+        assertCancellationCode("CONTRACT_NOT_FOUND");
+        verify(contracts).lockByIdAndOwner(contractId, b);
+        verify(contracts, never()).lockById(contractId);
+        when(actors.current()).thenReturn(new CurrentActor(b, Set.of("FINANCE_CASHIER")));
+        assertThatThrownBy(() -> service.cancel(contractId, "Khách đổi xe"))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verifyNoInteractions(handovers);
+    }
+
+    @Test void cancellationChecksHandoverSignaturePaymentsLoanAndWorkshopBeforeChangingReservation() {
+        var draft = cancellationFixture(true);
+        var handover = mock(VehicleHandover.class);
+        when(handover.getStatus()).thenReturn(HandoverStatus.COMPLETED);
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(handover));
+        assertCancellationCode("HANDOVER_ALREADY_COMPLETED");
+        when(handovers.lockByContractId(contractId)).thenReturn(Optional.empty());
+        draft.setWorkflowStatus(ContractWorkflowStatus.VERIFIED);
+        assertCancellationCode("CONTRACT_ALREADY_SIGNED");
+        draft.setWorkflowStatus(ContractWorkflowStatus.APPROVED);
+        draft.sign(now);
+        assertCancellationCode("CONTRACT_ALREADY_SIGNED");
+        org.springframework.test.util.ReflectionTestUtils.setField(draft, "signedAt", null);
+        draft.confirmPaidAmount(BigDecimal.ONE);
+        assertCancellationCode("CONTRACT_PAYMENT_EXISTS");
+        org.springframework.test.util.ReflectionTestUtils.setField(draft, "contractStatus", ContractStatus.DRAFT);
+        org.springframework.test.util.ReflectionTestUtils.setField(draft, "paidAmount", BigDecimal.ZERO);
+        when(jdbc.queryForObject(contains("registration_expenses"), eq(Boolean.class), eq(contractId))).thenReturn(true);
+        assertCancellationCode("CONTRACT_PAYMENT_EXISTS");
+        when(jdbc.queryForObject(contains("registration_expenses"), eq(Boolean.class), eq(contractId))).thenReturn(false);
+        var inactive = List.of(BankLoanDossierStatus.REJECTED, BankLoanDossierStatus.CANCELLED);
+        when(bankLoanDossiers.existsByContractIdAndStatusNotIn(contractId, inactive)).thenReturn(true);
+        assertCancellationCode("LOAN_DOSSIER_EXISTS");
+        when(bankLoanDossiers.existsByContractIdAndStatusNotIn(contractId, inactive)).thenReturn(false);
+        when(jdbc.queryForObject(contains("pre_delivery_accessory_requests"), eq(Boolean.class), eq(contractId))).thenReturn(true);
+        assertCancellationCode("CONTRACT_ACCESSORY_REQUEST_ACTIVE");
+        verify(reservations, never()).lockById(reservationId);
+        verify(contracts, never()).flush();
+        assertThat(draft.getContractStatus()).isEqualTo(ContractStatus.DRAFT);
+        assertThat(reservation.getStatus()).isEqualTo(VinReservationStatus.PENDING_DEPOSIT);
+    }
+
+    private SalesContract cancellationFixture(boolean manager) {
+        var draft = new SalesContract("HDMB-2026-0201", reservation, customerId, ContractPaymentMethod.CASH, new BigDecimal("100"));
+        org.springframework.test.util.ReflectionTestUtils.setField(draft, "id", contractId);
+        draft.setWorkflowStatus(ContractWorkflowStatus.PENDING_REVIEW);
+        if (manager) {
+            when(actors.current()).thenReturn(new CurrentActor(b, Set.of("SALES_MANAGER")));
+            when(contracts.lockById(contractId)).thenReturn(Optional.of(draft));
+        } else {
+            when(contracts.lockByIdAndOwner(contractId, a)).thenReturn(Optional.of(draft));
+        }
+        when(reservations.lockById(reservationId)).thenReturn(Optional.of(reservation));
+        return draft;
+    }
+
+    private void assertCancellationCode(String code) {
+        assertThatThrownBy(() -> service.cancel(contractId, "Khách đổi xe"))
+                .isInstanceOfSatisfying(ContractException.class, error -> assertThat(error.getCode()).isEqualTo(code));
     }
 
     private void assertCode(String code, int status) {

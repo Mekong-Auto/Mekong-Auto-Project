@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { VinHoldsPage } from './VinHoldsPage';
 import { SalesNavigationProvider } from './sales-navigation';
 import { listVinReservations, type VinReservationResponse } from '../../features/sales/services/vin-reservations';
+import { listAllSalesContracts, type CustomerSalesContract } from '../../features/sales/services/customer-sales';
 
 const auth = vi.hoisted(() => ({ role: 'ROLE_CAR_SALES_STAFF' }));
 vi.mock('@mekong/auth', async (importOriginal) => ({
@@ -30,6 +31,7 @@ vi.mock('../../features/sales/services/leads', () => ({
   listAllLeads: async () => ({ items: [lead], meta }), listLeadAssignees: async () => [],
 }));
 vi.mock('../../features/sales/services/quotations', () => ({ listQuotations: async () => ({ items: [quotation], meta }) }));
+vi.mock('../../features/sales/services/customer-sales', () => ({ listAllSalesContracts: vi.fn() }));
 vi.mock('../../features/sales/services/vin-reservations', () => ({
   listVinInventory: async () => [inventory, { ...inventory, vin: 'RLLAB12C3S0000002', variantId: 3 }],
   listVinReservations: vi.fn(), createVinReservation: vi.fn(), cancelVinReservation: vi.fn(), extendVinReservation: vi.fn(),
@@ -43,8 +45,9 @@ function hold(id: string, status: VinReservationResponse['status']): VinReservat
   };
 }
 
-function renderHolds(path: string, holds: VinReservationResponse[] = []) {
+function renderHolds(path: string, holds: VinReservationResponse[] = [], contracts: CustomerSalesContract[] = []) {
   vi.mocked(listVinReservations).mockResolvedValue({ items: holds, meta });
+  vi.mocked(listAllSalesContracts).mockResolvedValue({ items: contracts, meta });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -97,5 +100,15 @@ describe('Chuyển bước trên màn giữ VIN', () => {
     expect(screen.getByRole('button', { name: 'Chi tiết' })).toBeDefined();
     expect(screen.queryByRole('link', { name: 'Tạo hợp đồng' })).toBeNull();
     expect(screen.queryByRole('dialog', { name: 'Tạo giữ VIN cho khách' })).toBeNull();
+  });
+
+  it('không lập lại hợp đồng từ lượt giữ còn khóa sau khi hợp đồng bị hủy', async () => {
+    auth.role = 'ROLE_SALES_MANAGER';
+    renderHolds('/admin/sales-manager/vin-holds?quotationId=quote-1', [hold('locked-1', 'LOCKED')], [
+      { reservationId: 'locked-1', contractStatus: 'CANCELLED' } as CustomerSalesContract,
+    ]);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Chi tiết giữ VIN' }));
+    expect(dialog.queryByRole('link', { name: 'Tạo hợp đồng' })).toBeNull();
+    expect(dialog.getByRole('button', { name: /Hủy giữ/ })).toBeDefined();
   });
 });

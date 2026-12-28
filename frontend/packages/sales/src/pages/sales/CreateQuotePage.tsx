@@ -1,6 +1,6 @@
 import { useSalesBasePath } from './sales-navigation';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
 import { Badge, Button, Card, PageHeader, formatVND } from '@mekong/ui';
 import {
@@ -26,6 +26,8 @@ import {
 } from '../../features/sales/hooks/use-lead-workflows';
 import { useLead, useLeads } from '../../features/sales/hooks/use-leads';
 import { getVehicleModels, getVehicleVariants } from '../../features/sales/services/vehicle-models';
+import { getQuotation, updateDraftQuotation, type PatchQuotationRequest } from '../../features/sales/services/quotations';
+import { SalesApiError } from '../../features/sales/services/sales-api';
 import { fetchParts } from '@mekong/api-client';
 import type {
   CreateQuotationRequest,
@@ -68,7 +70,16 @@ function isSelectableLead(lead: LeadResponse): boolean {
 }
 
 function apiError(error: unknown): string {
+  if (error instanceof SalesApiError) {
+    if (error.code === 'QUOTATION_NOT_EDITABLE') return 'Báo giá đã đổi trạng thái và không còn chỉnh sửa được.';
+    if (error.code === 'QUOTATION_EXPIRED') return 'Báo giá đã hết hiệu lực. Hãy cập nhật ngày hết hiệu lực.';
+    if (error.code === 'QUOTATION_PROMOTION_LOCKED') return 'Báo giá đã áp dụng khuyến mại. Phiên bản, giá xe và chiết khấu đang được khóa.';
+  }
   return error instanceof Error ? error.message : 'Không thể lưu báo giá. Vui lòng thử lại.';
+}
+
+function defaultExpiry() {
+  return localDateTime(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000));
 }
 
 function Section({
@@ -236,8 +247,43 @@ function QuotePreview({
 }
 
 export function CreateQuotePage() {
+  const [params] = useSearchParams();
+  const editId = params.get('quotationId');
+  const copyId = params.get('copyFrom');
+  const sourceId = editId ?? copyId;
+  const { session, user } = useAuth();
   const salesBasePath = useSalesBasePath();
-  const { session } = useAuth();
+  const token = session?.accessToken ?? '';
+  const roles = user?.roles?.map((role) => role.replace(/^ROLE_/, '')) ?? [];
+  const manager = roles.includes('SALES_MANAGER');
+  const canLoadSource = Boolean(token && !token.startsWith('demo.') && (manager || roles.includes('CAR_SALES_STAFF')));
+  const source = useQuery({
+    queryKey: ['sales', 'quote-form-source', user?.id, sourceId],
+    queryFn: () => getQuotation(sourceId!, token),
+    enabled: Boolean(sourceId && canLoadSource),
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+
+  if (!sourceId) return <QuoteForm key="new" />;
+  if (canLoadSource && source.isPending) return <p role="status">Đang tải báo giá…</p>;
+  if (!canLoadSource || source.isError || !source.data || (!manager && source.data.salesStaffId !== user?.id)
+      || source.data.approvalStatus !== (editId ? 'DRAFT' : 'REJECTED')) {
+    return (
+      <div className="space-y-3">
+        <p role="alert">{source.isError ? apiError(source.error) : 'Báo giá không còn ở trạng thái phù hợp hoặc bạn không có quyền thao tác.'}</p>
+        {source.isError && <Button variant="outline" onClick={() => void source.refetch()}>Thử lại</Button>}
+        <Link to={`${salesBasePath}/quotes`}>Quay lại danh sách báo giá</Link>
+      </div>
+    );
+  }
+  return <QuoteForm key={`${editId ? 'edit' : 'copy'}:${sourceId}`} sourceQuote={source.data} editing={Boolean(editId)} />;
+}
+
+function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationResponse; editing?: boolean }) {
+  const salesBasePath = useSalesBasePath();
+  const { session, user } = useAuth();
+  const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const apiReady = Boolean(session?.accessToken && !session.accessToken.startsWith('demo.'));
   const [leadSearch, setLeadSearch] = useState('');
@@ -257,7 +303,7 @@ export function CreateQuotePage() {
   const leadsQuery = useLeads(filters, apiReady);
   const [selectedLead, setSelectedLead] = useState<LeadResponse | null>(null);
   const hydratedLeadIdRef = useRef<string | null>(null);
-  const leadIdFromUrl = searchParams.get('leadId');
+  const leadIdFromUrl = sourceQuote?.leadId ?? searchParams.get('leadId');
   const linkedLeadQuery = useLead(leadIdFromUrl, apiReady);
   const vehicleModelsQuery = useQuery({
     queryKey: ['vehicle-catalog', 'models'],
@@ -266,22 +312,34 @@ export function CreateQuotePage() {
     staleTime: 5 * 60 * 1000,
   });
   const today = localDateTime(new Date()).slice(0, 10);
-  const [selectedModelId, setSelectedModelId] = useState('');
-  const [variantId, setVariantId] = useState('');
-  const [modelName, setModelName] = useState('');
-  const [basePrice, setBasePrice] = useState('');
-  const [discountAmount, setDiscountAmount] = useState('0');
-  const [registrationFeeEstimated, setRegistrationFeeEstimated] = useState('0');
-  const [insuranceEstimated, setInsuranceEstimated] = useState('0');
+  const [modelSelection, setSelectedModelId] = useState<string | null>(null);
+  const [variantId, setVariantId] = useState(sourceQuote ? String(sourceQuote.variantId) : '');
+  const [basePrice, setBasePrice] = useState(sourceQuote ? String(sourceQuote.basePrice) : '');
+  const [discountAmount, setDiscountAmount] = useState(sourceQuote ? String(sourceQuote.discountAmount) : '0');
+  const [registrationFeeEstimated, setRegistrationFeeEstimated] = useState(sourceQuote ? String(sourceQuote.registrationFeeEstimated) : '0');
+  const [insuranceEstimated, setInsuranceEstimated] = useState(sourceQuote ? String(sourceQuote.insuranceEstimated) : '0');
+  const [savedAccessoriesAmount, setSavedAccessoriesAmount] = useState(sourceQuote ? String(sourceQuote.accessoriesAmount) : '0');
   const [partSearch, setPartSearch] = useState('');
   const [accessories, setAccessories] = useState<AccessoryLine[]>([]);
-  const [validUntil, setValidUntil] = useState(() =>
-    localDateTime(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)),
-  );
+  const [validUntil, setValidUntil] = useState(() => editing
+    ? (sourceQuote?.validUntil ? localDateTime(new Date(sourceQuote.validUntil)) : '')
+    : defaultExpiry());
   const [error, setError] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [completedQuote, setCompletedQuote] = useState<QuotationResponse | null>(null);
+  const savedModelQuery = useQuery({
+    queryKey: ['vehicle-catalog', 'quote-variant-model', sourceQuote?.variantId, vehicleModelsQuery.data?.map((model) => model.id)],
+    queryFn: async ({ signal }) => {
+      const modelVariants = await Promise.all((vehicleModelsQuery.data ?? []).map(async (model) => ({
+        model, variants: await getVehicleVariants(session?.accessToken ?? '', model.id, signal),
+      })));
+      return modelVariants.find(({ variants }) => variants.some(({ id }) => id === sourceQuote?.variantId))?.model ?? null;
+    },
+    enabled: apiReady && Boolean(sourceQuote && vehicleModelsQuery.isSuccess),
+    staleTime: 5 * 60 * 1000,
+  });
+  const selectedModelId = modelSelection ?? String(savedModelQuery.data?.id ?? '');
   const selectedModelIdNumber = Number(selectedModelId);
   const vehicleVariantsQuery = useQuery({
     queryKey: ['vehicle-catalog', 'models', selectedModelId, 'variants'],
@@ -307,6 +365,9 @@ export function CreateQuotePage() {
   const vehicleVariants = vehicleVariantsQuery.data ?? [];
   const parts = partsQuery.data?.content ?? [];
   const selectedVariant = vehicleVariants.find((variant) => String(variant.id) === variantId);
+  const modelName = vehicleModels.find((model) => String(model.id) === selectedModelId)?.modelName ?? '';
+  const preservingVariant = Boolean(sourceQuote && variantId === String(sourceQuote.variantId) && modelSelection === null);
+  const promotionLocked = Boolean(editing && sourceQuote?.promotionCodeSnapshot);
   const selectableLeads = useMemo(
     () => leads.filter(isSelectableLead),
     [leads],
@@ -320,7 +381,7 @@ export function CreateQuotePage() {
 
     const linkedLead =
       selectableLeads.find((lead) => lead.id === leadIdFromUrl) ??
-      (linkedLeadQuery.data?.id === leadIdFromUrl && isSelectableLead(linkedLeadQuery.data)
+      (linkedLeadQuery.data?.id === leadIdFromUrl && (editing || isSelectableLead(linkedLeadQuery.data))
         ? linkedLeadQuery.data
         : null);
     if (linkedLead) {
@@ -331,6 +392,7 @@ export function CreateQuotePage() {
     }
   }, [
     leadIdFromUrl,
+    editing,
     leadsQuery.isFetched,
     linkedLeadQuery.data,
     linkedLeadQuery.isFetched,
@@ -339,9 +401,17 @@ export function CreateQuotePage() {
 
   const createMutation = useCreateLeadQuotation(selectedLead?.id ?? null);
   const submitMutation = useSubmitLeadQuotation(selectedLead?.id ?? null);
+  const editMutation = useMutation({
+    mutationFn: (request: PatchQuotationRequest) => updateDraftQuotation(sourceQuote!.id, request, session?.accessToken ?? ''),
+    onSuccess: (quote) => Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['sales', 'quotations', user?.id] }),
+      queryClient.invalidateQueries({ queryKey: ['sales', 'lead-quotations', user?.id, quote.leadId] }),
+      queryClient.invalidateQueries({ queryKey: ['sales', 'vin-hold-approved-quotes', user?.id] }),
+    ]),
+  });
   const accessoriesAmount = Number(
     accessories
-      .reduce((sum, line) => sum + currency(line.quantity) * line.part.retailPrice, 0)
+      .reduce((sum, line) => sum + currency(line.quantity) * line.part.retailPrice, currency(savedAccessoriesAmount))
       .toFixed(2),
   );
   const price = currency(basePrice);
@@ -353,6 +423,7 @@ export function CreateQuotePage() {
     discountAmount,
     registrationFeeEstimated,
     insuranceEstimated,
+    savedAccessoriesAmount,
   ];
   const amountInputsValid = amountValues.every((value) => {
     const amount = Number(value);
@@ -368,7 +439,7 @@ export function CreateQuotePage() {
   const accessoryLinesValid = accessories.every(
     (line) => Number.isInteger(Number(line.quantity)) && Number(line.quantity) > 0,
   );
-  const isPending = createMutation.isPending || submitMutation.isPending;
+  const isPending = createMutation.isPending || editMutation.isPending || submitMutation.isPending;
   const canSave =
     Boolean(selectedLead) &&
     Number.isInteger(Number(variantId)) &&
@@ -426,6 +497,7 @@ export function CreateQuotePage() {
   };
 
   const saveQuote = async (sendForApproval: boolean) => {
+    if (isPending || completedQuote) return;
     setError('');
     setSubmitError('');
     let request: CreateQuotationRequest;
@@ -436,22 +508,26 @@ export function CreateQuotePage() {
       return;
     }
     try {
-      const created = await createMutation.mutateAsync(request);
-      if (!sendForApproval) {
-        setCompletedQuote(created);
-        return;
-      }
-      try {
-        const submitted = await submitMutation.mutateAsync(created.id);
-        setCompletedQuote(submitted);
-      } catch (cause) {
-        setCompletedQuote(created);
-        setSubmitError(
-          `Báo giá ${created.quotationCode} đã được lưu nháp, nhưng chưa trình duyệt được: ${apiError(cause)}`,
-        );
-      }
+      const created = editing
+        ? await editMutation.mutateAsync({
+          variantId: request.variantId, basePrice: request.basePrice, discountAmount: request.discountAmount,
+          accessoriesAmount: request.accessoriesAmount, registrationFeeEstimated: request.registrationFeeEstimated,
+          insuranceEstimated: request.insuranceEstimated, validUntil: request.validUntil ?? null,
+        })
+        : await createMutation.mutateAsync(request);
+      setCompletedQuote(created);
+      if (sendForApproval) await submitSavedDraft(created);
     } catch (cause) {
       setError(apiError(cause));
+    }
+  };
+
+  const submitSavedDraft = async (draft: QuotationResponse) => {
+    setSubmitError('');
+    try {
+      setCompletedQuote(await submitMutation.mutateAsync(draft.id));
+    } catch (cause) {
+      setSubmitError(`Báo giá ${draft.quotationCode} đã được lưu nháp, nhưng chưa trình duyệt được: ${apiError(cause)}`);
     }
   };
 
@@ -491,14 +567,14 @@ export function CreateQuotePage() {
     setLeadSearch('');
     setSelectedModelId('');
     setVariantId('');
-    setModelName('');
     setBasePrice('');
     setDiscountAmount('0');
     setRegistrationFeeEstimated('0');
     setInsuranceEstimated('0');
     setPartSearch('');
     setAccessories([]);
-    setValidUntil(localDateTime(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)));
+    setSavedAccessoriesAmount('0');
+    setValidUntil(defaultExpiry());
     setPreviewOpen(false);
   };
 
@@ -506,7 +582,7 @@ export function CreateQuotePage() {
     <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-5 pb-8">
       <PageHeader
         eyebrow="Kinh doanh · Báo giá"
-        title="Tạo báo giá mới"
+        title={editing ? `Chỉnh sửa báo giá ${sourceQuote?.quotationCode}` : 'Tạo báo giá mới'}
         actions={
           <>
             <Link
@@ -515,7 +591,7 @@ export function CreateQuotePage() {
             >
               <ArrowLeft size={14} /> Quay lại
             </Link>
-            {completedQuote ? (
+            {completedQuote && !sourceQuote ? (
               <Button onClick={startAnotherQuote}>
                 <FilePlus2 size={14} /> Tạo báo giá khác
               </Button>
@@ -523,6 +599,12 @@ export function CreateQuotePage() {
           </>
         }
       />
+
+      {!editing && sourceQuote && (
+        <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
+          Tạo bản mới từ báo giá {sourceQuote.quotationCode}. Lý do từ chối: {sourceQuote.rejectionReason || 'Chưa có ghi chú.'}
+        </p>
+      )}
 
       {completedQuote ? (
         <div
@@ -542,9 +624,15 @@ export function CreateQuotePage() {
               </p>
             </div>
           </div>
-          <Button size="sm" variant="outline" onClick={startAnotherQuote}>
-            Tạo báo giá khác
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {completedQuote.approvalStatus === 'DRAFT' && sourceQuote && (
+              <Button type="button" size="sm" disabled={isPending} onClick={() => void submitSavedDraft(completedQuote)}>
+                Gửi duyệt bản nháp
+              </Button>
+            )}
+            {sourceQuote ? <Link to={`${salesBasePath}/quotes`} className="self-center text-xs font-bold text-brand-700">Về danh sách báo giá</Link>
+              : <Button size="sm" variant="outline" onClick={startAnotherQuote}>Tạo báo giá khác</Button>}
+          </div>
         </div>
       ) : null}
 
@@ -583,7 +671,7 @@ export function CreateQuotePage() {
                     ) : null}
                   </div>
                 </div>
-                <button
+                {!editing && <button
                   type="button"
                   onClick={() => {
                     setSelectedLead(null);
@@ -593,8 +681,10 @@ export function CreateQuotePage() {
                   className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-brand-800 transition hover:bg-white"
                 >
                   Đổi Lead <ChevronDown size={13} />
-                </button>
+                </button>}
               </div>
+            ) : editing ? (
+              <p className="text-xs text-muted">{linkedLeadQuery.isError ? apiError(linkedLeadQuery.error) : 'Đang tải Lead của báo giá…'}</p>
             ) : (
               <>
                 <div className="space-y-3">
@@ -671,15 +761,11 @@ export function CreateQuotePage() {
                 Dòng xe <span className="text-red-600">*</span>
                 <span className="relative block">
                   <select
-                  required
+                  required={!preservingVariant}
                   value={selectedModelId}
-                  disabled={!apiReady || vehicleModelsQuery.isPending || vehicleModels.length === 0}
+                  disabled={promotionLocked || !apiReady || vehicleModelsQuery.isPending || vehicleModels.length === 0}
                   onChange={(event) => {
-                    const model = vehicleModels.find(
-                      (item) => String(item.id) === event.target.value,
-                    );
                     setSelectedModelId(event.target.value);
-                    setModelName(model?.modelName ?? '');
                     setVariantId('');
                     setBasePrice('');
                   }}
@@ -707,7 +793,7 @@ export function CreateQuotePage() {
                   required
                   value={variantId}
                   disabled={
-                    !selectedModelId ||
+                    promotionLocked || !selectedModelId ||
                     vehicleVariantsQuery.isPending ||
                     vehicleVariants.length === 0
                   }
@@ -727,6 +813,7 @@ export function CreateQuotePage() {
                         ? 'Đang tải mẫu xe...'
                         : 'Chọn mẫu xe'}
                   </option>
+                  {preservingVariant && !selectedVariant && <option value={variantId}>Phiên bản đã lưu #{variantId}</option>}
                   {vehicleVariants.map((variant) => (
                     <option key={variant.id} value={variant.id}>
                       {variant.name} · {formatVND(variant.price)}
@@ -797,6 +884,7 @@ export function CreateQuotePage() {
                 label="Chiết khấu"
                 value={discountAmount}
                 onChange={setDiscountAmount}
+                readOnly={promotionLocked}
                 hint="Backend xác định hạn mức và yêu cầu duyệt."
               />
             </div>
@@ -808,6 +896,8 @@ export function CreateQuotePage() {
             </div>
 
             <div className="mt-4 space-y-3 border-t border-line pt-4">
+              {sourceQuote && <MoneyField label="Tiền phụ kiện từ báo giá trước" value={savedAccessoriesAmount}
+                onChange={setSavedAccessoriesAmount} hint="Các phụ tùng chọn thêm được cộng vào số tiền này." />}
               <label className="block text-[11.5px] font-bold text-ink">
                 Chọn phụ tùng
                 <span className="relative block">
@@ -1027,7 +1117,7 @@ export function CreateQuotePage() {
                 disabled={isPending || Boolean(completedQuote) || !canSave}
               >
                 <FilePlus2 size={15} />
-                {createMutation.isPending ? 'Đang lưu nháp…' : 'Lưu bản nháp'}
+                {createMutation.isPending || editMutation.isPending ? 'Đang lưu nháp…' : editing ? 'Lưu thay đổi' : 'Lưu bản nháp'}
               </Button>
               <Button
                 type="button"
