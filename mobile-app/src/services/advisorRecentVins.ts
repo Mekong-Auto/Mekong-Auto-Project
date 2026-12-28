@@ -9,7 +9,7 @@ export interface RecentAdvisorVin {
   updatedAt: number;
 }
 
-const STORAGE_KEY = 'mekong.advisor.recent_vins.v1';
+const RECENT_VINS_STORAGE_SLOT = 'mekong.advisor.recent_vins.v1';
 const MAX_RECENT_VINS = 5;
 const RECENT_TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -53,9 +53,9 @@ function persistEntries(entries: RecentAdvisorVin[]): void {
   if (!storage) return;
   try {
     if (entries.length === 0) {
-      storage.removeItem(STORAGE_KEY);
+      storage.removeItem(RECENT_VINS_STORAGE_SLOT);
     } else {
-      storage.setItem(STORAGE_KEY, JSON.stringify(entries));
+      storage.setItem(RECENT_VINS_STORAGE_SLOT, JSON.stringify(entries));
     }
   } catch {
     // Best-effort web persistence
@@ -68,7 +68,7 @@ export function listRecentAdvisorVins(now = Date.now()): RecentAdvisorVin[] {
     const storage = getWebStorage();
     if (storage) {
       try {
-        const raw = storage.getItem(STORAGE_KEY);
+        const raw = storage.getItem(RECENT_VINS_STORAGE_SLOT);
         if (raw) source = JSON.parse(raw);
       } catch {
         source = [];
