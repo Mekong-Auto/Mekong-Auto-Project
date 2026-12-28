@@ -14,7 +14,8 @@ import {
   workshopIntakeService,
   type WorkshopCustomerDirectoryItem,
 } from '../services/workshopIntakeService';
-import { COLORS, FONTS, RADIUS, SPACING } from '../theme/tokens';
+import { FONTS, RADIUS, SPACING } from '../theme/tokens';
+import { useThemedColors, useThemedStyles, type ThemedColors } from '../theme/RoleThemeContext';
 import { hapticSelection } from '../utils/haptics';
 
 type WorkshopCustomerPickerProps = {
@@ -40,6 +41,8 @@ export function WorkshopCustomerPicker({
   disabled = false,
   onChangeCustomer,
 }: WorkshopCustomerPickerProps) {
+  const COLORS = useThemedColors();
+  const styles = useThemedStyles(createStyles);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -241,8 +244,8 @@ export function WorkshopCustomerPicker({
           {manualOpen && (
             <TextInput
               style={styles.manualInput}
-              accessibilityLabel="Mã UUID khách hàng thủ công"
-              placeholder="Dán mã hồ sơ khách hàng (UUID)"
+              accessibilityLabel="Mã hồ sơ khách hàng thủ công"
+              placeholder="Dán mã hồ sơ khách hàng"
               placeholderTextColor={COLORS.placeholder}
               autoCapitalize="none"
               autoCorrect={false}
@@ -260,7 +263,7 @@ export function WorkshopCustomerPicker({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemedColors) => StyleSheet.create({
   wrap: { marginTop: SPACING.sm },
   fieldLabel: {
     fontFamily: FONTS.bold,
@@ -291,7 +294,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -313,7 +316,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     borderColor: COLORS.seaGlass,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
@@ -336,7 +339,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.line,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     gap: SPACING.sm,
   },
   searchRow: {
@@ -414,7 +417,7 @@ const styles = StyleSheet.create({
   manualToggleText: {
     fontFamily: FONTS.semibold,
     fontSize: 12.5,
-    color: COLORS.peacock,
+    color: COLORS.peacockDark,
   },
   manualInput: {
     minHeight: 44,

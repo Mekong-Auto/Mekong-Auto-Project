@@ -385,8 +385,8 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
   topSub: {
-    fontFamily: FONTS.regular,
-    color: 'rgba(255,255,255,0.77)',
+    fontFamily: FONTS.medium,
+    color: 'rgba(255,255,255,0.84)',
     fontSize: 13,
     marginTop: 2,
   },

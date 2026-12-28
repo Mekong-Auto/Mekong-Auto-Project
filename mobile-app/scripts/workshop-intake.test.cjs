@@ -409,7 +409,7 @@ test('recognizes the Workshop seed VINs in demo and reports an unknown VIN as de
   assert.equal(vios.model, 'Vios');
   assert.equal((await workshopService.checkRecallByVin(vin)).campaign_code, 'RC-2026-TAKATA-01');
 
-  const fortunerVin = 'RL4BZ3CDX00000002';
+  const fortunerVin = 'RL4BZ3CDX00000050';
   assert.equal((await workshopService.getVehicleByVin(fortunerVin)).model, 'Fortuner');
   assert.equal(await workshopService.checkRecallByVin(fortunerVin), null);
   await assert.rejects(workshopService.getVehicleByVin('RL4BZ3CDX00000000'), /dữ liệu demo/i);
@@ -1376,4 +1376,65 @@ test('getVehicleLifecycle reads PR #223/225 360° lifecycle payload, forwards da
   mode = 'not-found';
   assert.equal(await service.getVehicleLifecycle(vin), null);
   assert.equal(await service.getVehicleLifecycle('SHORTVIN'), null);
+});
+
+test('aligns PR #241/#247 WAITING_PARTS, INSPECTION_COMPLETED terminal guard, technician notes guard, and new error codes', async () => {
+  const {
+    cardStatusLabel,
+    isOpenJobCardStatus,
+    canTechnicianEditTaskNotes,
+    getTechnicianTaskBlockReason,
+    lifecycleEventStatusLabel,
+  } = loadWorkshopModule('../utils/workshopDisplay', {});
+
+  // WAITING_PARTS label & lifecycle mapping
+  assert.equal(cardStatusLabel('WAITING_PARTS'), 'Chờ phụ tùng');
+  assert.equal(lifecycleEventStatusLabel('JOB_CARD', 'WAITING_PARTS'), 'Chờ phụ tùng');
+
+  // PR #247 BLK-D1/D2: INSPECTION_COMPLETED is terminal so Advisor can open a new Job Card from a new Reception
+  assert.equal(isOpenJobCardStatus('INSPECTION_COMPLETED'), false);
+  assert.equal(isOpenJobCardStatus('COMPLETED'), false);
+  assert.equal(isOpenJobCardStatus('CLOSED'), false);
+  assert.equal(isOpenJobCardStatus('CANCELLED'), false);
+  assert.equal(isOpenJobCardStatus('WAITING_PARTS'), true);
+  assert.equal(isOpenJobCardStatus('IN_PROGRESS'), true);
+
+  // PR #241/JobTaskService: Technician may still edit notes when Job Card is WAITING_PARTS, but not on FINISHED/CANCELLED/QUOTED/INSPECTION_COMPLETED
+  assert.equal(canTechnicianEditTaskNotes({ status: 'IN_PROGRESS', job_card_status: 'WAITING_PARTS' }), true);
+  assert.equal(canTechnicianEditTaskNotes({ status: 'DISPATCHED', job_card_status: 'INSPECTING' }), true);
+  assert.equal(canTechnicianEditTaskNotes({ status: 'IN_PROGRESS', job_card_status: 'QUOTED' }), false);
+  assert.equal(canTechnicianEditTaskNotes({ status: 'IN_PROGRESS', job_card_status: 'INSPECTION_COMPLETED' }), false);
+  assert.equal(canTechnicianEditTaskNotes({ status: 'FINISHED', job_card_status: 'IN_PROGRESS' }), false);
+  assert.equal(canTechnicianEditTaskNotes({ status: 'CANCELLED', job_card_status: 'IN_PROGRESS' }), false);
+
+  // Technician execution guard: WAITING_PARTS is not globally blocked; INSPECTION_COMPLETED is locked
+  assert.equal(
+    getTechnicianTaskBlockReason({ status: 'DISPATCHED', job_card_status: 'WAITING_PARTS', bay_id: 3 }),
+    null,
+  );
+  assert.match(
+    getTechnicianTaskBlockReason({ status: 'DISPATCHED', job_card_status: 'INSPECTION_COMPLETED', bay_id: 3 }) ?? '',
+    /Hoàn tất kiểm tra/i,
+  );
+
+  // PR #241 / PR #247 error codes mapped cleanly in Vietnamese
+  const errorCodes = [
+    ['DISPATCH_REQUIRED', /phân công kỹ thuật viên và khoang/i],
+    ['PRIOR_QUOTATION_PARTS_ALREADY_ISSUED', /phụ tùng xuất kho/i],
+    ['JOB_TASK_PARTS_ALREADY_ISSUED', /hủy hạng mục đã xuất kho/i],
+    ['JOB_TASK_HAS_ACTIVE_BACKORDER', /backorder/i],
+    ['BACKORDER_IN_TRANSIT', /đang vận chuyển/i],
+    ['BACKORDER_CANCEL_BLOCKED', /backorder/i],
+  ];
+  for (const [code, pattern] of errorCodes) {
+    const svc = loadService(({ url }) => {
+      if (url === '/services/service-bays') return [];
+      const err = new Error('Conflict');
+      err.isAxiosError = true;
+      err.response = { status: 409, data: { code } };
+      throw err;
+    });
+    await svc.signIn('advisor', 'dev-password');
+    await assert.rejects(svc.getJobCard(cardId), { status: 409, code, message: pattern });
+  }
 });

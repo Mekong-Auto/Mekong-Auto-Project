@@ -7,6 +7,7 @@ import {
   VinReservation,
 } from '../types/database';
 import {
+  ApiRequestError,
   axiosClient,
   resolveServiceUrl,
   USE_MOCK_API,
@@ -452,6 +453,176 @@ export type CreateLeadDraft = {
   budgetMax?: number;
 };
 
+export type CustomerTestDriveRequestStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'CANCELLED';
+
+export type SalesTestDriveRequestRecord = {
+  id: string;
+  requestCode: string;
+  customerUserId: string;
+  customerId: string | null;
+  contactFullName: string;
+  contactPhone: string;
+  contactEmail: string | null;
+  modelCode: string;
+  trimId: string | null;
+  trimName: string | null;
+  preferredStartAt: string;
+  preferredEndAt: string;
+  location: string;
+  note: string | null;
+  status: CustomerTestDriveRequestStatus;
+  assignedSalesStaffId: string | null;
+  rejectionReason: string | null;
+  cancellationReason: string | null;
+  appointmentId: string | null;
+  appointmentStatus: TestDriveAppointment['status'] | null;
+  appointmentDate: string | null;
+  appointmentVin: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
+type CustomerTestDriveRequestApiItem = {
+  id?: unknown;
+  requestCode?: unknown;
+  customerUserId?: unknown;
+  customerId?: unknown;
+  contactFullName?: unknown;
+  contactPhone?: unknown;
+  contactEmail?: unknown;
+  modelCode?: unknown;
+  trimId?: unknown;
+  trimName?: unknown;
+  preferredStartAt?: unknown;
+  preferredEndAt?: unknown;
+  location?: unknown;
+  note?: unknown;
+  status?: unknown;
+  assignedSalesStaffId?: unknown;
+  rejectionReason?: unknown;
+  cancellationReason?: unknown;
+  appointmentId?: unknown;
+  appointmentStatus?: unknown;
+  appointmentDate?: unknown;
+  appointmentVin?: unknown;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+};
+
+export type ConfirmSalesTestDriveRequestInput =
+  | { mode: 'EXISTING'; existingAppointmentId: string }
+  | {
+      mode: 'NEW';
+      leadId: string;
+      vin: string;
+      appointmentDate: string;
+      photo: SalesLicenseAttachment;
+      uploadedUrl?: string;
+      rememberUpload?: (url: string) => void;
+    };
+
+const VALID_TEST_DRIVE_REQUEST_STATUSES = new Set<CustomerTestDriveRequestStatus>([
+  'PENDING',
+  'CONFIRMED',
+  'REJECTED',
+  'CANCELLED',
+]);
+
+const TEST_DRIVE_REQUEST_ERROR_MESSAGES: Record<string, string> = {
+  REQUEST_ALREADY_CONFIRMED:
+    'Yêu cầu lái thử này đã được xác nhận trước đó. Hãy tải lại danh sách.',
+  APPOINTMENT_ALREADY_LINKED:
+    'Lịch lái thử này đã được liên kết với một yêu cầu khác. Hãy chọn lịch khác.',
+  TEST_DRIVE_SLOT_CONFLICT:
+    'Khung giờ hoặc xe lái thử đã có lịch trùng. Hãy chọn giờ hoặc xe khác.',
+  VIN_UNAVAILABLE: 'Xe lái thử không sẵn sàng trong khung giờ đã chọn.',
+  REQUEST_NOT_CONFIRMABLE: 'Chỉ có thể xác nhận yêu cầu đang ở trạng thái Chờ xử lý.',
+  REQUEST_NOT_REJECTABLE: 'Chỉ có thể từ chối yêu cầu đang ở trạng thái Chờ xử lý.',
+  REJECTION_REASON_REQUIRED: 'Vui lòng nhập lý do từ chối.',
+  CUSTOMER_TEST_DRIVE_REQUEST_NOT_FOUND:
+    'Không tìm thấy yêu cầu lái thử hoặc yêu cầu chưa được phân công cho bạn.',
+  LEAD_NOT_FOUND: 'Không tìm thấy Lead phù hợp thuộc quyền phụ trách của bạn.',
+  TEST_DRIVE_NOT_FOUND: 'Không tìm thấy lịch lái thử phù hợp để liên kết.',
+  APPOINTMENT_NOT_LINKABLE: 'Lịch lái thử được chọn không còn ở trạng thái Đã đặt lịch.',
+  CUSTOMER_LINK_REQUIRED:
+    'Lead hoặc lịch đã chọn chưa gắn với tài khoản khách hàng trực tuyến. Hãy chọn đúng Lead/lịch của khách này.',
+  CUSTOMER_MISMATCH:
+    'Lead hoặc lịch đã chọn không khớp với tài khoản khách hàng đã gửi yêu cầu.',
+  FEATURE_REALIGNING_IN_PROGRESS:
+    'Tính năng yêu cầu lái thử trực tuyến chưa được bật trên máy chủ Sales.',
+};
+
+export function formatTestDriveRequestError(
+  error: unknown,
+  fallback = 'Không thể xử lý yêu cầu lái thử.',
+): string {
+  if (error instanceof ApiRequestError) {
+    if (error.code && Object.hasOwn(TEST_DRIVE_REQUEST_ERROR_MESSAGES, error.code)) {
+      return TEST_DRIVE_REQUEST_ERROR_MESSAGES[error.code];
+    }
+    if (error.status === 409) {
+      return 'Yêu cầu đã được xử lý trước đó hoặc khung giờ/xe lái thử bị trùng.';
+    }
+    if (error.status === 403) {
+      return 'Bạn không có quyền xử lý yêu cầu lái thử này.';
+    }
+    if (error.status === 404 || error.status === 503) {
+      return 'Máy chủ Sales chưa bật hoặc chưa có dữ liệu yêu cầu lái thử trực tuyến.';
+    }
+    return error.message || fallback;
+  }
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
+function mapTestDriveRequestRecord(raw?: CustomerTestDriveRequestApiItem): SalesTestDriveRequestRecord {
+  const status = typeof raw?.status === 'string'
+    ? (raw.status.trim().toUpperCase() as CustomerTestDriveRequestStatus)
+    : undefined;
+  if (
+    typeof raw?.id !== 'string' || !raw.id ||
+    typeof raw?.requestCode !== 'string' || !raw.requestCode.trim() ||
+    typeof raw?.contactFullName !== 'string' ||
+    typeof raw?.contactPhone !== 'string' ||
+    typeof raw?.preferredStartAt !== 'string' ||
+    typeof raw?.preferredEndAt !== 'string' ||
+    !status || !VALID_TEST_DRIVE_REQUEST_STATUSES.has(status)
+  ) {
+    throw new Error('Sales trả về thông tin yêu cầu lái thử không hợp lệ.');
+  }
+  const aptStatus =
+    raw.appointmentStatus === 'SCHEDULED' ||
+    raw.appointmentStatus === 'COMPLETED' ||
+    raw.appointmentStatus === 'CANCELLED'
+      ? raw.appointmentStatus
+      : null;
+  return {
+    id: raw.id,
+    requestCode: raw.requestCode.trim(),
+    customerUserId: typeof raw.customerUserId === 'string' ? raw.customerUserId : '',
+    customerId: typeof raw.customerId === 'string' ? raw.customerId : null,
+    contactFullName: raw.contactFullName.trim() || 'Khách hàng',
+    contactPhone: raw.contactPhone.trim(),
+    contactEmail: typeof raw.contactEmail === 'string' && raw.contactEmail.trim() ? raw.contactEmail.trim() : null,
+    modelCode: typeof raw.modelCode === 'string' ? raw.modelCode.trim() : '',
+    trimId: typeof raw.trimId === 'string' && raw.trimId.trim() ? raw.trimId.trim() : null,
+    trimName: typeof raw.trimName === 'string' && raw.trimName.trim() ? raw.trimName.trim() : null,
+    preferredStartAt: raw.preferredStartAt,
+    preferredEndAt: raw.preferredEndAt,
+    location: typeof raw.location === 'string' ? raw.location.trim() : '',
+    note: typeof raw.note === 'string' && raw.note.trim() ? raw.note.trim() : null,
+    status,
+    assignedSalesStaffId: typeof raw.assignedSalesStaffId === 'string' ? raw.assignedSalesStaffId : null,
+    rejectionReason: typeof raw.rejectionReason === 'string' && raw.rejectionReason.trim() ? raw.rejectionReason.trim() : null,
+    cancellationReason: typeof raw.cancellationReason === 'string' && raw.cancellationReason.trim() ? raw.cancellationReason.trim() : null,
+    appointmentId: typeof raw.appointmentId === 'string' ? raw.appointmentId : null,
+    appointmentStatus: aptStatus,
+    appointmentDate: typeof raw.appointmentDate === 'string' ? raw.appointmentDate : null,
+    appointmentVin: typeof raw.appointmentVin === 'string' ? raw.appointmentVin : null,
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : null,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : null,
+  };
+}
+
 export type SalesTestDriveRecord = Omit<TestDriveAppointment, 'license_image_url'> & {
   customer_name: string;
   has_license_image: boolean;
@@ -890,11 +1061,18 @@ export const salesService = {
     if (!Number.isInteger(draft.interestedModelId) || draft.interestedModelId <= 0) {
       throw new Error('Vui lòng chọn dòng xe khách hàng quan tâm.');
     }
-    if (draft.budgetMin !== undefined && (!Number.isFinite(draft.budgetMin) || draft.budgetMin < 0)) {
-      throw new Error('Ngân sách tối thiểu phải là số không âm.');
+    const MAX_LEAD_BUDGET_VND = 1e13;
+    if (
+      draft.budgetMin !== undefined &&
+      (!Number.isFinite(draft.budgetMin) || draft.budgetMin < 0 || draft.budgetMin > MAX_LEAD_BUDGET_VND)
+    ) {
+      throw new Error('Ngân sách tối thiểu phải nằm trong khoảng hợp lệ.');
     }
-    if (draft.budgetMax !== undefined && (!Number.isFinite(draft.budgetMax) || draft.budgetMax < 0)) {
-      throw new Error('Ngân sách tối đa phải là số không âm.');
+    if (
+      draft.budgetMax !== undefined &&
+      (!Number.isFinite(draft.budgetMax) || draft.budgetMax < 0 || draft.budgetMax > MAX_LEAD_BUDGET_VND)
+    ) {
+      throw new Error('Ngân sách tối đa phải nằm trong khoảng hợp lệ.');
     }
     if (draft.budgetMin !== undefined && draft.budgetMax !== undefined && draft.budgetMax < draft.budgetMin) {
       throw new Error('Ngân sách tối đa không được nhỏ hơn ngân sách tối thiểu.');
@@ -903,12 +1081,12 @@ export const salesService = {
     if (USE_MOCK_API) {
       await new Promise((r) => setTimeout(r, 400));
       const hasBudget = draft.budgetMin !== undefined || draft.budgetMax !== undefined;
-      const supportedModel = draft.interestedModelId >= 1 && draft.interestedModelId <= 3;
+      const supportedModel = draft.interestedModelId >= 1 && draft.interestedModelId <= 8;
       const aiStatus = !hasBudget ? 'INSUFFICIENT_DATA' : !supportedModel ? 'UNSUPPORTED_INPUT' : 'SCORED';
       const demoScore = aiStatus === 'SCORED'
         ? (draft.budgetMax ?? draft.budgetMin ?? 0) >= 850000000 ? 84.5 : 62.0
         : null;
-      const demoClass = demoScore === null ? null : demoScore >= 75 ? 'HOT' : demoScore >= 50 ? 'WARM' : 'COLD';
+      const demoClass = demoScore === null ? null : demoScore >= 70 ? 'HOT' : demoScore >= 40 ? 'WARM' : 'COLD';
       const created: Lead = {
         lead_id: demoRecordId('LEAD'),
         lead_code: `LEAD-2026-${String(Math.floor(1000 + Math.random() * 9000))}`,
@@ -926,7 +1104,7 @@ export const salesService = {
         ai_score: demoScore,
         ai_classification: demoClass,
         ai_scoring_status: aiStatus,
-        ai_model_version: aiStatus === 'SCORED' ? 'rf-balanced-v1' : null,
+        ai_model_version: aiStatus === 'SCORED' ? 'rf-clean-v2' : null,
         ai_scored_at: aiStatus === 'SCORED' ? new Date().toISOString() : null,
       };
       MOCK_LEADS.unshift(created);
@@ -1555,5 +1733,95 @@ export const salesService = {
       throw new Error('Sales chưa xác nhận kết quả gửi duyệt cho phiếu này.');
     }
     return quote;
+  },
+
+  // Yêu cầu lái thử khách hàng đặt trực tuyến (PR #246 — /api/v1/sales/test-drive-requests)
+  async listTestDriveRequests(
+    status?: CustomerTestDriveRequestStatus,
+    signal?: AbortSignal,
+  ): Promise<SalesTestDriveRequestRecord[]> {
+    if (USE_MOCK_API) return [];
+    const url = resolveServiceUrl('sales', '/sales/test-drive-requests');
+    const { data } = await axiosClient.get<SalesResponse<CustomerTestDriveRequestApiItem[]>>(url, {
+      params: { page: 1, pageSize: 100, ...(status ? { status } : {}) },
+      signal,
+    });
+    if (!Array.isArray(data?.data)) {
+      throw new Error('Sales chưa trả về danh sách yêu cầu lái thử hợp lệ.');
+    }
+    return data.data.map(mapTestDriveRequestRecord);
+  },
+
+  async confirmTestDriveRequest(
+    requestId: string,
+    input: ConfirmSalesTestDriveRequestInput,
+  ): Promise<SalesTestDriveRequestRecord> {
+    if (USE_MOCK_API) {
+      throw new Error('Xác nhận yêu cầu lái thử chỉ có trong chế độ kết nối Sales.');
+    }
+    if (!uuidPattern.test(requestId)) {
+      throw new Error('Mã yêu cầu lái thử không hợp lệ.');
+    }
+    const url = resolveServiceUrl('sales', `/sales/test-drive-requests/${encodeURIComponent(requestId)}/confirm`);
+    if (input.mode === 'EXISTING') {
+      if (!uuidPattern.test(input.existingAppointmentId)) {
+        throw new Error('Mã lịch lái thử được chọn không hợp lệ.');
+      }
+      const { data } = await axiosClient.post<SalesResponse<CustomerTestDriveRequestApiItem>>(url, {
+        existingAppointmentId: input.existingAppointmentId,
+      });
+      const updated = mapTestDriveRequestRecord(data?.data);
+      if (updated.id !== requestId || updated.status !== 'CONFIRMED') {
+        throw new Error('Sales chưa xác nhận được liên kết yêu cầu lái thử.');
+      }
+      return updated;
+    }
+
+    if (!uuidPattern.test(input.leadId)) {
+      throw new Error('Mã Lead khách hàng không hợp lệ.');
+    }
+    const appointmentDate = parseSalesAppointment(input.appointmentDate);
+    const vin = requireTestDriveVin(input.vin);
+    secureLicenseEndpoint(`/sales/test-drive-requests/${encodeURIComponent(requestId)}/confirm`);
+    const licenseImageUrl = input.uploadedUrl && managedLicenseId(input.uploadedUrl, input.leadId)
+      ? input.uploadedUrl
+      : await salesService.uploadTestDriveLicense(input.leadId, input.photo);
+    input.rememberUpload?.(licenseImageUrl);
+    const { data } = await axiosClient.post<SalesResponse<CustomerTestDriveRequestApiItem>>(url, {
+      leadId: input.leadId,
+      vin,
+      appointmentDate,
+      licenseImageUrl,
+    });
+    const updated = mapTestDriveRequestRecord(data?.data);
+    if (updated.id !== requestId || updated.status !== 'CONFIRMED') {
+      throw new Error('Sales chưa xác nhận được lịch lái thử mới cho yêu cầu này.');
+    }
+    return updated;
+  },
+
+  async rejectTestDriveRequest(
+    requestId: string,
+    reason: string,
+  ): Promise<SalesTestDriveRequestRecord> {
+    if (USE_MOCK_API) {
+      throw new Error('Từ chối yêu cầu lái thử chỉ có trong chế độ kết nối Sales.');
+    }
+    if (!uuidPattern.test(requestId)) {
+      throw new Error('Mã yêu cầu lái thử không hợp lệ.');
+    }
+    const trimmed = reason.trim();
+    if (!trimmed || trimmed.length > 500) {
+      throw new Error('Vui lòng nhập lý do từ chối (tối đa 500 ký tự).');
+    }
+    const url = resolveServiceUrl('sales', `/sales/test-drive-requests/${encodeURIComponent(requestId)}/reject`);
+    const { data } = await axiosClient.post<SalesResponse<CustomerTestDriveRequestApiItem>>(url, {
+      reason: trimmed,
+    });
+    const updated = mapTestDriveRequestRecord(data?.data);
+    if (updated.id !== requestId || updated.status !== 'REJECTED') {
+      throw new Error('Sales chưa xác nhận được trạng thái từ chối cho yêu cầu này.');
+    }
+    return updated;
   },
 };

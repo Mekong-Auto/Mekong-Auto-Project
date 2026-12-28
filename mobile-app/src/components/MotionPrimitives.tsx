@@ -1,5 +1,5 @@
 // src/components/MotionPrimitives.tsx
-import React, { useEffect, type PropsWithChildren } from 'react';
+import React, { useEffect, useRef, type PropsWithChildren } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -21,9 +21,11 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { AUTOMOTIVE, COLORS, HIT_SLOP, MOTION, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import { useRoleTheme } from '../theme/RoleThemeContext';
 import { hapticLight, hapticMedium, hapticSelection } from '../utils/haptics';
 
 const EASE_OUT = Easing.bezier(0.16, 1, 0.3, 1);
+const TAB_GLIDE_EASE = Easing.bezier(0.23, 1, 0.32, 1);
 
 export type MotionHapticKind = 'none' | 'selection' | 'light' | 'medium';
 
@@ -146,6 +148,56 @@ export function StaggeredEntrance({
 }
 
 /**
+ * UI-thread Directional Micro-Glide container (Mẫu 2 — synced 1:1 with Liquid Glass Dock):
+ *  - Animates only GPU-composited `transform` (±distance px) and `opacity` (0 -> 1) in 190ms
+ *  - Never remounts children (preserves FlatList/ScrollView instances and interrupts cleanly)
+ *  - Automatically degrades to a gentle 110ms opacity fade with zero translation under Reduce Motion
+ */
+export function DirectionalTabStage({
+  tabIndex,
+  distance = 18,
+  duration = 190,
+  style,
+  children,
+}: PropsWithChildren<{
+  tabIndex: number;
+  distance?: number;
+  duration?: number;
+  style?: StyleProp<ViewStyle>;
+}>) {
+  const reducedMotion = useReducedMotion();
+  const prevIndexRef = useRef(tabIndex);
+  const translateX = useSharedValue(0);
+  const opacity = useSharedValue(1);
+
+  useEffect(() => {
+    const prev = prevIndexRef.current;
+    if (prev === tabIndex) return;
+    const direction = tabIndex > prev ? 1 : -1;
+    prevIndexRef.current = tabIndex;
+
+    if (reducedMotion) {
+      translateX.set(0);
+      opacity.set(0.45);
+      opacity.set(withTiming(1, { duration: 110, easing: TAB_GLIDE_EASE }));
+      return;
+    }
+
+    translateX.set(direction * distance);
+    opacity.set(0);
+    translateX.set(withTiming(0, { duration, easing: TAB_GLIDE_EASE }));
+    opacity.set(withTiming(1, { duration, easing: TAB_GLIDE_EASE }));
+  }, [distance, duration, opacity, reducedMotion, tabIndex, translateX]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.get(),
+    transform: [{ translateX: translateX.get() }],
+  }));
+
+  return <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>;
+}
+
+/**
  * Calm pulsing shimmer block for skeletons (static when reduced motion is enabled).
  */
 export function SkeletonBox({
@@ -159,6 +211,7 @@ export function SkeletonBox({
   radius?: number;
   style?: StyleProp<ViewStyle>;
 }) {
+  const theme = useRoleTheme();
   const reducedMotion = useReducedMotion();
   const pulse = useSharedValue(0.62);
 
@@ -188,7 +241,7 @@ export function SkeletonBox({
       accessible={false}
       style={[
         styles.skeletonBone,
-        { width, height, borderRadius: radius },
+        { backgroundColor: theme.border, width, height, borderRadius: radius },
         style,
         animatedStyle,
       ]}
@@ -206,6 +259,7 @@ export function DashboardSkeletonList({
   variant?: 'lead' | 'inventory' | 'task' | 'card';
   count?: number;
 }) {
+  const theme = useRoleTheme();
   return (
     <View
       accessibilityRole="progressbar"
@@ -214,12 +268,18 @@ export function DashboardSkeletonList({
       style={styles.skeletonStack}
     >
       {/* Asymmetric Telemetry skeleton mirroring the real layout */}
-      <View style={[styles.telemetrySkeleton, SHADOWS.card]}>
+      <View
+        style={[
+          styles.telemetrySkeleton,
+          { backgroundColor: theme.surface, borderColor: theme.border },
+          SHADOWS.card,
+        ]}
+      >
         <View style={styles.telemetryHeroSkeleton}>
           <SkeletonBox width="60%" height={12} radius={6} />
           <SkeletonBox width="48%" height={34} radius={8} style={{ marginTop: 10 }} />
         </View>
-        <View style={styles.telemetryDividerSkeleton} />
+        <View style={[styles.telemetryDividerSkeleton, { backgroundColor: theme.border }]} />
         <View style={styles.telemetrySideSkeleton}>
           <View style={styles.skeletonBetween}>
             <SkeletonBox width="52%" height={12} radius={6} />
@@ -233,7 +293,14 @@ export function DashboardSkeletonList({
       </View>
 
       {Array.from({ length: count }).map((_, index) => (
-        <View key={index} style={[styles.skeletonCard, SHADOWS.card]}>
+        <View
+          key={index}
+          style={[
+            styles.skeletonCard,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+            SHADOWS.card,
+          ]}
+        >
           {variant === 'inventory' ? (
             <>
               <SkeletonBox width="100%" height={128} radius={RADIUS.md} />

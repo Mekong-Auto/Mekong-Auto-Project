@@ -20,7 +20,16 @@ export interface BiometricCapability {
   available: boolean;
   label: string;
   icon: 'scan-outline' | 'finger-print-outline';
+  hasHardware: boolean;
+  isEnrolledOnDevice: boolean;
+  hasFingerprint: boolean;
+  hasFace: boolean;
+  androidFaceHint?: string;
 }
+
+export type BiometricEnrollResult =
+  | { ok: true; profile: BiometricEnrollment & BiometricCapability }
+  | { ok: false; cancelled?: boolean; error?: string };
 
 export type BiometricUnlockOutcome =
   | { ok: true; role: MobileStaffRole }
@@ -41,23 +50,107 @@ export function roleDisplayNameVi(role: MobileStaffRole): string {
 
 function resolveBiometricDisplay(
   types: readonly LocalAuthentication.AuthenticationType[],
-): Pick<BiometricCapability, 'label' | 'icon'> {
-  if (types.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION)) {
+): Pick<BiometricCapability, 'label' | 'icon' | 'hasFingerprint' | 'hasFace' | 'androidFaceHint'> {
+  const hasFace = types.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION);
+  const hasFingerprint = types.includes(LocalAuthentication.AuthenticationType.FINGERPRINT);
+
+  if (Platform.OS === 'ios') {
+    if (hasFace) {
+      return { label: 'Face ID', icon: 'scan-outline', hasFingerprint, hasFace };
+    }
+    if (hasFingerprint) {
+      return { label: 'Touch ID', icon: 'finger-print-outline', hasFingerprint, hasFace };
+    }
+    return { label: 'Sinh trắc học', icon: 'finger-print-outline', hasFingerprint, hasFace };
+  }
+
+  // Android: most phones only expose Fingerprint (Class 3 strong) to apps; 2D front-camera face unlock
+  // is not exposed to BiometricPrompt by the OS. When both Fingerprint and Face exist, label both clearly.
+  if (hasFingerprint && hasFace) {
     return {
-      label: Platform.OS === 'ios' ? 'Face ID' : 'Khuôn mặt',
-      icon: 'scan-outline',
+      label: 'Vân tay / Khuôn mặt',
+      icon: 'finger-print-outline',
+      hasFingerprint,
+      hasFace,
     };
   }
-  if (types.includes(LocalAuthentication.AuthenticationType.FINGERPRINT)) {
+  if (hasFingerprint) {
     return {
-      label: Platform.OS === 'ios' ? 'Touch ID' : 'Vân tay',
+      label: 'Vân tay',
       icon: 'finger-print-outline',
+      hasFingerprint,
+      hasFace,
+      androidFaceHint:
+        'Trên điện thoại Android không có cảm biến khuôn mặt 3D chuẩn bảo mật, hệ điều hành chỉ cấp quyền mở khóa bằng Vân tay (Face ID tự động hiển thị trên iPhone).',
+    };
+  }
+  if (hasFace) {
+    return {
+      label: 'Khuôn mặt',
+      icon: 'scan-outline',
+      hasFingerprint,
+      hasFace,
     };
   }
   return {
     label: 'Sinh trắc học',
     icon: 'finger-print-outline',
+    hasFingerprint,
+    hasFace,
   };
+}
+
+function buildAuthOptions(params: {
+  promptMessage: string;
+  promptSubtitle?: string;
+  promptDescription?: string;
+  cancelLabel: string;
+}): LocalAuthentication.LocalAuthenticationOptions {
+  if (Platform.OS === 'android') {
+    return {
+      promptMessage: params.promptMessage,
+      promptSubtitle: params.promptSubtitle,
+      promptDescription: params.promptDescription,
+      cancelLabel: params.cancelLabel,
+      disableDeviceFallback: false,
+      // Allow Class 3 (Fingerprint / 3D Face) + Class 2 (Face Unlock where OEM exposes it)
+      // and skip the redundant Android "Confirm" tap for snappy instant unlock.
+      biometricsSecurityLevel: 'weak',
+      requireConfirmation: false,
+    };
+  }
+  return {
+    promptMessage: params.promptMessage,
+    cancelLabel: params.cancelLabel,
+    fallbackLabel: 'Dùng mật mã máy',
+    disableDeviceFallback: false,
+  };
+}
+
+function isCancelError(error?: string): boolean {
+  return error === 'user_cancel' || error === 'system_cancel' || error === 'app_cancel';
+}
+
+function describeLocalAuthFailure(error: string | undefined, label: string): string {
+  if (error === 'lockout') {
+    return `${label} đang tạm khóa do thử sai quá nhiều lần. Vui lòng mở khóa thiết bị bằng mật mã rồi thử lại.`;
+  }
+  if (error === 'not_enrolled' || error === 'passcode_not_set') {
+    return `Thiết bị chưa cài đặt ${label} hoặc mật mã khóa màn hình trong Cài đặt hệ thống.`;
+  }
+  if (error === 'timeout') {
+    return `Hết thời gian chờ quét ${label}. Vui lòng chạm lại để thử.`;
+  }
+  return `Xác thực ${label} chưa thành công. Bạn có thể thử lại hoặc nhập mật khẩu.`;
+}
+
+/**
+ * On Android (especially Xiaomi/MIUI), React Native <Modal> renders in a separate Dialog window.
+ * Waiting briefly after a Modal closes prevents Android BiometricPrompt from canceling immediately.
+ */
+async function waitForAndroidModalDetach(delayMs = 280): Promise<void> {
+  if (Platform.OS !== 'android' || delayMs <= 0) return;
+  await new Promise((resolve) => setTimeout(resolve, delayMs));
 }
 
 async function readStoredEnrollment(): Promise<BiometricEnrollment | null> {
@@ -87,33 +180,64 @@ async function readStoredEnrollment(): Promise<BiometricEnrollment | null> {
   }
 }
 
-async function writeStoredEnrollment(enrollment: BiometricEnrollment): Promise<void> {
-  if (Platform.OS === 'web' || typeof SecureStore.setItemAsync !== 'function') return;
-  await SecureStore.setItemAsync(BIOMETRIC_ENROLLMENT_KEY, JSON.stringify(enrollment));
+async function writeStoredEnrollment(enrollment: BiometricEnrollment): Promise<boolean> {
+  if (Platform.OS === 'web' || typeof SecureStore.setItemAsync !== 'function') return false;
+  try {
+    await SecureStore.setItemAsync(BIOMETRIC_ENROLLMENT_KEY, JSON.stringify(enrollment));
+    const verified = await readStoredEnrollment();
+    return Boolean(
+      verified &&
+        verified.role === enrollment.role &&
+        verified.userId === enrollment.userId,
+    );
+  } catch {
+    return false;
+  }
 }
+
+const UNAVAILABLE_CAPABILITY: BiometricCapability = {
+  available: false,
+  label: 'Sinh trắc học',
+  icon: 'finger-print-outline',
+  hasHardware: false,
+  isEnrolledOnDevice: false,
+  hasFingerprint: false,
+  hasFace: false,
+};
 
 export const biometricAuth = {
   /**
-   * Inspects hardware & OS enrollment for Face ID / Touch ID / Fingerprint.
+   * Inspects hardware & OS enrollment for Face ID / Touch ID / Android Fingerprint / Face.
    * Always returns `available: false` on Web or devices without enrolled biometrics.
    */
   async getCapability(): Promise<BiometricCapability> {
     if (Platform.OS === 'web') {
-      return { available: false, label: 'Sinh trắc học', icon: 'finger-print-outline' };
+      return UNAVAILABLE_CAPABILITY;
     }
     try {
       const hasHardware = await LocalAuthentication.hasHardwareAsync();
       if (!hasHardware) {
-        return { available: false, label: 'Sinh trắc học', icon: 'finger-print-outline' };
-      }
-      const isEnrolled = await LocalAuthentication.isEnrolledAsync();
-      if (!isEnrolled) {
-        return { available: false, label: 'Sinh trắc học', icon: 'finger-print-outline' };
+        return UNAVAILABLE_CAPABILITY;
       }
       const types = await LocalAuthentication.supportedAuthenticationTypesAsync();
-      return { available: true, ...resolveBiometricDisplay(types) };
+      const display = resolveBiometricDisplay(types);
+      const isEnrolled = await LocalAuthentication.isEnrolledAsync();
+      if (!isEnrolled) {
+        return {
+          available: false,
+          ...display,
+          hasHardware: true,
+          isEnrolledOnDevice: false,
+        };
+      }
+      return {
+        available: true,
+        ...display,
+        hasHardware: true,
+        isEnrolledOnDevice: true,
+      };
     } catch {
-      return { available: false, label: 'Sinh trắc học', icon: 'finger-print-outline' };
+      return UNAVAILABLE_CAPABILITY;
     }
   },
 
@@ -165,45 +289,77 @@ export const biometricAuth = {
   },
 
   /**
-   * Prompts biometric confirmation once, then binds biometric quick-unlock strictly
-   * to the currently authenticated (role, userId, username) — never stores password.
+   * Prompts biometric confirmation once, verifies compact SecureStore session persistence,
+   * then binds biometric quick-unlock strictly to (role, userId, username) — never stores password.
    */
   async enrollCurrentAccount(params: {
     role: MobileStaffRole;
     username: string;
     userId: string;
     label?: string;
-  }): Promise<{ ok: boolean; error?: string }> {
+    afterModalClose?: boolean;
+  }): Promise<BiometricEnrollResult> {
     const capability = await biometricAuth.getCapability();
     if (!capability.available) {
-      return { ok: false, error: 'Thiết bị chưa thiết lập Face ID hoặc vân tay.' };
+      return {
+        ok: false,
+        error: capability.hasHardware
+          ? `Bạn chưa thiết lập ${capability.label} trong Cài đặt điện thoại.`
+          : 'Thiết bị chưa hỗ trợ Face ID hoặc cảm biến vân tay.',
+      };
     }
+
+    const persistedOk = await identitySession.ensurePersistedSession(params.role);
+    if (!persistedOk) {
+      return {
+        ok: false,
+        error: 'Không thể lưu phiên mã hóa an toàn trên thiết bị này. Vui lòng thử đăng nhập lại.',
+      };
+    }
+
     const label = params.label ?? capability.label;
+    if (params.afterModalClose) {
+      await waitForAndroidModalDetach();
+    }
+
     try {
-      const auth = await LocalAuthentication.authenticateAsync({
-        promptMessage: `Xác nhận bật ${label} cho ${params.username}`,
-        cancelLabel: 'Để sau',
-        fallbackLabel: 'Dùng mật mã máy',
-        disableDeviceFallback: false,
-      });
+      const auth = await LocalAuthentication.authenticateAsync(
+        buildAuthOptions({
+          promptMessage: `Bật mở khóa nhanh (${label})`,
+          promptSubtitle: `${params.username.trim()} · ${roleDisplayNameVi(params.role)}`,
+          promptDescription: `Xác nhận ${label} để mở lại phiên làm việc mà không cần nhập mật khẩu.`,
+          cancelLabel: 'Để sau',
+        }),
+      );
       if (!auth.success) {
-        return { ok: false };
+        if (isCancelError(auth.error)) {
+          return { ok: false, cancelled: true };
+        }
+        return { ok: false, error: describeLocalAuthFailure(auth.error, label) };
       }
-      await writeStoredEnrollment({
+
+      const enrollment: BiometricEnrollment = {
         role: params.role,
         username: params.username.trim(),
         userId: params.userId.trim().toLowerCase(),
         enrolledAt: new Date().toISOString(),
-      });
-      return { ok: true };
+      };
+      const wrote = await writeStoredEnrollment(enrollment);
+      if (!wrote) {
+        return {
+          ok: false,
+          error: `Đã quét ${label} nhưng thiết bị từ chối lưu khóa bảo mật SecureStore. Vui lòng thử lại.`,
+        };
+      }
+      return { ok: true, profile: { ...enrollment, ...capability } };
     } catch {
-      return { ok: false, error: `Không thể kích hoạt ${label} lúc này.` };
+      return { ok: false, error: `Không thể kích hoạt ${label} lúc này. Vui lòng thử lại.` };
     }
   },
 
   /**
    * Bank-grade biometric unlock:
-   * 1. Verifies hardware Face ID / Touch ID / Fingerprint.
+   * 1. Verifies hardware Face ID / Touch ID / Android Fingerprint / Face.
    * 2. Always forces a live Identity /refresh check bound strictly to the enrolled
    *    (role, userId) so revoked, locked, or role-changed accounts are blocked immediately.
    */
@@ -211,20 +367,22 @@ export const biometricAuth = {
     enrollment: BiometricEnrollment & Pick<BiometricCapability, 'label'>,
   ): Promise<BiometricUnlockOutcome> {
     try {
-      const auth = await LocalAuthentication.authenticateAsync({
-        promptMessage: `Mở khóa ${enrollment.username} · ${roleDisplayNameVi(enrollment.role)}`,
-        cancelLabel: 'Dùng mật khẩu',
-        fallbackLabel: 'Dùng mật mã máy',
-        disableDeviceFallback: false,
-      });
+      const auth = await LocalAuthentication.authenticateAsync(
+        buildAuthOptions({
+          promptMessage: `Mở khóa bằng ${enrollment.label}`,
+          promptSubtitle: `${enrollment.username} · ${roleDisplayNameVi(enrollment.role)}`,
+          promptDescription: 'Xác thực sinh trắc học để tiếp tục ca làm việc Mekong Auto 3S.',
+          cancelLabel: 'Dùng mật khẩu',
+        }),
+      );
       if (!auth.success) {
-        if (auth.error === 'user_cancel' || auth.error === 'system_cancel' || auth.error === 'app_cancel') {
+        if (isCancelError(auth.error)) {
           return { ok: false, reason: 'cancelled' };
         }
         return {
           ok: false,
           reason: 'failed',
-          message: `Xác thực ${enrollment.label} chưa thành công. Bạn có thể thử lại hoặc nhập mật khẩu.`,
+          message: describeLocalAuthFailure(auth.error, enrollment.label),
         };
       }
 

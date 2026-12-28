@@ -56,6 +56,7 @@ import {
 import { BrandIntro } from '../components/BrandIntro';
 import { MotionPressable } from '../components/MotionPrimitives';
 import { useLuxuryModal } from '../components/LuxuryModal';
+import { WelcomeVideoBackdrop } from '../components/WelcomeVideoBackdrop';
 import { USE_WORKSHOP_INTAKE_API, workshopIntakeService } from '../services/workshopIntakeService';
 import { USE_WORKSHOP_TECH_API, workshopTechnicianService } from '../services/workshopTechnicianService';
 import { identitySession, USE_IDENTITY_WORKSHOP, USE_MOCK_API, type MobileStaffRole } from '../services/axiosClient';
@@ -67,7 +68,8 @@ import {
 } from '../services/biometricAuth';
 import { hapticError, hapticSelection, hapticSuccess } from '../utils/haptics';
 
-const WELCOME_SHOWROOM_PHOTO = require('../../assets/images/brand/welcome-showroom-toyota.jpg');
+const WELCOME_FORTUNER_POSTER = require('../../assets/images/brand/welcome-fortuner-poster.jpg');
+const WELCOME_FORTUNER_VIDEO = require('../../assets/videos/welcome-fortuner.mp4');
 const EMBLEM_DARK = require('../../assets/images/brand/emblem-dark.webp');
 const EMBLEM_LIGHT = require('../../assets/images/brand/emblem-light.webp');
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
@@ -321,10 +323,18 @@ function LiquidGlassRoleTray({
             pointerEvents="none"
             style={[styles.roleLensAnchor, styles.roleLensElevation, lensTransformStyle]}
           >
+            {/* Base tint underlay guarantees immediate role color on first tap & across iOS 26 GlassView remounts */}
+            {activeTheme && (
+              <View
+                pointerEvents="none"
+                style={[styles.roleLensTintUnderlay, { backgroundColor: activeTheme.soft }]}
+              />
+            )}
             <GlassView
+              key={selectedRole ?? 'none'}
               isInteractive
               colorScheme="light"
-              glassEffectStyle={{ style: 'regular', animate: !reducedMotion, animationDuration: 0.24 }}
+              glassEffectStyle="regular"
               tintColor={activeTheme ? activeTheme.soft : 'rgba(255, 255, 255, 0.38)'}
               style={[
                 styles.roleLensNativeGlass,
@@ -357,25 +367,25 @@ function LiquidGlassRoleTray({
                 <Svg width="100%" height="100%" viewBox="0 0 320 52" preserveAspectRatio="none">
                   <Defs>
                     <LinearGradient id="lgTrayBody" x1="0%" y1="0%" x2="0%" y2="100%">
-                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
-                      <Stop offset="26%" stopColor="#FFFFFF" stopOpacity="0.62" />
-                      <Stop offset="58%" stopColor="#FFFFFF" stopOpacity="0.34" />
-                      <Stop offset="84%" stopColor="#FFFFFF" stopOpacity="0.56" />
-                      <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.94" />
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.58' : '0.96'} />
+                      <Stop offset="28%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.24' : '0.62'} />
+                      <Stop offset="58%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.06' : '0.34'} />
+                      <Stop offset="84%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.18' : '0.56'} />
+                      <Stop offset="100%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.46' : '0.94'} />
                     </LinearGradient>
                     <LinearGradient id="lgTrayMeniscus" x1="0%" y1="0%" x2="0%" y2="100%">
-                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
-                      <Stop offset="55%" stopColor="#FFFFFF" stopOpacity="0.28" />
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.62' : '0.96'} />
+                      <Stop offset="55%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.16' : '0.28'} />
                       <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
                     </LinearGradient>
                     <RadialGradient id="lgTrayCausticL" cx="15%" cy="10%" rx="38%" ry="70%">
-                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
-                      <Stop offset="65%" stopColor="#FFFFFF" stopOpacity="0.22" />
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.52' : '0.95'} />
+                      <Stop offset="65%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.12' : '0.22'} />
                       <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
                     </RadialGradient>
                     <RadialGradient id="lgTrayCausticR" cx="86%" cy="92%" rx="38%" ry="68%">
-                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.92" />
-                      <Stop offset="60%" stopColor="#F5F5F7" stopOpacity="0.24" />
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.48' : '0.92'} />
+                      <Stop offset="60%" stopColor="#F5F5F7" stopOpacity={activeTheme ? '0.14' : '0.24'} />
                       <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
                     </RadialGradient>
                   </Defs>
@@ -461,7 +471,7 @@ function LiquidGlassRoleTray({
               <Ionicons
                 name="chevron-forward"
                 size={16}
-                color="#8CA1A5"
+                color="#5A7478"
                 accessible={false}
               />
             )}
@@ -875,68 +885,78 @@ function WelcomeSlideToStart({
 }
 
 /**
- * Mẫu 1 — Showroom Toyota Ngọc Bích Welcome Backdrop:
- * - Real high-res Toyota Land Cruiser displayed in a bright architectural glass showroom (1600x2133).
- * - Top Ngọc Bích Sương Mai veil (#E8F8F6 -> transparent) matching the in-app dashboard canvas,
- *   bottom Deep Peacock veil (#053A41) bridging smoothly into Login Peacock Silk — 0% black background.
+ * "Quét đèn" (Diagonal Showroom Light Sweep) across the Login header banner.
+ * Runs 100% on the UI thread via Reanimated transform + opacity (0 KB asset cost),
+ * adapts smoothly to the default Peacock backdrop and all 3 role color palettes,
+ * and disables cleanly under system Reduce Motion.
  */
-function WelcomeShowroomBackdrop({ reducedMotion }: { reducedMotion: boolean }) {
-  const stageOpacity = useSharedValue(reducedMotion ? 1 : 0);
-  const driftScale = useSharedValue(1);
+function LoginHeaderLightSweep({
+  reducedMotion,
+  isLightTheme,
+  tintColor,
+}: {
+  reducedMotion: boolean;
+  isLightTheme: boolean;
+  tintColor?: string;
+}) {
+  const { width } = useWindowDimensions();
+  const sweep = useSharedValue(0);
+  const travelDistance = Math.max(width + 220, 560);
 
   useEffect(() => {
     if (reducedMotion) {
-      stageOpacity.set(1);
-      driftScale.set(1);
+      sweep.set(0);
       return;
     }
-    stageOpacity.set(0);
-    stageOpacity.set(withTiming(1, { duration: 480, easing: EASE_OUT }));
-    driftScale.set(
+    sweep.set(0);
+    sweep.set(
       withRepeat(
         withSequence(
-          withTiming(1.035, { duration: 7500, easing: Easing.inOut(Easing.sin) }),
-          withTiming(1, { duration: 7500, easing: Easing.inOut(Easing.sin) }),
+          withDelay(900, withTiming(1, { duration: 1650, easing: EASE_OUT })),
+          withDelay(3400, withTiming(0, { duration: 0 })),
         ),
         -1,
         false,
       ),
     );
-  }, [driftScale, reducedMotion, stageOpacity]);
+  }, [reducedMotion, sweep]);
 
-  const photoMotionStyle = useAnimatedStyle(() => ({
-    opacity: stageOpacity.get(),
-    transform: [{ scale: driftScale.get() }],
-  }));
+  const beamStyle = useAnimatedStyle(() => {
+    const progress = sweep.get();
+    const translateX = interpolate(progress, [0, 1], [-150, travelDistance]);
+    const peakOpacity = isLightTheme ? 0.56 : 0.36;
+    const opacity = interpolate(
+      progress,
+      [0, 0.16, 0.58, 0.92, 1],
+      [0, peakOpacity, peakOpacity * 0.85, 0, 0],
+      Extrapolation.CLAMP,
+    );
+    return {
+      opacity,
+      transform: [{ translateX }, { rotate: '18deg' }],
+    };
+  }, [isLightTheme, sweep, travelDistance]);
+
+  if (reducedMotion) return null;
+
+  const coreColor = tintColor ?? '#FFFFFF';
 
   return (
-    <View style={styles.scenicBackdropWrap} pointerEvents="none">
-      <Animated.View style={[styles.scenicPhotoLayer, photoMotionStyle]}>
-        <Image
-          source={WELCOME_SHOWROOM_PHOTO}
-          style={styles.scenicHeroImg}
-          contentFit="cover"
-          contentPosition={{ left: '42%', top: '58%' }}
-          priority="high"
-          accessible={false}
-        />
-      </Animated.View>
-      {/* Synchronized two-zone Ngọc Bích Sương Mai (top) + Ngọc Bích Đậm (bottom) veil — 0% black */}
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="none">
+    <View style={StyleSheet.absoluteFill} pointerEvents="none" accessible={false}>
+      <Animated.View style={[styles.loginSweepBeam, beamStyle]}>
+        <Svg width="100%" height="100%" viewBox="0 0 116 320" preserveAspectRatio="none">
           <Defs>
-            <LinearGradient id="welcomeShowroomVeil" x1="0%" y1="0%" x2="0%" y2="100%">
-              <Stop offset="0%" stopColor="#E8F8F6" stopOpacity="0.97" />
-              <Stop offset="20%" stopColor="#F1FBFA" stopOpacity="0.88" />
-              <Stop offset="37%" stopColor="#F1FBFA" stopOpacity="0.16" />
-              <Stop offset="62%" stopColor="#053A41" stopOpacity="0.03" />
-              <Stop offset="83%" stopColor="#053A41" stopOpacity="0.72" />
-              <Stop offset="100%" stopColor="#05343C" stopOpacity="0.92" />
+            <LinearGradient id="loginLightSweepGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <Stop offset="0%" stopColor={coreColor} stopOpacity="0" />
+              <Stop offset="34%" stopColor={coreColor} stopOpacity="0.42" />
+              <Stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.95" />
+              <Stop offset="66%" stopColor={coreColor} stopOpacity="0.42" />
+              <Stop offset="100%" stopColor={coreColor} stopOpacity="0" />
             </LinearGradient>
           </Defs>
-          <Rect x="0" y="0" width="390" height="844" fill="url(#welcomeShowroomVeil)" />
+          <Rect x="0" y="0" width="116" height="320" fill="url(#loginLightSweepGrad)" />
         </Svg>
-      </View>
+      </Animated.View>
     </View>
   );
 }
@@ -1175,14 +1195,21 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
       ? enrolledBiometric
       : null;
 
-  const handleBiometricUnlock = async () => {
-    if (signingIn || !visibleBiometric) return;
+  const otherRoleBiometric =
+    enrolledBiometric && loginRole && loginRole.role !== enrolledBiometric.role
+      ? enrolledBiometric
+      : null;
+
+  const handleBiometricUnlock = async (
+    targetProfile: (BiometricEnrollment & BiometricCapability) | null = visibleBiometric,
+  ) => {
+    if (signingIn || !targetProfile) return;
     Keyboard.dismiss();
     setFieldErrors({});
     setSigningIn(true);
     let authenticated = false;
     try {
-      const outcome = await biometricAuth.authenticateAndUnlock(visibleBiometric);
+      const outcome = await biometricAuth.authenticateAndUnlock(targetProfile);
       if (!outcome.ok) {
         if (outcome.reason === 'cancelled') return;
         if (outcome.reason === 'expired') {
@@ -1193,10 +1220,10 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
           type: 'error',
           title:
             outcome.reason === 'expired'
-              ? `Phiên ${visibleBiometric.label} đã hết hạn`
+              ? `Phiên ${targetProfile.label} đã hết hạn`
               : outcome.reason === 'offline'
               ? 'Không thể xác thực lúc này'
-              : `Chưa mở khóa được bằng ${visibleBiometric.label}`,
+              : `Chưa mở khóa được bằng ${targetProfile.label}`,
           message: outcome.message,
         });
         return;
@@ -1292,7 +1319,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
           showModal({
             type: 'confirm',
             title: `Bật mở khóa nhanh bằng ${capability.label}?`,
-            message: `Dùng ${capability.label} để mở lại tài khoản ${cleanUser} (${roleDisplayNameVi(role)}) mà không cần nhập mật khẩu. Chỉ nên bật trên điện thoại cá nhân — ứng dụng không lưu mật khẩu lên máy.`,
+            message: `Mở lại ${cleanUser} (${roleDisplayNameVi(role)}) không cần mật khẩu. Chỉ nên bật trên máy cá nhân.`,
             dismissable: false,
             actions: [
               {
@@ -1311,12 +1338,32 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                     username: cleanUser,
                     userId: currentUserId,
                     label: capability.label,
+                    afterModalClose: true,
                   });
                   if (res.ok) {
-                    const refreshedProfile = await biometricAuth.getEnrolledProfile();
-                    setEnrolledBiometric(refreshedProfile);
+                    setEnrolledBiometric(res.profile);
+                    await completeSignIn(destination.route);
+                    return;
                   }
-                  await completeSignIn(destination.route);
+                  if (res.cancelled) {
+                    await completeSignIn(destination.route);
+                    return;
+                  }
+                  showModal({
+                    type: 'error',
+                    title: `Chưa bật được ${capability.label}`,
+                    message: `${res.error ?? `Không thể kích hoạt ${capability.label} lúc này.`} Bạn vẫn có thể bật lại bất cứ lúc nào trong mục Cài đặt bảo mật ở góc trên màn hình.`,
+                    dismissable: false,
+                    actions: [
+                      {
+                        label: 'Tiếp tục vào ứng dụng',
+                        variant: 'primary',
+                        onPress: () => {
+                          void completeSignIn(destination.route);
+                        },
+                      },
+                    ],
+                  });
                 },
               },
             ],
@@ -1390,10 +1437,15 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
 
     return (
       <View style={styles.container}>
-        <StatusBar barStyle="dark-content" />
+        <StatusBar barStyle="light-content" />
 
-        {/* Mẫu 1: Real high-res Toyota Showroom backdrop synced with Ngọc Bích palette */}
-        <WelcomeShowroomBackdrop reducedMotion={reducedMotion} />
+        {/* Mẫu B: Dark Cinematic Glass ("Kính tối") backdrop with Fortuner Forest ambient video */}
+        <WelcomeVideoBackdrop
+          posterSource={WELCOME_FORTUNER_POSTER}
+          videoSource={WELCOME_FORTUNER_VIDEO}
+          playbackRate={1.0}
+          reducedMotion={reducedMotion}
+        />
 
         <View style={styles.welcomeFrame}>
           <SafeAreaView style={styles.fill}>
@@ -1403,7 +1455,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                 <View style={styles.welcomeTopBar}>
                   <View style={styles.welcomeBrandRow}>
                     <Image
-                      source={EMBLEM_LIGHT}
+                      source={EMBLEM_DARK}
                       style={styles.welcomeBrandEmblem}
                       contentFit="contain"
                       accessible={false}
@@ -1514,6 +1566,13 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
           </Animated.View>
         )}
 
+        {/* Hiệu ứng Quét đèn (Showroom Light Sweep) — đồng bộ Màu tổng & 3 tông vai trò */}
+        <LoginHeaderLightSweep
+          reducedMotion={reducedMotion}
+          isLightTheme={Boolean(activeLoginTheme)}
+          tintColor={activeLoginTheme ? activeLoginTheme.glowTop : '#8FD4DF'}
+        />
+
         <SafeAreaView
           edges={['top', 'left', 'right']}
           style={[
@@ -1595,7 +1654,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
               Chào mừng trở lại
             </Text>
             <Text style={styles.sheetSub}>
-              Đăng nhập để tiếp tục vận hành đại lý Mekong Auto 3S.
+              Đăng nhập tài khoản nhân viên.
             </Text>
 
             <Animated.View style={[styles.formBlock, formShakeStyle]}>
@@ -1715,7 +1774,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                       type: 'confirm',
                       title: 'Khôi phục mật khẩu nhân viên',
                       message:
-                        'Mật khẩu tài khoản nội bộ được đặt lại trực tiếp bởi Quản trị hệ thống trên Admin Portal.',
+                        'Mật khẩu tài khoản nội bộ được đặt lại trực tiếp bởi Quản trị hệ thống.',
                       actions: [{ label: 'Đã hiểu', variant: 'primary' }],
                     })
                   }
@@ -1813,6 +1872,41 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                   </TouchableOpacity>
                 </View>
               )}
+
+              {otherRoleBiometric && (
+                <TouchableOpacity
+                  style={[
+                    styles.biometricOtherRoleBtn,
+                    {
+                      backgroundColor: ROLE_THEMES[otherRoleBiometric.role].soft,
+                      borderColor: ROLE_THEMES[otherRoleBiometric.role].border,
+                    },
+                  ]}
+                  disabled={signingIn}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Chuyển sang ${roleDisplayNameVi(otherRoleBiometric.role)} để mở khóa bằng ${otherRoleBiometric.label}`}
+                  onPress={() => {
+                    hapticSelection();
+                    setSelectedRole(otherRoleBiometric.role);
+                    void handleBiometricUnlock(otherRoleBiometric);
+                  }}
+                >
+                  <Ionicons
+                    name={otherRoleBiometric.icon}
+                    size={18}
+                    color={ROLE_THEMES[otherRoleBiometric.role].primaryDark}
+                    accessible={false}
+                  />
+                  <Text
+                    style={[
+                      styles.biometricOtherRoleText,
+                      { color: ROLE_THEMES[otherRoleBiometric.role].primaryDark },
+                    ]}
+                  >
+                    {otherRoleBiometric.label} đang gắn với {otherRoleBiometric.username} ({roleDisplayNameVi(otherRoleBiometric.role)}) · Chạm để mở khóa
+                  </Text>
+                </TouchableOpacity>
+              )}
             </Animated.View>
 
             <View style={styles.dividerRow}>
@@ -1845,7 +1939,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
                     type: 'confirm',
                     title: 'Đăng ký tài khoản nhân sự 3S',
                     message:
-                      'Tài khoản nhân viên được cấp phát tập trung bởi bộ phận Quản trị Nhân sự (HR) trên cổng Web Portal.',
+                      'Tài khoản nhân viên được cấp phát tập trung bởi bộ phận Nhân sự.',
                     actions: [{ label: 'Đóng', variant: 'primary' }],
                   })
                 }
@@ -1900,16 +1994,19 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.extraBold,
     fontSize: 16,
     letterSpacing: -0.4,
-    color: COLORS.ink,
+    color: COLORS.white,
+    textShadowColor: 'rgba(3, 25, 29, 0.45)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 6,
   },
   welcomeBrandAccent: {
-    color: '#007B77',
+    color: '#7DE5DC',
   },
   welcomeInternalTag: {
     fontFamily: FONTS.semibold,
     fontSize: 12,
     letterSpacing: 0.3,
-    color: 'rgba(11, 42, 47, 0.46)',
+    color: 'rgba(242, 253, 252, 0.78)',
   },
   welcomeHeadlineBlock: {
     marginTop: 22,
@@ -1917,28 +2014,26 @@ const styles = StyleSheet.create({
   welcomeHeadline: {
     fontFamily: FONTS.extraBold,
     fontSize: 33,
-    lineHeight: 38,
-    letterSpacing: -1.0,
-    color: COLORS.ink,
+    lineHeight: 40,
+    letterSpacing: -0.5,
+    color: COLORS.white,
+    textShadowColor: 'rgba(3, 25, 29, 0.48)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 10,
   },
   welcomeHeadlineCompact: {
     fontSize: 28,
     lineHeight: 33,
   },
   welcomeHeadlineAccent: {
-    color: '#006B70',
+    color: '#6EE7DE',
   },
-  scenicBackdropWrap: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: '#E8F8F6',
-    overflow: 'hidden',
-  },
-  scenicPhotoLayer: {
-    ...StyleSheet.absoluteFill,
-  },
-  scenicHeroImg: {
-    width: '100%',
-    height: '100%',
+  loginSweepBeam: {
+    position: 'absolute',
+    top: -48,
+    bottom: -48,
+    left: 0,
+    width: 116,
   },
   btnGlossTrack: {
     position: 'absolute',
@@ -2121,8 +2216,8 @@ const styles = StyleSheet.create({
   sheetHeading: {
     fontFamily: FONTS.extraBold,
     fontSize: 26,
-    lineHeight: 32,
-    letterSpacing: -0.6,
+    lineHeight: 33,
+    letterSpacing: -0.4,
     color: COLORS.ink,
   },
   sheetSub: {
@@ -2257,6 +2352,16 @@ const styles = StyleSheet.create({
   },
   roleLensElevation: {
     boxShadow: '0 8px 20px rgba(11, 42, 47, 0.12), 0 2px 5px rgba(11, 42, 47, 0.06)',
+  },
+  roleLensTintUnderlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 21,
+    borderCurve: 'continuous',
+    opacity: 0.84,
   },
   roleLensNativeGlass: {
     ...StyleSheet.absoluteFill,
@@ -2403,6 +2508,23 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.semibold,
     fontSize: 12.5,
     color: COLORS.muted,
+  },
+  biometricOtherRoleBtn: {
+    marginTop: 12,
+    minHeight: 46,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  biometricOtherRoleText: {
+    flex: 1,
+    fontFamily: FONTS.semibold,
+    fontSize: 12.5,
+    lineHeight: 18,
   },
 
   // --- Full-screen Signing-In Interstitial (Bright Porcelain Sea-Glass bridge into Dashboard) ---

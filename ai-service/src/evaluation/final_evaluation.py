@@ -9,16 +9,21 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import numpy as np
 import pandas as pd
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.compose import ColumnTransformer
 from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score, roc_auc_score
 from sklearn.model_selection import GridSearchCV, StratifiedKFold, cross_val_predict, train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
+from src.evaluation.evaluate import (
+    calibration_bin_table,
+    compute_metrics,
+    rule_based_scorecard_proba,
+)
 from src.features.build_features import (
     CATEGORICAL_FEATURES,
     SUPPORTED_MODEL_IDS,
@@ -71,32 +76,29 @@ def build_preprocessor(feature_columns: list[str]) -> ColumnTransformer:
     return ColumnTransformer(transformers=transformers, remainder="drop")
 
 
-def compute_metrics(y_true: pd.Series, y_pred, y_prob=None) -> dict:
-    metrics = {
-        "accuracy": accuracy_score(y_true, y_pred),
-        "precision": precision_score(y_true, y_pred, zero_division=0),
-        "recall": recall_score(y_true, y_pred, zero_division=0),
-        "f1": f1_score(y_true, y_pred, zero_division=0),
-        "roc_auc": roc_auc_score(y_true, y_prob) if y_prob is not None else None,
-        "confusion_matrix": confusion_matrix(y_true, y_pred, labels=[0, 1]).tolist(),
-    }
-    return metrics
-
-
-def evaluate_model(model_name: str, estimator, X_train, X_test, y_train, y_test) -> dict:
-    estimator.fit(X_train, y_train)
-    y_pred = estimator.predict(X_test)
-    y_prob = estimator.predict_proba(X_test)[:, 1]
-    metrics = compute_metrics(y_test, y_pred, y_prob)
+def _format_metrics_row(model_name: str, metrics: dict, y_prob: np.ndarray, threshold: float = 0.5) -> dict:
     return {
         "model": model_name,
+        "threshold": round(threshold, 2),
         "accuracy": round(metrics["accuracy"], 4),
         "precision": round(metrics["precision"], 4),
         "recall": round(metrics["recall"], 4),
         "f1": round(metrics["f1"], 4),
-        "roc_auc": round(metrics["roc_auc"], 4),
+        "roc_auc": round(metrics["roc_auc"], 4) if metrics["roc_auc"] is not None else None,
+        "pr_auc": round(metrics["pr_auc"], 4) if metrics["pr_auc"] is not None else None,
+        "brier_score": round(metrics["brier_score"], 4) if metrics["brier_score"] is not None else None,
+        "log_loss": round(metrics["log_loss"], 4) if metrics["log_loss"] is not None else None,
+        "mean_prob": round(float(np.mean(y_prob)), 4),
         "confusion_matrix": metrics["confusion_matrix"],
     }
+
+
+def evaluate_model(model_name: str, estimator, X_train, X_test, y_train, y_test, threshold: float = 0.5) -> tuple[dict, np.ndarray]:
+    estimator.fit(X_train, y_train)
+    y_prob = estimator.predict_proba(X_test)[:, 1]
+    y_pred = (y_prob >= threshold).astype(int)
+    metrics = compute_metrics(y_test, y_pred, y_prob)
+    return _format_metrics_row(model_name, metrics, y_prob, threshold=threshold), y_prob
 
 
 def evaluate_thresholds(estimator, X_train: pd.DataFrame, y_train: pd.Series, thresholds: list[float] | None = None) -> tuple[float, pd.DataFrame]:
@@ -129,7 +131,7 @@ def evaluate_thresholds(estimator, X_train: pd.DataFrame, y_train: pd.Series, th
     return best_threshold, table
 
 
-def build_random_forest_tuned(X_train, y_train, X_test, y_test) -> dict:
+def build_random_forest_tuned(X_train, y_train, X_test, y_test) -> tuple[dict, Pipeline, np.ndarray, pd.DataFrame]:
     rf_pipe = Pipeline(
         [
             ("preprocessor", build_preprocessor(X_train.columns.tolist())),
@@ -140,10 +142,10 @@ def build_random_forest_tuned(X_train, y_train, X_test, y_test) -> dict:
         ]
     )
     param_grid = {
-        "classifier__n_estimators": [200, 400],
-        "classifier__max_depth": [None, 8, 16],
+        "classifier__n_estimators": [200, 300],
+        "classifier__max_depth": [6, 10, None],
         "classifier__min_samples_split": [2, 5],
-        "classifier__min_samples_leaf": [1, 2],
+        "classifier__min_samples_leaf": [1, 2, 4],
     }
     search = GridSearchCV(
         rf_pipe,
@@ -159,51 +161,65 @@ def build_random_forest_tuned(X_train, y_train, X_test, y_test) -> dict:
     y_prob = best_estimator.predict_proba(X_test)[:, 1]
     y_pred = (y_prob >= threshold).astype(int)
     metrics = compute_metrics(y_test, y_pred, y_prob)
-    return {
-        "model": "RandomForestClassifier (balanced + tuned threshold)",
-        "best_cv_roc_auc": round(search.best_score_, 4),
-        "best_params": search.best_params_,
-        "selected_threshold": round(threshold, 2),
-        "accuracy": round(metrics["accuracy"], 4),
-        "precision": round(metrics["precision"], 4),
-        "recall": round(metrics["recall"], 4),
-        "f1": round(metrics["f1"], 4),
-        "roc_auc": round(metrics["roc_auc"], 4),
-        "confusion_matrix": metrics["confusion_matrix"],
-        "threshold_summary": threshold_table,
-    }
+    row = _format_metrics_row("RandomForest (balanced + tuned CV)", metrics, y_prob, threshold=threshold)
+    row["best_cv_roc_auc"] = round(float(search.best_score_), 4)
+    row["best_params"] = search.best_params_
+    return row, best_estimator, y_prob, threshold_table
 
 
-def evaluate_time_split(frame: pd.DataFrame, feature_columns: list[str]) -> dict:
+def evaluate_time_split(frame: pd.DataFrame, feature_columns: list[str]) -> list[dict]:
     sorted_frame = frame.sort_values("created_at").reset_index(drop=True)
     X = sorted_frame[feature_columns]
     y = sorted_frame["converted"]
     split_idx = int(len(sorted_frame) * 0.8)
 
-    X_train = X.iloc[:split_idx]
-    X_test = X.iloc[split_idx:]
-    y_train = y.iloc[:split_idx]
-    y_test = y.iloc[split_idx:]
+    X_train, X_test = X.iloc[:split_idx], X.iloc[split_idx:]
+    y_train, y_test = y.iloc[:split_idx], y.iloc[split_idx:]
 
-    pipe = Pipeline(
-        [
-            ("preprocessor", build_preprocessor(feature_columns)),
-            ("classifier", LogisticRegression(max_iter=1000, random_state=42)),
-        ]
-    )
-    pipe.fit(X_train, y_train)
-    y_pred = pipe.predict(X_test)
-    y_prob = pipe.predict_proba(X_test)[:, 1]
-    metrics = compute_metrics(y_test, y_pred, y_prob)
-    return {
-        "split": "time_based_80_20",
-        "accuracy": round(metrics["accuracy"], 4),
-        "precision": round(metrics["precision"], 4),
-        "recall": round(metrics["recall"], 4),
-        "f1": round(metrics["f1"], 4),
-        "roc_auc": round(metrics["roc_auc"], 4),
-        "confusion_matrix": metrics["confusion_matrix"],
-    }
+    candidates = [
+        (
+            "time_split_lr_calibrated",
+            Pipeline(
+                [
+                    ("preprocessor", build_preprocessor(feature_columns)),
+                    (
+                        "classifier",
+                        CalibratedClassifierCV(
+                            LogisticRegression(max_iter=2000, class_weight="balanced", random_state=42),
+                            cv=5,
+                            method="sigmoid",
+                        ),
+                    ),
+                ]
+            ),
+            0.25,
+        ),
+        (
+            "time_split_rf_balanced",
+            Pipeline(
+                [
+                    ("preprocessor", build_preprocessor(feature_columns)),
+                    (
+                        "classifier",
+                        RandomForestClassifier(
+                            n_estimators=200,
+                            max_depth=6,
+                            min_samples_split=2,
+                            min_samples_leaf=4,
+                            class_weight="balanced",
+                            random_state=42,
+                        ),
+                    ),
+                ]
+            ),
+            0.50,
+        ),
+    ]
+    rows = []
+    for name, pipe, thr in candidates:
+        row, _ = evaluate_model(name, pipe, X_train, X_test, y_train, y_test, threshold=thr)
+        rows.append(row)
+    return rows
 
 
 def main() -> None:
@@ -222,70 +238,83 @@ def main() -> None:
         stratify=y,
     )
 
-    baseline = DummyClassifier(strategy="most_frequent")
     results = []
-    results.append(evaluate_model("Majority Baseline", baseline, X_train, X_test, y_train, y_test))
 
-    logistic_pipeline = Pipeline(
+    maj_row, _ = evaluate_model("Majority Baseline", DummyClassifier(strategy="most_frequent"), X_train, X_test, y_train, y_test)
+    results.append(maj_row)
+
+    rule_prob = rule_based_scorecard_proba(X_test)
+    rule_metrics = compute_metrics(y_test, (rule_prob >= 0.50).astype(int), rule_prob)
+    results.append(_format_metrics_row("Rule-based Scorecard (non-ML)", rule_metrics, rule_prob, threshold=0.50))
+
+    lr_default = Pipeline([("preprocessor", build_preprocessor(feature_columns)), ("classifier", LogisticRegression(max_iter=1000, random_state=42))])
+    lr_default_row, _ = evaluate_model("LogisticRegression (default)", lr_default, X_train, X_test, y_train, y_test)
+    results.append(lr_default_row)
+
+    lr_balanced = Pipeline([("preprocessor", build_preprocessor(feature_columns)), ("classifier", LogisticRegression(max_iter=2000, class_weight="balanced", random_state=42))])
+    lr_bal_thr, _ = evaluate_thresholds(lr_balanced, X_train, y_train)
+    lr_bal_row, lr_bal_prob = evaluate_model("LogisticRegression (balanced)", lr_balanced, X_train, X_test, y_train, y_test, threshold=lr_bal_thr)
+    results.append(lr_bal_row)
+
+    lr_calibrated = Pipeline(
         [
             ("preprocessor", build_preprocessor(feature_columns)),
-            ("classifier", LogisticRegression(max_iter=1000, random_state=42)),
+            (
+                "classifier",
+                CalibratedClassifierCV(
+                    LogisticRegression(max_iter=2000, class_weight="balanced", random_state=42),
+                    cv=5,
+                    method="sigmoid",
+                ),
+            ),
         ]
     )
-    results.append(evaluate_model("Logistic Regression", logistic_pipeline, X_train, X_test, y_train, y_test))
+    lr_cal_thr, _ = evaluate_thresholds(lr_calibrated, X_train, y_train)
+    lr_cal_row, lr_cal_prob = evaluate_model("LogisticRegression (balanced + Calibrated)", lr_calibrated, X_train, X_test, y_train, y_test, threshold=lr_cal_thr)
+    results.append(lr_cal_row)
 
-    balanced_logistic = Pipeline(
+    rf_row, rf_best, rf_prob, _ = build_random_forest_tuned(X_train, y_train, X_test, y_test)
+    results.append(rf_row)
+
+    rf_base_params = {
+        k.replace("classifier__", ""): v
+        for k, v in rf_row["best_params"].items()
+    }
+    rf_calibrated = Pipeline(
         [
             ("preprocessor", build_preprocessor(feature_columns)),
-            ("classifier", LogisticRegression(max_iter=2000, class_weight="balanced", random_state=42)),
+            (
+                "classifier",
+                CalibratedClassifierCV(
+                    RandomForestClassifier(random_state=42, class_weight="balanced", **rf_base_params),
+                    cv=5,
+                    method="sigmoid",
+                ),
+            ),
         ]
     )
-    balanced_threshold, balanced_threshold_table = evaluate_thresholds(balanced_logistic, X_train, y_train)
-    balanced_logistic.fit(X_train, y_train)
-    y_prob_balanced = balanced_logistic.predict_proba(X_test)[:, 1]
-    y_pred_balanced = (y_prob_balanced >= balanced_threshold).astype(int)
-    balanced_metrics = compute_metrics(y_test, y_pred_balanced, y_prob_balanced)
-    results.append(
-        {
-            "model": "Logistic Regression (class_weight=balanced)",
-            "accuracy": round(balanced_metrics["accuracy"], 4),
-            "precision": round(balanced_metrics["precision"], 4),
-            "recall": round(balanced_metrics["recall"], 4),
-            "f1": round(balanced_metrics["f1"], 4),
-            "roc_auc": round(balanced_metrics["roc_auc"], 4),
-            "confusion_matrix": balanced_metrics["confusion_matrix"],
-            "selected_threshold": balanced_threshold,
-        }
-    )
+    rf_cal_thr, _ = evaluate_thresholds(rf_calibrated, X_train, y_train)
+    rf_cal_row, rf_cal_prob = evaluate_model("RandomForest (balanced + Calibrated)", rf_calibrated, X_train, X_test, y_train, y_test, threshold=rf_cal_thr)
+    results.append(rf_cal_row)
 
-    rf_result = build_random_forest_tuned(X_train, y_train, X_test, y_test)
-    results.append(rf_result)
+    display_cols = ["model", "threshold", "accuracy", "precision", "recall", "f1", "roc_auc", "pr_auc", "brier_score", "log_loss", "mean_prob"]
+    print("=== Final Model Comparison (Held-out Test Set, n=300, base_rate=0.2000) ===")
+    print(pd.DataFrame(results)[display_cols].to_string(index=False))
 
-    comparison = pd.DataFrame(results)
-    print("Final model comparison")
-    print(comparison.to_string(index=False))
-    print("\nBalanced logistic threshold tuning summary")
-    print(balanced_threshold_table.sort_values("f1", ascending=False).head(10).to_string(index=False))
-    print(f"Selected threshold for balanced logistic: {balanced_threshold:.2f}")
-    print("\nBalanced random forest threshold tuning summary")
-    print(rf_result["threshold_summary"].sort_values("f1", ascending=False).head(10).to_string(index=False))
-    print(f"Selected threshold for balanced RF: {rf_result['selected_threshold']:.2f}")
+    print("\n=== Calibration Bins: Uncalibrated LR balanced vs Calibrated LR (sigmoid) ===")
+    print("-- Uncalibrated LR balanced --")
+    print(calibration_bin_table(y_test, lr_bal_prob).to_string(index=False))
+    print("-- Calibrated LR (sigmoid) --")
+    print(calibration_bin_table(y_test, lr_cal_prob).to_string(index=False))
 
-    best_candidate = comparison.sort_values("f1", ascending=False).head(1).to_dict(orient="records")[0]
-    print("\nModel selection recommendation")
-    print(f"Best candidate by F1 on validation-tuned threshold: {best_candidate['model']} (F1={best_candidate['f1']})")
-    if "Logistic Regression (class_weight=balanced)" in str(best_candidate["model"]):
-        print("Recommendation: keep Logistic Regression as the production candidate because it is more interpretable, stable, and competitive after class balancing and threshold optimization.")
-    else:
-        print("Recommendation: keep the top balanced Random Forest candidate as the current production benchmark for comparison, but validate interpretability and deployment constraints before final choice.")
+    print("\n=== Calibration Bins: Uncalibrated RF balanced vs Calibrated RF (sigmoid) ===")
+    print("-- Uncalibrated RF balanced --")
+    print(calibration_bin_table(y_test, rf_prob).to_string(index=False))
+    print("-- Calibrated RF (sigmoid) --")
+    print(calibration_bin_table(y_test, rf_cal_prob).to_string(index=False))
 
-    print("\nTime-based split check")
-    print(evaluate_time_split(frame, feature_columns))
-
-    # Quick leakage verification
-    if "created_at" in frame.columns:
-        print("Temporal field present:", "created_at" in frame.columns)
-    print("Feature columns are known at scoring time:", feature_columns)
+    print("\n=== Time-Based 80/20 Split Comparison ===")
+    print(pd.DataFrame(evaluate_time_split(frame, feature_columns))[display_cols].to_string(index=False))
 
 
 if __name__ == "__main__":

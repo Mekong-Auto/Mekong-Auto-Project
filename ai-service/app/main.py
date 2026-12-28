@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import logging
 import math
 import os
@@ -8,7 +9,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import sklearn
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -16,11 +17,18 @@ from pydantic import ValidationError
 
 from app.api.schemas import (
     MAX_DAYS_VALUE,
+    LeadScoreExplainResponse,
     LeadScoreRequest,
     LeadScoreResponse,
     LegacyLeadScoreRequest,
 )
-from app.config import MODEL_PATH, MODEL_VERSION, level_from_probability
+from app.config import (
+    LEGACY_MODEL_VERSION,
+    MODEL_PATH,
+    MODEL_VERSION,
+    get_internal_api_key,
+    level_from_probability,
+)
 from app.parts_assistant.api.router import router as parts_assistant_router
 from app.services.lead_scoring_service import LeadScoringService
 
@@ -125,10 +133,49 @@ def readiness() -> dict:
     return {"status": "READY", "model_version": MODEL_VERSION}
 
 
+def _require_internal_api_key(request: Request) -> None:
+    expected_key = get_internal_api_key()
+    if not expected_key:
+        return
+    provided_key = (request.headers.get("X-AI-Api-Key") or "").strip()
+    if not provided_key or not hmac.compare_digest(provided_key, expected_key):
+        raise HTTPException(status_code=401, detail="Invalid or missing internal AI API key")
+
+
+def _parse_score_request(payload: dict) -> LeadScoreRequest:
+    if payload is None or not isinstance(payload, dict) or not payload:
+        raise HTTPException(
+            status_code=422,
+            detail=[{"loc": ["body"], "msg": "Request body cannot be empty", "type": "value_error.missing"}],
+        )
+
+    try:
+        return _coerce_legacy_payload(payload)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors(include_url=False, include_context=False)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _log_prediction_audit(endpoint: str, payload: LeadScoreRequest, result: LeadScoreResponse) -> None:
+    logger.info(
+        "ai_prediction_audit endpoint=%s lead_id=%s source=%s model_id=%s model_version=%s probability=%.4f level=%s",
+        endpoint,
+        result.lead_id,
+        payload.source,
+        payload.interested_model_id,
+        result.model_version,
+        result.probability,
+        result.level,
+    )
+
+
 def _handle_prediction(payload: LeadScoreRequest) -> LeadScoreResponse:
     try:
         service: LeadScoringService = get_lead_scoring_service()
-        return service.predict(payload)
+        result = service.predict(payload)
+        _log_prediction_audit("/api/ai/lead-score", payload, result)
+        return result
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
@@ -137,21 +184,44 @@ def _handle_prediction(payload: LeadScoreRequest) -> LeadScoreResponse:
         raise HTTPException(status_code=500, detail=f"Unexpected prediction error: {exc}") from exc
 
 
-@app.post("/api/ai/lead-score", response_model=LeadScoreResponse)
+@app.post(
+    "/api/ai/lead-score",
+    response_model=LeadScoreResponse,
+    dependencies=[Depends(_require_internal_api_key)],
+)
 def score_lead(payload: dict) -> LeadScoreResponse:
-    if payload is None or not isinstance(payload, dict) or not payload:
-        raise HTTPException(status_code=422, detail=[{"loc": ["body"], "msg": "Request body cannot be empty", "type": "value_error.missing"}])
-
-    try:
-        normalized = _coerce_legacy_payload(payload)
-    except ValidationError as exc:
-        raise HTTPException(status_code=422, detail=exc.errors(include_url=False, include_context=False)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    normalized = _parse_score_request(payload)
     return _handle_prediction(normalized)
 
 
-@app.post("/api/v1/ai/lead-scoring", response_model=LeadScoreResponse)
+@app.post(
+    "/api/ai/lead-score/explain",
+    response_model=LeadScoreExplainResponse,
+    dependencies=[Depends(_require_internal_api_key)],
+)
+def explain_lead(
+    payload: dict,
+    top_k: int = Query(default=5, ge=1, le=8),
+) -> LeadScoreExplainResponse:
+    normalized = _parse_score_request(payload)
+    try:
+        service: LeadScoringService = get_lead_scoring_service()
+        result = service.explain(normalized, top_k=top_k)
+        _log_prediction_audit("/api/ai/lead-score/explain", normalized, result)
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # pragma: no cover - defensive catch
+        raise HTTPException(status_code=500, detail=f"Unexpected explanation error: {exc}") from exc
+
+
+@app.post(
+    "/api/v1/ai/lead-scoring",
+    response_model=LeadScoreResponse,
+    dependencies=[Depends(_require_internal_api_key)],
+)
 def score_legacy_lead(payload: dict) -> LeadScoreResponse:
     try:
         normalized = LegacyLeadScoreRequest(**payload)
@@ -167,7 +237,7 @@ def score_legacy_lead(payload: dict) -> LeadScoreResponse:
         lead_id=normalized.lead_id or "LEGACY-LEAD",
         probability=probability,
         level=level,
-        model_version=MODEL_VERSION,
+        model_version=LEGACY_MODEL_VERSION,
     )
 
 
