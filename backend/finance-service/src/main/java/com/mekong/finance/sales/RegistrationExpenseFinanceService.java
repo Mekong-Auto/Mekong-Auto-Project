@@ -132,7 +132,8 @@ public class RegistrationExpenseFinanceService {
 
     public Summary sync(UUID registrationExpenseId, Authentication actor) {
         authorizeCashier(actor);
-        syncTotalsOutsideTx(registrationExpenseId);
+        var expense = sales.registrationExpense(registrationExpenseId);
+        syncTotalsOutsideTx(registrationExpenseId, expense.contractId());
         return getSummary(registrationExpenseId, actor);
     }
 
@@ -198,7 +199,7 @@ public class RegistrationExpenseFinanceService {
         }
 
         try {
-            syncTotalsOutsideTx(registrationExpenseId);
+            syncTotalsOutsideTx(registrationExpenseId, request.contractId());
         } catch (FinanceException ex) {
             writes.executeWithoutResult(tx -> store.markPending(row.transactionId(), ex.getCode()));
         }
@@ -218,7 +219,7 @@ public class RegistrationExpenseFinanceService {
         UUID entryTxId = entry.transactionId();
         if (!"APPLIED".equals(entry.syncStatus())) {
             try {
-                syncTotalsOutsideTx(registrationExpenseId);
+                syncTotalsOutsideTx(registrationExpenseId, entry.contractId());
             } catch (FinanceException ex) {
                 writes.executeWithoutResult(tx -> store.markPending(entryTxId, ex.getCode()));
             }
@@ -227,22 +228,63 @@ public class RegistrationExpenseFinanceService {
         return new EntryResult(entry, true);
     }
 
-    private void syncTotalsOutsideTx(UUID registrationExpenseId) {
+    private void syncTotalsOutsideTx(UUID registrationExpenseId, UUID expectedContractId) {
         var totals = reads.execute(tx -> store.summarizeTotals(registrationExpenseId));
         if (totals == null) {
             return;
         }
-        sales.syncRegistrationExpenseTotals(registrationExpenseId);
-        if (!totals.includedTransactionIds().isEmpty()) {
-            writes.executeWithoutResult(tx -> {
-                locks.acquireAdvisoryLock("REG_EXPENSE:" + registrationExpenseId);
-                store.markAppliedForTransactions(
-                        registrationExpenseId,
-                        totals.includedTransactionIds(),
-                        totals.totalCollected(),
-                        totals.totalActualSpent());
-            });
+        SalesGateway.RegistrationExpenseSummary synced = sales.syncRegistrationExpenseTotals(registrationExpenseId);
+        if (synced == null
+                || !registrationExpenseId.equals(synced.id())
+                || synced.contractId() == null
+                || (expectedContractId != null && !expectedContractId.equals(synced.contractId()))) {
+            throw error(HttpStatus.BAD_GATEWAY, "INVALID_SALES_RESPONSE",
+                    "Phản hồi Sales không khớp hồ sơ phí đăng ký hoặc hợp đồng yêu cầu.");
         }
+        if (totals.includedTransactionIds().isEmpty()) {
+            return;
+        }
+        writes.executeWithoutResult(tx -> {
+            locks.acquireAdvisoryLock("REG_EXPENSE:" + registrationExpenseId);
+            RegistrationExpenseLedgerStore.Totals matched = matchesSummary(synced, totals) ? totals : null;
+            if (matched == null) {
+                var currentTotals = store.summarizeTotals(registrationExpenseId);
+                if (currentTotals != null
+                        && currentTotals.includedTransactionIds().containsAll(totals.includedTransactionIds())
+                        && matchesSummary(synced, currentTotals)) {
+                    matched = currentTotals;
+                }
+            }
+            if (matched == null) {
+                throw error(HttpStatus.CONFLICT, "SALES_RECONCILIATION_REQUIRED",
+                        "Sales trả HTTP 200 nhưng tổng thu/chi chưa phản ánh snapshot ledger hiện tại; cần đối soát lại.");
+            }
+            store.markAppliedForTransactions(
+                    registrationExpenseId,
+                    matched.includedTransactionIds(),
+                    matched.totalCollected(),
+                    matched.totalActualSpent());
+        });
+    }
+
+    private static boolean matchesSummary(
+            SalesGateway.RegistrationExpenseSummary synced,
+            RegistrationExpenseLedgerStore.Totals totals) {
+        BigDecimal expectedCollected = totals.collectionCount() > 0 ? totals.totalCollected() : ZERO;
+        if (!sameAmount(synced.totalCollected(), expectedCollected)) {
+            return false;
+        }
+        if (totals.actualSpentCount() == 0) {
+            return synced.totalActualSpent() == null;
+        }
+        return sameAmount(synced.totalActualSpent(), totals.totalActualSpent());
+    }
+
+    private static boolean sameAmount(BigDecimal a, BigDecimal b) {
+        if (a == null || b == null) {
+            return a == null && b == null;
+        }
+        return a.compareTo(b) == 0;
     }
 
     private UUID authorizeCashier(Authentication actor) {

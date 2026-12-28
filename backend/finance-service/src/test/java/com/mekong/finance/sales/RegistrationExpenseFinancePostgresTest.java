@@ -224,4 +224,63 @@ class RegistrationExpenseFinancePostgresTest {
         assertThatThrownBy(() -> regService.recordCollection(expenseId, "k-cancelled-" + UUID.randomUUID(), req, cashier))
                 .isInstanceOfSatisfying(FinanceException.class, ex -> assertThat(ex.getCode()).isEqualTo("CONTRACT_CANCELLED"));
     }
+
+    @Test
+    void stale200FromSalesKeepsEntryPendingUntilTotalsMatchAndReplayPreservesTransactionId() {
+        String kCol = "reg-829-" + UUID.randomUUID();
+        var colReq = new RegistrationExpenseEntryRequest(
+                contractId, new BigDecimal("82900000.00"), "VND", PaymentMethod.BANK_TRANSFER, "PT-829", null);
+        var colRes = regService.recordCollection(expenseId, kCol, colReq, cashier);
+        assertThat(colRes.transaction().syncStatus()).isEqualTo("APPLIED");
+
+        // Sales returns HTTP 200 but stale totals (82.9M collected, actualSpent = null)
+        var staleSummary = new SalesGateway.RegistrationExpenseSummary(
+                expenseId, contractId, "DKH-2026-0099",
+                new BigDecimal("85000000.00"), new BigDecimal("82900000.00"), null,
+                new BigDecimal("82900000.00"), "SUBMITTED");
+        org.mockito.Mockito.doReturn(staleSummary).when(sales).syncRegistrationExpenseTotals(expenseId);
+
+        String kSpent = "reg-spent-stale-" + UUID.randomUUID();
+        var spentReq = new RegistrationExpenseEntryRequest(
+                contractId, new BigDecimal("10000000.00"), "VND", PaymentMethod.CASH, "PC-829", null);
+        var spentRes = regService.recordActualSpent(expenseId, kSpent, spentReq, cashier);
+        assertThat(spentRes.replayed()).isFalse();
+        assertThat(spentRes.transaction().syncStatus()).isEqualTo("PENDING");
+        assertThat(spentRes.transaction().lastErrorCode()).isEqualTo("SALES_RECONCILIATION_REQUIRED");
+        assertThat(ledgerStore.findByRegistrationExpenseId(expenseId)).hasSize(2);
+
+        // Explicit /sync also signals 409 SALES_RECONCILIATION_REQUIRED and keeps PENDING
+        assertThatThrownBy(() -> regService.sync(expenseId, cashier))
+                .isInstanceOfSatisfying(FinanceException.class, ex -> {
+                    assertThat(ex.getStatus().value()).isEqualTo(409);
+                    assertThat(ex.getCode()).isEqualTo("SALES_RECONCILIATION_REQUIRED");
+                });
+        assertThat(ledgerStore.byId(spentRes.transaction().transactionId()).syncStatus()).isEqualTo("PENDING");
+
+        // Arbitrary different amount from Sales (not matching current ledger) is still NOT treated as APPLIED
+        var arbitrarySummary = new SalesGateway.RegistrationExpenseSummary(
+                expenseId, contractId, "DKH-2026-0099",
+                new BigDecimal("85000000.00"), new BigDecimal("82900000.00"), new BigDecimal("99000000.00"),
+                new BigDecimal("-16100000.00"), "SUBMITTED");
+        org.mockito.Mockito.doReturn(arbitrarySummary).when(sales).syncRegistrationExpenseTotals(expenseId);
+        var replayStillPending = regService.recordActualSpent(expenseId, kSpent, spentReq, cashier);
+        assertThat(replayStillPending.replayed()).isTrue();
+        assertThat(replayStillPending.transaction().transactionId()).isEqualTo(spentRes.transaction().transactionId());
+        assertThat(replayStillPending.transaction().syncStatus()).isEqualTo("PENDING");
+        assertThat(ledgerStore.findByRegistrationExpenseId(expenseId)).hasSize(2);
+
+        // When Sales returns matching totals (82.9M collected, 10M spent), replay marks APPLIED without new row
+        var matchedSummary = new SalesGateway.RegistrationExpenseSummary(
+                expenseId, contractId, "DKH-2026-0099",
+                new BigDecimal("85000000.00"), new BigDecimal("82900000.00"), new BigDecimal("10000000.00"),
+                new BigDecimal("72900000.00"), "SUBMITTED");
+        org.mockito.Mockito.doReturn(matchedSummary).when(sales).syncRegistrationExpenseTotals(expenseId);
+        var replayApplied = regService.recordActualSpent(expenseId, kSpent, spentReq, cashier);
+        assertThat(replayApplied.replayed()).isTrue();
+        assertThat(replayApplied.transaction().transactionId()).isEqualTo(spentRes.transaction().transactionId());
+        assertThat(replayApplied.transaction().syncStatus()).isEqualTo("APPLIED");
+        assertThat(replayApplied.transaction().syncedTotalCollected()).isEqualByComparingTo("82900000.00");
+        assertThat(replayApplied.transaction().syncedTotalActualSpent()).isEqualByComparingTo("10000000.00");
+        assertThat(ledgerStore.findByRegistrationExpenseId(expenseId)).hasSize(2);
+    }
 }

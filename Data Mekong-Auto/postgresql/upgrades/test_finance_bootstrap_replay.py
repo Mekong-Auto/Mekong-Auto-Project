@@ -155,14 +155,14 @@ def check_registration_replay(fixture):
     fixture.sql("""
         INSERT INTO public.transactions(transaction_id, reference_type, reference_id,
             payment_purpose, amount, payment_method, cashier_id, status, currency, idempotency_key, created_at)
-        VALUES ('51000000-0000-4000-8000-000000000003', 'REGISTRATION_EXPENSE',
+        VALUES ('51000000-0000-4000-8000-000000000005', 'REGISTRATION_EXPENSE',
             '61000000-0000-4000-8000-000000000003', 'REGISTRATION_FEE', 35000000, 'BANK_TRANSFER',
-            '71000000-0000-4000-8000-000000000001', 'CONFIRMED', 'VND', 'bootstrap-registration', CURRENT_TIMESTAMP);
+            '71000000-0000-4000-8000-000000000001', 'CONFIRMED', 'VND', 'c2-registration-replay', CURRENT_TIMESTAMP);
         INSERT INTO public.registration_expense_transactions(transaction_id, registration_expense_id,
             contract_id, entry_type, amount, payment_method, cashier_id, idempotency_key, payload_hash)
-        VALUES ('51000000-0000-4000-8000-000000000003', '61000000-0000-4000-8000-000000000003',
+        VALUES ('51000000-0000-4000-8000-000000000005', '61000000-0000-4000-8000-000000000003',
             '81000000-0000-4000-8000-000000000001', 'COLLECTION', 35000000, 'BANK_TRANSFER',
-            '71000000-0000-4000-8000-000000000001', 'bootstrap-registration', repeat('a',64));
+            '71000000-0000-4000-8000-000000000001', 'c2-registration-replay', repeat('a',64));
     """)
     original = fixture.snapshot()
     fixture.bootstrap("head", "C2-populated-registration-replay", existing=True)
