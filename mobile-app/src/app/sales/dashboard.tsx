@@ -39,12 +39,14 @@ import {
   VinReservation,
 } from '../../types/database';
 import {
+  formatTestDriveRequestError,
   formatVehicleDisplayName,
   salesService,
   type SalesCatalogModel,
   type SalesCatalogVariant,
   type SalesQuotationRecord,
   type SalesTestDriveRecord,
+  type SalesTestDriveRequestRecord,
 } from '../../services/salesService';
 import { ApiRequestError, identitySession, USE_MOCK_API } from '../../services/axiosClient';
 import { biometricAuth } from '../../services/biometricAuth';
@@ -73,6 +75,7 @@ import { SalesAppointmentPicker } from '../../components/SalesAppointmentPicker'
 import { SalesLeadCreateModal, type SalesLeadInitialValues } from '../../components/SalesLeadCreateModal';
 import { SalesLeadPickerBar } from '../../components/SalesLeadPickerBar';
 import { SalesTestDriveActions } from '../../components/SalesTestDriveActions';
+import { SalesTestDriveRequestsPanel } from '../../components/SalesTestDriveRequestsPanel';
 import { AiScoreRing } from '../../components/AiScoreRing';
 import { SalesPresentationModal } from '../../components/SalesPresentationModal';
 import { useToast } from '../../components/LiquidToast';
@@ -245,12 +248,16 @@ function SalesWorkScreen() {
     };
   }, []);
   const [showHistory, setShowHistory] = useState(false);
+  const [showRequests, setShowRequests] = useState(false);
   const [history, setHistory] = useState<ReturnType<typeof salesService.getDemoSalesHistory>>({
     testDrives: [], quotations: [],
   });
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [liveQuotations, setLiveQuotations] = useState<SalesQuotationRecord[]>([]);
   const [liveTestDrives, setLiveTestDrives] = useState<SalesTestDriveRecord[]>([]);
+  const [liveTestDriveRequests, setLiveTestDriveRequests] = useState<SalesTestDriveRequestRecord[]>([]);
+  const [loadingRequests, setLoadingRequests] = useState(false);
+  const [requestsError, setRequestsError] = useState<string | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const historyRequest = useRef(0);
   const [loading, setLoading] = useState(true);
@@ -340,7 +347,7 @@ function SalesWorkScreen() {
 
   useEffect(() => {
     resetDock();
-  }, [activeTab, showHistory, resetDock]);
+  }, [activeTab, showHistory, showRequests, resetDock]);
 
   const cancelVinSelection = useCallback(() => {
     vinSelectionRequest.current++;
@@ -360,6 +367,36 @@ function SalesWorkScreen() {
     setVinHoldSelection(null);
     setActiveTab(nextTab);
     setShowHistory(false);
+    setShowRequests(false);
+    scrollToTop();
+  };
+
+  const loadTestDriveRequests = useCallback(async () => {
+    if (USE_MOCK_API) return;
+    setLoadingRequests(true);
+    setRequestsError(null);
+    try {
+      const [rows, drives] = await Promise.all([
+        salesService.listTestDriveRequests(),
+        salesService.getRecentTestDrives().catch(() => null),
+      ]);
+      setLiveTestDriveRequests(rows);
+      if (drives) setLiveTestDrives(drives);
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401) return;
+      setRequestsError(formatTestDriveRequestError(err, 'Không tải được yêu cầu lái thử từ khách hàng.'));
+    } finally {
+      setLoadingRequests(false);
+    }
+  }, []);
+
+  const openRequests = () => {
+    hapticSelection();
+    scrollY.set(0);
+    setActiveTab('LEADS');
+    setShowHistory(false);
+    setShowRequests(true);
+    void loadTestDriveRequests();
     scrollToTop();
   };
 
@@ -396,6 +433,7 @@ function SalesWorkScreen() {
     void loadHistory(tab);
     setActiveTab(tab);
     setShowHistory(true);
+    setShowRequests(false);
     scrollToTop();
   };
 
@@ -438,10 +476,24 @@ function SalesWorkScreen() {
           ? Promise.resolve<{ models: SalesCatalogModel[]; variants: SalesCatalogVariant[] }>({ models: [], variants: [] })
           : salesService.getVehicleCatalog(signal),
         salesService.listVinReservations(signal),
-      ]).then(([leadsData, invData, catalogData, reservationsData]) => {
+        USE_MOCK_API
+          ? Promise.resolve<SalesTestDriveRequestRecord[]>([])
+          : salesService.listTestDriveRequests(undefined, signal),
+      ]).then(([leadsData, invData, catalogData, reservationsData, requestsData]) => {
         if (signal?.aborted) return;
         if (reservationsData.status === 'fulfilled') {
           setVinReservations(reservationsData.value);
+        }
+        if (requestsData.status === 'fulfilled') {
+          setLiveTestDriveRequests(requestsData.value);
+          setRequestsError(null);
+        } else if (!USE_MOCK_API) {
+          setRequestsError(
+            formatTestDriveRequestError(
+              requestsData.reason,
+              'Không tải được yêu cầu lái thử từ khách hàng.',
+            ),
+          );
         }
         const catalogPriceByVariant = new Map<number, number>(
           catalogData.status === 'fulfilled'
@@ -527,13 +579,16 @@ function SalesWorkScreen() {
   }, [cancelVinSelection, loadSalesData]);
 
   const { refreshing, onRefresh } = useRefresh(async () => {
-    if (showHistory && (activeTab === 'LEADS' || activeTab === 'QUOTE')) await loadHistory(activeTab);
+    if (showRequests && activeTab === 'LEADS') await loadTestDriveRequests();
+    else if (showHistory && (activeTab === 'LEADS' || activeTab === 'QUOTE')) await loadHistory(activeTab);
     else await loadSalesData();
   });
 
   useAppForeground(() => {
     if (loading || submittingTD || submittingQuote || workingVin) return;
-    if (showHistory && (activeTab === 'LEADS' || activeTab === 'QUOTE')) {
+    if (showRequests && activeTab === 'LEADS') {
+      void loadTestDriveRequests();
+    } else if (showHistory && (activeTab === 'LEADS' || activeTab === 'QUOTE')) {
       void loadHistory(activeTab);
     } else {
       void loadSalesData();
@@ -1392,6 +1447,10 @@ function SalesWorkScreen() {
     [heldUntil, inventory, unavailableVins],
   );
   const scheduledDriveCount = USE_MOCK_API ? history.testDrives.length : liveTestDrives.length;
+  const pendingTestDriveRequestCount = useMemo(
+    () => liveTestDriveRequests.filter((item) => item.status === 'PENDING').length,
+    [liveTestDriveRequests],
+  );
 
   const salesScreenTitle =
     activeTab === 'CUSTOMERS'
@@ -1425,6 +1484,7 @@ function SalesWorkScreen() {
             onPress: () => {
               setActiveTab('LEADS');
               setShowHistory(false);
+              setShowRequests(false);
               setLeadFilter((prev) => (prev === 'HOT' ? 'ALL' : 'HOT'));
               scrollToTop();
             },
@@ -1581,22 +1641,65 @@ function SalesWorkScreen() {
           {salesTodayHeader}
           <DirectionalTabStage
             key={activeTab}
-            tabIndex={showHistory ? 1 : 0}
+            tabIndex={showHistory ? 2 : showRequests ? 1 : 0}
             distance={14}
             duration={170}
           >
-          <SlidingSegmentControl
-            options={[
-              { key: 'MAIN', label: activeTab === 'LEADS' ? 'Đặt lịch lái thử' : 'Lập báo giá' },
-              { key: 'HISTORY', label: activeTab === 'LEADS' ? 'Lịch đã đặt' : 'Báo giá đã tạo' },
-            ]}
-            activeKey={showHistory ? 'HISTORY' : 'MAIN'}
-            onSelect={(mode) => {
-              if (mode === 'HISTORY') openHistory(activeTab);
-              else handleSwitchTab(activeTab);
-            }}
-            style={styles.historySegment}
-          />
+          {activeTab === 'LEADS' && !USE_MOCK_API ? (
+            <SlidingSegmentControl
+              options={[
+                { key: 'MAIN', label: 'Khách hàng' },
+                {
+                  key: 'REQUESTS',
+                  label: 'Yêu cầu',
+                  count: pendingTestDriveRequestCount > 0 ? pendingTestDriveRequestCount : undefined,
+                },
+                { key: 'HISTORY', label: 'Lịch đã đặt' },
+              ]}
+              activeKey={showHistory ? 'HISTORY' : showRequests ? 'REQUESTS' : 'MAIN'}
+              onSelect={(mode) => {
+                if (mode === 'HISTORY') openHistory('LEADS');
+                else if (mode === 'REQUESTS') openRequests();
+                else handleSwitchTab('LEADS');
+              }}
+              style={styles.historySegment}
+            />
+          ) : (
+            <SlidingSegmentControl
+              options={[
+                { key: 'MAIN', label: activeTab === 'LEADS' ? 'Đặt lịch lái thử' : 'Lập báo giá' },
+                { key: 'HISTORY', label: activeTab === 'LEADS' ? 'Lịch đã đặt' : 'Báo giá đã tạo' },
+              ]}
+              activeKey={showHistory ? 'HISTORY' : 'MAIN'}
+              onSelect={(mode) => {
+                if (mode === 'HISTORY') openHistory(activeTab);
+                else handleSwitchTab(activeTab);
+              }}
+              style={styles.historySegment}
+            />
+          )}
+          {showRequests && activeTab === 'LEADS' && !USE_MOCK_API && (
+            <SalesTestDriveRequestsPanel
+              requests={liveTestDriveRequests}
+              loading={loadingRequests}
+              error={requestsError}
+              leads={leads}
+              testDriveCars={testDriveCars}
+              appointments={liveTestDrives}
+              onRetry={() => void loadTestDriveRequests()}
+              onCallPhone={handleCallLead}
+              onSmsPhone={handleSmsLead}
+              onRequestUpdated={(updated, didConfirm) => {
+                setLiveTestDriveRequests((curr) =>
+                  curr.map((item) => (item.id === updated.id ? updated : item)),
+                );
+                if (didConfirm) {
+                  void loadHistory('LEADS');
+                  void refreshLeadsSilently();
+                }
+              }}
+            />
+          )}
           {showHistory && activeTab === 'LEADS' && (
             <SalesHistoryPanel
               detailTitle="Chi tiết lịch lái thử"
@@ -1700,7 +1803,7 @@ function SalesWorkScreen() {
             />
           )}
 
-          {activeTab === 'LEADS' && !showHistory && (
+          {activeTab === 'LEADS' && !showHistory && !showRequests && (
             <>
               <View style={[styles.card, SHADOWS.card, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
                 <View style={styles.sectionHeaderRow}>
@@ -2608,6 +2711,14 @@ function SalesWorkScreen() {
               kind: 'draft' as const,
               title: item.quotation_code ?? 'Báo giá nháp',
               detail: 'Báo giá nháp chưa gửi duyệt',
+            })),
+          ...liveTestDriveRequests
+            .filter((item) => item.status === 'PENDING')
+            .map((item) => ({
+              id: `td-req:${item.id}`,
+              kind: 'task' as const,
+              title: `Yêu cầu lái thử · ${item.requestCode}`,
+              detail: `${item.contactFullName} · Chờ xử lý`,
             })),
           ...(USE_MOCK_API ? history.testDrives : liveTestDrives)
             .filter((item) => item.status === 'SCHEDULED')

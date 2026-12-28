@@ -28,6 +28,14 @@ function loadAxiosModule(adapter, env = {}, { platform = 'web', secureStore = {}
   return exports;
 }
 
+class MockApiRequestError extends Error {
+  constructor(message, status, code) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
 function loadSalesModule({
   mock = false,
   get = () => assert.fail('Unexpected GET'),
@@ -68,7 +76,12 @@ function loadSalesModule({
         if (name === 'react-native') return { Platform: { OS: platform } };
         if (name === 'expo-file-system') return fileSystem;
         assert.equal(name, './axiosClient');
-        return { axiosClient, USE_MOCK_API: mock, resolveServiceUrl: (_, path) => baseUrl + path };
+        return {
+          ApiRequestError: MockApiRequestError,
+          axiosClient,
+          USE_MOCK_API: mock,
+          resolveServiceUrl: (_, path) => baseUrl + path,
+        };
       },
     }, { filename });
     return exports;
@@ -1596,4 +1609,172 @@ test('exposes real Identity session profile fields and tracks live network sync 
     `signIn:${staffId}`,
     'signOut:null',
   ]);
+});
+
+test('handles PR #246 customer test drive requests: list, confirm (existing & new with retry-safe upload), reject, and Vietnamese errors', async () => {
+  const reqId1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+  const reqId2 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
+  const existingAptId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1';
+  const createdAptId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2';
+  const imageId = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1';
+  const uploadedLicenseUrl = `https://gateway.example.test/api/v1/sales/test-drives/license-images/${leadId}/${imageId}`;
+  const vin = 'MHFAB12C3D4567890';
+  const futureDate = '15/01/2027 - 10:30';
+  let uploadCalls = 0;
+  let confirmNewCalls = 0;
+
+  const baseReq = (overrides = {}) => ({
+    id: reqId1,
+    requestCode: 'TDR-2026-0001',
+    customerUserId: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1',
+    customerId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1',
+    contactFullName: 'Nguyễn Minh Quân',
+    contactPhone: '0909123456',
+    contactEmail: 'quan@example.com',
+    modelCode: 'CAMRY',
+    trimId: 'CAMRY-25Q',
+    trimName: 'Camry 2.5Q',
+    preferredStartAt: '2027-01-15T03:30:00Z',
+    preferredEndAt: '2027-01-15T04:30:00Z',
+    location: 'Showroom Mekong Auto 3S',
+    note: 'Muốn trải nghiệm bản Hybrid',
+    status: 'PENDING',
+    assignedSalesStaffId: staffId,
+    createdAt: '2026-12-28T08:00:00Z',
+    updatedAt: '2026-12-28T08:00:00Z',
+    ...overrides,
+  });
+
+  const salesMod = loadSalesModule({
+    platform: 'ios',
+    baseUrl: 'https://gateway.example.test/api/v1',
+    formData: class { append() {} },
+    get: async (url, config) => {
+      assert.equal(url, 'https://gateway.example.test/api/v1/sales/test-drive-requests');
+      // CAR_SALES_STAFF must never send assignedSalesStaffId or unassignedOnly
+      assert.equal(config.params.assignedSalesStaffId, undefined);
+      assert.equal(config.params.unassignedOnly, undefined);
+      assert.equal(config.params.page, 1);
+      assert.equal(config.params.pageSize, 100);
+      return { data: { data: [baseReq(), baseReq({ id: reqId2, requestCode: 'TDR-2026-0002' })] } };
+    },
+    post: async (url, body) => {
+      if (url === 'https://gateway.example.test/api/v1/sales/test-drives/license-images') {
+        uploadCalls += 1;
+        return {
+          data: {
+            data: {
+              imageId,
+              licenseImageUrl: uploadedLicenseUrl,
+              contentType: 'image/jpeg',
+              sizeBytes: 2048,
+            },
+          },
+        };
+      }
+      if (url === `https://gateway.example.test/api/v1/sales/test-drive-requests/${reqId1}/confirm`) {
+        assert.deepEqual({ ...body }, { existingAppointmentId: existingAptId });
+        return {
+          data: {
+            data: baseReq({
+              status: 'CONFIRMED',
+              appointmentId: existingAptId,
+              appointmentStatus: 'SCHEDULED',
+              appointmentVin: vin,
+            }),
+          },
+        };
+      }
+      if (url === `https://gateway.example.test/api/v1/sales/test-drive-requests/${reqId2}/confirm`) {
+        confirmNewCalls += 1;
+        assert.equal(body.leadId, leadId);
+        assert.equal(body.vin, vin);
+        assert.equal(body.licenseImageUrl, uploadedLicenseUrl);
+        if (confirmNewCalls === 1) {
+          throw new MockApiRequestError('Slot conflict', 409, 'TEST_DRIVE_SLOT_CONFLICT');
+        }
+        return {
+          data: {
+            data: baseReq({
+              id: reqId2,
+              requestCode: 'TDR-2026-0002',
+              status: 'CONFIRMED',
+              appointmentId: createdAptId,
+              appointmentStatus: 'SCHEDULED',
+              appointmentVin: vin,
+            }),
+          },
+        };
+      }
+      if (url === `https://gateway.example.test/api/v1/sales/test-drive-requests/${reqId2}/reject`) {
+        assert.deepEqual({ ...body }, { reason: 'Khung giờ đã kín lịch' });
+        return {
+          data: {
+            data: baseReq({
+              id: reqId2,
+              requestCode: 'TDR-2026-0002',
+              status: 'REJECTED',
+              rejectionReason: 'Khung giờ đã kín lịch',
+            }),
+          },
+        };
+      }
+      assert.fail(`Unexpected POST ${url}`);
+    },
+  });
+
+  // 1. List requests
+  const list = await salesMod.salesService.listTestDriveRequests();
+  assert.equal(list.length, 2);
+  assert.equal(list[0].requestCode, 'TDR-2026-0001');
+  assert.equal(list[0].trimName, 'Camry 2.5Q');
+
+  // 2. Confirm via EXISTING appointment
+  const linked = await salesMod.salesService.confirmTestDriveRequest(reqId1, {
+    mode: 'EXISTING',
+    existingAppointmentId: existingAptId,
+  });
+  assert.equal(linked.status, 'CONFIRMED');
+  assert.equal(linked.appointmentId, existingAptId);
+
+  // 3. Confirm via NEW appointment -> first attempt fails 409 after upload, retry reuses uploaded URL
+  let rememberedUrl;
+  const photo = { uri: 'file:///tmp/license.jpg', mimeType: 'image/jpeg', fileSize: 2048 };
+  await assert.rejects(
+    salesMod.salesService.confirmTestDriveRequest(reqId2, {
+      mode: 'NEW',
+      leadId,
+      vin,
+      appointmentDate: futureDate,
+      photo,
+      rememberUpload: (u) => { rememberedUrl = u; },
+    }),
+    (err) => {
+      assert.match(salesMod.formatTestDriveRequestError(err), /trùng/i);
+      return true;
+    },
+  );
+  assert.equal(uploadCalls, 1);
+  assert.equal(rememberedUrl, uploadedLicenseUrl);
+
+  const created = await salesMod.salesService.confirmTestDriveRequest(reqId2, {
+    mode: 'NEW',
+    leadId,
+    vin,
+    appointmentDate: futureDate,
+    photo,
+    uploadedUrl: rememberedUrl,
+  });
+  assert.equal(uploadCalls, 1); // Did NOT re-upload!
+  assert.equal(created.status, 'CONFIRMED');
+  assert.equal(created.appointmentId, createdAptId);
+
+  // 4. Reject with validation & trimmed reason
+  await assert.rejects(
+    salesMod.salesService.rejectTestDriveRequest(reqId2, '   '),
+    /lý do từ chối/i,
+  );
+  const rejected = await salesMod.salesService.rejectTestDriveRequest(reqId2, '  Khung giờ đã kín lịch  ');
+  assert.equal(rejected.status, 'REJECTED');
+  assert.equal(rejected.rejectionReason, 'Khung giờ đã kín lịch');
 });
