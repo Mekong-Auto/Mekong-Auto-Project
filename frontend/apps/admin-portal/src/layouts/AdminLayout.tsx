@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { KeyRound, LogOut, Users } from 'lucide-react';
 import { getRoleLabel, normalizeRole, useAuth } from '@mekong/auth';
+import { useSalesApprovalCount } from '@mekong/sales/features/hooks/use-sales-approval-count';
 import { DIRECTOR_NAV } from '../pages/director/director-navigation';
 import { MANAGER_BASE_PATH, MANAGER_NAV } from '../pages/manager/manager-navigation';
 
@@ -27,6 +28,7 @@ export function AdminLayout({ children }: { children?: ReactNode }) {
   const roles = userRoles.map(normalizeRole);
   const isDirector = roles.includes('GENERAL_MANAGER');
   const isSalesManager = roles.includes('SALES_MANAGER');
+  const approvalCount = useSalesApprovalCount(isSalesManager);
 
   const visibleNav = [
     ...(isDirector ? DIRECTOR_NAV : []),
@@ -69,6 +71,11 @@ export function AdminLayout({ children }: { children?: ReactNode }) {
               >
                 <item.icon size={16} />
                 {item.label}
+                {'showSalesApprovalCount' in item && item.showSalesApprovalCount === true && Boolean(approvalCount) && (
+                  <span aria-label={`${approvalCount} hồ sơ chờ duyệt`} className="ml-auto shrink-0 rounded-full bg-amber-100 px-1.5 text-[10px] font-bold text-amber-900">
+                    {approvalCount}
+                  </span>
+                )}
               </NavLink>
             ))}
           </nav>

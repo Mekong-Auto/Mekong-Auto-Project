@@ -18,6 +18,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.HashMap;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -162,8 +163,9 @@ public class ContractService {
         now = databaseTime();
         requireActiveReservation(reservation, now);
         requireUnexpiredQuotation(quotation, now);
-        SalesContract contract = contracts.saveAndFlush(new SalesContract(number.value(), reservation,
-                lead.getCustomerId(), request.getPaymentMethodExpected(), total));
+        SalesContract draft = new SalesContract(number.value(), reservation, lead.getCustomerId(), request.getPaymentMethodExpected(), total);
+        draft.setPrintSupplement(request.getPrintSupplement());
+        SalesContract contract = contracts.saveAndFlush(draft);
         List<SalesContractItem> snapshot = ContractItemSnapshotPolicy.createSnapshot(
                 contract.getId(), quotation, contract.getTotalPrice());
         items.saveAllAndFlush(snapshot);
@@ -221,16 +223,28 @@ public class ContractService {
             throw new ContractException(422, "CONTRACT_NOT_EDITABLE");
         }
         var method = request.getPaymentMethodExpected();
-        if (method != null && method != contract.getPaymentMethodExpected()) {
+        boolean methodChanged = method != null && method != contract.getPaymentMethodExpected();
+        Map<String, String> supplement = contract.getPrintSupplement();
+        if (request.getPrintSupplement() != null && !request.getPrintSupplement().isEmpty()) {
+            var actor = actors.current();
+            if (!actor.roles().contains("SALES_MANAGER") && !contract.getSalesStaffId().equals(actor.userId())) {
+                throw new ContractException(404, "CONTRACT_NOT_FOUND");
+            }
+            supplement = new HashMap<>(supplement == null ? Map.of() : supplement);
+            supplement.putAll(request.getPrintSupplement());
+        }
+        boolean supplementChanged = !Objects.equals(supplement, contract.getPrintSupplement());
+        if (methodChanged || supplementChanged) {
             if (contract.getSignedAt() != null) {
                 throw new ContractException(422, "CONTRACT_ALREADY_SIGNED");
             }
-            if (contract.getPaymentMethodExpected() == ContractPaymentMethod.FINANCING
+            if (methodChanged && contract.getPaymentMethodExpected() == ContractPaymentMethod.FINANCING
                     && bankLoanDossiers.existsByContractIdAndStatusNotIn(id,
                             List.of(BankLoanDossierStatus.REJECTED, BankLoanDossierStatus.CANCELLED))) {
                 throw new ContractException(422, "LOAN_DOSSIER_EXISTS");
             }
-            contract.changePaymentMethodExpected(method);
+            if (methodChanged) contract.changePaymentMethodExpected(method);
+            if (supplementChanged) contract.setPrintSupplement(supplement);
             contracts.flush();
             entityManager.refresh(contract);
         }

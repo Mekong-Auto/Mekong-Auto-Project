@@ -1,7 +1,7 @@
 import { useSalesBasePath } from './sales-navigation';
 import { ContractLegalPrintDialog } from './ContractLegalPrintDialog';
 import type { ContractLegalPrintData } from './ContractLegalPrintSheet';
-import { readStoredContractPrintDraft, saveStoredContractPrintDraft } from './contract-print-storage';
+import { readLegacyPrintSupplement, saveSessionPrintFields, sessionPrintFields } from './contract-print-storage';
 import { useContractLegalPrint } from './use-contract-legal-print';
 import { ContractPreDeliveryAccessories } from './ContractPreDeliveryAccessories';
 import { ContractRegistrationExpense } from './ContractRegistrationExpense';
@@ -27,7 +27,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { getCustomer } from '../../features/sales/services/customers';
-import { EMPTY_PRINT_DRAFT, contractPrintDraftKey, customerPrintFields, leadPrintFields } from '../../features/sales/lib/contract-print-draft';
+import { EMPTY_PRINT_DRAFT, contractPrintDraftKey, customerPrintFields, leadPrintFields, pickPrintSupplement, readContractPrintDraft, type ContractPrintDraftPatch } from '../../features/sales/lib/contract-print-draft';
 import { formatVietnameseMoney } from '../../features/sales/lib/vietnamese-money-words';
 import { refreshContractWorkflow } from '../../features/sales/hooks/refresh-contract-workflow';
 import {
@@ -40,6 +40,7 @@ import {
   submitContractForReview,
   uploadSignedContractDocument,
   updateContractPaymentMethod,
+  updateContractPrintSupplement,
   type ContractWorkflowAction,
   type ContractWorkflowStatus,
   type SalesContract,
@@ -237,6 +238,19 @@ export function ContractDetailPage() {
     },
     onSuccess: (workflow) => refreshContractWorkflow(queryClient, workflow),
   });
+  const printMutation = useMutation({
+    mutationFn: (edits: ContractPrintDraftPatch) => {
+      if (!accessToken || !contract) throw new Error('Thiếu thông tin hợp đồng.');
+      return updateContractPrintSupplement(contract.id, pickPrintSupplement(edits), accessToken);
+    },
+    onSuccess: async (updated, edits) => {
+      const key = ['sales', 'contract', updated.id];
+      await queryClient.cancelQueries({ queryKey: key, exact: true });
+      queryClient.setQueryData(key, updated);
+      saveSessionPrintFields(contractPrintDraftKey(user?.id, updated.id), edits);
+      setEditingLegalPrintFor((current) => current === updated.id ? undefined : current);
+    },
+  });
   const uploadMutation = useMutation({
     mutationFn: () => {
       if (!accessToken || !contract || !signedFile) throw new Error('Chọn bản scan hợp đồng đã ký trước.');
@@ -313,7 +327,23 @@ export function ContractDetailPage() {
 
   const signedAt = Date.parse(contract.signedAt ?? '');
   const draftKey = contractPrintDraftKey(user?.id, contract.id);
-  const savedPrintDraft = readStoredContractPrintDraft(draftKey);
+  const supplement = contract.printSupplement;
+  const legacySupplement = supplement ? {} : readLegacyPrintSupplement(draftKey);
+  const savedPrintDraft = { ...sessionPrintFields(readContractPrintDraft(draftKey)), ...(supplement ?? legacySupplement) };
+  const canEditSupplement = canEditPayment && !workflowQuery.isError && (canReview || contract.salesStaffId === user?.id);
+  const hasLegacySupplement = Object.values(legacySupplement).some((value) => value?.trim());
+  const supplementRows: [string, (string | undefined)[]][] = [
+    ['Bên bán', [supplement?.sellerName, supplement?.sellerRepresentative, supplement?.sellerAddress]],
+    ['Pháp nhân bên mua', [supplement?.companyName, supplement?.companyTaxCode ? `MST ${supplement.companyTaxCode}` : undefined,
+      supplement?.companyAddress, supplement?.companyRepresentative, supplement?.companyRepresentativeTitle]],
+    ['Ký kết', [supplement?.signingDate ? dateOnly(supplement.signingDate) : undefined, supplement?.signingLocation,
+      supplement?.numberOfCopies ? `${supplement.numberOfCopies} bản` : undefined]],
+    ['Lịch thanh toán dự kiến', [supplement?.paymentSchedule]],
+    ['Bàn giao xe', [supplement?.deliveryDate ? dateOnly(supplement.deliveryDate) : undefined, supplement?.deliveryLocation,
+      supplement?.deliveryRecipient, supplement?.deliveryItems, supplement?.deliveryConditions]],
+  ];
+  const sharedPrintDetails = supplementRows.map(([label, values]) => ({ label, content: values.filter(Boolean).join('\n') }))
+    .filter(({ content }) => content);
   const accessories = contract.items?.filter((item) => item.itemType === 'ACCESSORY').map((item) => (
     [item.itemName, formatVietnameseMoney(item.lineTotal)].filter(Boolean).join(': ')
   )) ?? [];
@@ -325,9 +355,9 @@ export function ContractDetailPage() {
     make: vehicleVariantQuery.data?.model.manufacturer ?? '',
     vehicleModel: vehicleVariantQuery.data?.model.modelName ?? '',
     vehicleVariant: vehicleVariantQuery.data?.variant.name ?? '',
-    signingDate: Number.isNaN(signedAt) ? '' : signingDateFormat.format(signedAt),
     accessoryDetails: accessories.join('\n'),
     ...savedPrintDraft,
+    signingDate: savedPrintDraft.signingDate || (Number.isNaN(signedAt) ? '' : signingDateFormat.format(signedAt)),
     contractNumber: contract.contractNumber,
     vin: contract.vin,
     totalPrice: contract.totalPrice,
@@ -373,7 +403,7 @@ export function ContractDetailPage() {
             >
               <Printer size={14} /> In hợp đồng (3 trang)
             </Button>
-            {canWrite && <Button variant="ghost" size="sm" onClick={() => setEditingLegalPrintFor(contract.id)}>Chỉnh bản in</Button>}
+            {canWrite && <Button variant="ghost" size="sm" onClick={() => { printMutation.reset(); setEditingLegalPrintFor(contract.id); }}>Chỉnh bản in</Button>}
             <Button variant="outline" size="sm" onClick={legalPrint.printSummary}><Download size={14} /> Tải tóm tắt PDF</Button>
           </div>
         }
@@ -385,12 +415,19 @@ export function ContractDetailPage() {
         <ContractLegalPrintDialog
           key={`${user?.id ?? ''}:${contract.id}`}
           loadingCustomer={customerQuery.isFetching && !customer}
+          canEditSupplement={canEditSupplement}
+          saving={printMutation.isPending}
+          saveError={printMutation.isError ? contractErrorMessage(printMutation.error) : undefined}
           usingCrmAddress={savedPrintDraft.permanentAddress === undefined && !customer?.permanentAddress?.trim() && Boolean(customer?.address?.trim())}
           defaults={printData}
           onClose={() => setEditingLegalPrintFor(undefined)}
           onSave={(edits) => {
-            saveStoredContractPrintDraft(draftKey, { ...savedPrintDraft, ...edits });
-            setEditingLegalPrintFor(undefined);
+            if (canEditSupplement && Object.keys(pickPrintSupplement(edits)).length) {
+              printMutation.mutate(edits);
+            } else {
+              saveSessionPrintFields(draftKey, edits);
+              setEditingLegalPrintFor(undefined);
+            }
           }}
         />
       )}
@@ -438,6 +475,25 @@ export function ContractDetailPage() {
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-4">
+          {(sharedPrintDetails.length > 0 || hasLegacySupplement) && (
+            <Card className="space-y-3 p-4">
+              <h2 className="text-[13px] font-extrabold text-ink">Thông tin bổ sung hợp đồng</h2>
+              {sharedPrintDetails.length > 0 && <dl className="grid gap-3 sm:grid-cols-2">
+                {sharedPrintDetails.map(({ label, content }) => (
+                  <div key={label}>
+                    <dt className="text-xs font-semibold text-muted">{label}</dt>
+                    <dd className="mt-1 whitespace-pre-wrap break-words text-xs text-ink">{content}</dd>
+                  </div>
+                ))}
+              </dl>}
+              {hasLegacySupplement && <p className="text-xs text-muted">Dữ liệu bản in cũ trên máy này chưa được đồng bộ vào hợp đồng.</p>}
+              {hasLegacySupplement && canEditSupplement && <Button type="button" size="sm" variant="outline"
+                disabled={printMutation.isPending} onClick={() => printMutation.mutate(legacySupplement)}>Lưu thông tin cũ vào hợp đồng</Button>}
+              {printMutation.isError && editingLegalPrintFor !== contract.id && (
+                <p role="alert" className="text-xs text-red-800">{contractErrorMessage(printMutation.error)}</p>
+              )}
+            </Card>
+          )}
           <Card className="overflow-hidden">
             <div className="flex items-center gap-3 border-b border-line px-4 py-3.5">
               <span className="grid size-9 place-items-center rounded-xl bg-blue-50 text-blue-700"><UserRound size={17} /></span>

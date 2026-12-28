@@ -9,6 +9,7 @@ import {
 import { getLead } from './leads';
 import { listQuotations } from './quotations';
 import type { LeadResponse, PaginationMeta, QuotationResponse } from '../types';
+import type { ContractPrintSupplement } from '../lib/contract-print-draft';
 
 export type SalesContractStatus = 'DRAFT' | 'DEPOSITED' | 'DISBURSED' | 'FULLY_PAID' | 'CANCELLED';
 export type SalesContractPaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'FINANCING' | 'OTHER';
@@ -103,6 +104,7 @@ export interface SalesContract {
   signedAt: string | null;
   pdiPassedSnapshot: boolean;
   items?: SalesContractItem[] | null;
+  printSupplement?: ContractPrintSupplement | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -532,7 +534,7 @@ export async function getContractLead(leadId: string, accessToken: string): Prom
 }
 
 export async function createContract(
-  request: { reservationId: string; paymentMethodExpected: SalesContractPaymentMethod },
+  request: { reservationId: string; paymentMethodExpected: SalesContractPaymentMethod; printSupplement?: ContractPrintSupplement },
   accessToken: string,
 ): Promise<SalesContract> {
   const payload = await postSalesApi<SalesContract>('contracts', accessToken, request);
@@ -540,6 +542,14 @@ export async function createContract(
     throw new SalesApiError('Sales API trả về hợp đồng vừa tạo không đúng cấu trúc mong đợi.');
   }
   return payload.data;
+}
+
+export async function updateContractPrintSupplement(contractId: string, printSupplement: ContractPrintSupplement, accessToken: string): Promise<SalesContract> {
+  const { data } = await patchSalesApi<SalesContract>(`contracts/${encodeURIComponent(contractId)}`, accessToken, { printSupplement });
+  if (!isContract(data) || data.id !== contractId || !data.printSupplement) {
+    throw new SalesApiError('Sales API trả về dữ liệu bổ sung hợp đồng không hợp lệ.');
+  }
+  return data;
 }
 
 export async function updateContractPaymentMethod(
@@ -598,7 +608,8 @@ export function contractErrorMessage(error: unknown): string {
     LEAD_NOT_ELIGIBLE_FOR_CONTRACT: 'Lead không còn đủ điều kiện lập hợp đồng.',
     LEAD_UNASSIGNED: 'Lead chưa được phân công cho nhân viên kinh doanh.',
     LEAD_WITHOUT_CUSTOMER: 'Lead chưa được chuyển thành hồ sơ khách hàng.',
-    CONTRACT_NOT_EDITABLE: 'Chỉ có thể cập nhật phương thức thanh toán khi hợp đồng còn ở trạng thái nháp.',
+    CONTRACT_NOT_EDITABLE: 'Chỉ được chỉnh thông tin hợp đồng khi còn ở trạng thái nháp hoặc cần chỉnh sửa.',
+    INVALID_CONTRACT_PRINT_SUPPLEMENT: 'Thông tin bổ sung có trường không hợp lệ hoặc vượt độ dài cho phép.',
     CONTRACT_CANCELLED: 'Hợp đồng đã hủy.',
     CONTRACT_ALREADY_SIGNED: 'Hợp đồng đã ký hoặc đã xác minh chữ ký.',
     CONTRACT_PAYMENT_EXISTS: 'Hợp đồng đã ghi nhận thanh toán hoặc phí đăng ký. Kiểm tra với Thu ngân trước khi hủy.',

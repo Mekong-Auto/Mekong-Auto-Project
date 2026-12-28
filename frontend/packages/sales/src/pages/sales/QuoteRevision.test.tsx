@@ -24,23 +24,47 @@ const original: QuotationResponse = {
   validUntil: '2099-01-01T00:00:00Z', rejectionReason: null,
 };
 const lead = { id: 'lead-1', leadCode: 'LEAD-001', status: 'CONTACTED', assignedSalesStaffId: 'staff-1', contactFullName: 'Khách hàng báo giá' };
+const promotion = { id: 'promo-1', promotionCode: 'KM-01', promotionName: 'Ưu đãi Corolla', discountType: 'AMOUNT',
+  discountValue: 2_000_000, terms: { applicable_variants: [7] } };
 const fetchApi = vi.fn<typeof fetch>();
 let quote: QuotationResponse;
 let submitFails: boolean;
+let promotionFails: boolean;
+let created: QuotationResponse;
 
 beforeEach(() => {
   quote = original;
   submitFails = false;
+  promotionFails = false;
+  created = { ...original, id: 'new-quote', quotationCode: 'BG-NEW' };
   fetchApi.mockReset().mockImplementation(async (input, init) => {
     const path = new URL(String(input)).pathname;
     const body = init?.body ? JSON.parse(String(init.body)) : {};
+    if (path.endsWith('/sales/promotions')) {
+      expect(new URL(String(input)).searchParams.get('activeOnly')).toBe('true');
+      return Response.json({ data: [promotion, { ...promotion, id: 'different', promotionName: 'Xe khác', terms: { applicable_variants: [999] } }],
+        meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 } });
+    }
+    if (path.endsWith('/quotations/new-quote/apply-promotion')) {
+      return promotionFails ? Response.json({ code: 'PROMOTION_NOT_ACTIVE', message: 'Expired' }, { status: 422 })
+        : Response.json({ data: { ...created, promotionId: promotion.id, promotionCodeSnapshot: promotion.promotionCode,
+          promotionDiscountAmount: promotion.discountValue, discountAmount: promotion.discountValue } });
+    }
+    if (path.endsWith('/quotations/new-quote') && init?.method === 'PATCH') {
+      return Response.json({ data: { ...created, ...body } });
+    }
+    if (path.endsWith('/quotations/quote-1/remove-promotion')) {
+      quote = { ...quote, promotionId: null, promotionCodeSnapshot: null, promotionDiscountAmount: 0, discountAmount: 0 };
+      return Response.json({ data: quote });
+    }
     if (path.endsWith('/quotations/quote-1') && init?.method === 'PATCH') return Response.json({ data: { ...quote, ...body } });
     if (path.endsWith('/quotations/quote-1/submit')) return submitFails
       ? Response.json({ code: 'QUOTATION_EXPIRED', message: 'Expired' }, { status: 422 })
       : Response.json({ data: { ...quote, approvalStatus: 'PENDING' } });
     if (path.endsWith('/quotations/quote-1')) return Response.json({ data: quote });
     if (path.endsWith('/quotations') && init?.method === 'POST') {
-      return Response.json({ data: { ...original, ...body, id: 'new-quote', quotationCode: 'BG-NEW' } });
+      created = { ...created, ...body };
+      return Response.json({ data: created });
     }
     if (path.endsWith('/leads/lead-1')) return Response.json({ data: lead });
     if (path.endsWith('/leads')) return Response.json({ data: [lead], meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 } });
@@ -117,4 +141,43 @@ it('chặn vào form sửa khi báo giá đã đổi trạng thái', async () =>
   expect((await screen.findByRole('alert')).textContent).toContain('Báo giá không còn ở trạng thái phù hợp');
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Lưu thay đổi' })).toBeNull());
   expect(writes()).toHaveLength(0);
+});
+
+it('chỉ chọn chương trình phù hợp và thử lại khuyến mãi trên cùng bản nháp khi API lỗi', async () => {
+  promotionFails = true;
+  quote = { ...original, approvalStatus: 'REJECTED', discountAmount: 0 };
+  renderQuote('copyFrom=quote-1');
+  const option = await screen.findByRole('option', { name: /Ưu đãi Corolla/ });
+  expect(screen.queryByRole('option', { name: /Xe khác/ })).toBeNull();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Khuyến mãi' }), { target: { value: (option as HTMLOptionElement).value } });
+  expect(screen.getByText(/Mức giảm dự kiến/).textContent).toContain('2.000.000');
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
+  expect(await screen.findByText(/BG-NEW vẫn ở trạng thái nháp/)).toBeTruthy();
+  promotionFails = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
+  expect(await screen.findByText(/Báo giá BG-NEW đã được lưu nháp/)).toBeTruthy();
+  expect(writes().map(([url, init]) => [new URL(String(url)).pathname, init?.method])).toEqual([
+    ['/api/v1/sales/quotations', 'POST'], ['/api/v1/sales/quotations/new-quote/apply-promotion', 'POST'],
+    ['/api/v1/sales/quotations/new-quote', 'PATCH'], ['/api/v1/sales/quotations/new-quote/apply-promotion', 'POST'],
+  ]);
+  expect(JSON.parse(String(writes()[0][1]?.body)).discountAmount).toBe(0);
+  expect(writes().at(-1)?.[1]?.body).toBe(JSON.stringify({ promotionId: promotion.id }));
+});
+
+it('gỡ chương trình trước khi lưu chiết khấu nhập tay trên báo giá đang sửa', async () => {
+  quote = { ...original, revisionNote: 'Xem lại mức giảm', promotionId: promotion.id, promotionCodeSnapshot: promotion.promotionCode,
+    promotionDiscountAmount: promotion.discountValue, discountAmount: promotion.discountValue };
+  renderQuote('quotationId=quote-1');
+  expect(await screen.findByText(/Quản lý yêu cầu điều chỉnh: Xem lại mức giảm/)).toBeTruthy();
+  const discount = screen.getByRole<HTMLInputElement>('spinbutton', { name: /Chiết khấu/ });
+  expect(discount.valueAsNumber).toBe(0);
+  expect(discount.readOnly).toBe(true);
+  fireEvent.change(screen.getByRole('combobox', { name: 'Khuyến mãi' }), { target: { value: '' } });
+  fireEvent.change(discount, { target: { value: '1000000' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  await screen.findByText(/Báo giá BG-001 đã được lưu nháp/);
+  expect(writes().map(([url, init]) => [new URL(String(url)).pathname, init?.method])).toEqual([
+    ['/api/v1/sales/quotations/quote-1/remove-promotion', 'POST'], ['/api/v1/sales/quotations/quote-1', 'PATCH'],
+  ]);
+  expect(JSON.parse(String(writes()[1][1]?.body)).discountAmount).toBe(1_000_000);
 });

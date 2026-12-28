@@ -33,6 +33,7 @@ import {
 } from '../../features/sales/services/contracts';
 import type { LeadListFilters, LeadResponse, QuotationResponse } from '../../features/sales/types';
 import { ContractReviewActions } from './ContractReviewActions';
+import { contractReviewQueueKey } from '../../features/sales/hooks/use-sales-approval-count';
 import { useSalesBasePath } from './sales-navigation';
 
 type Tab = 'DISCOUNT' | 'VIN' | 'CONTRACT';
@@ -79,7 +80,7 @@ export function SalesApprovalsView() {
   const [actionError, setActionError] = useState('');
 
   const reviewQueue = useQuery({
-    queryKey: ['sales', 'review-queue', user?.id],
+    queryKey: contractReviewQueueKey(user?.id),
     queryFn: ({ signal }) => listContractReviewQueue(accessToken, signal),
     enabled: apiReady && canApprove,
   });

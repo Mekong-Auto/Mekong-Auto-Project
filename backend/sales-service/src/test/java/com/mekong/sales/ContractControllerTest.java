@@ -93,7 +93,7 @@ class ContractControllerTest {
         var id = UUID.fromString(ID);
         var cancelled = new ContractResponse(id, "HDMB-2026-0001", null, null, id, id, null, id,
                 "MR0BA8CD4N0024201", BigDecimal.TEN, BigDecimal.ZERO, ContractStatus.CANCELLED,
-                ContractPaymentMethod.CASH, null, false, List.of(), null, null);
+                ContractPaymentMethod.CASH, null, false, List.of(), null, null, null);
         when(service.cancel(id, "Khách đổi xe")).thenReturn(new CancelContractResponse(cancelled, VinReservationStatus.CANCELLED));
         mvc.perform(post(BASE + "/" + ID + "/cancel").headers(headers("CAR_SALES_STAFF"))
                         .contentType("application/json").content("{\"reason\":\"  Khách đổi xe  \"}"))
@@ -125,7 +125,7 @@ class ContractControllerTest {
         var response = new ContractResponse(contractId, "HDMB-2026-0001", UUID.randomUUID(), contractId,
                 UUID.randomUUID(), UUID.randomUUID(), null, contractId, "MR0BA8CD4N0024201",
                 new BigDecimal("975.00"), new BigDecimal("0.00"), ContractStatus.DRAFT,
-                ContractPaymentMethod.CASH, null, false, snapshotItems, null, null);
+                ContractPaymentMethod.CASH, null, false, snapshotItems, null, null, null);
         when(service.create(any())).thenReturn(response);
         when(service.get(contractId)).thenReturn(response);
 
@@ -155,7 +155,7 @@ class ContractControllerTest {
         var response = new ContractResponse(contractId, "HDMB-2026-0001", UUID.randomUUID(), contractId,
                 UUID.randomUUID(), UUID.randomUUID(), null, contractId, "MR0BA8CD4N0024201",
                 new BigDecimal("1000.00"), new BigDecimal("0.00"), ContractStatus.DRAFT,
-                ContractPaymentMethod.CASH, signedAtUtc, false, snapshotItems, signedAtUtc, signedAtUtc);
+                ContractPaymentMethod.CASH, signedAtUtc, false, snapshotItems, signedAtUtc, signedAtUtc, null);
         when(service.get(contractId)).thenReturn(response);
         when(workflowService.verifySignature(contractId)).thenReturn(
                 new ContractWorkflowResponse(contractId,
@@ -203,7 +203,7 @@ class ContractControllerTest {
         var response = new ContractResponse(contractId, "HDMB-2026-0001", UUID.randomUUID(), contractId,
                 UUID.randomUUID(), UUID.randomUUID(), null, contractId, "MR0BA8CD4N0024201",
                 new BigDecimal("1000.00"), new BigDecimal("0.00"), ContractStatus.DRAFT,
-                ContractPaymentMethod.CASH, signedAtUtc, false, List.of(), signedAtUtc, signedAtUtc);
+                ContractPaymentMethod.CASH, signedAtUtc, false, List.of(), signedAtUtc, signedAtUtc, null);
         when(service.get(contractId)).thenReturn(response);
         when(workflowService.verifySignature(contractId)).thenReturn(
                 new ContractWorkflowResponse(contractId,

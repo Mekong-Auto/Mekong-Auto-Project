@@ -3,6 +3,7 @@ package com.mekong.sales.entity;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.Map;
 import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -65,6 +66,10 @@ public class SalesContract {
     @Column(name = "pdi_passed_snapshot", nullable = false)
     private boolean pdiPassedSnapshot;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "print_supplement", columnDefinition = "jsonb")
+    private Map<String, String> printSupplement;
+
     protected SalesContract() { }
 
     public SalesContract(String number, VinReservation reservation, UUID customerId,
@@ -99,6 +104,8 @@ public class SalesContract {
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
     public OffsetDateTime getSignedAt() { return signedAt; }
     public boolean isPdiPassedSnapshot() { return pdiPassedSnapshot; }
+    public Map<String, String> getPrintSupplement() { return printSupplement; }
+    public void setPrintSupplement(Map<String, String> value) { printSupplement = value; }
 
     public void markPdiPassed() { pdiPassedSnapshot = true; }
 

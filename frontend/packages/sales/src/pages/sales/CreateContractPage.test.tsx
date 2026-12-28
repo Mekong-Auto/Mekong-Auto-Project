@@ -214,6 +214,13 @@ describe('Tạo hợp đồng và chuẩn bị bản in', () => {
     change('Địa điểm ký kết', 'Chi nhánh Biên Hòa');
     change('Tên pháp nhân bên bán', 'Mekong Auto');
     change('Số bản hợp đồng', '3');
+    change('Điều kiện bàn giao', 'Bàn giao kèm biên bản');
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm đợt' }));
+    change('Đợt 1 · Nội dung', 'Đặt cọc');
+    change('Số tiền (đ)', '15000000');
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm đợt' }));
+    change('Đợt 2 · Nội dung', 'Thanh toán khi nhận xe');
+    fireEvent.change(screen.getAllByLabelText('Số tiền (đ)')[1], { target: { value: '810000000' } });
 
     fireEvent.click(screen.getByRole('button', { name: 'Xem trước' }));
     const preview = within(screen.getByRole('dialog'));
@@ -224,14 +231,16 @@ describe('Tạo hợp đồng và chuẩn bị bản in', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tạo hợp đồng' }));
 
     expect(await screen.findByRole('heading', { name: 'Chi tiết hợp đồng đã tạo' })).toBeDefined();
-    expect(createContract).toHaveBeenCalledWith({ reservationId: 'reservation-1', paymentMethodExpected: 'BANK_TRANSFER' }, 'sales-token');
+    expect(createContract).toHaveBeenCalledWith({ reservationId: 'reservation-1', paymentMethodExpected: 'BANK_TRANSFER',
+      printSupplement: expect.objectContaining({ signingLocation: 'Chi nhánh Biên Hòa', sellerName: 'Mekong Auto', numberOfCopies: '3',
+        deliveryConditions: 'Bàn giao kèm biên bản', paymentSchedule: 'Đặt cọc · 15.000.000 VNĐ\nThanh toán khi nhận xe · 810.000.000 VNĐ' }),
+    }, 'sales-token');
     const key = contractPrintDraftKey('staff-1', 'new-contract');
     expect(readContractPrintDraft(key)).toMatchObject({
       buyerName: 'Tên ghi trên hợp đồng', buyerPhone: '0912345678', make: 'Toyota', color: 'Trắng',
       plateNumber: '60A-123.45', accessoryDetails: '01 camera hành trình',
     });
-    const optional = JSON.parse(localStorage.getItem(key) ?? '{}');
-    expect(optional).toMatchObject({ signingLocation: 'Chi nhánh Biên Hòa', sellerName: 'Mekong Auto', numberOfCopies: '3' });
-    expect(optional).not.toHaveProperty('buyerName');
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(readContractPrintDraft(key)).not.toHaveProperty('sellerName');
   });
 });

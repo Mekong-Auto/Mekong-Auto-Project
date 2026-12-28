@@ -22,5 +22,6 @@ describe('staff navigation', () => {
     const approvals = items.find((item) => item.path === '/staff/sales/approvals');
     expect(approvals?.permission).toBe('QUOTE_APPROVE');
     expect(approvals?.roles).toEqual(['SALES_MANAGER']);
+    expect(approvals?.showSalesApprovalCount).toBe(true);
   });
 });

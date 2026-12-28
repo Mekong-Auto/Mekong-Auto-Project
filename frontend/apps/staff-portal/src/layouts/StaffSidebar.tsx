@@ -6,6 +6,7 @@ import { NAV } from '../app/nav';
 import { useSidebarMode } from '../app/sidebar-theme';
 import { normalizeStaffRole } from '../shared/lib/roles';
 import { cn, Avatar } from '@mekong/ui';
+import { useSalesApprovalCount } from '@mekong/sales/features/hooks/use-sales-approval-count';
 
 export function StaffSidebar({ onClose }: { onClose?: () => void }) {
   const { user, signOut } = useAuth();
@@ -37,6 +38,7 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
       ),
     }))
     .filter((group) => group.items.length > 0 && !(isPartsStaff && group.id === 'overview'));
+  const approvalCount = useSalesApprovalCount(groups.some((group) => group.items.some((item) => item.showSalesApprovalCount)));
 
   if (isPartsStaff) {
     const parts = groups.find((group) => group.id === 'parts');
@@ -132,6 +134,11 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
                     >
                       <item.icon size={15} />
                       <span className="truncate">{item.label}</span>
+                      {item.showSalesApprovalCount && Boolean(approvalCount) && (
+                        <span aria-label={`${approvalCount} hồ sơ chờ duyệt`} className="ml-auto shrink-0 rounded-full bg-amber-100 px-1.5 text-[10px] font-bold text-amber-900">
+                          {approvalCount}
+                        </span>
+                      )}
                     </Link>
                   );
                 })}

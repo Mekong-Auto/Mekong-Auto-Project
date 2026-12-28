@@ -40,6 +40,7 @@ export interface NavItem {
   /** Ẩn mục này khỏi các vai trò được liệt kê (dùng khi có nhóm menu riêng cho vai trò đó). */
   excludeRoles?: string[];
   hint?: string;
+  showSalesApprovalCount?: boolean;
   /** Các route con vẫn thuộc mục menu này (ví dụ trang hồ sơ mở từ trong trang chính). */
   activePaths?: string[];
 }
@@ -292,6 +293,7 @@ export const NAV: NavGroup[] = [
     items: [
       {
         id: 'approvals',
+        showSalesApprovalCount: true,
         label: 'Hàng chờ duyệt',
         path: '/staff/sales/approvals',
         icon: BadgeCheck,

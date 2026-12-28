@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QuotesPage } from './QuotesPage';
@@ -18,7 +18,9 @@ vi.mock('@mekong/auth', async (importOriginal) => ({
 const meta = { page: 1, pageSize: 100, total: 1, totalPages: 1 };
 const quotations = vi.hoisted(() => vi.fn());
 const contracts = vi.hoisted(() => vi.fn());
-vi.mock('../../features/sales/services/quotations', () => ({ listQuotations: quotations, approveQuotation: vi.fn(), rejectQuotation: vi.fn(), submitQuotation: vi.fn() }));
+const requestChanges = vi.hoisted(() => vi.fn());
+vi.mock('../../features/sales/services/quotations', () => ({ listQuotations: quotations, approveQuotation: vi.fn(),
+  rejectQuotation: vi.fn(), requestQuotationChanges: requestChanges, submitQuotation: vi.fn() }));
 vi.mock('../../features/sales/services/customer-sales', () => ({ listAllSalesContracts: contracts }));
 vi.mock('../../features/sales/services/vin-reservations', () => ({ listVinReservations: vi.fn() }));
 vi.mock('../../features/sales/services/leads', () => ({ listAllLeads: async () => ({ items: [], meta }), listLeadAssignees: async () => [] }));
@@ -42,8 +44,8 @@ function hold(id: string, status: VinReservationResponse['status']): VinReservat
   };
 }
 
-function renderQuotes(basePath: string) {
-  quotations.mockResolvedValue({ items: ['free', 'locked', 'pending', 'contracted', 'expired', 'cancelled'].map((id) => quote(id)).concat(
+function renderQuotes(basePath: string, rows?: QuotationResponse[]) {
+  quotations.mockResolvedValue({ items: rows ?? ['free', 'locked', 'pending', 'contracted', 'expired', 'cancelled'].map((id) => quote(id)).concat(
     quote('draft', 'DRAFT'), { ...quote('rejected', 'REJECTED'), rejectionReason: 'Chiết khấu vượt hạn mức' },
   ), meta });
   contracts.mockResolvedValue({ items: [
@@ -101,5 +103,25 @@ describe('Bước tiếp theo của báo giá', () => {
     expect(screen.queryByRole('link', { name: /^(Giữ VIN|Xem giữ VIN|Tạo hợp đồng)$/ })).toBeNull();
     expect(screen.queryByRole('link', { name: /Chỉnh sửa|Tạo lại từ báo giá này/ })).toBeNull();
     expect(listVinReservations).not.toHaveBeenCalled();
+  });
+
+  it('Manager yêu cầu chỉnh sửa bằng ghi chú và cập nhật lại hàng chờ', async () => {
+    auth.role = 'ROLE_SALES_MANAGER';
+    const pending = { ...quote('review', 'PENDING'), salesStaffId: 'other-staff' };
+    requestChanges.mockImplementation(async () => {
+      const draft = { ...pending, approvalStatus: 'DRAFT', revisionNote: 'Cập nhật phí đăng ký' };
+      quotations.mockResolvedValue({ items: [draft], meta });
+      return draft;
+    });
+    renderQuotes('/admin/sales-manager', [pending]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem báo giá BG-review' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yêu cầu điều chỉnh' }));
+    const form = within(screen.getByRole('dialog', { name: 'Yêu cầu điều chỉnh báo giá' }));
+    const send = form.getByRole<HTMLButtonElement>('button', { name: 'Gửi yêu cầu điều chỉnh' });
+    expect(send.disabled).toBe(true);
+    fireEvent.change(form.getByRole('textbox', { name: /Ghi chú điều chỉnh/ }), { target: { value: '  Cập nhật phí đăng ký  ' } });
+    fireEvent.click(send);
+    expect(await screen.findByText('Cần điều chỉnh: Cập nhật phí đăng ký')).toBeTruthy();
+    expect(requestChanges).toHaveBeenCalledWith('review', 'Cập nhật phí đăng ký', 'sales-token');
   });
 });

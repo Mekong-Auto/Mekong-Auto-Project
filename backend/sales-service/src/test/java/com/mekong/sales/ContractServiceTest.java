@@ -663,6 +663,40 @@ class ContractServiceTest {
                 .isInstanceOfSatisfying(ContractException.class, error -> assertThat(error.getCode()).isEqualTo(code));
     }
 
+    @Test void createPersistsSharedPrintSupplementAndDetailReturnsIt() {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        request.setPrintSupplement(json.createObjectNode().put("companyName", "Công ty A")
+                .put("paymentSchedule", "Đợt 1: 10 triệu\nĐợt 2: 50 triệu"));
+        var result = service.create(request);
+        assertThat(result.printSupplement()).containsEntry("companyName", "Công ty A")
+                .containsEntry("paymentSchedule", "Đợt 1: 10 triệu\nĐợt 2: 50 triệu");
+    }
+
+    @Test void ownerCanUpdateSharedDraftWithoutOverwritingOtherFieldsAndCashierCanRead() throws Exception {
+        var contract = cancellationFixture(false);
+        contract.setWorkflowStatus(ContractWorkflowStatus.CHANGES_REQUESTED);
+        contract.setPrintSupplement(java.util.Map.of("companyName", "Công ty A", "deliveryConditions", "Có biên bản"));
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var patch = new PatchContractRequest();
+        patch.setPrintSupplement(json.readTree("{\"signingLocation\":\"  Biên Hòa  \"}"));
+        var response = service.patch(contractId, patch);
+        assertThat(response.printSupplement()).containsEntry("signingLocation", "Biên Hòa")
+                .containsEntry("companyName", "Công ty A").containsEntry("deliveryConditions", "Có biên bản");
+        verify(contracts).flush();
+
+        when(actors.current()).thenReturn(new CurrentActor(b, Set.of("FINANCE_CASHIER")));
+        when(contracts.findById(contractId)).thenReturn(Optional.of(contract));
+        assertThat(service.get(contractId).printSupplement()).isEqualTo(response.printSupplement());
+
+        when(actors.current()).thenReturn(new CurrentActor(a, Set.of("CAR_SALES_STAFF")));
+        contract.setWorkflowStatus(ContractWorkflowStatus.APPROVED);
+        assertThatThrownBy(() -> service.patch(contractId, patch)).isInstanceOfSatisfying(ContractException.class,
+                error -> assertThat(error.getCode()).isEqualTo("CONTRACT_NOT_EDITABLE"));
+        assertThatThrownBy(() -> patch.setPrintSupplement(json.readTree("{\"identityNumber\":\"123\"}")))
+                .isInstanceOfSatisfying(ContractException.class,
+                        error -> assertThat(error.getCode()).isEqualTo("INVALID_CONTRACT_PRINT_SUPPLEMENT"));
+    }
+
     private void assertCode(String code, int status) {
         assertThatThrownBy(() -> service.create(request)).isInstanceOfSatisfying(ContractException.class,
                 error -> {

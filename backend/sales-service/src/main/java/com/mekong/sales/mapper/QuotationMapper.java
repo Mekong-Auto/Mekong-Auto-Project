@@ -18,7 +18,7 @@ public class QuotationMapper {
                 utc(quotation.getApprovedAt()), quotation.getRejectionReason(),
                 quotation.getPromotionId(), quotation.getPromotionCodeSnapshot(),
                 scaleNullable(quotation.getPromotionDiscountAmount()), utc(quotation.getPromotionAppliedAt()),
-                quotation.getPromotionSnapshot());
+                quotation.getPromotionSnapshot(), quotation.getRevisionNote());
     }
     private static BigDecimal scale(BigDecimal value) { return value.setScale(2, RoundingMode.UNNECESSARY); }
     private static BigDecimal scaleNullable(BigDecimal value) {

@@ -8,8 +8,9 @@ import type { ContractWorkflow, ContractWorkflowStatus, SalesContract } from '..
 import { EMPTY_PRINT_DRAFT, contractPrintDraftKey, saveContractPrintDraft } from '../../features/sales/lib/contract-print-draft';
 import { ContractDetailPage } from './ContractDetailPage';
 
+const auth = vi.hoisted(() => ({ id: 'staff-1', roles: ['CAR_SALES_STAFF'] }));
 vi.mock('@mekong/auth', () => ({
-  useAuth: () => ({ user: { id: 'staff-1', roles: ['CAR_SALES_STAFF'] }, session: { accessToken: 'sales-token' } }),
+  useAuth: () => ({ user: { id: auth.id, roles: auth.roles }, session: { accessToken: 'sales-token' } }),
 }));
 vi.mock('@mekong/api-client', () => ({ apiEndpoints: { sales: 'http://gateway.test' } }));
 vi.mock('./ContractPreDeliveryAccessories', () => ({ ContractPreDeliveryAccessories: () => null }));
@@ -32,9 +33,16 @@ const customer: CustomerResponse = {
 
 function renderContract(customerResponse: CustomerResponse, currentContract = contract, status: ContractWorkflowStatus = 'DRAFT') {
   let workflow: ContractWorkflow = { contractId: currentContract.id, status, events: [], latestSignedDocument: null };
-  const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+  let storedContract = currentContract;
+  const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
     const { pathname } = new URL(String(input));
-    if (pathname.endsWith('/contracts/contract-1')) return Response.json({ data: currentContract });
+    if (pathname.endsWith('/contracts/contract-1')) {
+      if (init?.method === 'PATCH') {
+        const { printSupplement } = JSON.parse(String(init.body));
+        storedContract = { ...storedContract, printSupplement: { ...storedContract.printSupplement, ...printSupplement } };
+      }
+      return Response.json({ data: storedContract });
+    }
     if (pathname.endsWith('/contracts/contract-1/workflow')) {
       return Response.json({ data: workflow });
     }
@@ -69,6 +77,8 @@ afterEach(() => {
   localStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  auth.id = 'staff-1';
+  auth.roles = ['CAR_SALES_STAFF'];
 });
 
 describe('Bản in hợp đồng mua bán xe ô tô', () => {
@@ -76,7 +86,7 @@ describe('Bản in hợp đồng mua bán xe ô tô', () => {
     const fetchMock = renderContract({
       ...customer, dateOfBirth: '1988-05-04', identityIssueDate: '2022-06-03',
       identityIssuePlace: 'Công an Đồng Nai', permanentAddress: 'Biên Hòa, Đồng Nai',
-    });
+    }, { ...contract, printSupplement: { sellerRepresentative: 'Lê Văn Minh' } });
     const printedSheets: (HTMLElement | null)[] = [];
     vi.spyOn(window, 'print').mockImplementation(() => {
       printedSheets.push(document.getElementById('contract-legal-print-sheet'));
@@ -93,7 +103,7 @@ describe('Bản in hợp đồng mua bán xe ô tô', () => {
     expect(dialog.getByText(contract.vin)).toBeDefined();
 
     fireEvent.change(dialog.getByLabelText('Họ tên bên mua'), { target: { value: 'Trần Thị Bình' } });
-    fireEvent.change(dialog.getByLabelText('Đại diện bên bán'), { target: { value: 'Lê Văn Minh' } });
+    expect((dialog.getByLabelText('Đại diện bên bán') as HTMLInputElement).readOnly).toBe(true);
     fireEvent.click(dialog.getByRole('button', { name: 'Lưu dữ liệu in' }));
     expect(printedSheets).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'In hợp đồng (3 trang)' }));
@@ -198,6 +208,36 @@ describe('Bản in hợp đồng mua bán xe ô tô', () => {
     expect(print).not.toHaveBeenCalled();
     expect(document.getElementById('contract-legal-print-sheet')).toBeNull();
   });
+});
+
+it.each(['SALES_MANAGER', 'FINANCE_CASHIER'])('đọc dữ liệu pháp nhân và nhiều đợt từ API với vai trò %s', async (role) => {
+  auth.id = 'reader';
+  auth.roles = [role];
+  renderContract(customer, { ...contract, printSupplement: {
+    companyName: 'Công ty thử', signingLocation: 'Đồng Nai', paymentSchedule: 'Đợt 1\nĐợt 2', deliveryConditions: 'Có biên bản',
+  } }, 'VERIFIED');
+  await screen.findByRole('heading', { name: 'Thông tin bổ sung hợp đồng' });
+  expect(screen.getByText(/Công ty thử/)).toBeTruthy();
+  expect(screen.getByText(/Đợt 1.*Đợt 2/)).toBeTruthy();
+  expect(screen.getByText(/Có biên bản/)).toBeTruthy();
+  if (role === 'FINANCE_CASHIER') expect(screen.queryByRole('button', { name: 'Chỉnh bản in' })).toBeNull();
+});
+
+it('lưu chỉnh sửa và nhập thông tin cũ vào DB bằng PATCH có chủ đích', async () => {
+  localStorage.setItem(contractPrintDraftKey('staff-1', contract.id), JSON.stringify({ companyName: 'Công ty cũ', buyerName: 'Tên cục bộ' }));
+  const fetchMock = renderContract(customer, { ...contract, signedAt: null }, 'CHANGES_REQUESTED');
+  const load = await screen.findByRole('button', { name: 'Lưu thông tin cũ vào hợp đồng' });
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+  fireEvent.click(load);
+  expect(await screen.findByText('Công ty cũ')).toBeTruthy();
+  const dialog = await openPrintDialog();
+  fireEvent.change(dialog.getByLabelText('Địa điểm ký kết'), { target: { value: 'Biên Hòa' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Lưu dữ liệu in' }));
+  expect(await screen.findByText('Biên Hòa')).toBeTruthy();
+  const patches = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH');
+  expect(patches.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+    { printSupplement: { companyName: 'Công ty cũ' } }, { printSupplement: { signingLocation: 'Biên Hòa' } },
+  ]);
 });
 
 describe('Duyệt và nộp bản scan hợp đồng', () => {
