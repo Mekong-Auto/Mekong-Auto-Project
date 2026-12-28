@@ -43,6 +43,166 @@ function computeAtmosphere(p: number): StageAtmosphere {
   return 'mist';
 }
 
+interface CloudPuff {
+  left: string;
+  top: string;
+  w: string;
+  h: string;
+  scale?: number;
+  opacity?: number;
+}
+
+/** Volumetric multi-lobe cumulus cloud silhouette with bright sunlit crown & cool sky underside. */
+function CumulusCloud({
+  left,
+  top,
+  w,
+  h,
+  scale = 1,
+  opacity = 1,
+}: CloudPuff) {
+  return (
+    <div
+      className="absolute"
+      style={{
+        left,
+        top,
+        width: w,
+        height: h,
+        opacity,
+        transform: `scale(${scale})`,
+      }}
+    >
+      {/* Cool sky-tinted soft base */}
+      <span
+        className="absolute inset-x-[6%] bottom-[6%] h-[48%] rounded-full"
+        style={{
+          background:
+            'radial-gradient(65% 85% at 50% 60%, rgba(218,233,252,0.88) 0%, rgba(235,244,255,0.52) 60%, rgba(255,255,255,0) 100%)',
+        }}
+      />
+      {/* Main snowy center dome */}
+      <span
+        className="absolute top-[8%] left-[24%] h-[68%] w-[46%] rounded-full"
+        style={{
+          background:
+            'radial-gradient(60% 60% at 48% 42%, rgba(255,255,255,0.98) 0%, rgba(255,255,255,0.86) 54%, rgba(255,255,255,0) 100%)',
+        }}
+      />
+      {/* Left puffy lobe */}
+      <span
+        className="absolute top-[24%] left-[4%] h-[58%] w-[42%] rounded-full"
+        style={{
+          background:
+            'radial-gradient(60% 60% at 50% 45%, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0.78) 55%, rgba(255,255,255,0) 100%)',
+        }}
+      />
+      {/* Right puffy lobe */}
+      <span
+        className="absolute top-[20%] right-[4%] h-[60%] w-[44%] rounded-full"
+        style={{
+          background:
+            'radial-gradient(60% 60% at 50% 45%, rgba(255,255,255,0.96) 0%, rgba(255,255,255,0.8) 55%, rgba(255,255,255,0) 100%)',
+        }}
+      />
+      {/* Soft top sunlit ridge */}
+      <span
+        className="absolute top-0 left-[34%] h-[50%] w-[34%] rounded-full"
+        style={{
+          background:
+            'radial-gradient(58% 58% at 50% 40%, rgba(255,255,255,1) 0%, rgba(255,255,255,0.75) 55%, rgba(255,255,255,0) 100%)',
+        }}
+      />
+    </div>
+  );
+}
+
+const FAR_CLOUDS: CloudPuff[] = [
+  { left: '4%', top: '8%', w: '34vw', h: '15vw', opacity: 0.72 },
+  { left: '42%', top: '4%', w: '38vw', h: '16vw', opacity: 0.68 },
+  { left: '74%', top: '14%', w: '30vw', h: '14vw', opacity: 0.74 },
+];
+
+const MID_CLOUDS: CloudPuff[] = [
+  { left: '6%', top: '20%', w: '29vw', h: '13vw', opacity: 0.96 },
+  { left: '36%', top: '32%', w: '36vw', h: '16vw', opacity: 0.94 },
+  { left: '68%', top: '18%', w: '32vw', h: '14.5vw', opacity: 0.96 },
+  { left: '84%', top: '44%', w: '28vw', h: '13vw', opacity: 0.9 },
+];
+
+const NEAR_CLOUDS: CloudPuff[] = [
+  { left: '14%', top: '52%', w: '34vw', h: '15vw', opacity: 0.84 },
+  { left: '54%', top: '56%', w: '38vw', h: '16vw', opacity: 0.88 },
+  { left: '88%', top: '28%', w: '26vw', h: '12vw', opacity: 0.78 },
+];
+
+function DriftingSkyClouds({ visible }: { visible: boolean }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={cn(
+        'pointer-events-none absolute inset-0 z-0 overflow-hidden transition-opacity duration-700',
+        visible ? 'opacity-100' : 'opacity-0',
+      )}
+      style={{
+        background:
+          'linear-gradient(180deg, #5ea2f2 0%, #7eb8f6 30%, #add1fb 64%, #dcebfb 88%, #f3f7fd 100%)',
+      }}
+    >
+      {/* Subtle sunlit atmospheric bloom at upper-right sky */}
+      <div
+        className="absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(52% 44% at 72% 16%, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0) 72%)',
+        }}
+      />
+
+      {/* Layer 1: High-altitude soft cloud banks (slowest parallax) */}
+      <div className="hero-cloud-track-slow absolute inset-0 flex w-[200%] blur-[18px]">
+        {[0, 1].map((tile) => (
+          <div key={tile} className="relative h-full w-1/2 shrink-0">
+            {FAR_CLOUDS.map((cloud, idx) => (
+              <CumulusCloud key={`far-${tile}-${idx}`} {...cloud} />
+            ))}
+          </div>
+        ))}
+      </div>
+
+      {/* Layer 2: Sculpted mid-sky white cumulus clouds (Configurix fluffy volume) */}
+      <div className="hero-cloud-track-mid absolute inset-0 flex w-[200%] blur-[9px]">
+        {[0, 1].map((tile) => (
+          <div key={tile} className="relative h-full w-1/2 shrink-0">
+            {MID_CLOUDS.map((cloud, idx) => (
+              <CumulusCloud key={`mid-${tile}-${idx}`} {...cloud} />
+            ))}
+          </div>
+        ))}
+      </div>
+
+      {/* Layer 3: Foreground drifting cloud wisps (faster parallax) */}
+      <div className="hero-cloud-track-near absolute inset-0 flex w-[200%] blur-[13px]">
+        {[0, 1].map((tile) => (
+          <div key={tile} className="relative h-full w-1/2 shrink-0">
+            {NEAR_CLOUDS.map((cloud, idx) => (
+              <CumulusCloud key={`near-${tile}-${idx}`} {...cloud} />
+            ))}
+          </div>
+        ))}
+      </div>
+
+      {/* Soft misty white horizon transition at very bottom so stats strip stays crisp */}
+      <div
+        className="absolute inset-x-0 bottom-0 h-[24%]"
+        style={{
+          background:
+            'linear-gradient(180deg, rgba(244,248,254,0) 0%, rgba(244,248,254,0.72) 68%, rgba(248,250,253,0.96) 100%)',
+        }}
+      />
+    </div>
+  );
+}
+
 /** Staggered editorial reveal item for buttery smooth beat entry & exit. */
 function StaggerItem({
   active,
@@ -226,23 +386,8 @@ export function CamryHeroExperience() {
           isNight ? 'bg-ink text-white' : atmosphere === 'mist' ? 'bg-mist text-ink' : 'bg-[#dceafd] text-ink',
         )}
       >
-        {/* ACT 1 BACKDROP (p = 0.00..0.49): Luminous Mekong Cobalt-Sky & Soft Atmospheric Clouds */}
-        <div
-          aria-hidden="true"
-          className={cn(
-            'pointer-events-none absolute inset-0 z-0 transition-opacity duration-700',
-            atmosphere === 'sky' ? 'opacity-100' : 'opacity-0',
-          )}
-          style={{
-            background: [
-              'radial-gradient(44% 34% at 24% 26%, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0) 74%)',
-              'radial-gradient(48% 36% at 76% 32%, rgba(255,255,255,0.88) 0%, rgba(255,255,255,0) 72%)',
-              'radial-gradient(56% 42% at 54% 64%, rgba(255,255,255,0.78) 0%, rgba(255,255,255,0) 70%)',
-              'radial-gradient(42% 30% at 88% 16%, rgba(255,255,255,0.82) 0%, rgba(255,255,255,0) 68%)',
-              'linear-gradient(180deg, #98c1f6 0%, #bfd9fa 36%, #e3eefc 72%, #f4f7fc 100%)',
-            ].join(', '),
-          }}
-        />
+        {/* ACT 1 BACKDROP (p = 0.00..0.55): Luminous Cobalt-Azure Sky with Drifting Volumetric White Clouds */}
+        <DriftingSkyClouds visible={atmosphere === 'sky'} />
 
         {/* ACT 2 BACKDROP (p = 0.50..0.84): Dramatic Obsidian Night Eclipse Right As LED Lights Ignite! */}
         <div
@@ -324,7 +469,7 @@ export function CamryHeroExperience() {
           )}
           style={{
             background:
-              'linear-gradient(90deg, rgba(244,248,254,0.72) 0%, rgba(244,248,254,0.34) 28%, rgba(244,248,254,0) 50%)',
+              'linear-gradient(90deg, rgba(244,249,255,0.62) 0%, rgba(244,249,255,0.22) 28%, rgba(244,249,255,0) 48%)',
           }}
         />
 

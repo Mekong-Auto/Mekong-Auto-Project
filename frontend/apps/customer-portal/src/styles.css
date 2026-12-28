@@ -180,6 +180,39 @@
   }
 }
 
+@keyframes hero-cloud-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes hero-cloud-drift-reverse {
+  from {
+    transform: translate3d(-50%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.hero-cloud-track-slow {
+  animation: hero-cloud-drift 92s linear infinite;
+  will-change: transform;
+}
+
+.hero-cloud-track-mid {
+  animation: hero-cloud-drift 58s linear infinite;
+  will-change: transform;
+}
+
+.hero-cloud-track-near {
+  animation: hero-cloud-drift 40s linear infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -202,6 +235,12 @@
     transition: none;
     filter: none;
     transform: none;
+  }
+
+  .hero-cloud-track-slow,
+  .hero-cloud-track-mid,
+  .hero-cloud-track-near {
+    animation: none;
   }
 }
 
