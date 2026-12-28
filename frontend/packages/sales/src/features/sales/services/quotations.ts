@@ -106,12 +106,41 @@ export async function getQuotation(id: string, accessToken: string): Promise<Quo
   return payload.data;
 }
 
-export type PatchQuotationRequest = Omit<CreateQuotationRequest, 'leadId' | 'validUntil'> & { validUntil: string | null };
+export type PatchQuotationRequest = Partial<Omit<CreateQuotationRequest, 'leadId' | 'validUntil'> & { validUntil: string | null }>;
 
 export async function updateDraftQuotation(id: string, request: PatchQuotationRequest, accessToken: string): Promise<QuotationResponse> {
   const { data } = await patchSalesApi<QuotationResponse>(`quotations/${encodeURIComponent(id)}`, accessToken, request);
   if (!isQuotationResponse(data) || data.id !== id || data.approvalStatus !== 'DRAFT') {
     throw new SalesApiError('Sales API trả về báo giá nháp không đúng cấu trúc mong đợi.');
+  }
+  return data;
+}
+
+export async function requestQuotationChanges(id: string, reason: string, accessToken: string): Promise<QuotationResponse> {
+  const note = reason.trim();
+  if (!note || note.length > 500) throw new SalesApiError('Nhập ghi chú điều chỉnh, tối đa 500 ký tự.');
+  const { data } = await postSalesApi<QuotationResponse>(`quotations/${encodeURIComponent(id)}/request-changes`, accessToken, { reason: note });
+  if (!isQuotationResponse(data) || data.id !== id || data.approvalStatus !== 'DRAFT' || !data.revisionNote) {
+    throw new SalesApiError('Sales API trả về kết quả yêu cầu điều chỉnh không hợp lệ.');
+  }
+  return data;
+}
+
+export async function pendingQuotationCount(accessToken: string, signal?: AbortSignal): Promise<number> {
+  const params = new URLSearchParams({ approvalStatus: 'PENDING', page: '1', pageSize: '1' });
+  const { meta } = await getSalesApi<QuotationResponse[]>('quotations', accessToken, params, signal);
+  if (typeof meta?.total !== 'number' || !Number.isSafeInteger(meta.total) || meta.total < 0) {
+    throw new SalesApiError('Không đọc được số báo giá chờ duyệt.');
+  }
+  return meta.total;
+}
+
+export async function setQuotationPromotion(id: string, promotionId: string | null, accessToken: string): Promise<QuotationResponse> {
+  const endpoint = promotionId ? 'apply-promotion' : 'remove-promotion';
+  const { data } = await postSalesApi<QuotationResponse>(`quotations/${encodeURIComponent(id)}/${endpoint}`, accessToken,
+    promotionId ? { promotionId } : undefined);
+  if (!isQuotationResponse(data) || data.id !== id || data.approvalStatus !== 'DRAFT') {
+    throw new SalesApiError('Sales API trả về dữ liệu khuyến mãi của báo giá không hợp lệ.');
   }
   return data;
 }
