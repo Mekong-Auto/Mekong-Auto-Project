@@ -25,7 +25,8 @@ const NATIVE_SOUND_SOURCES: Record<NativeSoundKey, AudioSource> = {
 };
 
 const MOOD_KEYS: readonly ThemeMode[] = ['day', 'dusk', 'night'];
-const PLAYER_READY_TIMEOUT_MS = 1200;
+const PLAYER_READY_TIMEOUT_MS = 2500;
+const IOS_PRIME_DURATION_MS = 60;
 
 let audioModePromise: Promise<void> | null = null;
 let audioSessionStale = true;
@@ -33,7 +34,8 @@ let appStateSubscribed = false;
 let lastAppState: string = AppState?.currentState ?? 'active';
 
 const nativePlayers = new Map<NativeSoundKey, AudioPlayer>();
-const hasPlayedOnce = new Set<NativeSoundKey>();
+const primedPlayers = new Set<NativeSoundKey>();
+const primePromises = new Map<NativeSoundKey, Promise<boolean>>();
 let latestMoodRequestId = 0;
 
 function ensureAppStateWatcher(): void {
@@ -82,7 +84,8 @@ function ensureNativeAudioMode(forceRefresh = false): Promise<void> {
 function disposeNativePlayer(key: NativeSoundKey): void {
   const existing = nativePlayers.get(key);
   nativePlayers.delete(key);
-  hasPlayedOnce.delete(key);
+  primedPlayers.delete(key);
+  primePromises.delete(key);
   if (!existing) return;
   try {
     if (typeof existing.remove === 'function') {
@@ -113,7 +116,10 @@ function getOrCreateNativePlayer(key: NativeSoundKey): AudioPlayer | null {
     disposeNativePlayer(key);
   }
   try {
+    // downloadFirst: true downloads the WAV to local file:// cache (crucial in Expo Go / Metro
+    // so iOS AVPlayer never streams short 0.3–0.6s chimes over HTTP Range requests).
     const player = createAudioPlayer(NATIVE_SOUND_SOURCES[key], {
+      downloadFirst: true,
       updateInterval: 1000,
       keepAudioSessionActive: true,
     });
@@ -175,14 +181,82 @@ function waitForPlayerReady(player: AudioPlayer): Promise<boolean> {
 }
 
 /**
+ * On iOS, expo-audio wraps AVQueuePlayer and calls `playImmediately(atRate: 1.0)`.
+ * The very first playback of a brand-new AVPlayerItem advances its timebase past short
+ * 0.3–0.6s WAV clips while CoreAudio is still warming up the render pipeline, causing
+ * tap #1 of every stop to be completely silent while tap #2+ plays cleanly.
+ * Running a single 60ms muted prime + exact seekTo(0, 0, 0) per player warms CoreAudio
+ * upfront so tap #1 plays with zero latency and full volume.
+ */
+function ensurePlayerPrimed(key: NativeSoundKey, player: AudioPlayer): Promise<boolean> {
+  if (primedPlayers.has(key) && nativePlayers.get(key) === player) {
+    return Promise.resolve(true);
+  }
+  const inFlight = primePromises.get(key);
+  if (inFlight && nativePlayers.get(key) === player) {
+    return inFlight;
+  }
+
+  const run = (async (): Promise<boolean> => {
+    await ensureNativeAudioMode();
+    const ready = await waitForPlayerReady(player);
+    if (!ready || nativePlayers.get(key) !== player || isPlayerUnhealthy(player)) {
+      return false;
+    }
+
+    if (Platform.OS === 'ios') {
+      try {
+        if ('muted' in player) player.muted = true;
+        player.volume = 0;
+        await player.seekTo(0, 0, 0).catch(() => {});
+        player.play();
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, IOS_PRIME_DURATION_MS);
+        });
+        try {
+          player.pause();
+        } catch {
+          // Ignore pause race after prime window.
+        }
+        await player.seekTo(0, 0, 0).catch(() => {});
+      } catch {
+        // Proceed with normal playback even if silent prime fails.
+      } finally {
+        if ('muted' in player) player.muted = false;
+        player.volume = 1.0;
+      }
+    } else {
+      await player.seekTo(0, 0, 0).catch(() => {});
+    }
+
+    if (nativePlayers.get(key) === player) {
+      primedPlayers.add(key);
+      return true;
+    }
+    return false;
+  })().finally(() => {
+    if (primePromises.get(key) === run) {
+      primePromises.delete(key);
+    }
+  });
+
+  primePromises.set(key, run);
+  return run;
+}
+
+/**
  * Re-asserts the iOS/Android audio session (e.g. after Welcome expo-video, Camera scanner,
- * or returning from background) and pre-loads the 3 celestial chime players when Settings opens.
+ * or returning from background), downloads local WAVs, and silently primes all 3 mood
+ * chime players so tap #1 on every stop plays instantaneously.
  */
 export function preloadMoodSounds(): void {
   if (Platform.OS === 'web') return;
   void ensureNativeAudioMode(true);
   for (const key of MOOD_KEYS) {
-    getOrCreateNativePlayer(key);
+    const player = getOrCreateNativePlayer(key);
+    if (player) {
+      void ensurePlayerPrimed(key, player);
+    }
   }
 }
 
@@ -195,6 +269,8 @@ async function playNativeSound(key: NativeSoundKey, isMoodChime: boolean): Promi
     if (isMoodChime) {
       for (const other of MOOD_KEYS) {
         if (other === key) continue;
+        // Do not interrupt another stop's silent background warm-up.
+        if (primePromises.has(other)) continue;
         const otherPlayer = nativePlayers.get(other);
         if (otherPlayer?.playing) {
           try {
@@ -209,7 +285,7 @@ async function playNativeSound(key: NativeSoundKey, isMoodChime: boolean): Promi
     let player = getOrCreateNativePlayer(key);
     if (!player) return;
 
-    let ready = await waitForPlayerReady(player);
+    let ready = await ensurePlayerPrimed(key, player);
     if (isMoodChime && reqId !== latestMoodRequestId) return;
 
     // If the cached player failed to load or lost its native pipeline, recreate once and retry.
@@ -217,7 +293,7 @@ async function playNativeSound(key: NativeSoundKey, isMoodChime: boolean): Promi
       disposeNativePlayer(key);
       player = getOrCreateNativePlayer(key);
       if (!player) return;
-      ready = await waitForPlayerReady(player);
+      ready = await ensurePlayerPrimed(key, player);
       if (isMoodChime && reqId !== latestMoodRequestId) return;
       if (!ready) return;
     }
@@ -234,16 +310,14 @@ async function playNativeSound(key: NativeSoundKey, isMoodChime: boolean): Promi
         // Ignore pause race before exact rewind.
       }
     }
-    if (hasPlayedOnce.has(key) || player.currentTime > 0) {
-      try {
-        // Explicit (0, 0) tolerances prevent iOS AVPlayer from treating EOF as "close enough" to 0.
-        await player.seekTo(0, 0, 0);
-      } catch {
-        // Proceed to play even if seekTo resolves after load.
-      }
+    try {
+      // Always seek with exact (0, 0) tolerances before play so iOS AVPlayer prerolls t=0
+      // and never treats EOF or initial state as "close enough" to 0.
+      await player.seekTo(0, 0, 0);
+    } catch {
+      // Proceed to play even if seekTo resolves after load.
     }
     if (isMoodChime && reqId !== latestMoodRequestId) return;
-    hasPlayedOnce.add(key);
     player.play();
   } catch {
     // Non-fatal native playback error.

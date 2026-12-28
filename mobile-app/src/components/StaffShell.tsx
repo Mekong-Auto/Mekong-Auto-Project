@@ -3,7 +3,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import type { ReactNode } from 'react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   Extrapolation,
@@ -12,9 +12,11 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { getStaffPreferencesSnapshot } from '../services/staffPreferences';
 import { AUTOMOTIVE, COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SPACING, STAFF_CONTENT } from '../theme/tokens';
 import { useRoleTheme } from '../theme/RoleThemeContext';
 import { hapticLight } from '../utils/haptics';
+import { preloadMoodSounds } from '../utils/moodSounds';
 import type { DockScrollSlackBridge } from './AutomotiveSurface';
 
 const logoLight = require('../../assets/images/brand/logo-lockup.webp');
@@ -78,6 +80,14 @@ export function StaffHeader({
   const avatarText =
     staffInitials?.trim().slice(0, 2).toUpperCase() ||
     (theme.key === 'TECHNICIAN' ? 'KT' : theme.key === 'CAR_SALES_STAFF' ? 'SB' : 'CV');
+
+  // Pre-download and silently warm the 3 mood chimes as soon as any staff dashboard mounts
+  // (after Welcome video unmounts) so tap #1 on every stop in Settings plays immediately.
+  useEffect(() => {
+    if (onOpenSecurity && getStaffPreferencesSnapshot().hapticAndSoundEnabled) {
+      preloadMoodSounds();
+    }
+  }, [onOpenSecurity]);
 
   const fullLogoStyle = useAnimatedStyle(() => {
     if (!scrollY || !hasCollapsible) return { opacity: 1 };
