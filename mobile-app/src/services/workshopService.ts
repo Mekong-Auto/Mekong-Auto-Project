@@ -54,12 +54,12 @@ const formatTimeDisplay = (rawTime?: string | null): string | null => {
   });
 };
 
+// Giữ VIN mẫu đồng nhất với seed Workshop 048 + 052 (0001 thuộc 37 VIN triệu hồi, 0050 là Fortuner không triệu hồi).
 export const WORKSHOP_SAMPLE_VINS = {
   recall: 'RL4BZ3CDX00000001',
-  standard: 'RL4BZ3CDX00000002',
+  standard: 'RL4BZ3CDX00000050',
 } as const;
 
-// Giữ VIN mẫu đồng nhất với dữ liệu seed Workshop và OEM Mockoon.
 const MOCK_VEHICLES: Record<string, CustomerVehicle> = {
   [WORKSHOP_SAMPLE_VINS.recall]: {
     vin: WORKSHOP_SAMPLE_VINS.recall,
@@ -73,7 +73,7 @@ const MOCK_VEHICLES: Record<string, CustomerVehicle> = {
   },
   [WORKSHOP_SAMPLE_VINS.standard]: {
     vin: WORKSHOP_SAMPLE_VINS.standard,
-    license_plate: '51A-TEST02',
+    license_plate: '51A-DT050',
     customer_name: 'Khách hàng demo',
     brand: 'Toyota',
     model: 'Fortuner',

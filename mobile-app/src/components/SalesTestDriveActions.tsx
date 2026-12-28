@@ -92,18 +92,22 @@ export function SalesTestDriveActions({
               )}
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.dangerBtn, isBusy && styles.disabledBtn]}
+              style={[
+                styles.dangerBtn,
+                { backgroundColor: theme.errorSoft, borderColor: theme.errorBg },
+                isBusy && styles.disabledBtn,
+              ]}
               accessibilityRole="button"
               accessibilityState={{ disabled: isBusy, busy: busyAction === 'CANCELLED' }}
               disabled={isBusy}
               onPress={() => void runStatus('CANCELLED')}
             >
               {busyAction === 'CANCELLED' ? (
-                <ActivityIndicator size="small" color={COLORS.error} />
+                <ActivityIndicator size="small" color={theme.error} />
               ) : (
                 <>
-                  <Ionicons name="close-circle-outline" size={16} color={COLORS.error} />
-                  <Text style={styles.dangerBtnText}>Hủy lịch</Text>
+                  <Ionicons name="close-circle-outline" size={16} color={theme.error} />
+                  <Text style={[styles.dangerBtnText, { color: theme.error }]}>Hủy lịch</Text>
                 </>
               )}
             </TouchableOpacity>
@@ -149,7 +153,7 @@ export function SalesTestDriveActions({
             )}
           </TouchableOpacity>
           {savedNotice && (
-            <Text style={styles.savedText} accessibilityLiveRegion="polite">
+            <Text style={[styles.savedText, { color: theme.success }]} accessibilityLiveRegion="polite">
               Đã lưu phản hồi sau lái thử.
             </Text>
           )}
@@ -157,7 +161,7 @@ export function SalesTestDriveActions({
       )}
 
       {error !== '' && (
-        <Text style={styles.errorText} accessibilityRole="alert" accessibilityLiveRegion="polite">
+        <Text style={[styles.errorText, { color: theme.error }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
           {error}
         </Text>
       )}

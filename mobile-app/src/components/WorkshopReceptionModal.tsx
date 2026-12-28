@@ -25,7 +25,9 @@ import {
 } from '../services/workshopIntakeService';
 import { FUEL_LEVELS, fuelLabel, receptionItemTypeLabel, receptionStatusLabel } from '../utils/workshopDisplay';
 import { MotionPressable } from './MotionPrimitives';
-import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { RoleSkeletonCard } from './RoleSkeletonCard';
+import { useThemedColors, useThemedStyles, type ThemedColors } from '../theme/RoleThemeContext';
+import { FONTS, RADIUS, SPACING, TYPOGRAPHY, type RoleThemePalette } from '../theme/tokens';
 
 const EXTERIOR_ZONES = ['Cản trước', 'Cản sau', 'Sườn trái', 'Sườn phải', 'Mâm & Lốp', 'Kính & Đèn'];
 
@@ -46,6 +48,8 @@ export function WorkshopReceptionModal({
   onUpdated: (detail: WorkshopReceptionDetail) => void;
   onJobCardCreated: (card: WorkshopJobCard, receptionCode: string) => void;
 }) {
+  const COLORS = useThemedColors();
+  const styles = useThemedStyles(createStyles);
   const effectiveMinOdometer =
     minOdometer != null || defaultOdometer != null
       ? Math.max(minOdometer ?? 0, defaultOdometer ?? 0)
@@ -264,7 +268,7 @@ export function WorkshopReceptionModal({
             onPress={onClose}
             style={styles.iconButton}
           >
-            <Ionicons name="close" size={23} color={AUTOMOTIVE.midnight} />
+            <Ionicons name="close" size={23} color={COLORS.ink} />
           </Pressable>
           <View style={styles.headerText}>
             <Text accessibilityRole="header" style={styles.title}>
@@ -281,7 +285,7 @@ export function WorkshopReceptionModal({
             onPress={reloadDetail}
             style={styles.iconButton}
           >
-            <Ionicons name="refresh" size={19} color={AUTOMOTIVE.blue} />
+            <Ionicons name="refresh" size={19} color={COLORS.peacockDark} />
           </Pressable>
         </View>
 
@@ -295,7 +299,7 @@ export function WorkshopReceptionModal({
             showsVerticalScrollIndicator={false}
           >
             {loading && !detail ? (
-              <ActivityIndicator size="large" color={COLORS.ink} style={{ marginTop: 32 }} />
+              <RoleSkeletonCard variant="card" count={2} label="Đang tải biên bản tiếp nhận" />
             ) : detail ? (
               <>
                 {error !== '' && (
@@ -309,24 +313,8 @@ export function WorkshopReceptionModal({
                   <View style={styles.panel}>
                     <Text style={styles.sectionTitle}>Phiếu đang chờ khoang trống</Text>
                     <Text style={styles.helper}>
-                      Bắt đầu kiểm tra xe khi có khoang trống để ghi nhận hiện trạng và chốt bàn giao.
+                      Bổ sung hạng mục yêu cầu hoặc ảnh hiện trạng, sau đó bấm Bắt đầu kiểm tra xe ở thanh phía dưới khi có khoang trống.
                     </Text>
-                    <MotionPressable
-                      haptic="medium"
-                      contentStyle={styles.primaryBtn}
-                      disabled={busyAction !== null}
-                      accessibilityRole="button"
-                      onPress={() => void runAction('checking', () => workshopIntakeService.startReceptionChecking(detail.id))}
-                    >
-                      {busyAction === 'checking' ? (
-                        <ActivityIndicator color={COLORS.white} />
-                      ) : (
-                        <>
-                          <Ionicons name="play-outline" size={16} color={COLORS.white} accessible={false} />
-                          <Text style={styles.primaryBtnText}>Bắt đầu kiểm tra xe</Text>
-                        </>
-                      )}
-                    </MotionPressable>
                   </View>
                 )}
 
@@ -384,7 +372,7 @@ export function WorkshopReceptionModal({
                         disabled={busyAction !== null || photos.length >= 10}
                         onPress={() => void handlePickReceptionPhoto(true)}
                       >
-                        <Ionicons name="camera-outline" size={16} color={COLORS.brand700} />
+                        <Ionicons name="camera-outline" size={16} color={COLORS.peacockDark} />
                         <Text style={styles.secondaryBtnText}>Chụp ảnh</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
@@ -392,7 +380,7 @@ export function WorkshopReceptionModal({
                         disabled={busyAction !== null || photos.length >= 10}
                         onPress={() => void handlePickReceptionPhoto(false)}
                       >
-                        <Ionicons name="images-outline" size={16} color={COLORS.brand700} />
+                        <Ionicons name="images-outline" size={16} color={COLORS.peacockDark} />
                         <Text style={styles.secondaryBtnText}>Thư viện</Text>
                       </TouchableOpacity>
                     </View>
@@ -549,32 +537,6 @@ export function WorkshopReceptionModal({
                         Xác nhận khách hàng đã kiểm tra hiện trạng & đồng ý bàn giao *
                       </Text>
                     </TouchableOpacity>
-
-                    <MotionPressable
-                      haptic="medium"
-                      contentStyle={styles.primaryBtn}
-                      disabled={busyAction !== null}
-                      accessibilityRole="button"
-                      onPress={() => void handleFinalize()}
-                    >
-                      {busyAction === 'receive' ? (
-                        <ActivityIndicator color={COLORS.white} />
-                      ) : (
-                        <>
-                          <Ionicons name="checkmark-done-outline" size={17} color={COLORS.white} accessible={false} />
-                          <Text style={styles.primaryBtnText}>Chốt bàn giao xe</Text>
-                        </>
-                      )}
-                    </MotionPressable>
-
-                    <TouchableOpacity
-                      style={styles.secondaryBtn}
-                      disabled={busyAction !== null}
-                      accessibilityRole="button"
-                      onPress={() => void runAction('waiting', () => workshopIntakeService.returnReceptionToWaiting(detail.id))}
-                    >
-                      <Text style={styles.secondaryBtnText}>Đưa về hàng chờ khoang</Text>
-                    </TouchableOpacity>
                   </View>
                 )}
 
@@ -588,22 +550,6 @@ export function WorkshopReceptionModal({
                     {!!detail.exteriorChecklist?.length && (
                       <Text style={styles.helper}>Checklist: {detail.exteriorChecklist.join(', ')}</Text>
                     )}
-                    <MotionPressable
-                      haptic="medium"
-                      contentStyle={styles.primaryBtn}
-                      disabled={busyAction !== null}
-                      accessibilityRole="button"
-                      onPress={() => void handleCreateJobCard()}
-                    >
-                      {busyAction === 'jobcard' ? (
-                        <ActivityIndicator color={COLORS.white} />
-                      ) : (
-                        <>
-                          <Ionicons name="document-text-outline" size={17} color={COLORS.white} accessible={false} />
-                          <Text style={styles.primaryBtnText}>Lập Lệnh sửa chữa</Text>
-                        </>
-                      )}
-                    </MotionPressable>
                   </View>
                 )}
 
@@ -662,23 +608,117 @@ export function WorkshopReceptionModal({
               </View>
             )}
           </ScrollView>
+
+          {detail && (isWaiting || isChecking || isReceived) && (
+            <View style={styles.stickyFooter}>
+              <View style={styles.stickySummaryRow}>
+                <Text style={styles.stickySummaryEyebrow} numberOfLines={1}>
+                  {isWaiting
+                    ? 'ĐANG CHỜ KHOANG'
+                    : isChecking
+                    ? acknowledged && activeItems.length > 0
+                      ? 'SẴN SÀNG CHỐT BÀN GIAO'
+                      : 'ĐANG KIỂM TRA TIẾP NHẬN'
+                    : 'ĐÃ CHỐT BIÊN BẢN'}
+                </Text>
+                <Text style={styles.stickySummaryMeta} numberOfLines={1}>
+                  {isReceived
+                    ? `ODO ${detail.odometerAtReception?.toLocaleString('vi-VN') ?? '—'} km · ${activeItems.length} hạng mục`
+                    : `${activeItems.length} hạng mục · ${photos.length} ảnh`}
+                </Text>
+              </View>
+
+              {isWaiting && (
+                <MotionPressable
+                  haptic="medium"
+                  contentStyle={styles.primaryBtn}
+                  disabled={busyAction !== null}
+                  accessibilityRole="button"
+                  onPress={() => void runAction('checking', () => workshopIntakeService.startReceptionChecking(detail.id))}
+                >
+                  {busyAction === 'checking' ? (
+                    <ActivityIndicator color={COLORS.white} />
+                  ) : (
+                    <>
+                      <Ionicons name="play-outline" size={16} color={COLORS.white} accessible={false} />
+                      <Text style={styles.primaryBtnText}>Bắt đầu kiểm tra xe</Text>
+                    </>
+                  )}
+                </MotionPressable>
+              )}
+
+              {isChecking && (
+                <View style={styles.stickyBtnRow}>
+                  <TouchableOpacity
+                    style={styles.stickySecondaryBtn}
+                    disabled={busyAction !== null}
+                    accessibilityRole="button"
+                    accessibilityLabel="Đưa phiếu về hàng chờ khoang"
+                    onPress={() => void runAction('waiting', () => workshopIntakeService.returnReceptionToWaiting(detail.id))}
+                  >
+                    {busyAction === 'waiting' ? (
+                      <ActivityIndicator size="small" color={COLORS.peacockDark} />
+                    ) : (
+                      <Text style={styles.secondaryBtnText} numberOfLines={1}>Hàng chờ</Text>
+                    )}
+                  </TouchableOpacity>
+                  <MotionPressable
+                    haptic="medium"
+                    style={styles.stickyPrimaryWrap}
+                    contentStyle={styles.primaryBtn}
+                    disabled={busyAction !== null}
+                    accessibilityRole="button"
+                    onPress={() => void handleFinalize()}
+                  >
+                    {busyAction === 'receive' ? (
+                      <ActivityIndicator color={COLORS.white} />
+                    ) : (
+                      <>
+                        <Ionicons name="checkmark-done-outline" size={17} color={COLORS.white} accessible={false} />
+                        <Text style={styles.primaryBtnText}>Chốt bàn giao xe</Text>
+                      </>
+                    )}
+                  </MotionPressable>
+                </View>
+              )}
+
+              {isReceived && (
+                <MotionPressable
+                  haptic="medium"
+                  contentStyle={styles.primaryBtn}
+                  disabled={busyAction !== null}
+                  accessibilityRole="button"
+                  onPress={() => void handleCreateJobCard()}
+                >
+                  {busyAction === 'jobcard' ? (
+                    <ActivityIndicator color={COLORS.white} />
+                  ) : (
+                    <>
+                      <Ionicons name="document-text-outline" size={17} color={COLORS.white} accessible={false} />
+                      <Text style={styles.primaryBtnText}>Lập Lệnh sửa chữa</Text>
+                    </>
+                  )}
+                </MotionPressable>
+              )}
+            </View>
+          )}
         </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleSheet.create({
   fill: { flex: 1 },
-  screen: { flex: 1, backgroundColor: AUTOMOTIVE.canvas },
+  screen: { flex: 1, backgroundColor: theme.canvas },
   header: {
     padding: SPACING.md,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: AUTOMOTIVE.border,
+    borderBottomColor: theme.border,
   },
   headerText: { flex: 1 },
   iconButton: {
@@ -689,18 +729,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { ...TYPOGRAPHY.h2, color: AUTOMOTIVE.midnight },
-  secondary: { ...TYPOGRAPHY.caption, color: AUTOMOTIVE.steel },
+  title: { ...TYPOGRAPHY.h2, color: theme.ink },
+  secondary: { ...TYPOGRAPHY.caption, color: theme.muted },
   content: { padding: SPACING.lg, gap: SPACING.md, paddingBottom: 40 },
   panel: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: theme.border,
     padding: SPACING.lg,
     gap: SPACING.sm,
   },
-  sectionTitle: { ...TYPOGRAPHY.h3, color: AUTOMOTIVE.midnight },
+  sectionTitle: { ...TYPOGRAPHY.h3, color: theme.ink },
   label: { ...TYPOGRAPHY.bodyBold, color: COLORS.text, marginTop: SPACING.xs },
   helper: { ...TYPOGRAPHY.caption, color: COLORS.muted },
   itemTitle: { fontFamily: FONTS.bold, fontSize: 14, color: COLORS.text },
@@ -807,4 +847,51 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.errorSoft,
   },
   errorText: { flex: 1, fontFamily: FONTS.semibold, fontSize: 13, color: COLORS.error },
+  stickyFooter: {
+    backgroundColor: COLORS.surface,
+    borderTopWidth: 1,
+    borderTopColor: theme.border,
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.md,
+    gap: SPACING.xs,
+  },
+  stickySummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  stickySummaryEyebrow: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 11,
+    letterSpacing: 0.45,
+    color: theme.primaryDark,
+    flexShrink: 1,
+  },
+  stickySummaryMeta: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: theme.muted,
+    fontVariant: ['tabular-nums'],
+  },
+  stickyBtnRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  stickySecondaryBtn: {
+    flex: 0.72,
+    minHeight: 48,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADIUS.md,
+    borderWidth: 1.25,
+    borderColor: COLORS.seaGlass,
+    backgroundColor: COLORS.seaGlassSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stickyPrimaryWrap: {
+    flex: 1.45,
+  },
 });

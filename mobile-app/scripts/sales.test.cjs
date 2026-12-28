@@ -28,6 +28,14 @@ function loadAxiosModule(adapter, env = {}, { platform = 'web', secureStore = {}
   return exports;
 }
 
+class MockApiRequestError extends Error {
+  constructor(message, status, code) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
 function loadSalesModule({
   mock = false,
   get = () => assert.fail('Unexpected GET'),
@@ -68,7 +76,12 @@ function loadSalesModule({
         if (name === 'react-native') return { Platform: { OS: platform } };
         if (name === 'expo-file-system') return fileSystem;
         assert.equal(name, './axiosClient');
-        return { axiosClient, USE_MOCK_API: mock, resolveServiceUrl: (_, path) => baseUrl + path };
+        return {
+          ApiRequestError: MockApiRequestError,
+          axiosClient,
+          USE_MOCK_API: mock,
+          resolveServiceUrl: (_, path) => baseUrl + path,
+        };
       },
     }, { filename });
     return exports;
@@ -850,6 +863,10 @@ test('creates a showroom Lead with strict payload, reads AI scoring result, and 
     contactFullName: 'A', contactPhone: '0909888777', interestedModelId: 1, source: 'SHOWROOM_DIRECT',
     budgetMin: 900000000, budgetMax: 700000000,
   }), /Ngân sách tối đa/);
+  await assert.rejects(sales.createLead({
+    contactFullName: 'A', contactPhone: '0909888777', interestedModelId: 1, source: 'SHOWROOM_DIRECT',
+    budgetMax: 1e13 + 1,
+  }), /Ngân sách tối đa.*hợp lệ/i);
 
   const created = await sales.createLead({
     contactFullName: ' Lê Minh Quân ',
@@ -871,14 +888,21 @@ test('creates a showroom Lead with strict payload, reads AI scoring result, and 
   assert.equal(withFeedback.feedback_notes, 'Khách hài lòng cảm giác lái');
   assert.equal(calls.length, 3);
 
-  // Verify demo mode createLead + test drive status/feedback persistence
+  // Verify demo mode createLead (rf-clean-v2 8-model support) + test drive status/feedback persistence
   const demo = loadSales({ mock: true });
   const demoLead = await demo.createLead({
     contactFullName: 'Khách Demo Mới', contactPhone: '0911222333', interestedModelId: 6,
     source: 'SHOWROOM_DIRECT', budgetMin: 1000000000,
   });
-  assert.equal(demoLead.ai_scoring_status, 'UNSUPPORTED_INPUT');
-  assert.equal(demoLead.ai_score, null);
+  assert.equal(demoLead.ai_scoring_status, 'SCORED');
+  assert.equal(demoLead.ai_model_version, 'rf-clean-v2');
+  assert.equal(demoLead.ai_classification, 'HOT');
+  const demoUnsupported = await demo.createLead({
+    contactFullName: 'Khách Mẫu Ngoài', contactPhone: '0911222444', interestedModelId: 99,
+    source: 'SHOWROOM_DIRECT', budgetMin: 1000000000,
+  });
+  assert.equal(demoUnsupported.ai_scoring_status, 'UNSUPPORTED_INPUT');
+  assert.equal(demoUnsupported.ai_score, null);
   const demoDrive = await demo.createTestDrive({ ...appointmentDraft, lead_id: demoLead.lead_id });
   await assert.rejects(demo.updateTestDriveFeedback(demoDrive.appointment_id, 'Chưa xong'), /hoàn thành/i);
   await demo.updateTestDriveStatus(demoDrive.appointment_id, 'COMPLETED');
@@ -1353,4 +1377,404 @@ test('maps PR #231 vehicle-service salesStatus on fallback inventory and derives
   assert.equal(cars[3].sales_status, 'UNKNOWN');
   assert.equal(cars[3].has_active_reservation, undefined);
   assert.equal(cars[3].has_contract, undefined);
+});
+
+test('Android biometric uses compact v2 SecureStore without accessToken, passes Android prompt options, and keeps shift active on clearEnrollment', async () => {
+  const env = { EXPO_PUBLIC_API_BASE_URL: 'https://gateway.example.test/api/v1' };
+  const store = new Map();
+  let blockWrites = false;
+  const secureStore = {
+    getItemAsync: async (key) => store.get(key) ?? null,
+    setItemAsync: async (key, val) => {
+      if (blockWrites) throw new Error('KeyStore write error');
+      store.set(key, val);
+    },
+    deleteItemAsync: async (key) => { store.delete(key); },
+  };
+  const hugeAccessToken = `eyJhbGciOiJSUzI1NiJ9.${'A'.repeat(1800)}.sig`;
+  const axiosMod = loadAxiosModule(async (config) => {
+    if (config.url.endsWith('/login') || config.url.endsWith('/refresh')) {
+      return {
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+        data: {
+          data: {
+            accessToken: hugeAccessToken,
+            refreshToken: 'ref-android-compact',
+            expiresIn: 900,
+            tokenType: 'Bearer',
+            user: { id: staffId, username: 'service.advisor', roles: ['SERVICE_ADVISOR'] },
+          },
+        },
+      };
+    }
+    if (config.url.endsWith('/logout')) {
+      return { status: 200, statusText: 'OK', headers: {}, config, data: {} };
+    }
+    assert.fail(`Unexpected request ${config.url}`);
+  }, env, { platform: 'android', secureStore });
+
+  let supportedTypes = [1];
+  let authResult = { success: true };
+  let lastAuthOptions = null;
+  const loadAndroidBiometric = () => {
+    const filename = join(__dirname, '../src/services/biometricAuth.ts');
+    const { outputText } = ts.transpileModule(readFileSync(filename, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS },
+    });
+    const exports = {};
+    runInNewContext(outputText, {
+      exports,
+      setTimeout,
+      require: (name) => {
+        if (name === 'react-native') return { Platform: { OS: 'android' } };
+        if (name === 'expo-secure-store') return secureStore;
+        if (name === 'expo-local-authentication') {
+          return {
+            AuthenticationType: { FINGERPRINT: 1, FACIAL_RECOGNITION: 2 },
+            hasHardwareAsync: async () => true,
+            isEnrolledAsync: async () => true,
+            supportedAuthenticationTypesAsync: async () => supportedTypes,
+            authenticateAsync: async (opts) => {
+              lastAuthOptions = opts;
+              return authResult;
+            },
+          };
+        }
+        if (name === './axiosClient') return axiosMod;
+        assert.fail(`Unexpected import ${name}`);
+      },
+    }, { filename });
+    return exports.biometricAuth;
+  };
+
+  const biometricAuth = loadAndroidBiometric();
+  await axiosMod.identitySession.signIn('service.advisor', 'pw-123', ['SERVICE_ADVISOR']);
+  assert.equal(axiosMod.identitySession.username('SERVICE_ADVISOR'), 'service.advisor');
+
+  // Compact v2 SecureStore record omits the 1.8KB RS256 accessToken so Android never hits 2KB cap
+  const storedSessionRaw = store.get('mekong_auto_3s_staff_session_v1');
+  assert.ok(storedSessionRaw);
+  assert.equal(storedSessionRaw.includes(hugeAccessToken), false);
+  assert.ok(storedSessionRaw.length < 400);
+
+  // Android fingerprint-only reports Vân tay + androidFaceHint; dual sensors report Vân tay / Khuôn mặt
+  const fpCap = await biometricAuth.getCapability();
+  assert.equal(fpCap.label, 'Vân tay');
+  assert.match(fpCap.androidFaceHint ?? '', /Android/i);
+
+  supportedTypes = [1, 2];
+  const dualCap = await biometricAuth.getCapability();
+  assert.equal(dualCap.label, 'Vân tay / Khuôn mặt');
+  supportedTypes = [1];
+
+  // Cancelled & lockout errors return structured outcomes instead of silent failure
+  authResult = { success: false, error: 'user_cancel' };
+  const cancelledRes = await biometricAuth.enrollCurrentAccount({
+    role: 'SERVICE_ADVISOR',
+    username: 'service.advisor',
+    userId: staffId,
+  });
+  assert.equal(cancelledRes.ok, false);
+  assert.equal(cancelledRes.cancelled, true);
+
+  authResult = { success: false, error: 'lockout' };
+  const lockoutRes = await biometricAuth.enrollCurrentAccount({
+    role: 'SERVICE_ADVISOR',
+    username: 'service.advisor',
+    userId: staffId,
+  });
+  assert.equal(lockoutRes.ok, false);
+  assert.match(lockoutRes.error ?? '', /tạm khóa/i);
+
+  // SecureStore failure surfaces error and does not leave orphan enrollment
+  authResult = { success: true };
+  blockWrites = true;
+  const blockedRes = await biometricAuth.enrollCurrentAccount({
+    role: 'SERVICE_ADVISOR',
+    username: 'service.advisor',
+    userId: staffId,
+  });
+  assert.equal(blockedRes.ok, false);
+  assert.match(blockedRes.error ?? '', /phiên mã hóa/i);
+  blockWrites = false;
+
+  // Successful Android enrollment passes weak+no-confirm options and persists cleanly
+  const okEnroll = await biometricAuth.enrollCurrentAccount({
+    role: 'SERVICE_ADVISOR',
+    username: 'service.advisor',
+    userId: staffId,
+  });
+  assert.equal(okEnroll.ok, true);
+  assert.equal(lastAuthOptions?.biometricsSecurityLevel, 'weak');
+  assert.equal(lastAuthOptions?.requireConfirmation, false);
+  assert.match(lastAuthOptions?.promptSubtitle ?? '', /service\.advisor/);
+
+  // Toggling OFF inside Security Settings clears biometric binding while keeping active shift intact
+  await biometricAuth.clearEnrollment();
+  assert.equal(await biometricAuth.isEnrolledForRole('SERVICE_ADVISOR'), false);
+  assert.equal(axiosMod.identitySession.userId('SERVICE_ADVISOR'), staffId);
+});
+
+test('exposes real Identity session profile fields and tracks live network sync timestamps across failures and recovery', async () => {
+  const env = { EXPO_PUBLIC_API_BASE_URL: 'https://gateway.example.test/api/v1' };
+  let failNext = false;
+  const mod = loadAxiosModule(async (config) => {
+    if (config.url.endsWith('/login')) {
+      return {
+        config,
+        status: 200,
+        data: {
+          data: {
+            accessToken: 'jwt-profile-test',
+            refreshToken: 'refresh-profile-test',
+            expiresIn: 3600,
+            tokenType: 'Bearer',
+            user: {
+              id: staffId,
+              username: 'service.advisor',
+              displayName: 'Nguyễn Minh Trí',
+              email: 'tri.nguyen@mekongauto3s.vn',
+              phone: '0909888777',
+              department: 'Xưởng Dịch vụ 3S',
+              roles: ['ROLE_SERVICE_ADVISOR'],
+            },
+          },
+        },
+      };
+    }
+    if (config.url.endsWith('/logout')) {
+      return { config, status: 200, data: {} };
+    }
+    if (failNext) {
+      throw new axios.AxiosError('Network Error', 'ERR_NETWORK', config);
+    }
+    return { config, status: 200, data: { data: [] } };
+  }, env);
+
+  assert.equal(mod.identitySession.profile('SERVICE_ADVISOR'), null);
+  assert.equal(mod.getNetworkSyncSnapshot().lastSyncedAt, null);
+  assert.equal(mod.getNetworkSyncSnapshot().issue, null);
+
+  await mod.identitySession.signIn('service.advisor', 'MekongAuto@2026', ['SERVICE_ADVISOR']);
+  const profile = mod.identitySession.profile('SERVICE_ADVISOR');
+  assert.ok(profile);
+  assert.equal(profile.userId, staffId);
+  assert.equal(profile.username, 'service.advisor');
+  assert.equal(profile.displayName, 'Nguyễn Minh Trí');
+  assert.equal(profile.email, 'tri.nguyen@mekongauto3s.vn');
+  assert.equal(profile.phone, '0909888777');
+  assert.equal(profile.department, 'Xưởng Dịch vụ 3S');
+  assert.ok(profile.signedInAt > 0);
+  assert.ok(profile.expiresAt > profile.signedInAt);
+  assert.equal(mod.identitySession.profile('TECHNICIAN'), null);
+
+  // Successful Identity login stamps lastSyncedAt immediately
+  const afterLoginSync = mod.getNetworkSyncSnapshot();
+  assert.equal(afterLoginSync.issue, null);
+  assert.ok(typeof afterLoginSync.lastSyncedAt === 'number' && afterLoginSync.lastSyncedAt > 0);
+
+  // Offline HTTP error sets issue while preserving lastSyncedAt
+  failNext = true;
+  await assert.rejects(mod.axiosClient.get('/workshop/receptions'), /kết nối/i);
+  const offlineSnap = mod.getNetworkSyncSnapshot();
+  assert.ok(offlineSnap.issue && offlineSnap.issue.length > 0);
+  assert.equal(offlineSnap.lastSyncedAt, afterLoginSync.lastSyncedAt);
+
+  // Next successful request clears issue and refreshes snapshot
+  failNext = false;
+  await mod.axiosClient.get('/workshop/receptions');
+  const recoveredSnap = mod.getNetworkSyncSnapshot();
+  assert.equal(recoveredSnap.issue, null);
+  assert.ok(recoveredSnap.lastSyncedAt >= afterLoginSync.lastSyncedAt);
+
+  await mod.identitySession.signOut();
+  assert.equal(mod.identitySession.profile('SERVICE_ADVISOR'), null);
+
+  // Verify subscribeActiveStaffUser emits signIn -> lock -> signOut events accurately
+  const userEvents = [];
+  const unsubUser = mod.subscribeActiveStaffUser((uid, reason) => userEvents.push(`${reason}:${uid ?? 'null'}`));
+  await mod.identitySession.signIn('service.advisor', 'MekongAuto@2026', ['SERVICE_ADVISOR']);
+  assert.equal(mod.getActiveStaffUserIdSnapshot(), staffId);
+  mod.identitySession.lockSession();
+  assert.equal(mod.getActiveStaffUserIdSnapshot(), null);
+  await mod.identitySession.signIn('service.advisor', 'MekongAuto@2026', ['SERVICE_ADVISOR']);
+  await mod.identitySession.signOut();
+  unsubUser();
+  assert.deepEqual(userEvents, [
+    `signIn:${staffId}`,
+    'lock:null',
+    `signIn:${staffId}`,
+    'signOut:null',
+  ]);
+});
+
+test('handles PR #246 customer test drive requests: list, confirm (existing & new with retry-safe upload), reject, and Vietnamese errors', async () => {
+  const reqId1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+  const reqId2 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
+  const existingAptId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1';
+  const createdAptId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2';
+  const imageId = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1';
+  const uploadedLicenseUrl = `https://gateway.example.test/api/v1/sales/test-drives/license-images/${leadId}/${imageId}`;
+  const vin = 'MHFAB12C3D4567890';
+  const futureDate = '15/01/2027 - 10:30';
+  let uploadCalls = 0;
+  let confirmNewCalls = 0;
+
+  const baseReq = (overrides = {}) => ({
+    id: reqId1,
+    requestCode: 'TDR-2026-0001',
+    customerUserId: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1',
+    customerId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1',
+    contactFullName: 'Nguyễn Minh Quân',
+    contactPhone: '0909123456',
+    contactEmail: 'quan@example.com',
+    modelCode: 'CAMRY',
+    trimId: 'CAMRY-25Q',
+    trimName: 'Camry 2.5Q',
+    preferredStartAt: '2027-01-15T03:30:00Z',
+    preferredEndAt: '2027-01-15T04:30:00Z',
+    location: 'Showroom Mekong Auto 3S',
+    note: 'Muốn trải nghiệm bản Hybrid',
+    status: 'PENDING',
+    assignedSalesStaffId: staffId,
+    createdAt: '2026-12-28T08:00:00Z',
+    updatedAt: '2026-12-28T08:00:00Z',
+    ...overrides,
+  });
+
+  const salesMod = loadSalesModule({
+    platform: 'ios',
+    baseUrl: 'https://gateway.example.test/api/v1',
+    formData: class { append() {} },
+    get: async (url, config) => {
+      assert.equal(url, 'https://gateway.example.test/api/v1/sales/test-drive-requests');
+      // CAR_SALES_STAFF must never send assignedSalesStaffId or unassignedOnly
+      assert.equal(config.params.assignedSalesStaffId, undefined);
+      assert.equal(config.params.unassignedOnly, undefined);
+      assert.equal(config.params.page, 1);
+      assert.equal(config.params.pageSize, 100);
+      return { data: { data: [baseReq(), baseReq({ id: reqId2, requestCode: 'TDR-2026-0002' })] } };
+    },
+    post: async (url, body) => {
+      if (url === 'https://gateway.example.test/api/v1/sales/test-drives/license-images') {
+        uploadCalls += 1;
+        return {
+          data: {
+            data: {
+              imageId,
+              licenseImageUrl: uploadedLicenseUrl,
+              contentType: 'image/jpeg',
+              sizeBytes: 2048,
+            },
+          },
+        };
+      }
+      if (url === `https://gateway.example.test/api/v1/sales/test-drive-requests/${reqId1}/confirm`) {
+        assert.deepEqual({ ...body }, { existingAppointmentId: existingAptId });
+        return {
+          data: {
+            data: baseReq({
+              status: 'CONFIRMED',
+              appointmentId: existingAptId,
+              appointmentStatus: 'SCHEDULED',
+              appointmentVin: vin,
+            }),
+          },
+        };
+      }
+      if (url === `https://gateway.example.test/api/v1/sales/test-drive-requests/${reqId2}/confirm`) {
+        confirmNewCalls += 1;
+        assert.equal(body.leadId, leadId);
+        assert.equal(body.vin, vin);
+        assert.equal(body.licenseImageUrl, uploadedLicenseUrl);
+        if (confirmNewCalls === 1) {
+          throw new MockApiRequestError('Slot conflict', 409, 'TEST_DRIVE_SLOT_CONFLICT');
+        }
+        return {
+          data: {
+            data: baseReq({
+              id: reqId2,
+              requestCode: 'TDR-2026-0002',
+              status: 'CONFIRMED',
+              appointmentId: createdAptId,
+              appointmentStatus: 'SCHEDULED',
+              appointmentVin: vin,
+            }),
+          },
+        };
+      }
+      if (url === `https://gateway.example.test/api/v1/sales/test-drive-requests/${reqId2}/reject`) {
+        assert.deepEqual({ ...body }, { reason: 'Khung giờ đã kín lịch' });
+        return {
+          data: {
+            data: baseReq({
+              id: reqId2,
+              requestCode: 'TDR-2026-0002',
+              status: 'REJECTED',
+              rejectionReason: 'Khung giờ đã kín lịch',
+            }),
+          },
+        };
+      }
+      assert.fail(`Unexpected POST ${url}`);
+    },
+  });
+
+  // 1. List requests
+  const list = await salesMod.salesService.listTestDriveRequests();
+  assert.equal(list.length, 2);
+  assert.equal(list[0].requestCode, 'TDR-2026-0001');
+  assert.equal(list[0].trimName, 'Camry 2.5Q');
+
+  // 2. Confirm via EXISTING appointment
+  const linked = await salesMod.salesService.confirmTestDriveRequest(reqId1, {
+    mode: 'EXISTING',
+    existingAppointmentId: existingAptId,
+  });
+  assert.equal(linked.status, 'CONFIRMED');
+  assert.equal(linked.appointmentId, existingAptId);
+
+  // 3. Confirm via NEW appointment -> first attempt fails 409 after upload, retry reuses uploaded URL
+  let rememberedUrl;
+  const photo = { uri: 'file:///tmp/license.jpg', mimeType: 'image/jpeg', fileSize: 2048 };
+  await assert.rejects(
+    salesMod.salesService.confirmTestDriveRequest(reqId2, {
+      mode: 'NEW',
+      leadId,
+      vin,
+      appointmentDate: futureDate,
+      photo,
+      rememberUpload: (u) => { rememberedUrl = u; },
+    }),
+    (err) => {
+      assert.match(salesMod.formatTestDriveRequestError(err), /trùng/i);
+      return true;
+    },
+  );
+  assert.equal(uploadCalls, 1);
+  assert.equal(rememberedUrl, uploadedLicenseUrl);
+
+  const created = await salesMod.salesService.confirmTestDriveRequest(reqId2, {
+    mode: 'NEW',
+    leadId,
+    vin,
+    appointmentDate: futureDate,
+    photo,
+    uploadedUrl: rememberedUrl,
+  });
+  assert.equal(uploadCalls, 1); // Did NOT re-upload!
+  assert.equal(created.status, 'CONFIRMED');
+  assert.equal(created.appointmentId, createdAptId);
+
+  // 4. Reject with validation & trimmed reason
+  await assert.rejects(
+    salesMod.salesService.rejectTestDriveRequest(reqId2, '   '),
+    /lý do từ chối/i,
+  );
+  const rejected = await salesMod.salesService.rejectTestDriveRequest(reqId2, '  Khung giờ đã kín lịch  ');
+  assert.equal(rejected.status, 'REJECTED');
+  assert.equal(rejected.rejectionReason, 'Khung giờ đã kín lịch');
 });

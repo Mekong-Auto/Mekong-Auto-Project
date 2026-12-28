@@ -7,3 +7,6 @@ d7a1fdfcb4c578053f15bc2d060d5b01308dfe96:postman/collections/MekongAuto_Auth_Gat
 
 # 3) Verified prose-only Cashier description: role and reservation/contract field names, no credential.
 c64b9f17fb2eb836feec64aed22530b494ea3d07:SALES_BACKEND_LUONG_NGHIEP_VU_CHI_TIET.md:generic-api-key:1017
+
+# 4) Verified non-sensitive browser localStorage namespace string ("mekong.advisor.recent_vins.v1"), no secret or credential:
+eaa93603b4472833bd189c07b7a5a06858de3435:mobile-app/src/services/advisorRecentVins.ts:generic-api-key:12
