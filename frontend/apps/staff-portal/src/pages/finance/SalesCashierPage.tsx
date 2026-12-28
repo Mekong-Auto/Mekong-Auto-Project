@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@mekong/auth';
@@ -21,7 +21,9 @@ import {
 } from '@mekong/sales/features/services/registration-expenses';
 import {
   FinanceReceiptError,
+  formatReceiptDate,
   getSalesReceipt,
+  RECEIPT_METHODS as METHODS,
   recordSalesReceipt,
   syncContractBalance,
   syncSalesReceipt,
@@ -31,13 +33,9 @@ import {
   type ReceiptMethod,
   type SalesReceipt,
 } from '../../features/finance/sales-receipts';
+import { SalesReceiptHistory } from './SalesReceiptHistory';
+import { SalesReceiptPrintDialog } from './SalesReceiptPrintDialog';
 
-const METHODS: Record<ReceiptMethod, string> = {
-  CASH: 'Tiền mặt',
-  BANK_TRANSFER: 'Chuyển khoản',
-  POS: 'Quẹt thẻ POS',
-  CREDIT: 'Tín dụng',
-};
 const inputClass =
   'w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink disabled:bg-mist-2';
 
@@ -52,6 +50,18 @@ function readPending(key: string): PendingReceipt {
   } catch {
     return {};
   }
+}
+
+function normalizeCashierSearch(value: string) {
+  return value.trim().toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replaceAll('đ', 'd');
+}
+
+function holdRemaining(expiresAt: string, now: number) {
+  const minutes = Math.ceil((Date.parse(expiresAt) - now) / 60_000);
+  if (!Number.isFinite(minutes)) return 'Chưa xác định hạn giữ';
+  if (minutes <= 0) return 'Đã hết hạn';
+  if (minutes < 60) return `Còn ${minutes} phút`;
+  return `Còn ${Math.floor(minutes / 60)} giờ ${minutes % 60} phút`;
 }
 
 export function SalesCashierPage() {
@@ -121,6 +131,7 @@ function VehicleCashierPanel({
   const storageKey = `sales-cashier:pending:${userId}`;
   const [pending, setPending] = useState<PendingReceipt>(() => readPending(storageKey));
   const [receipt, setReceipt] = useState<SalesReceipt | undefined>(() => pending.receipt);
+  const [printReceipt, setPrintReceipt] = useState<SalesReceipt>();
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<ReceiptMethod>('BANK_TRANSFER');
   const [lookupId, setLookupId] = useState('');
@@ -128,6 +139,13 @@ function VehicleCashierPanel({
   const [syncedBalance, setSyncedBalance] = useState<ContractBalanceSync | null>(null);
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState('');
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    if (kind !== 'deposit') return;
+    const interval = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(interval);
+  }, [kind]);
 
   function remember(value: PendingReceipt) {
     sessionStorage.setItem(storageKey, JSON.stringify(value));
@@ -145,14 +163,15 @@ function VehicleCashierPanel({
     enabled: kind === 'payment',
   });
   const sourceQuery = kind === 'deposit' ? deposits : contracts;
+  const selectedHold = kind === 'deposit' ? deposits.data?.find((row) => row.id === sourceId) : undefined;
   const options =
     kind === 'deposit'
       ? (deposits.data ?? [])
-          .filter((row) => !row.depositId && Date.parse(row.expiresAt) > Date.now())
+          .filter((row) => !row.depositId && Date.parse(row.expiresAt) > now)
           .map((row) => ({
             id: row.id,
-            label: row.vin,
-            ref: row.id,
+            label: [row.vin, row.cashierContext?.customerName, row.cashierContext?.customerPhone].filter(Boolean).join(' · '),
+            phone: row.cashierContext?.customerPhone,
             totalPrice: null as number | null,
             paidAmount: null as number | null,
             remaining: null as number | null,
@@ -166,8 +185,8 @@ function VehicleCashierPanel({
           )
           .map((row) => ({
             id: row.id,
-            label: row.contractNumber,
-            ref: row.vin,
+            label: [row.contractNumber, row.customer?.fullName, row.customer?.phone, row.vin].filter(Boolean).join(' · '),
+            phone: row.customer?.phone,
             totalPrice: Number(row.totalPrice),
             paidAmount: Number(row.paidAmount),
             remaining: contractBalance(row),
@@ -185,28 +204,26 @@ function VehicleCashierPanel({
         : activeBalance?.syncStatus === 'PENDING' && selected.totalPrice != null
           ? Math.max(0, selected.totalPrice - Number(activeBalance.salesConfirmedPaidAmount))
           : selected.remaining;
-  const visible = options.filter(
-    (option) =>
-      option === selected ||
-      `${option.label} ${option.ref}`.toLowerCase().includes(filter.trim().toLowerCase()),
-  );
+  const needle = normalizeCashierSearch(filter);
+  const phoneNeedle = /^[+\d().\s-]+$/.test(needle) ? needle.replace(/\D/g, '') : '';
+  const visible = options.filter((option) => option === selected || normalizeCashierSearch(option.label).includes(needle)
+    || Boolean(phoneNeedle && option.phone?.replace(/\D/g, '').includes(phoneNeedle)));
+
+  async function refreshReceiptQueries(value: SalesReceipt) {
+    const historyRefresh = queryClient.invalidateQueries({ queryKey: ['finance', 'sales-receipts', userId] });
+    if (value.syncStatus === 'PENDING') return historyRefresh;
+    const salesKeys = ['contracts', 'contract', 'contract-candidates', 'vin-reservations', 'vin-inventory', 'personal-report'];
+    await Promise.all([historyRefresh, ...salesKeys.map((key) => queryClient.invalidateQueries({ queryKey: ['sales', key] }))]);
+  }
 
   async function updateReceipt(value: SalesReceipt) {
     remember(value.syncStatus === 'PENDING' ? { receipt: value } : {});
     setReceipt(value);
-    if (value.syncStatus !== 'APPLIED') return;
-    setAmount('');
-    setSyncedBalance(null);
-    await Promise.all(
-      [
-        'contracts',
-        'contract',
-        'contract-candidates',
-        'vin-reservations',
-        'vin-inventory',
-        'personal-report',
-      ].map((key) => queryClient.invalidateQueries({ queryKey: ['sales', key] })),
-    );
+    if (value.syncStatus === 'APPLIED') {
+      setAmount('');
+      setSyncedBalance(null);
+    }
+    await refreshReceiptQueries(value);
   }
   const record = useMutation({
     mutationFn: (attempt: ReceiptAttempt) => recordSalesReceipt(attempt, token),
@@ -229,8 +246,13 @@ function VehicleCashierPanel({
     },
   });
   const sync = useMutation({
-    mutationFn: (id: string) => syncSalesReceipt(id, token),
-    onSuccess: updateReceipt,
+    mutationFn: ({ id }: { id: string; fromHistory: boolean }) => syncSalesReceipt(id, token),
+    onSuccess: (value, { id, fromHistory }) => {
+      if (!fromHistory || pending.receipt?.transactionId === id) return updateReceipt(value);
+      if (receipt?.transactionId === id) setReceipt(value);
+      if (value.syncStatus === 'APPLIED' && value.contractId === activeBalance?.contractId) setSyncedBalance(null);
+      return refreshReceiptQueries(value);
+    },
   });
   const lookup = useMutation({
     mutationFn: (id: string) => getSalesReceipt(id, token),
@@ -256,9 +278,13 @@ function VehicleCashierPanel({
   const unresolved = Boolean(pending.attempt || pending.receipt);
   const balanceBlocked =
     kind === 'payment' && !pending.attempt && activeBalance?.syncStatus !== 'APPLIED';
-  const failure = record.error ?? sync.error ?? lookup.error ?? balanceSync.error;
+  const failure = record.error ?? (sync.variables?.fromHistory ? null : sync.error) ?? lookup.error ?? balanceSync.error;
+  const historyFeedback = sync.variables?.fromHistory && (sync.error || sync.data)
+    ? { message: sync.error?.message ?? (sync.data?.syncStatus === 'APPLIED' ? 'Phiếu thu đã đồng bộ với Sales.' : 'Phiếu thu vẫn đang chờ đồng bộ với Sales.'), error: Boolean(sync.error) }
+    : undefined;
 
   function selectSource(nextKind: ReceiptKind, id = '') {
+    setNow(Date.now());
     setFilter('');
     setAmount('');
     setFormError('');
@@ -279,6 +305,10 @@ function VehicleCashierPanel({
     }
     if (balanceBlocked) {
       setFormError('Vui lòng đối soát số dư đạt trạng thái APPLIED trước khi ghi nhận khoản thu.');
+      return;
+    }
+    if (selectedHold && Date.parse(selectedHold.expiresAt) <= Date.now()) {
+      setFormError('Lượt giữ VIN đã hết hạn. Chọn hồ sơ khác trước khi ghi nhận cọc.');
       return;
     }
     const submittedAmount = amount.trim();
@@ -350,7 +380,7 @@ function VehicleCashierPanel({
         {!unresolved && (
           <>
             <label className="block space-y-1 text-sm">
-              Tìm VIN hoặc mã hợp đồng
+              Tìm theo {kind === 'deposit' ? 'VIN, tên khách hoặc SĐT' : 'mã hợp đồng, tên khách, SĐT hoặc VIN'}
               <input
                 className={inputClass}
                 value={filter}
@@ -382,11 +412,23 @@ function VehicleCashierPanel({
                   <option value="">Chọn hồ sơ</option>
                   {visible.map((option) => (
                     <option key={option.id} value={option.id}>
-                      {option.label} · {option.ref}
+                      {option.label}
                     </option>
                   ))}
                 </select>
               </label>
+              {!sourceQuery.isPending && !sourceQuery.isError && visible.length === 0 && (
+                <p className="text-sm text-muted">Không tìm thấy hồ sơ phù hợp.</p>
+              )}
+              {selectedHold && (
+                <div className="space-y-1 rounded-lg bg-mist-2 p-3 text-sm">
+                  <h2 className="font-semibold">Lượt giữ VIN đang chọn</h2>
+                  <p>VIN <strong>{selectedHold.vin}</strong> · {holdRemaining(selectedHold.expiresAt, now)}</p>
+                  <p>Hạn giữ {formatReceiptDate(selectedHold.expiresAt)} (giờ Việt Nam)</p>
+                  <p>Lead {selectedHold.cashierContext?.leadCode || selectedHold.leadId || 'Chưa có mã'}
+                    {' · '}Báo giá {selectedHold.cashierContext?.quotationCode || selectedHold.quotationId || 'Chưa liên kết'}</p>
+                </div>
+              )}
               {selected && kind === 'payment' && (
                 <div className="space-y-2 rounded-lg bg-mist-2 p-3 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -500,18 +542,26 @@ function VehicleCashierPanel({
             {receipt.lastErrorCode && receipt.syncStatus === 'PENDING' && (
               <p>Mã đối soát: {receipt.lastErrorCode}</p>
             )}
-            {receipt.syncStatus === 'PENDING' && (
-              <Button
-                variant="outline"
-                disabled={busy}
-                onClick={() => sync.mutate(receipt.transactionId)}
-              >
-                {sync.isPending ? 'Đang đồng bộ…' : 'Đồng bộ lại phiếu thu'}
-              </Button>
-            )}
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => setPrintReceipt(receipt)} disabled={sync.isPending}>In phiếu thu</Button>
+              {receipt.syncStatus === 'PENDING' && (
+                <Button variant="outline" disabled={busy} onClick={() => sync.mutate({ id: receipt.transactionId, fromHistory: false })}>
+                  {sync.isPending ? 'Đang đồng bộ…' : 'Đồng bộ lại phiếu thu'}
+                </Button>
+              )}
+            </div>
           </div>
         )}
       </Card>
+      <SalesReceiptHistory
+        userId={userId}
+        token={token}
+        busy={busy}
+        syncingId={sync.isPending ? sync.variables?.id : undefined}
+        feedback={historyFeedback}
+        onSync={(id) => sync.mutate({ id, fromHistory: true })}
+        onPrint={setPrintReceipt}
+      />
       {!unresolved && (
         <Card className="p-5">
           <form
@@ -534,6 +584,9 @@ function VehicleCashierPanel({
             </Button>
           </form>
         </Card>
+      )}
+      {printReceipt && (
+        <SalesReceiptPrintDialog receipt={printReceipt} userId={userId} token={token} onClose={() => setPrintReceipt(undefined)} />
       )}
     </div>
   );

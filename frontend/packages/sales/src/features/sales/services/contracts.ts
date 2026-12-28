@@ -120,6 +120,12 @@ export interface VinReservation {
   expiresAt: string;
   createdAt: string;
   updatedAt: string;
+  cashierContext?: {
+    customerName: string | null;
+    customerPhone: string | null;
+    leadCode: string | null;
+    quotationCode: string | null;
+  };
 }
 
 interface CancelContractResult {

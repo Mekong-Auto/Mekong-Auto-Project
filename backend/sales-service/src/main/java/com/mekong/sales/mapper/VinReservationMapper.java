@@ -9,11 +9,15 @@ import org.springframework.stereotype.Component;
 @Component
 public class VinReservationMapper {
     public VinReservationResponse response(VinReservation reservation) {
+        return response(reservation, null);
+    }
+
+    public VinReservationResponse response(VinReservation reservation, VinReservationResponse.CashierContext cashierContext) {
         return new VinReservationResponse(reservation.getId(), reservation.getVin(), reservation.getLeadId(),
                 reservation.getQuotationId(), reservation.getSalesStaffId(), reservation.getApprovedByManagerId(),
                 reservation.getDepositId(), reservation.getHoldType(), reservation.getStatus(), utc(reservation.getExpiresAt()),
                 reservation.getReleaseReason(), utc(reservation.getCreatedAt()), utc(reservation.getUpdatedAt()),
-                reservation.getNote());
+                reservation.getNote(), cashierContext);
     }
 
     private static OffsetDateTime utc(OffsetDateTime value) {

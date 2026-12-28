@@ -2,13 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   FinanceReceiptError,
   getSalesReceipt,
+  listSalesReceipts,
   recordSalesReceipt,
   syncContractBalance,
   syncSalesReceipt,
 } from './sales-receipts';
 
 vi.mock('@mekong/api-client', () => ({
-  apiEndpoints: { auth: 'http://gateway.test/api/v1/auth' },
+  apiEndpoints: { auth: 'http://auth.test/api/v1/auth', finance: 'http://finance.test/api/v1/finance/' },
 }));
 
 afterEach(() => {
@@ -16,6 +17,20 @@ afterEach(() => {
 });
 
 describe('sales-receipts Finance HTTP client', () => {
+  it('requests the selected history page and filters on the Finance endpoint', async () => {
+    const pending = { transactionId: 'receipt-1', amount: '1000.50', syncStatus: 'PENDING', lastErrorCode: null };
+    const body = { items: [pending], page: 2, pageSize: 20, hasNext: false };
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json(body));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(listSalesReceipts('cashier-token', {
+      kind: 'DEPOSIT', sourceId: 'hold-1', syncStatus: 'PENDING', page: 2,
+    })).resolves.toEqual(body);
+    const [[url, init]] = fetchMock.mock.calls;
+    expect(url).toBe('http://finance.test/api/v1/finance/sales/receipts?kind=DEPOSIT&sourceId=hold-1&syncStatus=PENDING&page=2');
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer cashier-token');
+  });
+
   it('posts a VIN reservation deposit with Idempotency-Key', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json(
@@ -38,7 +53,7 @@ describe('sales-receipts Finance HTTP client', () => {
 
     expect(receipt.syncStatus).toBe('APPLIED');
     const [[url, init]] = fetchMock.mock.calls;
-    expect(url).toBe('http://gateway.test/api/v1/finance/sales/vin-reservations/res-1/deposits');
+    expect(url).toBe('http://finance.test/api/v1/finance/sales/vin-reservations/res-1/deposits');
     expect(new Headers(init?.headers).get('Idempotency-Key')).toBe('idem-dep-1');
     expect(JSON.parse(String(init?.body))).toEqual({
       amount: '500000',
@@ -92,7 +107,7 @@ describe('sales-receipts Finance HTTP client', () => {
     );
     expect(ok.transactionId).toBe('pay-1');
     expect(fetchMock.mock.calls[1][0]).toBe(
-      'http://gateway.test/api/v1/finance/sales/contracts/contract-1/payments',
+      'http://finance.test/api/v1/finance/sales/contracts/contract-1/payments',
     );
   });
 
@@ -138,7 +153,7 @@ describe('sales-receipts Finance HTTP client', () => {
     const synced = await syncSalesReceipt('rec-9', 'cashier-token');
     expect(synced.syncStatus).toBe('APPLIED');
     expect(fetchMock.mock.calls[3][0]).toBe(
-      'http://gateway.test/api/v1/finance/sales/receipts/rec-9/sync',
+      'http://finance.test/api/v1/finance/sales/receipts/rec-9/sync',
     );
   });
 
@@ -270,7 +285,7 @@ describe('sales-receipts Finance HTTP client', () => {
     expect(first.syncStatus).toBe('APPLIED');
     expect(contractTotal - Number(first.financeConfirmedPaidAmount)).toBe(770_000_000);
     expect(fetchMock.mock.calls[0][0]).toBe(
-      'http://gateway.test/api/v1/finance/sales/contracts/contract-820/sync-balance',
+      'http://finance.test/api/v1/finance/sales/contracts/contract-820/sync-balance',
     );
     expect(fetchMock.mock.calls[0][1]?.method).toBe('POST');
 
