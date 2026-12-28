@@ -14,6 +14,6 @@ public record WorkshopPreDeliveryProperties(
     }
 
     public int effectiveReadTimeoutMs() {
-        return readTimeoutMs == null ? 5000 : readTimeoutMs;
+        return readTimeoutMs == null ? 10000 : readTimeoutMs;
     }
 }

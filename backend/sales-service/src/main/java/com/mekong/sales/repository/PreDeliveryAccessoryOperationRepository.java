@@ -22,4 +22,8 @@ public interface PreDeliveryAccessoryOperationRepository extends JpaRepository<P
             PreDeliveryOperationType operationType);
 
     boolean existsBySalesRequestIdAndOperationType(UUID salesRequestId, PreDeliveryOperationType operationType);
+
+    java.util.List<PreDeliveryAccessoryOperation> findBySalesRequestIdAndOperationTypeOrderByCreatedAtDesc(
+            UUID salesRequestId,
+            PreDeliveryOperationType operationType);
 }

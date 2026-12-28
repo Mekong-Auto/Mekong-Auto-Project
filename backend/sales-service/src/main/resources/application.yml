@@ -94,7 +94,7 @@ sales:
     pre-delivery-enabled: ${SALES_WORKSHOP_PRE_DELIVERY_ENABLED:false}
     base-url: ${WORKSHOP_SERVICE_BASE_URL:}
     connect-timeout-ms: ${SALES_WORKSHOP_CONNECT_TIMEOUT_MS:2000}
-    read-timeout-ms: ${SALES_WORKSHOP_READ_TIMEOUT_MS:5000}
+    read-timeout-ms: ${SALES_WORKSHOP_READ_TIMEOUT_MS:10000}
   finance:
     base-url: ${FINANCE_SERVICE_BASE_URL:}
     connect-timeout-ms: ${SALES_FINANCE_CONNECT_TIMEOUT_MS:2000}

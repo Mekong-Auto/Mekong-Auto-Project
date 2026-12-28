@@ -43,12 +43,14 @@ class WorkshopPreDeliveryClientConfigTest {
                 .orElse(new WorkshopPreDeliveryProperties(false, "", null, null));
         assertThat(bound.preDeliveryEnabled()).isFalse();
         assertThat(bound.effectiveConnectTimeoutMs()).isEqualTo(2000);
-        assertThat(bound.effectiveReadTimeoutMs()).isEqualTo(5000);
+        assertThat(bound.effectiveReadTimeoutMs()).isEqualTo(10000);
 
         contextRunner.run(context -> {
             assertThat(context).hasSingleBean(WorkshopPreDeliveryClient.class);
             WorkshopPreDeliveryClient client = context.getBean(WorkshopPreDeliveryClient.class);
             assertThat(client).isInstanceOf(UnavailableWorkshopPreDeliveryClient.class);
+            assertThat(context.getBean(WorkshopPreDeliveryProperties.class).effectiveReadTimeoutMs())
+                    .isEqualTo(10000);
 
             UUID id = UUID.randomUUID();
             UUID opId = UUID.randomUUID();
@@ -127,8 +129,34 @@ class WorkshopPreDeliveryClientConfigTest {
                 .withPropertyValues(
                         "sales.workshop.pre-delivery-enabled=true",
                         "sales.workshop.base-url=http://workshop:8083",
-                        "sales.workshop.read-timeout-ms=20000")
+                        "sales.workshop.read-timeout-ms=0")
                 .run(context -> assertThat(context).hasFailed());
+
+        contextRunner
+                .withPropertyValues(
+                        "sales.workshop.pre-delivery-enabled=true",
+                        "sales.workshop.base-url=http://workshop:8083",
+                        "sales.workshop.read-timeout-ms=15001")
+                .run(context -> assertThat(context).hasFailed());
+
+        contextRunner
+                .withPropertyValues(
+                        "sales.workshop.pre-delivery-enabled=true",
+                        "sales.workshop.base-url=http://workshop:8083",
+                        "sales.workshop.read-timeout-ms=1",
+                        "sales.workshop.connect-timeout-ms=1")
+                .run(context -> assertThat(context).hasNotFailed());
+
+        contextRunner
+                .withPropertyValues(
+                        "sales.workshop.pre-delivery-enabled=true",
+                        "sales.workshop.base-url=http://workshop:8083",
+                        "sales.workshop.read-timeout-ms=15000")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean(WorkshopPreDeliveryProperties.class).effectiveReadTimeoutMs())
+                            .isEqualTo(15000);
+                });
 
         // Direct validation check for path rejection
         var config = new WorkshopPreDeliveryClientConfig();

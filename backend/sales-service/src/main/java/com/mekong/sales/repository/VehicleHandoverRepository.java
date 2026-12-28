@@ -16,7 +16,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface VehicleHandoverRepository extends JpaRepository<VehicleHandover, UUID>,
-        JpaSpecificationExecutor<VehicleHandover> {
+        JpaSpecificationExecutor<VehicleHandover>,
+        VehicleHandoverRepositoryCustom {
     Optional<VehicleHandover> findByContractId(UUID contractId);
 
     @Query("select h.contractId from VehicleHandover h where h.id = :id")
@@ -25,34 +26,6 @@ public interface VehicleHandoverRepository extends JpaRepository<VehicleHandover
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select h from VehicleHandover h where h.contractId = :contractId")
     Optional<VehicleHandover> lockByContractId(@Param("contractId") UUID contractId);
-
-    @Query(value = """
-            select new com.mekong.sales.repository.WorkshopDeliveryProjection(
-                h.id, h.contractId, h.status, h.vin, h.handoverDate, h.odometerReading, h.updatedAt,
-                c.customerId, cu.userId, cu.fullName, cu.phone)
-            from VehicleHandover h
-            join SalesContract c on c.id = h.contractId
-            join Customer cu on cu.customerId = c.customerId
-            where h.status = com.mekong.sales.entity.HandoverStatus.COMPLETED
-              and (:vin is null or h.vin = :vin)
-              and (:updatedFrom is null or h.updatedAt >= :updatedFrom)
-              and (:updatedTo is null or h.updatedAt < :updatedTo)
-            """,
-            countQuery = """
-            select count(h)
-            from VehicleHandover h
-            join SalesContract c on c.id = h.contractId
-            join Customer cu on cu.customerId = c.customerId
-            where h.status = com.mekong.sales.entity.HandoverStatus.COMPLETED
-              and (:vin is null or h.vin = :vin)
-              and (:updatedFrom is null or h.updatedAt >= :updatedFrom)
-              and (:updatedTo is null or h.updatedAt < :updatedTo)
-            """)
-    Page<WorkshopDeliveryProjection> findCompletedWorkshopDeliveries(
-            @Param("vin") String vin,
-            @Param("updatedFrom") OffsetDateTime updatedFrom,
-            @Param("updatedTo") OffsetDateTime updatedTo,
-            Pageable pageable);
 
     @Query("""
             select new com.mekong.sales.repository.WorkshopDeliveryProjection(

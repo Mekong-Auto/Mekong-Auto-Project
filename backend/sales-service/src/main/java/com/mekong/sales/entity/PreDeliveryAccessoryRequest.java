@@ -253,6 +253,13 @@ public class PreDeliveryAccessoryRequest implements Persistable<UUID> {
         this.submitOperationId = operationId;
     }
 
+    public void recoverFromSubmitFailure() {
+        if (this.controlState == PreDeliveryControlState.SUBMIT_PENDING) {
+            this.controlState = PreDeliveryControlState.DRAFT;
+            this.submitOperationId = null;
+        }
+    }
+
     public void markSubmitted() {
         this.controlState = PreDeliveryControlState.SUBMITTED;
     }
@@ -260,6 +267,13 @@ public class PreDeliveryAccessoryRequest implements Persistable<UUID> {
     public void markCancelPending(UUID operationId) {
         this.controlState = PreDeliveryControlState.CANCEL_PENDING;
         this.cancelOperationId = operationId;
+    }
+
+    public void recoverFromCancelFailure(PreDeliveryControlState targetState) {
+        if (this.controlState == PreDeliveryControlState.CANCEL_PENDING) {
+            this.controlState = targetState;
+            this.cancelOperationId = null;
+        }
     }
 
     public void markCancelledLocal(String reason) {

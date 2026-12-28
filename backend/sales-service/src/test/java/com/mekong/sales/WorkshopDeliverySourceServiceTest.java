@@ -32,6 +32,11 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -318,6 +323,79 @@ class WorkshopDeliverySourceServiceTest {
         assertThat(captured.getPageNumber()).isEqualTo(1);
         assertThat(captured.getPageSize()).isEqualTo(50);
         assertThat(captured.getSort()).isEqualTo(Sort.by(Sort.Order.asc("updatedAt"), Sort.Order.asc("id")));
+    }
+
+    @Test
+    void vehicleClientRunsOutsideRepeatableReadTransactionOnListAndDetail() {
+        var txManager = new AbstractPlatformTransactionManager() {
+            @Override
+            protected Object doGetTransaction() {
+                return new Object();
+            }
+
+            @Override
+            protected void doBegin(Object transaction, TransactionDefinition definition) {
+                TransactionSynchronizationManager.setActualTransactionActive(true);
+                TransactionSynchronizationManager.setCurrentTransactionReadOnly(definition.isReadOnly());
+                TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(definition.getIsolationLevel());
+            }
+
+            @Override
+            protected void doCommit(DefaultTransactionStatus status) {
+            }
+
+            @Override
+            protected void doRollback(DefaultTransactionStatus status) {
+            }
+
+            @Override
+            protected void doCleanupAfterCompletion(Object transaction) {
+                TransactionSynchronizationManager.setActualTransactionActive(false);
+                TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);
+                TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(null);
+            }
+        };
+
+        var txService = new WorkshopDeliverySourceService(
+                handovers, registrationExpenses, actors, vehicleProvider, txManager);
+
+        UUID hId = UUID.randomUUID();
+        UUID cId = UUID.randomUUID();
+        var proj = new WorkshopDeliveryProjection(
+                hId, cId, HandoverStatus.COMPLETED, VIN_1,
+                OffsetDateTime.now(ZoneOffset.UTC), 10, OffsetDateTime.now(ZoneOffset.UTC),
+                UUID.randomUUID(), null, "Khach Tx", "0905000005");
+        var req = new WorkshopDeliveryListRequest();
+
+        when(handovers.findCompletedWorkshopDeliveries(any(), any(), any(), any())).thenAnswer(inv -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+            assertThat(TransactionSynchronizationManager.isCurrentTransactionReadOnly()).isTrue();
+            assertThat(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())
+                    .isEqualTo(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            return new PageImpl<>(List.of(proj), inv.getArgument(3), 1);
+        });
+        when(handovers.findCompletedWorkshopDeliveryById(hId)).thenAnswer(inv -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+            assertThat(TransactionSynchronizationManager.isCurrentTransactionReadOnly()).isTrue();
+            assertThat(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())
+                    .isEqualTo(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            return Optional.of(proj);
+        });
+        when(registrationExpenses.findByContractIdInOrderByContractIdAscCreatedAtDescIdDesc(List.of(cId)))
+                .thenAnswer(inv -> {
+                    assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+                    return List.of();
+                });
+        when(vehicleClient.findVehicleDisplayByVins(List.of(VIN_1))).thenAnswer(inv -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            return Map.of(VIN_1, new VehicleDisplayInfo(1, "VIOS", "Vios", 1, "G"));
+        });
+
+        var listRes = txService.listCompleted(req);
+        assertThat(listRes.data()).hasSize(1);
+        var detailRes = txService.getCompleted(hId);
+        assertThat(detailRes.handoverId()).isEqualTo(hId);
+        verify(vehicleClient, times(2)).findVehicleDisplayByVins(List.of(VIN_1));
     }
 
     private static void assert503(org.assertj.core.api.ThrowableAssert.ThrowingCallable action) {

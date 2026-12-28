@@ -22,10 +22,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class WorkshopDeliverySourceService {
@@ -33,66 +35,112 @@ public class WorkshopDeliverySourceService {
     private final RegistrationExpenseRepository registrationExpenses;
     private final CurrentActorProvider actors;
     private final ObjectProvider<VehicleClient> vehicleClient;
+    private final TransactionTemplate readTx;
 
     public WorkshopDeliverySourceService(
             VehicleHandoverRepository handovers,
             RegistrationExpenseRepository registrationExpenses,
             CurrentActorProvider actors,
             ObjectProvider<VehicleClient> vehicleClient) {
+        this(handovers, registrationExpenses, actors, vehicleClient, null);
+    }
+
+    @Autowired
+    public WorkshopDeliverySourceService(
+            VehicleHandoverRepository handovers,
+            RegistrationExpenseRepository registrationExpenses,
+            CurrentActorProvider actors,
+            ObjectProvider<VehicleClient> vehicleClient,
+            PlatformTransactionManager transactionManager) {
         this.handovers = handovers;
         this.registrationExpenses = registrationExpenses;
         this.actors = actors;
         this.vehicleClient = vehicleClient;
+        if (transactionManager != null) {
+            this.readTx = new TransactionTemplate(transactionManager);
+            this.readTx.setReadOnly(true);
+            this.readTx.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        } else {
+            this.readTx = null;
+        }
     }
 
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ApiResponse<List<WorkshopDeliveryResponse>> listCompleted(WorkshopDeliveryListRequest request) {
         requireWorkshopReader();
-        var page = handovers.findCompletedWorkshopDeliveries(
-                request.getVin(),
-                request.getUpdatedFrom(),
-                request.getUpdatedTo(),
-                request.pageable());
-        var rows = page.getContent();
-        if (rows.isEmpty()) {
+        ListSnapshot snapshot = inReadTransaction(() -> {
+            var page = handovers.findCompletedWorkshopDeliveries(
+                    request.getVin(),
+                    request.getUpdatedFrom(),
+                    request.getUpdatedTo(),
+                    request.pageable());
+            List<WorkshopDeliveryProjection> rows = List.copyOf(page.getContent());
+            if (rows.isEmpty()) {
+                return new ListSnapshot(rows, page.getTotalElements(), page.getTotalPages(), Map.of());
+            }
+            List<UUID> contractIds = rows.stream()
+                    .map(WorkshopDeliveryProjection::contractId)
+                    .distinct()
+                    .toList();
+            return new ListSnapshot(
+                    rows,
+                    page.getTotalElements(),
+                    page.getTotalPages(),
+                    latestLicensePlates(contractIds));
+        });
+
+        if (snapshot.rows().isEmpty()) {
             return new ApiResponse<>(
                     List.of(),
                     null,
-                    new PaginationMeta(request.pageNumber(), request.size(), page.getTotalElements(), page.getTotalPages()));
+                    new PaginationMeta(request.pageNumber(), request.size(), snapshot.total(), snapshot.totalPages()));
         }
 
-        List<UUID> contractIds = rows.stream()
-                .map(WorkshopDeliveryProjection::contractId)
-                .distinct()
-                .toList();
-        List<String> vins = rows.stream()
+        List<String> vins = snapshot.rows().stream()
                 .map(WorkshopDeliveryProjection::vin)
                 .distinct()
                 .toList();
 
-        Map<UUID, String> latestPlates = latestLicensePlates(contractIds);
+        // Call Vehicle HTTP outside the REPEATABLE_READ DB transaction.
         Map<String, VehicleDisplayInfo> vehicleDisplays = vehicleDisplayMap(vins);
 
-        List<WorkshopDeliveryResponse> content = rows.stream()
-                .map(row -> toResponse(row, latestPlates.get(row.contractId()), vehicleDisplays.get(row.vin())))
+        List<WorkshopDeliveryResponse> content = snapshot.rows().stream()
+                .map(row -> toResponse(row, snapshot.latestPlates().get(row.contractId()), vehicleDisplays.get(row.vin())))
                 .toList();
 
         return new ApiResponse<>(
                 content,
                 null,
-                new PaginationMeta(request.pageNumber(), request.size(), page.getTotalElements(), page.getTotalPages()));
+                new PaginationMeta(request.pageNumber(), request.size(), snapshot.total(), snapshot.totalPages()));
     }
 
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public WorkshopDeliveryResponse getCompleted(UUID handoverId) {
         requireWorkshopReader();
-        WorkshopDeliveryProjection row = handovers.findCompletedWorkshopDeliveryById(handoverId)
-                .orElseThrow(() -> new HandoverException(404, "HANDOVER_NOT_FOUND"));
+        DetailSnapshot snapshot = inReadTransaction(() -> {
+            WorkshopDeliveryProjection row = handovers.findCompletedWorkshopDeliveryById(handoverId)
+                    .orElseThrow(() -> new HandoverException(404, "HANDOVER_NOT_FOUND"));
+            String licensePlate = latestLicensePlates(List.of(row.contractId())).get(row.contractId());
+            return new DetailSnapshot(row, licensePlate);
+        });
 
-        String licensePlate = latestLicensePlates(List.of(row.contractId())).get(row.contractId());
+        // Call Vehicle HTTP outside the REPEATABLE_READ DB transaction.
+        VehicleDisplayInfo display = vehicleDisplayMap(List.of(snapshot.row().vin())).get(snapshot.row().vin());
+        return toResponse(snapshot.row(), snapshot.licensePlate(), display);
+    }
 
-        VehicleDisplayInfo display = vehicleDisplayMap(List.of(row.vin())).get(row.vin());
-        return toResponse(row, licensePlate, display);
+    private <T> T inReadTransaction(java.util.function.Supplier<T> action) {
+        return readTx == null ? action.get() : readTx.execute(status -> action.get());
+    }
+
+    private record ListSnapshot(
+            List<WorkshopDeliveryProjection> rows,
+            long total,
+            int totalPages,
+            Map<UUID, String> latestPlates) {
+    }
+
+    private record DetailSnapshot(
+            WorkshopDeliveryProjection row,
+            String licensePlate) {
     }
 
     private void requireWorkshopReader() {

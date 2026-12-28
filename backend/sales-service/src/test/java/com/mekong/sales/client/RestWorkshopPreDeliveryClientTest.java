@@ -592,6 +592,37 @@ class RestWorkshopPreDeliveryClientTest {
         SecurityContextHolder.setContext(context);
     }
 
+    @Test
+    void distinguishesResource404FromEndpoint404() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://workshop.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        WorkshopPreDeliveryClient client = new RestWorkshopPreDeliveryClient(builder.build(), mapper);
+        setJwtAuth();
+
+        server.expect(requestTo("http://workshop.test/api/v1/services/pre-delivery-accessories/" + REQUEST_ID))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                        .withStatus(org.springframework.http.HttpStatus.NOT_FOUND)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"code\":\"PRE_DELIVERY_ACCESSORY_NOT_FOUND\"}"));
+
+        server.expect(requestTo("http://workshop.test/api/v1/services/pre-delivery-accessories/" + REQUEST_ID))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                        .withStatus(org.springframework.http.HttpStatus.NOT_FOUND));
+
+        assertThatThrownBy(() -> client.getSummary(REQUEST_ID))
+                .isInstanceOfSatisfying(PreDeliveryAccessoryException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(404);
+                    assertThat(ex.getCode()).isEqualTo("WORKSHOP_REQUEST_NOT_FOUND");
+                });
+
+        assertThatThrownBy(() -> client.getSummary(REQUEST_ID))
+                .isInstanceOfSatisfying(PreDeliveryAccessoryException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(404);
+                    assertThat(ex.getCode()).isEqualTo("WORKSHOP_ENDPOINT_NOT_FOUND");
+                });
+        server.verify();
+    }
+
     private static String summaryJson(
             String confirmationStatus,
             String executionStatus,

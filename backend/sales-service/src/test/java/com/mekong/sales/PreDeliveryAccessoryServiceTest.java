@@ -958,6 +958,511 @@ class PreDeliveryAccessoryServiceTest {
                 new WorkshopSummarySnapshot.CancellationSummary(cancelOperationId, outcome, reason), List.of());
     }
 
+    @Test
+    void syncSameEventSequenceTreatsNormalizedJsonbNumbersAsNoOpAndDifferentAmountAs409() throws Exception {
+        var req = sampleRequest(PreDeliveryControlState.SUBMITTED, 1);
+        var pricedSnapshot = new WorkshopSummarySnapshot(
+                req.getId(), 1, contractId, VIN, 2L, req.getWorkItemsHash(),
+                new WorkshopSummarySnapshot.ConfirmationSummary(
+                        "PENDING_REVIEW", null, null, null, null, null, null),
+                new WorkshopSummarySnapshot.SourcedPricingSummary(
+                        "PARTS_CATALOG", "ref-1", "VND",
+                        new BigDecimal("1500000.00"), new BigDecimal("0.00"), new BigDecimal("1500000.00"),
+                        OffsetDateTime.parse("2026-12-30T00:00:00Z"), "OK"),
+                "NOT_STARTED", false, null, null, null, null, null, null, null, null, List.of());
+
+        when(requests.findById(req.getId())).thenReturn(Optional.of(req));
+        when(requests.lockById(req.getId())).thenReturn(Optional.of(req));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(req.getId(), 1)).thenReturn(List.of());
+        when(workshopClient.getSummary(req.getId())).thenReturn(pricedSnapshot);
+
+        var firstSync = service.sync(req.getId());
+        assertThat(firstSync.lastEventSequence()).isEqualTo(2L);
+
+        // Simulate PostgreSQL jsonb normalization removing trailing decimal zeros (1500000.00 -> 1500000, 0.00 -> 0)
+        var reloadedJsonb = (com.fasterxml.jackson.databind.node.ObjectNode) req.getLastSummarySnapshot().deepCopy();
+        var reloadedPricing = (com.fasterxml.jackson.databind.node.ObjectNode) reloadedJsonb.get("sourcedPricing");
+        reloadedPricing.put("partsTotalAmount", 1500000L);
+        reloadedPricing.put("laborTotalAmount", 0);
+        reloadedPricing.put("estimatedTotalAmount", 1500000);
+        ReflectionTestUtils.setField(req, "lastSummarySnapshot", reloadedJsonb);
+
+        // Second sync with same decimal value (1500000.00) must be 200/no-op, NOT 409
+        var secondSync = service.sync(req.getId());
+        assertThat(secondSync.lastEventSequence()).isEqualTo(2L);
+        assertThat(secondSync.sourcedPricing().estimatedTotalAmount()).isEqualByComparingTo("1500000.00");
+
+        // Changing amount at the same eventSequence must still throw 409 WORKSHOP_SNAPSHOT_CONFLICT
+        var changedAmount = new WorkshopSummarySnapshot(
+                req.getId(), 1, contractId, VIN, 2L, req.getWorkItemsHash(),
+                pricedSnapshot.confirmation(),
+                new WorkshopSummarySnapshot.SourcedPricingSummary(
+                        "PARTS_CATALOG", "ref-1", "VND",
+                        new BigDecimal("1600000.00"), new BigDecimal("0.00"), new BigDecimal("1600000.00"),
+                        OffsetDateTime.parse("2026-12-30T00:00:00Z"), "OK"),
+                "NOT_STARTED", false, null, null, null, null, null, null, null, null, List.of());
+        when(workshopClient.getSummary(req.getId())).thenReturn(changedAmount);
+        assertCode(() -> service.sync(req.getId()), 409, "WORKSHOP_SNAPSHOT_CONFLICT");
+    }
+
+    @Test
+    void submitDefinitiveRejectionRecoversToDraftWhileUndeterminedErrorsKeepSubmitPending() {
+        var req = sampleRequest(PreDeliveryControlState.DRAFT, 1);
+        var item = new PreDeliveryAccessoryItem(
+                UUID.randomUUID(), req.getId(), 1, "ACC-01", "Camera", 1, true);
+        Map<UUID, PreDeliveryAccessoryOperation> opStore = new java.util.HashMap<>();
+
+        when(requests.findById(req.getId())).thenReturn(Optional.of(req));
+        when(requests.lockById(req.getId())).thenReturn(Optional.of(req));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(req.getId(), 1)).thenReturn(List.of(item));
+        when(operations.saveAndFlush(any())).thenAnswer(inv -> {
+            PreDeliveryAccessoryOperation op = inv.getArgument(0);
+            opStore.put(op.getId(), op);
+            return op;
+        });
+        when(operations.findById(any())).thenAnswer(inv -> Optional.ofNullable(opStore.get(inv.getArgument(0))));
+
+        // 1. Definitive 422 rejection recovers request back to DRAFT and marks op FAILED_TERMINAL
+        when(workshopClient.putRequest(eq(req.getId()), any(), any()))
+                .thenThrow(new PreDeliveryAccessoryException(422, "WORKSHOP_REQUEST_REJECTED"));
+        assertCode(() -> service.submit(req.getId(), "submit-rej-1"), 422, "WORKSHOP_REQUEST_REJECTED");
+        assertThat(req.getControlState()).isEqualTo(PreDeliveryControlState.DRAFT);
+        assertThat(req.getSubmitOperationId()).isNull();
+        assertThat(opStore.values()).singleElement()
+                .satisfies(op -> assertThat(op.getStatus()).isEqualTo(PreDeliveryOperationStatus.FAILED_TERMINAL));
+
+        // 2. Undetermined 404/504 keeps SUBMIT_PENDING + FAILED_RETRYABLE and gate closed
+        when(workshopClient.putRequest(eq(req.getId()), any(), any()))
+                .thenThrow(new PreDeliveryAccessoryException(404, "WORKSHOP_ENDPOINT_NOT_FOUND"));
+        assertCode(() -> service.submit(req.getId(), "submit-404-1"), 404, "WORKSHOP_ENDPOINT_NOT_FOUND");
+        assertThat(req.getControlState()).isEqualTo(PreDeliveryControlState.SUBMIT_PENDING);
+        assertThat(req.isHandoverGateSatisfied()).isFalse();
+        assertThat(opStore.get(req.getSubmitOperationId()).getStatus())
+                .isEqualTo(PreDeliveryOperationStatus.FAILED_RETRYABLE);
+    }
+
+    @Test
+    void cancelDefinitiveRejectionRestoresSubmittedWhile404KeepsCancelPendingAndRecoversStuckOp() {
+        var req = sampleRequest(PreDeliveryControlState.SUBMITTED, 1);
+        var submitOp = new PreDeliveryAccessoryOperation(
+                UUID.randomUUID(), req.getId(), 1, PreDeliveryOperationType.SUBMIT,
+                "submit-k", "sha256:s", MAPPER.createObjectNode(), staffOwner);
+        submitOp.markSucceeded(200, null);
+        ReflectionTestUtils.setField(req, "submitOperationId", submitOp.getId());
+
+        Map<UUID, PreDeliveryAccessoryOperation> opStore = new java.util.HashMap<>();
+        opStore.put(submitOp.getId(), submitOp);
+
+        when(requests.findById(req.getId())).thenReturn(Optional.of(req));
+        when(requests.lockById(req.getId())).thenReturn(Optional.of(req));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(req.getId(), 1)).thenReturn(List.of());
+        when(operations.existsBySalesRequestIdAndOperationType(req.getId(), PreDeliveryOperationType.SUBMIT))
+                .thenReturn(true);
+        when(operations.saveAndFlush(any())).thenAnswer(inv -> {
+            PreDeliveryAccessoryOperation op = inv.getArgument(0);
+            opStore.put(op.getId(), op);
+            return op;
+        });
+        when(operations.findById(any())).thenAnswer(inv -> Optional.ofNullable(opStore.get(inv.getArgument(0))));
+
+        // 1. Definitive 422 cancel rejection restores SUBMITTED state
+        when(workshopClient.requestCancel(eq(req.getId()), any(), any()))
+                .thenThrow(new PreDeliveryAccessoryException(422, "WORKSHOP_REQUEST_REJECTED"));
+        assertCode(() -> service.cancel(req.getId(), "cancel-rej-1", null), 422, "WORKSHOP_REQUEST_REJECTED");
+        assertThat(req.getControlState()).isEqualTo(PreDeliveryControlState.SUBMITTED);
+        assertThat(req.getCancelOperationId()).isNull();
+
+        // 2. 404 on cancel keeps CANCEL_PENDING and gate closed
+        when(workshopClient.requestCancel(eq(req.getId()), any(), any()))
+                .thenThrow(new PreDeliveryAccessoryException(404, "WORKSHOP_REQUEST_NOT_FOUND"));
+        assertCode(() -> service.cancel(req.getId(), "cancel-404-1", null), 404, "WORKSHOP_REQUEST_NOT_FOUND");
+        assertThat(req.getControlState()).isEqualTo(PreDeliveryControlState.CANCEL_PENDING);
+        assertThat(req.isHandoverGateSatisfied()).isFalse();
+
+        // 3. Previously stuck CANCEL_PENDING with FAILED_TERMINAL operation can still recover via new cancel key
+        var stuckCancelOp = new PreDeliveryAccessoryOperation(
+                UUID.randomUUID(), req.getId(), 1, PreDeliveryOperationType.CANCEL,
+                "stuck-k", "sha256:c", MAPPER.createObjectNode(), staffOwner);
+        stuckCancelOp.markTerminalFailure(422, "WORKSHOP_REQUEST_REJECTED", null);
+        opStore.put(stuckCancelOp.getId(), stuckCancelOp);
+        ReflectionTestUtils.setField(req, "cancelOperationId", stuckCancelOp.getId());
+
+        var cancelledSummary = summaryWithCancel(
+                req.getId(), contractId, 1, req.getWorkItemsHash(), 5L,
+                "CONFIRMED", "CANCELLED", null, "CANCELLED", "OK");
+        when(workshopClient.requestCancel(eq(req.getId()), any(), any())).thenAnswer(inv -> {
+            UUID opId = inv.getArgument(1);
+            return summaryWithCancel(
+                    req.getId(), contractId, 1, req.getWorkItemsHash(), 5L,
+                    "CONFIRMED", "CANCELLED", opId, "CANCELLED", "OK");
+        });
+        var recovered = service.cancel(req.getId(), "cancel-recover-2", null);
+        assertThat(recovered.controlState()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void put422RejectedRecoversToDraftAndAllowsLocalCancelWithoutWorkshop404Deadlock() throws Exception {
+        var req = sampleRequest(PreDeliveryControlState.DRAFT, 1);
+        var item = new PreDeliveryAccessoryItem(
+                UUID.randomUUID(), req.getId(), 1, "ACC-01", "Camera", 1, true);
+        Map<UUID, PreDeliveryAccessoryOperation> opStore = new java.util.HashMap<>();
+
+        when(requests.findById(req.getId())).thenReturn(Optional.of(req));
+        when(requests.lockById(req.getId())).thenReturn(Optional.of(req));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(req.getId(), 1)).thenReturn(List.of(item));
+        when(operations.saveAndFlush(any())).thenAnswer(inv -> {
+            PreDeliveryAccessoryOperation op = inv.getArgument(0);
+            opStore.put(op.getId(), op);
+            return op;
+        });
+        when(operations.findById(any())).thenAnswer(inv -> Optional.ofNullable(opStore.get(inv.getArgument(0))));
+        when(operations.findBySalesRequestIdAndOperationTypeOrderByCreatedAtDesc(
+                req.getId(), PreDeliveryOperationType.SUBMIT))
+                .thenAnswer(inv -> opStore.values().stream()
+                        .filter(o -> o.getOperationType() == PreDeliveryOperationType.SUBMIT)
+                        .toList());
+
+        when(workshopClient.putRequest(eq(req.getId()), any(), any()))
+                .thenThrow(new PreDeliveryAccessoryException(422, "WORKSHOP_REQUEST_REJECTED"));
+        assertCode(() -> service.submit(req.getId(), "submit-422-1"), 422, "WORKSHOP_REQUEST_REJECTED");
+        assertThat(req.getControlState()).isEqualTo(PreDeliveryControlState.DRAFT);
+
+        var cancelled = service.cancel(req.getId(), "cancel-after-422", null);
+        assertThat(cancelled.controlState()).isEqualTo("CANCELLED");
+        assertThat(cancelled.workshopCancellation().outcome()).isEqualTo("CANCELLED_LOCAL");
+        verify(workshopClient, never()).requestCancel(any(), any(), any());
+    }
+
+    @Test
+    void submit409KeepsSubmitPendingBlocksNewSubmitKeyAndAllowsSyncReconciliation() throws Exception {
+        var req = sampleRequest(PreDeliveryControlState.DRAFT, 1);
+        var item = new PreDeliveryAccessoryItem(
+                UUID.randomUUID(), req.getId(), 1, "ACC-01", "Camera", 1, true);
+        Map<UUID, PreDeliveryAccessoryOperation> opStore = new java.util.HashMap<>();
+
+        when(requests.findById(req.getId())).thenReturn(Optional.of(req));
+        when(requests.lockById(req.getId())).thenReturn(Optional.of(req));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(req.getId(), 1)).thenReturn(List.of(item));
+        when(operations.saveAndFlush(any())).thenAnswer(inv -> {
+            PreDeliveryAccessoryOperation op = inv.getArgument(0);
+            opStore.put(op.getId(), op);
+            return op;
+        });
+        when(operations.findById(any())).thenAnswer(inv -> Optional.ofNullable(opStore.get(inv.getArgument(0))));
+
+        when(workshopClient.putRequest(eq(req.getId()), any(), any()))
+                .thenThrow(new PreDeliveryAccessoryException(
+                        409, "WORKSHOP_CONFLICT", Map.of("upstreamCode", "REQUEST_VERSION_CONFLICT")));
+        assertCode(() -> service.submit(req.getId(), "submit-409-1"), 409, "WORKSHOP_CONFLICT");
+
+        assertThat(req.getControlState()).isEqualTo(PreDeliveryControlState.SUBMIT_PENDING);
+        assertThat(req.isHandoverGateSatisfied()).isFalse();
+        assertThat(opStore.get(req.getSubmitOperationId()).getStatus())
+                .isEqualTo(PreDeliveryOperationStatus.FAILED_TERMINAL);
+
+        // New Idempotency-Key cannot bypass reconciliation when outcome is 409 conflict
+        assertCode(() -> service.submit(req.getId(), "submit-409-2"), 422, "PRE_DELIVERY_ACCESSORY_NOT_SUBMITTABLE");
+
+        // Sync reconciles SUBMIT_PENDING -> SUBMITTED
+        var syncedSummary = summary(
+                req.getId(), contractId, 1, req.getWorkItemsHash(), 2L,
+                "PENDING_REVIEW", "NOT_STARTED", false, null, null, null, null, null);
+        when(workshopClient.getSummary(req.getId())).thenReturn(syncedSummary);
+        var synced = service.sync(req.getId());
+        assertThat(synced.controlState()).isEqualTo("SUBMITTED");
+    }
+
+    @Test
+    void lateAckAfterNewSubmitOpIsSupersededAndSyncThenRejectedCancelRestoresSubmitted() throws Exception {
+        var req = sampleRequest(PreDeliveryControlState.SUBMIT_PENDING, 1);
+        var oldOp = new PreDeliveryAccessoryOperation(
+                UUID.randomUUID(), req.getId(), 1, PreDeliveryOperationType.SUBMIT,
+                "k-old", "sha256:old", MAPPER.createObjectNode(), staffOwner);
+        var newOp = new PreDeliveryAccessoryOperation(
+                UUID.randomUUID(), req.getId(), 1, PreDeliveryOperationType.SUBMIT,
+                "k-new", "sha256:new", MAPPER.createObjectNode(), staffOwner);
+        ReflectionTestUtils.setField(req, "submitOperationId", newOp.getId());
+
+        Map<UUID, PreDeliveryAccessoryOperation> opStore = new java.util.HashMap<>();
+        opStore.put(oldOp.getId(), oldOp);
+        opStore.put(newOp.getId(), newOp);
+
+        when(requests.findById(req.getId())).thenReturn(Optional.of(req));
+        when(requests.lockById(req.getId())).thenReturn(Optional.of(req));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(req.getId(), 1)).thenReturn(List.of());
+        when(operations.saveAndFlush(any())).thenAnswer(inv -> {
+            PreDeliveryAccessoryOperation op = inv.getArgument(0);
+            opStore.put(op.getId(), op);
+            return op;
+        });
+        when(operations.findById(any())).thenAnswer(inv -> Optional.ofNullable(opStore.get(inv.getArgument(0))));
+
+        // 1. Late ACK for oldOp arrives after newOp became active -> oldOp marked SUPERSEDED, req stays SUBMIT_PENDING
+        var lateAck = new WorkshopSubmitAck(
+                req.getId(), 1, req.getWorkItemsHash(), contractId, VIN, 1L,
+                "PENDING_REVIEW", "NOT_STARTED", OffsetDateTime.now(ZoneOffset.UTC));
+        ReflectionTestUtils.invokeMethod(service, "applySubmitAck", req.getId(), oldOp.getId(), lateAck);
+        assertThat(oldOp.getStatus()).isEqualTo(PreDeliveryOperationStatus.SUPERSEDED);
+        assertThat(req.getControlState()).isEqualTo(PreDeliveryControlState.SUBMIT_PENDING);
+        assertThat(req.getSubmitOperationId()).isEqualTo(newOp.getId());
+
+        // 2. Sync confirms SUBMITTED (marking newOp SUCCEEDED), then cancel rejected 422 -> restores SUBMITTED
+        var syncedSummary = summary(
+                req.getId(), contractId, 1, req.getWorkItemsHash(), 2L,
+                "CONFIRMED", "IN_PROGRESS", false, null, null, 1, req.getWorkItemsHash(), null);
+        when(workshopClient.getSummary(req.getId())).thenReturn(syncedSummary);
+        var synced = service.sync(req.getId());
+        assertThat(synced.controlState()).isEqualTo("SUBMITTED");
+        assertThat(newOp.getStatus()).isEqualTo(PreDeliveryOperationStatus.SUCCEEDED);
+
+        when(workshopClient.requestCancel(eq(req.getId()), any(), any()))
+                .thenThrow(new PreDeliveryAccessoryException(422, "WORKSHOP_REQUEST_REJECTED"));
+        assertCode(() -> service.cancel(req.getId(), "cancel-after-sync-1", null), 422, "WORKSHOP_REQUEST_REJECTED");
+        assertThat(req.getControlState()).isEqualTo(PreDeliveryControlState.SUBMITTED);
+        assertThat(req.getCancelOperationId()).isNull();
+    }
+
+    @Test
+    void legacy404FailedTerminalAllowsSameKeyRetryWithFrozenPayloadAndKeepsGateClosed() throws Exception {
+        // 1. Legacy SUBMIT_PENDING with FAILED_TERMINAL 404 (route/gateway)
+        var submitReq = sampleRequest(PreDeliveryControlState.SUBMIT_PENDING, 1);
+        var item = new PreDeliveryAccessoryItem(
+                UUID.randomUUID(), submitReq.getId(), 1, "ACC-01", "Camera", 1, true);
+        var frozenPut = (WorkshopPutAccessoryPayload) ReflectionTestUtils.invokeMethod(
+                service, "toPutPayload", submitReq, List.of(item));
+        var frozenPutNode = (com.fasterxml.jackson.databind.JsonNode) ReflectionTestUtils.invokeMethod(
+                PreDeliveryAccessoryService.class, "canonicalNode", frozenPut);
+        String putHash = (String) ReflectionTestUtils.invokeMethod(
+                PreDeliveryAccessoryService.class, "sha256Hex", frozenPutNode.toString());
+        var legacySubmitOp = new PreDeliveryAccessoryOperation(
+                UUID.randomUUID(), submitReq.getId(), 1, PreDeliveryOperationType.SUBMIT,
+                "legacy-submit-k", putHash, frozenPutNode, staffOwner);
+        legacySubmitOp.markTerminalFailure(404, "WORKSHOP_ENDPOINT_NOT_FOUND", null);
+        ReflectionTestUtils.setField(submitReq, "submitOperationId", legacySubmitOp.getId());
+
+        when(requests.findById(submitReq.getId())).thenReturn(Optional.of(submitReq));
+        when(requests.lockById(submitReq.getId())).thenReturn(Optional.of(submitReq));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(submitReq.getId(), 1)).thenReturn(List.of(item));
+        when(operations.findById(legacySubmitOp.getId())).thenReturn(Optional.of(legacySubmitOp));
+        when(operations.findBySalesRequestIdAndOperationTypeAndIdempotencyKey(
+                submitReq.getId(), PreDeliveryOperationType.SUBMIT, "legacy-submit-k"))
+                .thenReturn(Optional.of(legacySubmitOp));
+
+        assertThat(submitReq.isHandoverGateSatisfied()).isFalse();
+        assertCode(() -> service.submit(submitReq.getId(), "new-submit-k"), 422, "PRE_DELIVERY_ACCESSORY_NOT_SUBMITTABLE");
+
+        when(workshopClient.putRequest(eq(submitReq.getId()), eq(legacySubmitOp.getId()), eq(frozenPut)))
+                .thenReturn(new WorkshopSubmitAck(
+                        submitReq.getId(), 1, submitReq.getWorkItemsHash(), contractId, VIN, 1L,
+                        "PENDING_REVIEW", "NOT_STARTED", OffsetDateTime.now(ZoneOffset.UTC)));
+        var retriedSubmit = service.submit(submitReq.getId(), "legacy-submit-k");
+        assertThat(retriedSubmit.controlState()).isEqualTo("SUBMITTED");
+        assertThat(legacySubmitOp.getStatus()).isEqualTo(PreDeliveryOperationStatus.SUCCEEDED);
+
+        // 2. Legacy CANCEL_PENDING with FAILED_TERMINAL 404 (WORKSHOP_REQUEST_NOT_FOUND)
+        var cancelReq = sampleRequest(PreDeliveryControlState.CANCEL_PENDING, 2);
+        var frozenCancel = new com.mekong.sales.client.WorkshopCancelAccessoryPayload(1, "Khach huy");
+        var frozenCancelNode = MAPPER.valueToTree(frozenCancel);
+        String cancelHash = "sha256:" + java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(frozenCancelNode.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var legacyCancelOp = new PreDeliveryAccessoryOperation(
+                UUID.randomUUID(), cancelReq.getId(), 1, PreDeliveryOperationType.CANCEL,
+                "legacy-cancel-k", cancelHash, frozenCancelNode, staffOwner);
+        legacyCancelOp.markTerminalFailure(404, "WORKSHOP_REQUEST_NOT_FOUND", null);
+        ReflectionTestUtils.setField(cancelReq, "cancelOperationId", legacyCancelOp.getId());
+
+        when(requests.findById(cancelReq.getId())).thenReturn(Optional.of(cancelReq));
+        when(requests.lockById(cancelReq.getId())).thenReturn(Optional.of(cancelReq));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(cancelReq.getId(), 2)).thenReturn(List.of());
+        when(operations.findById(legacyCancelOp.getId())).thenReturn(Optional.of(legacyCancelOp));
+        when(operations.findBySalesRequestIdAndOperationTypeAndIdempotencyKey(
+                cancelReq.getId(), PreDeliveryOperationType.CANCEL, "legacy-cancel-k"))
+                .thenReturn(Optional.of(legacyCancelOp));
+
+        when(operations.findFirstBySalesRequestIdAndRequestVersionAndOperationTypeOrderByCreatedAtDesc(
+                cancelReq.getId(), 1, PreDeliveryOperationType.SUBMIT))
+                .thenReturn(Optional.of(legacySubmitOp));
+
+        assertThat(cancelReq.isHandoverGateSatisfied()).isFalse();
+        assertCode(() -> service.cancel(cancelReq.getId(), "new-cancel-k", null), 409, "CANCEL_ALREADY_IN_PROGRESS");
+
+        var cancelPayloadReq = new CancelPreDeliveryAccessoryRequest();
+        cancelPayloadReq.setReason(MAPPER.readTree("\"Khach huy\""));
+        when(workshopClient.requestCancel(eq(cancelReq.getId()), eq(legacyCancelOp.getId()), eq(frozenCancel)))
+                .thenReturn(summaryWithCancel(
+                        cancelReq.getId(), contractId, 1, cancelReq.getWorkItemsHash(), 4L,
+                        "CONFIRMED", "CANCELLED", legacyCancelOp.getId(), "CANCELLED", "Khach huy"));
+        var retriedCancel = service.cancel(cancelReq.getId(), "legacy-cancel-k", cancelPayloadReq);
+        assertThat(retriedCancel.controlState()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void localV2CancelV1DefinitivelyRejectedAllowsReplacementStillTargetingV1AndBlocksStaleCallback() throws Exception {
+        var req = sampleRequest(PreDeliveryControlState.DRAFT, 2);
+        var submitV1Op = new PreDeliveryAccessoryOperation(
+                UUID.randomUUID(), req.getId(), 1, PreDeliveryOperationType.SUBMIT,
+                "submit-v1", "sha256:v1", MAPPER.createObjectNode(), staffOwner);
+        submitV1Op.markSucceeded(200, null);
+
+        Map<UUID, PreDeliveryAccessoryOperation> opStore = new java.util.HashMap<>();
+        opStore.put(submitV1Op.getId(), submitV1Op);
+
+        when(requests.findById(req.getId())).thenReturn(Optional.of(req));
+        when(requests.lockById(req.getId())).thenReturn(Optional.of(req));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(req.getId(), 2)).thenReturn(List.of());
+        when(operations.findFirstBySalesRequestIdAndOperationTypeOrderByRequestVersionDescCreatedAtDesc(
+                req.getId(), PreDeliveryOperationType.SUBMIT))
+                .thenReturn(Optional.of(submitV1Op));
+        when(operations.saveAndFlush(any())).thenAnswer(inv -> {
+            PreDeliveryAccessoryOperation op = inv.getArgument(0);
+            opStore.put(op.getId(), op);
+            return op;
+        });
+        when(operations.findById(any())).thenAnswer(inv -> Optional.ofNullable(opStore.get(inv.getArgument(0))));
+
+        // 1. First cancel targets v1 and is definitively rejected (422) -> restores DRAFT v2
+        when(workshopClient.requestCancel(eq(req.getId()), any(), argThat(p -> p.requestVersion() == 1)))
+                .thenThrow(new PreDeliveryAccessoryException(422, "WORKSHOP_REQUEST_REJECTED"));
+        assertCode(() -> service.cancel(req.getId(), "cancel-v1-first", null), 422, "WORKSHOP_REQUEST_REJECTED");
+        assertThat(req.getControlState()).isEqualTo(PreDeliveryControlState.DRAFT);
+        assertThat(req.getRequestVersion()).isEqualTo(2);
+        UUID firstCancelOpId = opStore.values().stream()
+                .filter(o -> o.getOperationType() == PreDeliveryOperationType.CANCEL)
+                .findFirst().orElseThrow().getId();
+
+        // 2. Replacement cancel targets v1, stays CANCEL_PENDING on 504 timeout
+        when(workshopClient.requestCancel(eq(req.getId()), any(), argThat(p -> p.requestVersion() == 1)))
+                .thenThrow(new PreDeliveryAccessoryException(504, "WORKSHOP_TIMEOUT"));
+        assertCode(() -> service.cancel(req.getId(), "cancel-v1-second", null), 504, "WORKSHOP_TIMEOUT");
+        assertThat(req.getControlState()).isEqualTo(PreDeliveryControlState.CANCEL_PENDING);
+        UUID secondCancelOpId = req.getCancelOperationId();
+        assertThat(secondCancelOpId).isNotNull().isNotEqualTo(firstCancelOpId);
+        assertThat(opStore.get(secondCancelOpId).getRequestVersion()).isEqualTo(1);
+
+        // 3. Stale callback for firstCancelOpId must NOT mutate req or secondCancelOpId
+        var staleSummary = summaryWithCancel(
+                req.getId(), contractId, 1, req.getWorkItemsHash(), 5L,
+                "CONFIRMED", "CANCELLED", firstCancelOpId, "CANCELLED", "stale");
+        ReflectionTestUtils.invokeMethod(service, "applyCancelResult", req.getId(), firstCancelOpId, staleSummary);
+        assertThat(req.getControlState()).isEqualTo(PreDeliveryControlState.CANCEL_PENDING);
+        assertThat(req.getCancelOperationId()).isEqualTo(secondCancelOpId);
+        assertThat(opStore.get(firstCancelOpId).getStatus()).isEqualTo(PreDeliveryOperationStatus.SUPERSEDED);
+    }
+
+    @Test
+    void legacyCancelPendingV2With422V1CancelOpCreatesReplacementTargetingV1AndBlocksOldCallback() {
+        var req = sampleRequest(PreDeliveryControlState.CANCEL_PENDING, 2);
+        var legacyRejectedCancelOp = new PreDeliveryAccessoryOperation(
+                UUID.randomUUID(), req.getId(), 1, PreDeliveryOperationType.CANCEL,
+                "legacy-cancel-v1-422", "sha256:old", MAPPER.createObjectNode(), staffOwner);
+        legacyRejectedCancelOp.markTerminalFailure(422, "WORKSHOP_REQUEST_REJECTED", null);
+        ReflectionTestUtils.setField(req, "cancelOperationId", legacyRejectedCancelOp.getId());
+
+        Map<UUID, PreDeliveryAccessoryOperation> opStore = new java.util.HashMap<>();
+        opStore.put(legacyRejectedCancelOp.getId(), legacyRejectedCancelOp);
+
+        when(requests.findById(req.getId())).thenReturn(Optional.of(req));
+        when(requests.lockById(req.getId())).thenReturn(Optional.of(req));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(req.getId(), 2)).thenReturn(List.of());
+        when(operations.saveAndFlush(any())).thenAnswer(inv -> {
+            PreDeliveryAccessoryOperation op = inv.getArgument(0);
+            opStore.put(op.getId(), op);
+            return op;
+        });
+        when(operations.findById(any())).thenAnswer(inv -> Optional.ofNullable(opStore.get(inv.getArgument(0))));
+
+        when(workshopClient.requestCancel(eq(req.getId()), any(), argThat(p -> p.requestVersion() == 1)))
+                .thenThrow(new PreDeliveryAccessoryException(504, "WORKSHOP_TIMEOUT"));
+        assertCode(() -> service.cancel(req.getId(), "replacement-cancel-k", null), 504, "WORKSHOP_TIMEOUT");
+
+        UUID replacementOpId = req.getCancelOperationId();
+        assertThat(replacementOpId).isNotNull().isNotEqualTo(legacyRejectedCancelOp.getId());
+        assertThat(req.getRequestVersion()).isEqualTo(2);
+        assertThat(req.getControlState()).isEqualTo(PreDeliveryControlState.CANCEL_PENDING);
+        assertThat(opStore.get(replacementOpId).getRequestVersion()).isEqualTo(1);
+        verify(workshopClient).requestCancel(eq(req.getId()), eq(replacementOpId), argThat(p -> p.requestVersion() == 1));
+
+        var staleSummary = summaryWithCancel(
+                req.getId(), contractId, 1, req.getWorkItemsHash(), 5L,
+                "CONFIRMED", "CANCELLED", legacyRejectedCancelOp.getId(), "CANCELLED", "stale");
+        ReflectionTestUtils.invokeMethod(service, "applyCancelResult", req.getId(), legacyRejectedCancelOp.getId(), staleSummary);
+        assertThat(req.getControlState()).isEqualTo(PreDeliveryControlState.CANCEL_PENDING);
+        assertThat(req.getCancelOperationId()).isEqualTo(replacementOpId);
+        assertThat(opStore.get(legacyRejectedCancelOp.getId()).getStatus()).isEqualTo(PreDeliveryOperationStatus.SUPERSEDED);
+    }
+
+    @Test
+    void legacy404ReplayIsBlockedAfterStateOrActiveOperationChanges() throws Exception {
+        // 1. Submit legacy 404 key rejected after request moved to SUBMITTED or submitOperationId changed
+        var submitReq = sampleRequest(PreDeliveryControlState.SUBMITTED, 1);
+        var item = new PreDeliveryAccessoryItem(
+                UUID.randomUUID(), submitReq.getId(), 1, "ACC-01", "Camera", 1, true);
+        var frozenPut = (WorkshopPutAccessoryPayload) ReflectionTestUtils.invokeMethod(
+                service, "toPutPayload", submitReq, List.of(item));
+        var frozenPutNode = (com.fasterxml.jackson.databind.JsonNode) ReflectionTestUtils.invokeMethod(
+                PreDeliveryAccessoryService.class, "canonicalNode", frozenPut);
+        String putHash = (String) ReflectionTestUtils.invokeMethod(
+                PreDeliveryAccessoryService.class, "sha256Hex", frozenPutNode.toString());
+        var legacySubmitOp = new PreDeliveryAccessoryOperation(
+                UUID.randomUUID(), submitReq.getId(), 1, PreDeliveryOperationType.SUBMIT,
+                "legacy-submit-404", putHash, frozenPutNode, staffOwner);
+        legacySubmitOp.markTerminalFailure(404, "WORKSHOP_REQUEST_NOT_FOUND", null);
+        UUID newerSubmitOpId = UUID.randomUUID();
+        ReflectionTestUtils.setField(submitReq, "submitOperationId", newerSubmitOpId);
+
+        when(requests.findById(submitReq.getId())).thenReturn(Optional.of(submitReq));
+        when(requests.lockById(submitReq.getId())).thenReturn(Optional.of(submitReq));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(submitReq.getId(), 1)).thenReturn(List.of(item));
+        when(operations.findBySalesRequestIdAndOperationTypeAndIdempotencyKey(
+                submitReq.getId(), PreDeliveryOperationType.SUBMIT, "legacy-submit-404"))
+                .thenReturn(Optional.of(legacySubmitOp));
+
+        assertCode(() -> service.submit(submitReq.getId(), "legacy-submit-404"), 409, "OPERATION_NOT_RETRYABLE");
+        assertThat(submitReq.getControlState()).isEqualTo(PreDeliveryControlState.SUBMITTED);
+        assertThat(submitReq.getSubmitOperationId()).isEqualTo(newerSubmitOpId);
+
+        // Even while SUBMIT_PENDING, if active submitOperationId already moved to a newer operation, reject old 404 key
+        ReflectionTestUtils.setField(submitReq, "controlState", PreDeliveryControlState.SUBMIT_PENDING);
+        assertCode(() -> service.submit(submitReq.getId(), "legacy-submit-404"), 409, "OPERATION_NOT_RETRYABLE");
+        assertThat(submitReq.getControlState()).isEqualTo(PreDeliveryControlState.SUBMIT_PENDING);
+        assertThat(submitReq.getSubmitOperationId()).isEqualTo(newerSubmitOpId);
+
+        // 2. Cancel legacy 404 key rejected after request moved to SUBMITTED or cancelOperationId changed
+        var cancelReq = sampleRequest(PreDeliveryControlState.SUBMITTED, 2);
+        var frozenCancel = new com.mekong.sales.client.WorkshopCancelAccessoryPayload(1, "Khach huy");
+        var frozenCancelNode = MAPPER.valueToTree(frozenCancel);
+        String cancelHash = (String) ReflectionTestUtils.invokeMethod(
+                PreDeliveryAccessoryService.class, "sha256Hex", frozenCancelNode.toString());
+        var legacyCancelOp = new PreDeliveryAccessoryOperation(
+                UUID.randomUUID(), cancelReq.getId(), 1, PreDeliveryOperationType.CANCEL,
+                "legacy-cancel-404", cancelHash, frozenCancelNode, staffOwner);
+        legacyCancelOp.markTerminalFailure(404, "WORKSHOP_REQUEST_NOT_FOUND", null);
+        UUID newerCancelOpId = UUID.randomUUID();
+        ReflectionTestUtils.setField(cancelReq, "cancelOperationId", newerCancelOpId);
+
+        when(requests.findById(cancelReq.getId())).thenReturn(Optional.of(cancelReq));
+        when(requests.lockById(cancelReq.getId())).thenReturn(Optional.of(cancelReq));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(cancelReq.getId(), 2)).thenReturn(List.of());
+        when(operations.findBySalesRequestIdAndOperationTypeAndIdempotencyKey(
+                cancelReq.getId(), PreDeliveryOperationType.CANCEL, "legacy-cancel-404"))
+                .thenReturn(Optional.of(legacyCancelOp));
+
+        var cancelPayloadReq = new CancelPreDeliveryAccessoryRequest();
+        cancelPayloadReq.setReason(MAPPER.readTree("\"Khach huy\""));
+        assertCode(() -> service.cancel(cancelReq.getId(), "legacy-cancel-404", cancelPayloadReq),
+                409, "OPERATION_NOT_RETRYABLE");
+        assertThat(cancelReq.getControlState()).isEqualTo(PreDeliveryControlState.SUBMITTED);
+        assertThat(cancelReq.getCancelOperationId()).isEqualTo(newerCancelOpId);
+
+        ReflectionTestUtils.setField(cancelReq, "controlState", PreDeliveryControlState.CANCEL_PENDING);
+        assertCode(() -> service.cancel(cancelReq.getId(), "legacy-cancel-404", cancelPayloadReq),
+                409, "OPERATION_NOT_RETRYABLE");
+        assertThat(cancelReq.getControlState()).isEqualTo(PreDeliveryControlState.CANCEL_PENDING);
+        assertThat(cancelReq.getCancelOperationId()).isEqualTo(newerCancelOpId);
+        verifyNoInteractions(workshopClient);
+    }
+
     private static void assertCode(
             org.assertj.core.api.ThrowableAssert.ThrowingCallable action, int status, String code) {
         assertThatThrownBy(action).isInstanceOfSatisfying(PreDeliveryAccessoryException.class, ex -> {

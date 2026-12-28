@@ -145,6 +145,7 @@ public final class RestWorkshopPreDeliveryClient implements WorkshopPreDeliveryC
             return call.run();
         } catch (RestClientResponseException ex) {
             int status = ex.getStatusCode().value();
+            String upstreamCode = extractUpstreamCode(ex.getResponseBodyAsByteArray());
             if (status == 401) {
                 throw new PreDeliveryAccessoryException(401, "WORKSHOP_UNAUTHORIZED");
             }
@@ -152,13 +153,22 @@ public final class RestWorkshopPreDeliveryClient implements WorkshopPreDeliveryC
                 throw new PreDeliveryAccessoryException(403, "WORKSHOP_FORBIDDEN");
             }
             if (status == 404) {
-                throw new PreDeliveryAccessoryException(404, "WORKSHOP_REQUEST_NOT_FOUND");
+                if ("PRE_DELIVERY_ACCESSORY_NOT_FOUND".equals(upstreamCode)) {
+                    throw new PreDeliveryAccessoryException(404, "WORKSHOP_REQUEST_NOT_FOUND");
+                }
+                throw new PreDeliveryAccessoryException(404, "WORKSHOP_ENDPOINT_NOT_FOUND");
             }
             if (status == 409) {
-                throw new PreDeliveryAccessoryException(409, "WORKSHOP_CONFLICT");
+                throw upstreamCode == null
+                        ? new PreDeliveryAccessoryException(409, "WORKSHOP_CONFLICT")
+                        : new PreDeliveryAccessoryException(
+                                409, "WORKSHOP_CONFLICT", java.util.Map.of("upstreamCode", upstreamCode));
             }
             if (status == 400 || status == 422) {
-                throw new PreDeliveryAccessoryException(status, "WORKSHOP_REQUEST_REJECTED");
+                throw upstreamCode == null
+                        ? new PreDeliveryAccessoryException(status, "WORKSHOP_REQUEST_REJECTED")
+                        : new PreDeliveryAccessoryException(
+                                status, "WORKSHOP_REQUEST_REJECTED", java.util.Map.of("upstreamCode", upstreamCode));
             }
             if (status >= 500) {
                 throw new PreDeliveryAccessoryException(503, "WORKSHOP_SERVICE_UNAVAILABLE");
@@ -172,6 +182,24 @@ public final class RestWorkshopPreDeliveryClient implements WorkshopPreDeliveryC
         } catch (RestClientException ex) {
             throw new PreDeliveryAccessoryException(503, "WORKSHOP_SERVICE_UNAVAILABLE");
         }
+    }
+
+    private static final ObjectMapper ERROR_MAPPER = new ObjectMapper();
+
+    private static String extractUpstreamCode(byte[] rawBody) {
+        if (rawBody == null || rawBody.length == 0) {
+            return null;
+        }
+        try {
+            var node = ERROR_MAPPER.readTree(rawBody);
+            if (node != null && node.isObject() && node.hasNonNull("code")) {
+                String code = node.get("code").asText(null);
+                return code == null || code.isBlank() ? null : code.strip();
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // Non-JSON error body (e.g. gateway/proxy HTML 404)
+        }
+        return null;
     }
 
     private static boolean hasSocketTimeout(Throwable error) {

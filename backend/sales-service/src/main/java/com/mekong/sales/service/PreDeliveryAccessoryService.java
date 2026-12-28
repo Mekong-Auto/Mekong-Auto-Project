@@ -261,12 +261,15 @@ public class PreDeliveryAccessoryService {
         try {
             ack = client.putRequest(salesRequestId, plan.operationId(), plan.payload());
         } catch (PreDeliveryAccessoryException ex) {
-            if (ex.getStatus() >= 500 || ex.getStatus() == 401 || ex.getStatus() == 408) {
-                tx.executeWithoutResult(status -> markRetryableFailure(
-                        plan.operationId(), ex.getStatus(), ex.getCode()));
-            } else {
+            if (isSubmitDefinitivePreAcceptRejection(ex.getStatus())) {
+                tx.executeWithoutResult(status -> recoverSubmitRejected(
+                        salesRequestId, plan.operationId(), ex.getStatus(), ex.getCode()));
+            } else if (ex.getStatus() == 409) {
                 tx.executeWithoutResult(status -> markTerminalFailure(
                         plan.operationId(), ex.getStatus(), ex.getCode(), null));
+            } else {
+                tx.executeWithoutResult(status -> markRetryableFailure(
+                        plan.operationId(), ex.getStatus(), ex.getCode()));
             }
             throw ex;
         } catch (RuntimeException ex) {
@@ -327,12 +330,12 @@ public class PreDeliveryAccessoryService {
         try {
             summary = client.requestCancel(salesRequestId, plan.operationId(), plan.payload());
         } catch (PreDeliveryAccessoryException ex) {
-            if (ex.getStatus() >= 500 || ex.getStatus() == 401 || ex.getStatus() == 408 || ex.getStatus() == 409) {
+            if (isCancelRetryableFailure(ex.getStatus())) {
                 tx.executeWithoutResult(status -> markRetryableFailure(
                         plan.operationId(), ex.getStatus(), ex.getCode()));
             } else {
-                tx.executeWithoutResult(status -> markTerminalFailure(
-                        plan.operationId(), ex.getStatus(), ex.getCode(), null));
+                tx.executeWithoutResult(status -> recoverCancelRejected(
+                        salesRequestId, plan.operationId(), ex.getStatus(), ex.getCode()));
             }
             throw ex;
         } catch (RuntimeException ex) {
@@ -444,8 +447,12 @@ public class PreDeliveryAccessoryService {
             if (op.getStatus() == PreDeliveryOperationStatus.SUCCEEDED) {
                 return new SubmitDispatchPlan(op.getId(), payload, toResponse(req, currentItems));
             }
+            if (!isRetryableOperation(op)) {
+                throw new PreDeliveryAccessoryException(409, "OPERATION_NOT_RETRYABLE");
+            }
             if (op.getStatus() == PreDeliveryOperationStatus.FAILED_TERMINAL
-                    || op.getStatus() == PreDeliveryOperationStatus.SUPERSEDED) {
+                    && (req.getControlState() != PreDeliveryControlState.SUBMIT_PENDING
+                            || !Objects.equals(req.getSubmitOperationId(), op.getId()))) {
                 throw new PreDeliveryAccessoryException(409, "OPERATION_NOT_RETRYABLE");
             }
             if (req.getControlState() == PreDeliveryControlState.CANCEL_PENDING
@@ -458,7 +465,13 @@ public class PreDeliveryAccessoryService {
             return new SubmitDispatchPlan(op.getId(), frozenPayload, null);
         }
 
-        if (req.getControlState() != PreDeliveryControlState.DRAFT) {
+        boolean canRetryKnownRejectedSubmit = req.getControlState() == PreDeliveryControlState.SUBMIT_PENDING
+                && req.getSubmitOperationId() != null
+                && operations.findById(req.getSubmitOperationId())
+                        .map(PreDeliveryAccessoryService::isKnownDefinitiveRejection)
+                        .orElse(false);
+
+        if (req.getControlState() != PreDeliveryControlState.DRAFT && !canRetryKnownRejectedSubmit) {
             throw new PreDeliveryAccessoryException(422, "PRE_DELIVERY_ACCESSORY_NOT_SUBMITTABLE");
         }
 
@@ -497,12 +510,14 @@ public class PreDeliveryAccessoryService {
         List<PreDeliveryAccessoryItem> currentItems = items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(
                 req.getId(), req.getRequestVersion());
 
-        // Block late ACK from resurrecting a cancelled/cancelling or superseded version.
-        if (req.getControlState() == PreDeliveryControlState.CANCEL_PENDING
-                || req.getControlState() == PreDeliveryControlState.CANCELLED
+        // Block late or superseded ACK from mutating a newer operation, cancelled/cancelling state, or different version.
+        if (req.getControlState() != PreDeliveryControlState.SUBMIT_PENDING
+                || !Objects.equals(req.getSubmitOperationId(), op.getId())
                 || req.getRequestVersion() != op.getRequestVersion()) {
-            op.markSuperseded(200, ack == null ? null : canonicalNode(ack));
-            operations.saveAndFlush(op);
+            if (op.getStatus() != PreDeliveryOperationStatus.SUCCEEDED) {
+                op.markSuperseded(200, ack == null ? null : canonicalNode(ack));
+                operations.saveAndFlush(op);
+            }
             return new SubmitAckOutcome(toResponse(req, currentItems), null);
         }
 
@@ -596,6 +611,15 @@ public class PreDeliveryAccessoryService {
         }
         if (req.getControlState() == PreDeliveryControlState.SUBMIT_PENDING) {
             req.markSubmitted();
+            if (req.getSubmitOperationId() != null) {
+                operations.findById(req.getSubmitOperationId()).ifPresent(submitOp -> {
+                    if (submitOp.getStatus() != PreDeliveryOperationStatus.SUCCEEDED
+                            && submitOp.getStatus() != PreDeliveryOperationStatus.SUPERSEDED) {
+                        submitOp.markSucceeded(200, canonicalNode(summary));
+                        operations.saveAndFlush(submitOp);
+                    }
+                });
+            }
         }
         PreDeliveryAccessoryRequest saved = requests.saveAndFlush(req);
         entityManager.refresh(saved);
@@ -633,8 +657,12 @@ public class PreDeliveryAccessoryService {
                     || req.getControlState() == PreDeliveryControlState.CANCELLED) {
                 return new CancelDispatchPlan(op.getId(), expectedPayload, toResponse(req, currentItems));
             }
+            if (!isRetryableOperation(op)) {
+                throw new PreDeliveryAccessoryException(409, "OPERATION_NOT_RETRYABLE");
+            }
             if (op.getStatus() == PreDeliveryOperationStatus.FAILED_TERMINAL
-                    || op.getStatus() == PreDeliveryOperationStatus.SUPERSEDED) {
+                    && (req.getControlState() != PreDeliveryControlState.CANCEL_PENDING
+                            || !Objects.equals(req.getCancelOperationId(), op.getId()))) {
                 throw new PreDeliveryAccessoryException(409, "OPERATION_NOT_RETRYABLE");
             }
             WorkshopCancelAccessoryPayload frozenPayload = deserialize(
@@ -648,10 +676,10 @@ public class PreDeliveryAccessoryService {
             throw new PreDeliveryAccessoryException(422, "PRE_DELIVERY_ACCESSORY_ALREADY_CANCELLED");
         }
 
-        boolean everSubmitted = operations.existsBySalesRequestIdAndOperationType(
-                salesRequestId, PreDeliveryOperationType.SUBMIT);
+        boolean safeLocalCancel = req.getControlState() == PreDeliveryControlState.DRAFT
+                && canCancelLocallyFromDraft(req);
 
-        if (req.getControlState() == PreDeliveryControlState.DRAFT && !everSubmitted) {
+        if (safeLocalCancel) {
             WorkshopCancelAccessoryPayload payload = new WorkshopCancelAccessoryPayload(req.getRequestVersion(), reason);
             JsonNode payloadNode = canonicalNode(payload);
             UUID operationId = UUID.randomUUID();
@@ -672,11 +700,21 @@ public class PreDeliveryAccessoryService {
             return new CancelDispatchPlan(operationId, payload, toResponse(saved, currentItems));
         }
 
+        Integer rejectedCancelTargetVersion = null;
         if (req.getControlState() == PreDeliveryControlState.CANCEL_PENDING) {
-            throw new PreDeliveryAccessoryException(409, "CANCEL_ALREADY_IN_PROGRESS");
+            var rejectedCancelOp = req.getCancelOperationId() == null
+                    ? java.util.Optional.<PreDeliveryAccessoryOperation>empty()
+                    : operations.findById(req.getCancelOperationId())
+                            .filter(PreDeliveryAccessoryService::isKnownDefinitiveRejection);
+            if (rejectedCancelOp.isEmpty()) {
+                throw new PreDeliveryAccessoryException(409, "CANCEL_ALREADY_IN_PROGRESS");
+            }
+            rejectedCancelTargetVersion = rejectedCancelOp.get().getRequestVersion();
         }
 
-        int targetVersion = resolveRemoteCancelVersion(req);
+        int targetVersion = rejectedCancelTargetVersion != null
+                ? rejectedCancelTargetVersion
+                : resolveRemoteCancelVersion(req);
         WorkshopCancelAccessoryPayload payload = new WorkshopCancelAccessoryPayload(targetVersion, reason);
         JsonNode payloadNode = canonicalNode(payload);
         UUID operationId = UUID.randomUUID();
@@ -723,7 +761,8 @@ public class PreDeliveryAccessoryService {
         List<PreDeliveryAccessoryItem> currentItems = items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(
                 req.getId(), req.getRequestVersion());
 
-        if (req.getControlState() == PreDeliveryControlState.CANCELLED) {
+        if (req.getControlState() != PreDeliveryControlState.CANCEL_PENDING
+                || !Objects.equals(req.getCancelOperationId(), op.getId())) {
             if (op.getStatus() != PreDeliveryOperationStatus.SUCCEEDED) {
                 op.markSuperseded(200, summary == null ? null : canonicalNode(summary));
                 operations.saveAndFlush(op);
@@ -772,7 +811,7 @@ public class PreDeliveryAccessoryService {
         }
         JsonNode incomingNode = canonicalNode(summary);
         if (incomingSeq == currentSeq && req.getLastSummarySnapshot() != null) {
-            if (incomingNode.equals(req.getLastSummarySnapshot())) {
+            if (isSameSnapshot(incomingNode, req.getLastSummarySnapshot())) {
                 return false;
             }
             throw new PreDeliveryAccessoryException(409, "WORKSHOP_SNAPSHOT_CONFLICT");
@@ -802,7 +841,7 @@ public class PreDeliveryAccessoryService {
 
         JsonNode incomingNode = canonicalNode(summary);
         if (incomingSeq == currentSeq && req.getLastSummarySnapshot() != null) {
-            if (incomingNode.equals(req.getLastSummarySnapshot())) {
+            if (isSameSnapshot(incomingNode, req.getLastSummarySnapshot())) {
                 return false;
             }
             throw new PreDeliveryAccessoryException(409, "WORKSHOP_SNAPSHOT_CONFLICT");
@@ -828,6 +867,161 @@ public class PreDeliveryAccessoryService {
         }
         req.applyWorkshopSummary(summary, incomingNode);
         return true;
+    }
+
+    private static boolean isSubmitDefinitivePreAcceptRejection(int httpStatus) {
+        return httpStatus == 400 || httpStatus == 422;
+    }
+
+    private static boolean isKnownDefinitiveRejection(PreDeliveryAccessoryOperation op) {
+        return op.getStatus() == PreDeliveryOperationStatus.FAILED_TERMINAL
+                && op.getHttpStatus() != null
+                && (op.getHttpStatus() == 400 || op.getHttpStatus() == 422)
+                && op.getResponseSnapshot() == null;
+    }
+
+    private static boolean isRetryableOperation(PreDeliveryAccessoryOperation op) {
+        if (op.getStatus() == PreDeliveryOperationStatus.PENDING_DISPATCH
+                || op.getStatus() == PreDeliveryOperationStatus.FAILED_RETRYABLE) {
+            return true;
+        }
+        return op.getStatus() == PreDeliveryOperationStatus.FAILED_TERMINAL
+                && Integer.valueOf(404).equals(op.getHttpStatus())
+                && op.getResponseSnapshot() == null;
+    }
+
+    private boolean canCancelLocallyFromDraft(PreDeliveryAccessoryRequest req) {
+        if (req.getRequestVersion() > 1 || req.getLastEventSequence() > 0) {
+            return false;
+        }
+        var submitOps = operations.findBySalesRequestIdAndOperationTypeOrderByCreatedAtDesc(
+                req.getId(), PreDeliveryOperationType.SUBMIT);
+        if (submitOps.isEmpty()) {
+            return !operations.existsBySalesRequestIdAndOperationType(
+                    req.getId(), PreDeliveryOperationType.SUBMIT);
+        }
+        return submitOps.stream().allMatch(PreDeliveryAccessoryService::isKnownDefinitiveRejection);
+    }
+
+    private static boolean isCancelRetryableFailure(int httpStatus) {
+        return httpStatus >= 500
+                || httpStatus == 401
+                || httpStatus == 403
+                || httpStatus == 404
+                || httpStatus == 408
+                || httpStatus == 409;
+    }
+
+    private static boolean isSameSnapshot(JsonNode incomingNode, JsonNode storedNode) {
+        return jsonNodesEqual(incomingNode, storedNode);
+    }
+
+    private static boolean jsonNodesEqual(JsonNode a, JsonNode b) {
+        if (a == b) {
+            return true;
+        }
+        if (a == null || b == null) {
+            return false;
+        }
+        if (a.isNumber() && b.isNumber()) {
+            return a.decimalValue().compareTo(b.decimalValue()) == 0;
+        }
+        if (a.getNodeType() != b.getNodeType()) {
+            return false;
+        }
+        if (a.isObject()) {
+            if (a.size() != b.size()) {
+                return false;
+            }
+            var fields = a.fields();
+            while (fields.hasNext()) {
+                var entry = fields.next();
+                JsonNode other = b.get(entry.getKey());
+                if (other == null || !jsonNodesEqual(entry.getValue(), other)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (a.isArray()) {
+            if (a.size() != b.size()) {
+                return false;
+            }
+            for (int i = 0; i < a.size(); i++) {
+                if (!jsonNodesEqual(a.get(i), b.get(i))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return a.equals(b);
+    }
+
+    private void recoverSubmitRejected(UUID salesRequestId, UUID operationId, int httpStatus, String errorCode) {
+        UUID contractId = requests.findById(salesRequestId)
+                .map(PreDeliveryAccessoryRequest::getContractId)
+                .orElse(null);
+        if (contractId != null) {
+            contracts.lockById(contractId);
+            handovers.lockByContractId(contractId);
+        }
+        PreDeliveryAccessoryRequest req = requests.lockById(salesRequestId).orElse(null);
+        PreDeliveryAccessoryOperation op = operations.findById(operationId).orElse(null);
+        if (op == null
+                || op.getStatus() == PreDeliveryOperationStatus.SUCCEEDED
+                || op.getStatus() == PreDeliveryOperationStatus.SUPERSEDED) {
+            return;
+        }
+        op.markTerminalFailure(httpStatus, errorCode, null);
+        operations.saveAndFlush(op);
+        if (req != null
+                && req.getControlState() == PreDeliveryControlState.SUBMIT_PENDING
+                && Objects.equals(req.getSubmitOperationId(), operationId)) {
+            req.recoverFromSubmitFailure();
+            requests.saveAndFlush(req);
+        }
+    }
+
+    private void recoverCancelRejected(UUID salesRequestId, UUID operationId, int httpStatus, String errorCode) {
+        UUID contractId = requests.findById(salesRequestId)
+                .map(PreDeliveryAccessoryRequest::getContractId)
+                .orElse(null);
+        if (contractId != null) {
+            contracts.lockById(contractId);
+            handovers.lockByContractId(contractId);
+        }
+        PreDeliveryAccessoryRequest req = requests.lockById(salesRequestId).orElse(null);
+        PreDeliveryAccessoryOperation op = operations.findById(operationId).orElse(null);
+        if (op == null
+                || op.getStatus() == PreDeliveryOperationStatus.SUCCEEDED
+                || op.getStatus() == PreDeliveryOperationStatus.SUPERSEDED) {
+            return;
+        }
+        op.markTerminalFailure(httpStatus, errorCode, null);
+        operations.saveAndFlush(op);
+        if (req != null
+                && req.getControlState() == PreDeliveryControlState.CANCEL_PENDING
+                && Objects.equals(req.getCancelOperationId(), operationId)) {
+            PreDeliveryControlState restoredState = resolvePreCancelState(req, op);
+            req.recoverFromCancelFailure(restoredState);
+            requests.saveAndFlush(req);
+        }
+    }
+
+    private PreDeliveryControlState resolvePreCancelState(
+            PreDeliveryAccessoryRequest req,
+            PreDeliveryAccessoryOperation cancelOp) {
+        if (cancelOp.getRequestVersion() < req.getRequestVersion() || req.getSubmitOperationId() == null) {
+            return PreDeliveryControlState.DRAFT;
+        }
+        if (req.getLastEventSequence() > 0) {
+            return PreDeliveryControlState.SUBMITTED;
+        }
+        return operations.findById(req.getSubmitOperationId())
+                .map(submitOp -> submitOp.getStatus() == PreDeliveryOperationStatus.SUCCEEDED
+                        ? PreDeliveryControlState.SUBMITTED
+                        : PreDeliveryControlState.SUBMIT_PENDING)
+                .orElse(PreDeliveryControlState.SUBMIT_PENDING);
     }
 
     private void markRetryableFailure(UUID operationId, int httpStatus, String errorCode) {
