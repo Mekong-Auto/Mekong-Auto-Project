@@ -101,7 +101,7 @@ export function SalesReceiptPrintDialog({ receipt, token, userId, onClose }: {
         {customerQuery.isError && <p role="status">Chưa tải được hồ sơ Sales. Bản in vẫn có thông tin giao dịch Finance. <Button size="sm" variant="outline" onClick={() => void customerQuery.refetch()}>Tải lại hồ sơ</Button></p>}
         {sheet}
       </Modal>
-      {createPortal(<div id="sales-receipt-print-sheet"><style>{printStyles}</style>{sheet}</div>, document.body)}
+      {createPortal(<div id="sales-receipt-print-sheet" aria-hidden="true"><style>{printStyles}</style>{sheet}</div>, document.body)}
     </>
   );
 }

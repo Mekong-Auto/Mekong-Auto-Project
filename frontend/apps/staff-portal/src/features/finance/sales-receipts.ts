@@ -146,7 +146,9 @@ function isReceipt(value: unknown): value is SalesReceipt {
   const receipt = value as Partial<SalesReceipt>;
   return typeof receipt.transactionId === 'string' && receipt.transactionId.length > 0
     && (typeof receipt.amount === 'number' || typeof receipt.amount === 'string')
-    && (receipt.syncStatus === 'APPLIED' || receipt.syncStatus === 'PENDING');
+    && (receipt.syncStatus === 'APPLIED' || receipt.syncStatus === 'PENDING')
+    && (receipt.kind === undefined || receipt.kind === 'DEPOSIT' || receipt.kind === 'CONTRACT_PAYMENT')
+    && (receipt.paymentMethod === undefined || Object.hasOwn(RECEIPT_METHODS, receipt.paymentMethod));
 }
 
 export async function listSalesReceipts(
