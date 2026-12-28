@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QuotesPage } from './QuotesPage';
@@ -68,6 +68,7 @@ function renderQuotes(basePath: string, rows?: QuotationResponse[]) {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.resetAllMocks();
   auth.role = 'ROLE_CAR_SALES_STAFF';
 });
@@ -123,5 +124,19 @@ describe('Bước tiếp theo của báo giá', () => {
     fireEvent.click(send);
     expect(await screen.findByText('Cần điều chỉnh: Cập nhật phí đăng ký')).toBeTruthy();
     expect(requestChanges).toHaveBeenCalledWith('review', 'Cập nhật phí đăng ký', 'sales-token');
+  });
+
+  it('tự cập nhật ghi chú của Manager cho nhân viên và dừng kiểm tra khi hết báo giá chờ', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const pending = quote('review', 'PENDING');
+    renderQuotes('/staff/sales', [pending]);
+    await screen.findByRole('row', { name: /BG-review/ });
+
+    quotations.mockResolvedValue({ items: [{ ...pending, approvalStatus: 'DRAFT', revisionNote: 'Bổ sung bảo hiểm' }], meta });
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(await screen.findByText('Cần điều chỉnh: Bổ sung bảo hiểm')).toBeTruthy();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(quotations).toHaveBeenCalledTimes(2);
   });
 });

@@ -570,6 +570,7 @@ export function QuotesPage() {
   const canViewTeam = roles.some((role) => role === 'SALES_MANAGER' || role === 'GENERAL_MANAGER');
   const canApprove = roles.includes('SALES_MANAGER');
   const canCreate = roles.some((role) => role === 'CAR_SALES_STAFF' || role === 'SALES_MANAGER');
+  const watchReview = apiReady && !canViewTeam && roles.includes('CAR_SALES_STAFF');
   const [filter, setFilter] = useState<QuoteFilter>('ALL');
   const [query, setQuery] = useState('');
   const [selectedStaffId, setSelectedStaffId] = useState('');
@@ -585,6 +586,9 @@ export function QuotesPage() {
     queryKey: ['sales', 'quotations', user?.id],
     queryFn: ({ signal }) => listQuotations(accessToken, signal),
     enabled: apiReady,
+    refetchInterval: ({ state }) => watchReview && state.data?.items.some((quote) => quote.approvalStatus === 'PENDING')
+      ? 30_000
+      : false,
   });
   const quotations = useMemo(() => quotationsQuery.data?.items ?? [], [quotationsQuery.data]);
   const hasApprovedQuotes = quotations.some((quote) => quote.approvalStatus === 'APPROVED');

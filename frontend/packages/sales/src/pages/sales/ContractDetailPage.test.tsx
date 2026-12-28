@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContractSignedDocument, ContractWorkflowStatus, SalesContract } from '../../features/sales/services/contracts';
@@ -120,6 +120,7 @@ describe('Hủy hợp đồng nháp tại trang chi tiết', () => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -144,6 +145,26 @@ function startSignatureReview() {
 function confirmAction() {
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xác nhận' }));
 }
+
+describe('Nhân viên theo dõi kết quả duyệt trên trang chi tiết', () => {
+  it('cập nhật trạng thái và ngày ký sau khi Manager xác minh ở một phiên khác', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    auth.roles = ['ROLE_CAR_SALES_STAFF'];
+    auth.id = 'staff-1';
+    startSignatureReview();
+    const client = renderDetail();
+    await screen.findByText(/Trạng thái hiện tại:/);
+
+    status = 'VERIFIED';
+    scan = { ...pendingDocument, status: 'VERIFIED', verifiedAt: signedAt };
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+
+    await waitFor(() => expect(client.getQueryData<SalesContract>(['sales', 'contract', contract.id])?.signedAt).toBe(signedAt));
+    const workflowRequests = () => fetchApi.mock.calls.filter(([url]) => String(url).endsWith('/workflow'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(workflowRequests()).toHaveLength(2);
+  });
+});
 
 describe('Quản lý xử lý hợp đồng tại trang chi tiết', () => {
   it('duyệt ngay trong panel quy trình và mở bước in ký với khách', async () => {

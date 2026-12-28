@@ -156,6 +156,8 @@ export function ContractDetailPage() {
     },
   });
   const contract = contractQuery.data;
+  const watchReview = canWrite && !canReview && Boolean(accessToken && !accessToken.startsWith('demo.')
+    && contract?.salesStaffId === user?.id && contract?.contractStatus !== 'CANCELLED');
   const signedFile = signedFileSelection?.contractId === contract?.id ? signedFileSelection?.file : undefined;
   const signedFileError = signedFile ? signedDocumentError(signedFile) : undefined;
   const loadedContractId = contract?.id;
@@ -171,8 +173,17 @@ export function ContractDetailPage() {
       if (!accessToken || !contract) throw new Error('Không có thông tin hợp đồng.');
       return getContractWorkflow(contract.id, accessToken);
     },
+    refetchInterval: ({ state }) => watchReview && (state.data?.status === 'PENDING_REVIEW'
+      || state.data?.status === 'PENDING_SIGNATURE_VERIFICATION') ? 30_000 : false,
   });
   const workflowStatus = workflowQuery.data?.status;
+  const refetchContract = contractQuery.refetch;
+  const signedAtSnapshot = contract?.signedAt;
+  useEffect(() => {
+    if (loadedContractId && watchReview && workflowStatus === 'VERIFIED' && !signedAtSnapshot) {
+      void refetchContract();
+    }
+  }, [loadedContractId, refetchContract, signedAtSnapshot, watchReview, workflowStatus]);
   const latestSignedDocument = workflowQuery.data?.latestSignedDocument;
   const canUploadSignedDocument = Boolean(canWrite && contract && !contract.signedAt
     && contract.contractStatus !== 'CANCELLED' && workflowStatus === 'APPROVED' && !workflowQuery.isError);

@@ -55,6 +55,8 @@ export interface NavGroup {
   items: NavItem[];
 }
 
+export const SERVICE_QUOTATION_ROLES = ['SERVICE_ADVISOR', 'FOREMAN_QC'];
+
 export const NAV: NavGroup[] = [
   {
     id: 'overview',
@@ -157,7 +159,7 @@ export const NAV: NavGroup[] = [
         permission: 'JOB_CARD_VIEW',
         excludeRoles: ['TECHNICIAN'],
       },
-      { id: 'quotations', label: 'Báo giá dịch vụ', path: '/staff/service/quotations', icon: FileText, permission: 'QUOTE_CREATE' },
+      { id: 'quotations', label: 'Báo giá dịch vụ', path: '/staff/service/quotations', icon: FileText, roles: SERVICE_QUOTATION_ROLES },
       { id: 'maintenance', label: 'Bảo dưỡng mốc km', path: '/staff/service/maintenance', icon: Gauge, permission: 'MAINTENANCE_VIEW' },
       {
         id: 'kanban',
