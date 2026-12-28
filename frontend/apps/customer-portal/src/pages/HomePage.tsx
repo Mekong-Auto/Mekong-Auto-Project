@@ -1,10 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   ArrowUpRight,
   Check,
-  ChevronDown,
   Clock,
   Package,
   Quote,
@@ -12,7 +11,7 @@ import {
   Sparkles,
   Wrench,
 } from 'lucide-react';
-import { brandStats, buyingJourney, pillars, serviceBenefits, testimonials } from '../data/content';
+import { buyingJourney, pillars, serviceBenefits, testimonials } from '../data/content';
 import { vehicleModels } from '../data/catalog';
 import { formatVND } from '../lib/format';
 import { Badge } from '../components/ui/Badge';
@@ -23,11 +22,12 @@ import { Reveal } from '../components/ui/Reveal';
 import { Stars } from '../components/ui/Stars';
 import { ModelCard } from '../components/vehicle/ModelCard';
 import { ColorSwatches } from '../components/vehicle/ColorSwatches';
+import { CamryHeroExperience } from '../components/home/CamryHeroExperience';
 
 export function HomePage() {
   return (
     <>
-      <Hero />
+      <CamryHeroExperience />
       <ModelsSection />
       <ConfiguratorTeaser />
       <PillarsSection />
@@ -37,122 +37,6 @@ export function HomePage() {
       <TestimonialsSection />
       <FinalCta />
     </>
-  );
-}
-
-const HERO_IMAGES = [
-  // Ảnh hero gốc của website — luôn giữ trong vòng xoay.
-  { src: '/images/catalog/hero-camry.webp', alt: 'Toyota Camry trên đường phố' },
-  { src: '/images/banner/hero-hilux-gold.webp', alt: 'Toyota Hilux vàng trên bãi sỏi ven sông' },
-  { src: '/images/banner/hero-hilux-lifestyle.webp', alt: 'Toyota Hilux đen bên chủ xe' },
-  { src: '/images/banner/hero-hilux-black.webp', alt: 'Toyota Hilux đen chuyển động trên đường' },
-  { src: '/images/banner/hero-hilux-desert.webp', alt: 'Toyota Hilux trên sa mạc' },
-  { src: '/images/banner/hero-hilux-sunset.webp', alt: 'Toyota Hilux trên đường lúc hoàng hôn' },
-];
-
-function Hero() {
-  const [heroIndex, setHeroIndex] = useState(0);
-  const [previousIndex, setPreviousIndex] = useState<number | null>(null);
-
-  const showHero = (next: number) => {
-    if (next === heroIndex) return;
-    setPreviousIndex(heroIndex);
-    setHeroIndex(next);
-  };
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setPreviousIndex(heroIndex);
-      setHeroIndex((heroIndex + 1) % HERO_IMAGES.length);
-    }, 7000);
-    return () => window.clearInterval(timer);
-  }, [heroIndex]);
-
-  return (
-    <section className="relative flex min-h-[92svh] flex-col justify-end overflow-hidden bg-ink">
-      {HERO_IMAGES.map((image, index) => {
-        const isCurrent = index === heroIndex;
-        const isPrevious = index === previousIndex;
-        return (
-          <img
-            key={image.src}
-            src={image.src}
-            alt={image.alt}
-            className={`pointer-events-none absolute inset-0 size-full object-cover ${
-              isCurrent ? 'hero-fade z-[1]' : isPrevious ? 'z-0' : 'z-0 opacity-0'
-            }`}
-          />
-        );
-      })}
-      <div className="absolute inset-0 z-[2] bg-gradient-to-t from-ink/90 via-ink/35 to-transparent" />
-      <div className="absolute inset-0 z-[2] hidden bg-gradient-to-r from-ink/85 via-ink/30 to-transparent sm:block" />
-      <div className="absolute inset-x-0 top-0 z-[2] h-40 bg-gradient-to-b from-ink/70 to-transparent" />
-
-      <Container className="relative z-10 pt-28 pb-12 sm:pt-24 sm:pb-16">
-        <div className="max-w-3xl">
-          <div className="flex items-center gap-3 text-white/70">
-            <span className="h-px w-10 bg-white/40" />
-            <Eyebrow tone="light">Mekong Auto · Đồng Nai</Eyebrow>
-          </div>
-
-          <h1 className="mt-5 text-[clamp(2.6rem,7vw,5.2rem)] leading-[0.98] font-extrabold tracking-[-0.04em] text-white">
-            Mỗi hành trình,
-            <br />
-            một chuẩn mực.
-          </h1>
-
-          <p className="mt-6 max-w-xl text-[15px] leading-relaxed text-white/70 sm:text-base">
-            Ba dòng xe. Một quy trình 3S trọn vẹn. Từ lần lái thử đầu tiên đến mỗi kỳ bảo dưỡng, tất cả
-            được ghi nhận liền mạch trên hồ sơ số VIN của bạn.
-          </p>
-
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Link to="/customer/vehicles" className={buttonStyles({ variant: 'light', size: 'lg' })}>
-              Khám phá dòng xe
-              <ArrowRight size={17} />
-            </Link>
-            <Link
-              to="/customer/test-drives"
-              className={buttonStyles({ variant: 'outlineLight', size: 'lg' })}
-            >
-              Đặt lịch lái thử
-            </Link>
-          </div>
-        </div>
-
-        <div className="mt-12 grid grid-cols-3 gap-4 border-t border-white/15 pt-6 sm:mt-14 sm:flex sm:flex-wrap sm:items-center sm:gap-x-10">
-          {brandStats.slice(0, 3).map((stat) => (
-            <div key={stat.label}>
-              <p className="text-xl font-extrabold tracking-tight text-white tabular-nums">{stat.value}</p>
-              <p className="text-[12px] text-white/55">{stat.label}</p>
-            </div>
-          ))}
-          <div className="ml-auto flex items-center gap-4">
-            <div className="hidden items-center gap-1.5 sm:flex">
-              {HERO_IMAGES.map((image, index) => (
-                <button
-                  key={image.src}
-                  type="button"
-                  onClick={() => showHero(index)}
-                  aria-label={`Xem ${image.alt}`}
-                  aria-current={index === heroIndex}
-                  className={`h-1.5 rounded-full transition-all duration-300 ${
-                    index === heroIndex ? 'w-7 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/70'
-                  }`}
-                />
-              ))}
-            </div>
-            <a
-              href="#models"
-              className="hidden items-center gap-2 text-[12px] font-semibold text-white/60 transition-colors hover:text-white sm:flex"
-            >
-              Cuộn để khám phá
-              <ChevronDown size={15} className="animate-bounce" />
-            </a>
-          </div>
-        </div>
-      </Container>
-    </section>
   );
 }
 

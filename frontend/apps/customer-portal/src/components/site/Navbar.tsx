@@ -34,6 +34,7 @@ export function Navbar() {
   const { pathname } = useLocation();
   const { isAuthenticated, user } = useAuth();
   const [scrolled, setScrolled] = useState(false);
+  const [heroTheme, setHeroTheme] = useState<'dark' | 'light'>('dark');
   const [open, setOpen] = useState(false);
   const [servicesOpen, setServicesOpen] = useState(false);
   const [mobileServicesOpen, setMobileServicesOpen] = useState(false);
@@ -45,10 +46,20 @@ export function Navbar() {
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 16);
+    const onHeroTheme = (e: Event) => {
+      const detail = (e as CustomEvent<'dark' | 'light'>).detail;
+      if (detail === 'dark' || detail === 'light') setHeroTheme(detail);
+    };
     onScroll();
+    if (document.documentElement.dataset.heroTheme === 'light') setHeroTheme('light');
+    else setHeroTheme('dark');
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+    window.addEventListener('mekong:hero-theme', onHeroTheme);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('mekong:hero-theme', onHeroTheme);
+    };
+  }, [pathname]);
 
   useEffect(() => {
     setOpen(false);
@@ -81,7 +92,8 @@ export function Navbar() {
     };
   }, [open]);
 
-  const solid = scrolled || !overHero;
+  const onDarkHero = overHero && heroTheme === 'dark';
+  const solid = !onDarkHero;
 
   return (
     <>
@@ -90,7 +102,9 @@ export function Navbar() {
           'print-hide fixed inset-x-0 top-0 z-50 py-3 transition-colors duration-300',
           solid
             ? 'border-b border-line/80 bg-white/85 backdrop-blur-xl'
-            : 'border-b border-transparent bg-transparent',
+            : scrolled
+              ? 'border-b border-white/10 bg-ink/65 backdrop-blur-xl'
+              : 'border-b border-transparent bg-transparent',
         )}
       >
         <div className="mx-auto flex w-full max-w-[1320px] items-center justify-between gap-6 px-5 sm:px-8 lg:px-12">

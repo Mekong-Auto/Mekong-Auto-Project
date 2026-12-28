@@ -1,0 +1,744 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowDown, ArrowRight, ArrowUpRight, Move3d, X } from 'lucide-react';
+import { brandStats } from '../../data/content';
+import { buttonStyles } from '../ui/Button';
+import { Eyebrow } from '../ui/Section';
+import { cn } from '../../lib/cn';
+import {
+  CAMRY_HERO_PAINTS,
+  CamryHeroController,
+  type CamryPaintPreset,
+} from './camryHeroRig';
+
+interface ChapterDef {
+  id: string;
+  navLabel: string;
+  jumpProgress: number;
+}
+
+type StageAtmosphere = 'sky' | 'night' | 'mist';
+
+const CHAPTERS: ChapterDef[] = [
+  { id: 'overview', navLabel: 'Tổng quan', jumpProgress: 0.0 },
+  { id: 'details', navLabel: 'Cấu trúc 3S', jumpProgress: 0.19 },
+  { id: 'assemble', navLabel: 'Lắp ráp', jumpProgress: 0.42 },
+  { id: 'engine', navLabel: 'Dịch vụ 3S', jumpProgress: 0.65 },
+  { id: 'cabin', navLabel: 'Phụ tùng & VIN', jumpProgress: 0.79 },
+  { id: 'showroom', navLabel: 'Showroom', jumpProgress: 0.94 },
+];
+
+function computeBeatIndex(p: number): number {
+  if (p < 0.12) return 0;
+  if (p < 0.30) return 1;
+  if (p < 0.56) return 2;
+  if (p < 0.71) return 3;
+  if (p < 0.85) return 4;
+  return 5;
+}
+
+function computeAtmosphere(p: number): StageAtmosphere {
+  if (p < 0.56) return 'sky';
+  if (p < 0.85) return 'night';
+  return 'mist';
+}
+
+/** Staggered editorial reveal item for buttery smooth beat entry & exit. */
+function StaggerItem({
+  active,
+  delayMs,
+  children,
+  className,
+}: {
+  active: boolean;
+  delayMs: number;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        'hero-stagger-item',
+        active ? 'is-active' : 'is-inactive',
+        className,
+      )}
+      style={{ transitionDelay: active ? `${delayMs}ms` : '0ms' }}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function CamryHeroExperience() {
+  const sectionRef = useRef<HTMLElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const progressBarRef = useRef<HTMLDivElement>(null);
+  const watermarkRef = useRef<HTMLDivElement>(null);
+  const controllerRef = useRef<CamryHeroController | null>(null);
+
+  const [activeBeat, setActiveBeat] = useState(0);
+  const [atmosphere, setAtmosphere] = useState<StageAtmosphere>('sky');
+  const [freeOrbit, setFreeOrbit] = useState(false);
+  const [activePaint, setActivePaint] = useState<CamryPaintPreset>(CAMRY_HERO_PAINTS[0]);
+  const [reducedMotion, setReducedMotion] = useState(false);
+
+  const isNight = atmosphere === 'night';
+
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setReducedMotion(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  // Sync Navbar theme smoothly across all 3 acts: Sky (light) -> Night LED Eclipse (dark) -> Mist (light)
+  useEffect(() => {
+    const theme = isNight ? 'dark' : 'light';
+    document.documentElement.dataset.heroTheme = theme;
+    window.dispatchEvent(new CustomEvent('mekong:hero-theme', { detail: theme }));
+  }, [isNight]);
+
+  useEffect(() => {
+    return () => {
+      delete document.documentElement.dataset.heroTheme;
+      window.dispatchEvent(new CustomEvent('mekong:hero-theme', { detail: 'light' }));
+    };
+  }, []);
+
+  // Full-quality 3D stage init (SitePreloader holds until first frame is rendered!)
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const controller = new CamryHeroController(canvas, reducedMotion);
+    controllerRef.current = controller;
+
+    const onResize = () => controller.resize();
+    const ro = new ResizeObserver(onResize);
+    if (canvas.parentElement) ro.observe(canvas.parentElement);
+    window.addEventListener('resize', onResize);
+
+    const onPointerMove = (e: PointerEvent) => {
+      const nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+      const ny = -(e.clientY / Math.max(1, window.innerHeight)) * 2 + 1;
+      controller.setPointerNormalized(nx, ny);
+    };
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('pointermove', onPointerMove);
+      ro.disconnect();
+      controller.dispose();
+      controllerRef.current = null;
+    };
+  }, [reducedMotion]);
+
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section) return;
+
+    let lastBeat = -1;
+    let lastAtmo: StageAtmosphere | null = null;
+
+    const updateFromScroll = () => {
+      const rect = section.getBoundingClientRect();
+      const scrollable = Math.max(1, rect.height - window.innerHeight);
+      const raw = reducedMotion ? 1 : Math.min(1, Math.max(0, -rect.top / scrollable));
+
+      controllerRef.current?.setScrollProgress(raw);
+
+      if (progressBarRef.current) {
+        progressBarRef.current.style.transform = `scaleX(${raw.toFixed(4)})`;
+      }
+
+      if (watermarkRef.current && !reducedMotion) {
+        const shiftX = (0.5 - raw) * 32;
+        const shiftY = raw > 0.85 ? -32 : 0;
+        watermarkRef.current.style.transform = `translate3d(${shiftX.toFixed(1)}px, ${shiftY.toFixed(1)}px, 0)`;
+      }
+
+      const nextBeat = reducedMotion ? 5 : computeBeatIndex(raw);
+      if (nextBeat !== lastBeat) {
+        lastBeat = nextBeat;
+        setActiveBeat(nextBeat);
+      }
+
+      const pastHero = rect.bottom <= window.innerHeight * 0.25;
+      const nextAtmo: StageAtmosphere = reducedMotion || pastHero ? 'mist' : computeAtmosphere(raw);
+      if (nextAtmo !== lastAtmo) {
+        lastAtmo = nextAtmo;
+        setAtmosphere(nextAtmo);
+      }
+    };
+
+    updateFromScroll();
+    window.addEventListener('scroll', updateFromScroll, { passive: true });
+    window.addEventListener('resize', updateFromScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', updateFromScroll);
+      window.removeEventListener('resize', updateFromScroll);
+    };
+  }, [reducedMotion]);
+
+  const handleToggleFreeOrbit = () => {
+    setFreeOrbit((prev) => {
+      const next = !prev;
+      controllerRef.current?.setFreeOrbit(next);
+      return next;
+    });
+  };
+
+  const handleSelectPaint = (preset: CamryPaintPreset) => {
+    setActivePaint(preset);
+    controllerRef.current?.applyPaint(preset);
+  };
+
+  const jumpToChapter = (targetProgress: number) => {
+    const section = sectionRef.current;
+    if (!section) return;
+    if (freeOrbit) {
+      setFreeOrbit(false);
+      controllerRef.current?.setFreeOrbit(false);
+    }
+    const sectionTop = section.getBoundingClientRect().top + window.scrollY;
+    const scrollable = Math.max(1, section.offsetHeight - window.innerHeight);
+    window.scrollTo({
+      top: sectionTop + scrollable * targetProgress,
+      behavior: reducedMotion ? 'auto' : 'smooth',
+    });
+  };
+
+  return (
+    <section
+      ref={sectionRef}
+      aria-label="Giới thiệu hệ sinh thái Mekong Auto 3S"
+      className={cn(
+        'relative w-full [overflow-anchor:none]',
+        reducedMotion ? 'h-[100svh]' : 'h-[760svh]',
+      )}
+    >
+      {/* Sticky Full-Bleed 3-Act Architectural Stage */}
+      <div
+        className={cn(
+          'sticky top-0 h-[100svh] w-full overflow-hidden transition-colors duration-700',
+          isNight ? 'bg-ink text-white' : atmosphere === 'mist' ? 'bg-mist text-ink' : 'bg-[#dceafd] text-ink',
+        )}
+      >
+        {/* ACT 1 BACKDROP (p = 0.00..0.49): Luminous Mekong Cobalt-Sky & Soft Atmospheric Clouds */}
+        <div
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute inset-0 z-0 transition-opacity duration-700',
+            atmosphere === 'sky' ? 'opacity-100' : 'opacity-0',
+          )}
+          style={{
+            background: [
+              'radial-gradient(44% 34% at 24% 26%, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0) 74%)',
+              'radial-gradient(48% 36% at 76% 32%, rgba(255,255,255,0.88) 0%, rgba(255,255,255,0) 72%)',
+              'radial-gradient(56% 42% at 54% 64%, rgba(255,255,255,0.78) 0%, rgba(255,255,255,0) 70%)',
+              'radial-gradient(42% 30% at 88% 16%, rgba(255,255,255,0.82) 0%, rgba(255,255,255,0) 68%)',
+              'linear-gradient(180deg, #98c1f6 0%, #bfd9fa 36%, #e3eefc 72%, #f4f7fc 100%)',
+            ].join(', '),
+          }}
+        />
+
+        {/* ACT 2 BACKDROP (p = 0.50..0.84): Dramatic Obsidian Night Eclipse Right As LED Lights Ignite! */}
+        <div
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute inset-0 z-0 transition-opacity duration-700',
+            atmosphere === 'night' ? 'opacity-100' : 'opacity-0',
+          )}
+          style={{
+            background:
+              'radial-gradient(64% 62% at 62% 50%, rgba(36, 85, 235, 0.22) 0%, rgba(15, 21, 34, 0.62) 46%, rgba(10, 12, 16, 1) 80%)',
+          }}
+        />
+
+        {/* ACT 3 BACKDROP (p = 0.85..1.00): Bright Mist Architectural Showroom Finale */}
+        <div
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute inset-0 z-0 transition-opacity duration-700',
+            atmosphere === 'mist' ? 'opacity-100' : 'opacity-0',
+          )}
+          style={{
+            background:
+              'radial-gradient(75% 65% at 50% 44%, #ffffff 0%, #f5f6f8 62%, #eceef2 100%)',
+          }}
+        />
+
+        {/* Background Plane 1: Giant Architectural Watermark BEHIND the Transparent 3D Car */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[1] flex items-center justify-center overflow-hidden select-none"
+        >
+          <div
+            ref={watermarkRef}
+            className={cn(
+              'whitespace-nowrap font-extrabold tracking-[-0.045em] uppercase transition-[color,opacity] duration-700 will-change-transform',
+              atmosphere === 'mist'
+                ? 'text-[clamp(5.5rem,14.5vw,13.5rem)] text-ink/[0.065]'
+                : atmosphere === 'sky'
+                  ? 'translate-y-[18vh] text-[clamp(5.2rem,14vw,13rem)] text-white/65'
+                  : 'translate-y-[18vh] text-[clamp(5rem,13.5vw,12.5rem)] text-white/[0.045]',
+            )}
+          >
+            MEKONG AUTO
+          </div>
+        </div>
+
+        {/* Midground Plane 2: Transparent Live 3D WebGL Canvas */}
+        <canvas
+          ref={canvasRef}
+          className={cn(
+            'absolute inset-0 z-[2] block size-full',
+            freeOrbit ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : 'pointer-events-none',
+          )}
+          aria-label="Mô hình xe trưng bày 3D Mekong Auto"
+        />
+
+        {/* Subtle Directional Text-Zone Scrim ONLY during Dark Night Act */}
+        <div
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute inset-0 z-[3] transition-opacity duration-500',
+            freeOrbit || !isNight ? 'opacity-0' : 'opacity-100',
+          )}
+          style={{
+            background:
+              activeBeat === 3
+                ? 'linear-gradient(270deg, rgba(10,12,16,0.88) 0%, rgba(10,12,16,0.48) 28%, rgba(10,12,16,0) 52%)'
+                : 'linear-gradient(90deg, rgba(10,12,16,0.88) 0%, rgba(10,12,16,0.44) 28%, rgba(10,12,16,0) 52%)',
+          }}
+        />
+
+        {/* Subtle Airy Left-Side Contrast Feather on Sky Act so Black Copy Stays Ultra Crisp */}
+        <div
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute inset-0 z-[3] transition-opacity duration-500',
+            freeOrbit || atmosphere !== 'sky' ? 'opacity-0' : 'opacity-100',
+          )}
+          style={{
+            background:
+              'linear-gradient(90deg, rgba(244,248,254,0.72) 0%, rgba(244,248,254,0.34) 28%, rgba(244,248,254,0) 50%)',
+          }}
+        />
+
+        {/* Subtle Top Header Scrim on Night Act */}
+        <div
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute inset-x-0 top-0 z-[3] h-24 bg-gradient-to-b from-ink/55 to-transparent transition-opacity duration-700',
+            isNight ? 'opacity-100' : 'opacity-0',
+          )}
+        />
+
+        {/* ================================================================ */}
+        {/* FOREGROUND PLANE 3: 6-CHAPTER MEKONG AUTO 3S CINEMATIC STORY     */}
+        {/* ================================================================ */}
+        <div
+          className={cn(
+            'pointer-events-none relative z-10 mx-auto flex h-full w-full max-w-[1320px] flex-col justify-between px-5 pt-24 pb-6 transition-opacity duration-400 sm:px-8 sm:pt-28 sm:pb-8 lg:px-12',
+            freeOrbit ? 'opacity-0' : 'opacity-100',
+          )}
+        >
+          {/* Top Brand Eyebrow */}
+          <div className="flex items-center justify-between">
+            <div
+              className={cn(
+                'flex items-center gap-3 transition-colors duration-500',
+                isNight ? 'text-white/60' : 'text-ink/55',
+              )}
+            >
+              <span
+                className={cn(
+                  'h-px w-7 transition-colors duration-500',
+                  isNight ? 'bg-brand-500' : 'bg-brand-600/70',
+                )}
+              />
+              <Eyebrow tone={isNight ? 'light' : 'muted'}>
+                Mekong Auto · Đồng Nai
+              </Eyebrow>
+            </div>
+          </div>
+
+          {/* Middle Dynamic Chapters Stage */}
+          <div className="relative my-3 min-h-[220px] w-full flex-1 md:my-auto md:min-h-[260px] md:flex-none">
+            {/* BEAT 0: Bright Mekong Sky — Floating Red Blueprint & Idle Slow Sway (Left) */}
+            <div
+              aria-hidden={activeBeat !== 0}
+              className={cn(
+                'absolute left-0 top-2 max-w-[490px] md:top-1/2 md:-translate-y-1/2',
+                activeBeat === 0 ? 'pointer-events-auto' : 'pointer-events-none',
+              )}
+            >
+              <StaggerItem active={activeBeat === 0} delayMs={0}>
+                <h1 className="text-[clamp(2.15rem,4.0vw,3.65rem)] leading-[1.02] font-extrabold tracking-[-0.04em] text-ink">
+                  <span className="block sm:whitespace-nowrap">Mỗi hành trình,</span>
+                  <span className="block sm:whitespace-nowrap">một chuẩn mực.</span>
+                </h1>
+              </StaggerItem>
+              <StaggerItem active={activeBeat === 0} delayMs={70}>
+                <p className="mt-3.5 max-w-[360px] text-[14px] leading-relaxed text-ink/70 sm:text-[15px]">
+                  Đại lý Toyota 3S tại Biên Hòa — bán xe mới, xưởng bảo dưỡng chuẩn hãng và phụ tùng
+                  chính hiệu.
+                </p>
+              </StaggerItem>
+              <StaggerItem active={activeBeat === 0} delayMs={140}>
+                <div className="mt-5 flex flex-wrap items-center gap-3 sm:mt-6">
+                  <Link
+                    to="/customer/vehicles"
+                    className={buttonStyles({ variant: 'primary', size: 'lg' })}
+                  >
+                    Khám phá dòng xe
+                    <ArrowRight size={17} />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => jumpToChapter(0.42)}
+                    className="inline-flex items-center gap-1.5 px-2 py-2 text-[11.5px] font-bold tracking-[0.14em] text-ink/60 uppercase transition-colors hover:text-ink"
+                  >
+                    <ArrowDown size={13} />
+                    Cuộn để lắp ráp
+                  </button>
+                </div>
+              </StaggerItem>
+            </div>
+
+            {/* BEAT 1: Bright Mekong Sky — Orbital Descent Begins (Left) */}
+            <div
+              aria-hidden={activeBeat !== 1}
+              className={cn(
+                'absolute left-0 top-2 max-w-[440px] md:top-1/2 md:-translate-y-1/2',
+                activeBeat === 1 ? 'pointer-events-auto' : 'pointer-events-none',
+              )}
+            >
+              <StaggerItem active={activeBeat === 1} delayMs={0}>
+                <p className="text-[11px] font-bold tracking-[0.2em] text-brand-700 uppercase">
+                  20 cụm chi tiết · Chuẩn 3S
+                </p>
+              </StaggerItem>
+              <StaggerItem active={activeBeat === 1} delayMs={65}>
+                <h2 className="mt-2.5 text-[clamp(1.85rem,3.3vw,2.9rem)] leading-[1.04] font-extrabold tracking-[-0.035em] text-ink">
+                  <span className="block sm:whitespace-nowrap">Mọi chi tiết,</span>
+                  <span className="block sm:whitespace-nowrap">một chuẩn mực.</span>
+                </h2>
+              </StaggerItem>
+              <StaggerItem active={activeBeat === 1} delayMs={130}>
+                <p className="mt-3.5 max-w-[335px] text-[14.5px] leading-relaxed text-ink/70">
+                  Thân vỏ, động cơ, nội thất và bánh xe — kiểm soát trọn vẹn theo tiêu chuẩn chính
+                  hãng.
+                </p>
+              </StaggerItem>
+            </div>
+
+            {/* BEAT 2: Bright Mekong Sky — Wrap-Around Assembly & 4 Wheels Locking In (Left) */}
+            <div
+              aria-hidden={activeBeat !== 2}
+              className={cn(
+                'absolute left-0 top-2 max-w-[460px] md:top-1/2 md:-translate-y-1/2',
+                activeBeat === 2 ? 'pointer-events-auto' : 'pointer-events-none',
+              )}
+            >
+              <StaggerItem active={activeBeat === 2} delayMs={0}>
+                <p className="text-[11px] font-bold tracking-[0.2em] text-brand-700 uppercase">
+                  Đồng bộ 3S · Khép kín
+                </p>
+              </StaggerItem>
+              <StaggerItem active={activeBeat === 2} delayMs={65}>
+                <h2 className="mt-2.5 text-[clamp(1.85rem,3.3vw,2.9rem)] leading-[1.04] font-extrabold tracking-[-0.035em] text-ink">
+                  <span className="block sm:whitespace-nowrap">Gắn kết trọn vẹn.</span>
+                  <span className="block sm:whitespace-nowrap">Vận hành liền mạch.</span>
+                </h2>
+              </StaggerItem>
+              <StaggerItem active={activeBeat === 2} delayMs={130}>
+                <p className="mt-3.5 max-w-[335px] text-[14.5px] leading-relaxed text-ink/70">
+                  Bán xe, bảo dưỡng và phụ tùng vận hành liền mạch trên cùng một hệ thống tiêu chuẩn
+                  3S.
+                </p>
+              </StaggerItem>
+            </div>
+
+            {/* BEAT 3: Obsidian Night — Illuminated Engine Bay Close-Up (Right — Open Hood on Left!) */}
+            <div
+              aria-hidden={activeBeat !== 3}
+              className={cn(
+                'absolute right-0 top-2 max-w-[460px] text-left md:top-1/2 md:-translate-y-1/2 md:text-right',
+                activeBeat === 3 ? 'pointer-events-auto' : 'pointer-events-none',
+              )}
+            >
+              <StaggerItem active={activeBeat === 3} delayMs={0}>
+                <p className="text-[11px] font-bold tracking-[0.2em] text-brand-400 uppercase">
+                  S2 · Xưởng dịch vụ chuẩn 3S
+                </p>
+              </StaggerItem>
+              <StaggerItem active={activeBeat === 3} delayMs={65}>
+                <h2 className="mt-2.5 text-[clamp(1.85rem,3.3vw,2.9rem)] leading-[1.04] font-extrabold tracking-[-0.035em] text-white">
+                  <span className="block sm:whitespace-nowrap">25 khoang xưởng.</span>
+                  <span className="block sm:whitespace-nowrap">Minh bạch từng phút.</span>
+                </h2>
+              </StaggerItem>
+              <StaggerItem active={activeBeat === 3} delayMs={130}>
+                <p className="mt-3.5 max-w-[340px] text-[14.5px] leading-relaxed text-white/68 md:ml-auto">
+                  Đặt hẹn bảo dưỡng trực tuyến, theo dõi từng hạng mục kỹ thuật viên thực hiện theo
+                  thời gian thực.
+                </p>
+              </StaggerItem>
+            </div>
+
+            {/* BEAT 4: Obsidian Night — Illuminated Cabin & Doors Sweep (Left — Car on Right!) */}
+            <div
+              aria-hidden={activeBeat !== 4}
+              className={cn(
+                'absolute left-0 top-2 max-w-[460px] md:top-1/2 md:-translate-y-1/2',
+                activeBeat === 4 ? 'pointer-events-auto' : 'pointer-events-none',
+              )}
+            >
+              <StaggerItem active={activeBeat === 4} delayMs={0}>
+                <p className="text-[11px] font-bold tracking-[0.2em] text-brand-400 uppercase">
+                  S3 · Phụ tùng &amp; Hồ sơ số VIN
+                </p>
+              </StaggerItem>
+              <StaggerItem active={activeBeat === 4} delayMs={65}>
+                <h2 className="mt-2.5 text-[clamp(1.85rem,3.3vw,2.9rem)] leading-[1.04] font-extrabold tracking-[-0.035em] text-white">
+                  <span className="block sm:whitespace-nowrap">Phụ tùng chính hãng.</span>
+                  <span className="block sm:whitespace-nowrap">Lưu trọn đời theo VIN.</span>
+                </h2>
+              </StaggerItem>
+              <StaggerItem active={activeBeat === 4} delayMs={130}>
+                <p className="mt-3.5 max-w-[340px] text-[14.5px] leading-relaxed text-white/68">
+                  100% linh kiện chính hiệu Toyota cùng sổ bảo hành điện tử đồng bộ trọn vòng đời xe.
+                </p>
+              </StaggerItem>
+            </div>
+          </div>
+
+          {/* ============================================================== */}
+          {/* BEAT 5 FINALE BOTTOM ROW (Bright Mist Centered Showroom)       */}
+          {/* ============================================================== */}
+          {activeBeat === 5 ? (
+            <div className="pointer-events-auto flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-end">
+              <div>
+                <StaggerItem active={activeBeat === 5} delayMs={0}>
+                  <h2 className="text-[clamp(1.85rem,3.4vw,2.75rem)] leading-[1.02] font-extrabold tracking-[-0.035em] text-ink">
+                    Chọn chiếc xe của bạn.
+                  </h2>
+                </StaggerItem>
+                <StaggerItem active={activeBeat === 5} delayMs={70}>
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <Link
+                      to="/customer/vehicles"
+                      className={buttonStyles({ variant: 'primary', size: 'lg' })}
+                    >
+                      Khám phá dòng xe
+                      <ArrowUpRight size={16} />
+                    </Link>
+                    <Link
+                      to="/customer/test-drives"
+                      className={buttonStyles({ variant: 'outline', size: 'lg' })}
+                    >
+                      Đặt lịch lái thử
+                    </Link>
+                    <div
+                      className="flex items-center gap-1.5 rounded-full border border-ink/10 bg-white/85 px-2.5 py-1.5 backdrop-blur-md"
+                      role="radiogroup"
+                      aria-label="Chọn màu sơn xe trưng bày"
+                    >
+                      {CAMRY_HERO_PAINTS.map((p) => {
+                        const selected = p.code === activePaint.code;
+                        return (
+                          <button
+                            key={p.code}
+                            type="button"
+                            onClick={() => handleSelectPaint(p)}
+                            aria-label={`Màu ${p.name}`}
+                            aria-checked={selected}
+                            role="radio"
+                            title={p.name}
+                            className={cn(
+                              'size-4.5 rounded-full border transition-transform duration-200 hover:scale-115',
+                              selected
+                                ? 'scale-115 border-brand-600 ring-2 ring-brand-600/35 ring-offset-1 ring-offset-white'
+                                : 'border-ink/20',
+                            )}
+                            style={{ backgroundColor: p.hex }}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                </StaggerItem>
+              </div>
+
+              <div className="flex items-end gap-3">
+                <StaggerItem active={activeBeat === 5} delayMs={120}>
+                  <div className="hidden rounded-2xl border border-ink/10 bg-white/88 px-5 py-4 shadow-[0_14px_38px_rgba(10,12,16,0.06)] backdrop-blur-xl md:block">
+                    <p className="text-[10px] font-bold tracking-[0.18em] text-muted uppercase">
+                      Đại lý 3S chính hãng
+                    </p>
+                    <p className="mt-0.5 text-[15px] font-extrabold tracking-tight text-ink">
+                      Mekong Auto · Biên Hòa
+                    </p>
+                    <div className="mt-3 flex items-center gap-6 border-t border-ink/10 pt-2.5">
+                      <div>
+                        <p className="text-[10px] font-semibold tracking-wider text-muted uppercase">Khoang 3S</p>
+                        <p className="text-[15px] font-extrabold text-ink tabular-nums">25</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold tracking-wider text-muted uppercase">Lượt / tháng</p>
+                        <p className="text-[15px] font-extrabold text-ink tabular-nums">1.200+</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold tracking-wider text-muted uppercase">Hài lòng</p>
+                        <p className="text-[15px] font-extrabold text-ink tabular-nums">4,9/5</p>
+                      </div>
+                    </div>
+                  </div>
+                </StaggerItem>
+                <button
+                  type="button"
+                  onClick={handleToggleFreeOrbit}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-white/90 px-3.5 py-2 text-[12px] font-semibold text-ink backdrop-blur-md transition-colors hover:bg-ink hover:text-white"
+                >
+                  <Move3d size={14} />
+                  <span>360°</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div
+              className={cn(
+                'pointer-events-auto flex flex-wrap items-center justify-between gap-4 border-t pt-4 transition-colors duration-500',
+                isNight ? 'border-white/12' : 'border-ink/10',
+              )}
+            >
+              {activeBeat === 0 ? (
+                <div className="grid grid-cols-3 gap-5 sm:flex sm:items-center sm:gap-9">
+                  {brandStats.slice(0, 3).map((stat) => (
+                    <div key={stat.label}>
+                      <p className="text-lg font-extrabold tracking-tight text-ink tabular-nums sm:text-xl">
+                        {stat.value}
+                      </p>
+                      <p className="text-[11px] text-ink/55">{stat.label}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div
+                  className={cn(
+                    'hidden text-[11.5px] font-semibold transition-colors duration-500 sm:block',
+                    isNight ? 'text-white/45' : 'text-ink/50',
+                  )}
+                >
+                  Mekong Auto 3S ·{' '}
+                  <span className={isNight ? 'text-white/80' : 'text-ink/85'}>
+                    Bán hàng · Dịch vụ · Phụ tùng
+                  </span>
+                </div>
+              )}
+
+              <div className="ml-auto flex items-center gap-2">
+                {!reducedMotion && (
+                  <div
+                    className={cn(
+                      'hidden items-center gap-1 rounded-full border p-1 backdrop-blur-md transition-colors duration-500 lg:flex',
+                      isNight
+                        ? 'border-white/15 bg-ink/50'
+                        : 'border-ink/10 bg-white/75',
+                    )}
+                    role="tablist"
+                    aria-label="Các phân cảnh giới thiệu Mekong Auto"
+                  >
+                    {CHAPTERS.map((ch, idx) => {
+                      const active = idx === activeBeat;
+                      return (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => jumpToChapter(ch.jumpProgress)}
+                          className={cn(
+                            'rounded-full px-3 py-1 text-[11px] font-semibold transition-colors duration-200',
+                            active
+                              ? isNight
+                                ? 'bg-white !text-ink'
+                                : 'bg-ink !text-white'
+                              : isNight
+                                ? 'text-white/60 hover:text-white'
+                                : 'text-ink/60 hover:text-ink',
+                          )}
+                        >
+                          {ch.navLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleToggleFreeOrbit}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[11.5px] font-semibold backdrop-blur-md transition-colors',
+                    isNight
+                      ? 'border-white/22 bg-ink/50 text-white hover:bg-white hover:text-ink'
+                      : 'border-ink/15 bg-white/80 text-ink hover:bg-ink hover:text-white',
+                  )}
+                >
+                  <Move3d size={13.5} />
+                  <span>Xoay 360°</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Free 360° Interactive Orbit Banner */}
+        {freeOrbit && (
+          <div className="pointer-events-auto absolute inset-x-0 bottom-7 z-20 flex justify-center px-4">
+            <div
+              className={cn(
+                'flex items-center gap-3 rounded-full border px-4 py-2 text-[12.5px] font-semibold shadow-xl backdrop-blur-xl',
+                isNight
+                  ? 'border-white/20 bg-ink/82 text-white'
+                  : 'border-ink/15 bg-white/92 text-ink',
+              )}
+            >
+              <Move3d size={15} className="text-brand-500" />
+              <span>Kéo chuột để xoay tự do quanh xe trưng bày</span>
+              <button
+                type="button"
+                onClick={handleToggleFreeOrbit}
+                className="inline-flex items-center gap-1 rounded-full bg-brand-600 px-3 py-1 text-[11.5px] font-bold text-white hover:bg-brand-700"
+              >
+                <X size={13} />
+                Thoát 360°
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Compositor-Only Hairline Scroll Progress Bar */}
+        {!reducedMotion && (
+          <div
+            aria-hidden="true"
+            className={cn(
+              'pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[2px]',
+              isNight ? 'bg-white/10' : 'bg-ink/10',
+            )}
+          >
+            <div
+              ref={progressBarRef}
+              className="h-full w-full origin-left scale-x-0 bg-brand-500 will-change-transform"
+            />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
