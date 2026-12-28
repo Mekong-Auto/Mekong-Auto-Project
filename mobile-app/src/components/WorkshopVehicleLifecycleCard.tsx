@@ -25,39 +25,31 @@ import {
   lifecycleEventTypeLabel,
 } from '../utils/workshopDisplay';
 
-type EventVisual = {
-  icon: React.ComponentProps<typeof Ionicons>['name'];
-  color: string;
-  bg: string;
-};
-
 const DEFAULT_PREVIEW_COUNT = 4;
 
-function visualForEventType(eventType: string | null | undefined, COLORS: ThemedColors): EventVisual {
+function eventToneColor(eventType: string | null | undefined, COLORS: ThemedColors): string {
   const key = (eventType ?? '').trim().toUpperCase();
   switch (key) {
     case 'RECALL_CAMPAIGN':
-      return { icon: 'warning-outline', color: COLORS.error, bg: COLORS.errorSoft };
+      return COLORS.error;
     case 'JOB_CARD':
-      return { icon: 'construct-outline', color: COLORS.peacockDark, bg: COLORS.seaGlassSoft };
-    case 'WARRANTY_CLAIM':
-      return { icon: 'shield-checkmark-outline', color: COLORS.successStrong, bg: COLORS.successSoft };
-    case 'WARRANTY_RETURNED_PART':
-      return { icon: 'cube-outline', color: COLORS.accentDark, bg: COLORS.accentSoft };
     case 'APPOINTMENT':
-      return { icon: 'calendar-outline', color: COLORS.peacockDark, bg: COLORS.seaGlassSoft };
+      return COLORS.peacockDark;
+    case 'WARRANTY_CLAIM':
+      return COLORS.successStrong;
+    case 'WARRANTY_RETURNED_PART':
     case 'PRE_DELIVERY_ACCESSORY':
-      return { icon: 'sparkles-outline', color: COLORS.accentDark, bg: COLORS.accentSoft };
+      return COLORS.accentDark;
     case 'SALES_DELIVERY_SYNC':
-      return { icon: 'car-sport-outline', color: COLORS.success, bg: COLORS.successSoft };
+      return COLORS.success;
     case 'OWNERSHIP_TRANSFER':
-      return { icon: 'swap-horizontal-outline', color: COLORS.warning, bg: COLORS.warningSoft };
+      return COLORS.warning;
     default:
-      return { icon: 'ellipse-outline', color: COLORS.muted, bg: COLORS.mist2 };
+      return COLORS.muted;
   }
 }
 
-function statusPillTone(status: string | null | undefined, COLORS: ThemedColors): { bg: string; text: string } {
+function statusToneColor(status: string | null | undefined, COLORS: ThemedColors): string {
   const key = (status ?? '').trim().toUpperCase();
   if (
     key === 'COMPLETED' ||
@@ -72,10 +64,10 @@ function statusPillTone(status: string | null | undefined, COLORS: ThemedColors)
     key === 'PAID' ||
     key === 'RETURNED'
   ) {
-    return { bg: COLORS.successSoft, text: COLORS.successStrong };
+    return COLORS.successStrong;
   }
   if (key === 'CANCELLED' || key === 'REJECTED' || key === 'CUSTOMER_DECLINED' || key === 'NO_SHOW') {
-    return { bg: COLORS.errorSoft, text: COLORS.error };
+    return COLORS.error;
   }
   if (
     key === 'NOT_STARTED' ||
@@ -89,9 +81,9 @@ function statusPillTone(status: string | null | undefined, COLORS: ThemedColors)
     key === 'QC_PENDING' ||
     key === 'PAYMENT_PENDING'
   ) {
-    return { bg: COLORS.warningSoft, text: COLORS.warning };
+    return COLORS.warning;
   }
-  return { bg: COLORS.seaGlassSoft, text: COLORS.peacockDark };
+  return COLORS.peacockDark;
 }
 
 function formatOccurredAtVi(value?: string | null): string | null {
@@ -174,29 +166,22 @@ export function WorkshopVehicleLifecycleCard({
   return (
     <View style={[styles.card, SHADOWS.card]}>
       <View style={styles.headerRow}>
-        <View style={styles.headerTitleWrap}>
-          <View style={styles.headerIcon}>
-            <Ionicons name="time-outline" size={16} color={COLORS.peacockDark} accessible={false} />
-          </View>
-          <View style={styles.headerTextCol}>
-            <View style={styles.headerTitleLine}>
-              <Text style={styles.title} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                Hồ sơ vòng đời xe 360°
-              </Text>
-              {events.length > 0 && (
-                <View style={styles.countBadge}>
-                  <Text style={styles.countBadgeText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                    {lifecycle?.totalEvents ?? events.length}
-                  </Text>
-                </View>
-              )}
-            </View>
-            {deliveredText && (
-              <Text style={styles.subtitle} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                Bàn giao xe mới: {deliveredText}
+        <View style={styles.headerTextCol}>
+          <View style={styles.headerTitleLine}>
+            <Text style={styles.title} maxFontSizeMultiplier={MOTION.maxFontScale}>
+              Hồ sơ vòng đời xe 360°
+            </Text>
+            {events.length > 0 && (
+              <Text style={styles.countMetaText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                {lifecycle?.totalEvents ?? events.length} sự kiện
               </Text>
             )}
           </View>
+          {deliveredText && (
+            <Text style={styles.subtitle} maxFontSizeMultiplier={MOTION.maxFontScale}>
+              Bàn giao xe mới: {deliveredText}
+            </Text>
+          )}
         </View>
       </View>
 
@@ -268,9 +253,9 @@ export function WorkshopVehicleLifecycleCard({
 
           <View style={styles.timelineList}>
             {visibleEvents.map((event: WorkshopVehicleLifecycleEvent, index: number) => {
-              const visual = visualForEventType(event.eventType, COLORS);
+              const eventColor = eventToneColor(event.eventType, COLORS);
               const statusText = lifecycleEventStatusLabel(event.eventType, event.status);
-              const statusTone = statusPillTone(event.status, COLORS);
+              const statusColor = statusToneColor(event.status, COLORS);
               const occurredText = formatOccurredAtVi(event.occurredAt);
               const displayTitle = lifecycleEventDisplayTitle(event);
               const { summary, chips } = lifecycleEventHighlights(event);
@@ -289,31 +274,27 @@ export function WorkshopVehicleLifecycleCard({
               const rowBody = (
                 <View style={styles.timelineRow}>
                   <View style={styles.railCol}>
-                    <View style={[styles.nodeCircle, { backgroundColor: visual.bg, borderColor: visual.color }]}>
-                      <Ionicons name={visual.icon} size={14} color={visual.color} accessible={false} />
-                    </View>
+                    <View style={[styles.nodeDot, { backgroundColor: eventColor }]} />
                     {!isLast && <View style={styles.railLine} />}
                   </View>
 
                   <View style={[styles.eventContent, !isLast && styles.eventContentSpaced]}>
                     <View style={styles.eventMetaTop}>
                       <Text
-                        style={[styles.eventCategory, { color: visual.color }]}
+                        style={[styles.eventCategory, { color: eventColor }]}
                         maxFontSizeMultiplier={MOTION.maxFontScale}
                         numberOfLines={1}
                       >
                         {lifecycleEventTypeLabel(event.eventType)}
                       </Text>
                       {!!statusText && (
-                        <View style={[styles.statusBadge, { backgroundColor: statusTone.bg }]}>
-                          <Text
-                            style={[styles.statusBadgeText, { color: statusTone.text }]}
-                            maxFontSizeMultiplier={MOTION.maxFontScale}
-                            numberOfLines={1}
-                          >
-                            {statusText}
-                          </Text>
-                        </View>
+                        <Text
+                          style={[styles.statusInlineText, { color: statusColor }]}
+                          maxFontSizeMultiplier={MOTION.maxFontScale}
+                          numberOfLines={1}
+                        >
+                          {statusText}
+                        </Text>
                       )}
                     </View>
 
@@ -343,19 +324,12 @@ export function WorkshopVehicleLifecycleCard({
                     )}
 
                     {chips.length > 0 && (
-                      <View style={styles.chipWrap}>
-                        {chips.map((chip) => (
-                          <View key={chip} style={styles.detailChip}>
-                            <Text
-                              style={styles.detailChipText}
-                              maxFontSizeMultiplier={MOTION.maxFontScale}
-                              numberOfLines={1}
-                            >
-                              {chip}
-                            </Text>
-                          </View>
-                        ))}
-                      </View>
+                      <Text
+                        style={styles.detailMetaLine}
+                        maxFontSizeMultiplier={MOTION.maxFontScale}
+                      >
+                        {chips.join(' · ')}
+                      </Text>
                     )}
                   </View>
                 </View>
@@ -412,10 +386,12 @@ export function WorkshopVehicleLifecycleCard({
 const createStyles = (COLORS: ThemedColors) => StyleSheet.create({
   card: {
     backgroundColor: COLORS.surfaceGlass,
-    borderRadius: RADIUS.xl,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
     borderColor: COLORS.surfaceGlassBorder,
-    padding: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.sm,
     marginTop: SPACING.md,
   },
   headerRow: {
@@ -424,47 +400,27 @@ const createStyles = (COLORS: ThemedColors) => StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: SPACING.sm,
   },
-  headerTitleWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-    flex: 1,
-  },
-  headerIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.seaGlassSoft,
-    borderWidth: 1,
-    borderColor: COLORS.seaGlassBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   headerTextCol: {
     flex: 1,
   },
   headerTitleLine: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
     gap: 8,
   },
   title: {
-    fontFamily: FONTS.bold,
-    fontSize: 15,
+    fontFamily: FONTS.extraBold,
+    fontSize: 15.5,
     color: COLORS.ink,
+    flexShrink: 1,
   },
-  countBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.seaGlassSoft,
-    borderWidth: 1,
-    borderColor: COLORS.seaGlassBorder,
-  },
-  countBadgeText: {
-    fontFamily: FONTS.bold,
+  countMetaText: {
+    fontFamily: FONTS.semibold,
     fontSize: 12,
-    color: COLORS.peacockDark,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.muted,
+    flexShrink: 0,
   },
   subtitle: {
     fontFamily: FONTS.medium,
@@ -477,8 +433,9 @@ const createStyles = (COLORS: ThemedColors) => StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     backgroundColor: COLORS.warningSoft,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     padding: SPACING.sm,
+    marginBottom: SPACING.sm,
   },
   errorText: {
     flex: 1,
@@ -488,28 +445,25 @@ const createStyles = (COLORS: ThemedColors) => StyleSheet.create({
     lineHeight: 18,
   },
   filterScroll: {
-    marginBottom: SPACING.sm,
+    marginBottom: SPACING.md,
     marginHorizontal: -2,
   },
   filterRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 6,
     paddingHorizontal: 2,
     paddingVertical: 2,
   },
   filterChip: {
-    minHeight: 40,
+    minHeight: MOTION.touchMinSize,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.mist,
-    borderWidth: 1,
-    borderColor: COLORS.line,
+    borderRadius: RADIUS.xs,
+    backgroundColor: COLORS.mist2,
     justifyContent: 'center',
   },
   filterChipActive: {
     backgroundColor: COLORS.peacock,
-    borderColor: COLORS.peacock,
   },
   filterChipText: {
     fontFamily: FONTS.semibold,
@@ -518,38 +472,37 @@ const createStyles = (COLORS: ThemedColors) => StyleSheet.create({
   },
   filterChipTextActive: {
     color: COLORS.white,
+    fontFamily: FONTS.bold,
   },
   timelineList: {
-    marginTop: 4,
+    marginTop: 2,
   },
   timelineRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
   },
   railCol: {
-    width: 30,
+    width: 18,
     alignItems: 'center',
     marginRight: 10,
   },
-  nodeCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
+  nodeDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    marginTop: 4,
   },
   railLine: {
     flex: 1,
-    width: 2,
+    width: 1.5,
     backgroundColor: COLORS.line,
-    marginVertical: 4,
+    marginTop: 5,
+    marginBottom: 4,
     borderRadius: 1,
   },
   eventContent: {
     flex: 1,
-    paddingBottom: 4,
+    paddingBottom: 8,
   },
   eventContentSpaced: {
     paddingBottom: 14,
@@ -562,22 +515,18 @@ const createStyles = (COLORS: ThemedColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    marginBottom: 4,
+    marginBottom: 3,
   },
   eventCategory: {
     fontFamily: FONTS.bold,
     fontSize: 12,
     flexShrink: 1,
   },
-  statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: RADIUS.pill,
-    maxWidth: '58%',
-  },
-  statusBadgeText: {
-    fontFamily: FONTS.semibold,
+  statusInlineText: {
+    fontFamily: FONTS.bold,
     fontSize: 12,
+    flexShrink: 0,
+    maxWidth: '58%',
   },
   eventTitleRow: {
     flexDirection: 'row',
@@ -597,6 +546,7 @@ const createStyles = (COLORS: ThemedColors) => StyleSheet.create({
     fontSize: 12,
     color: COLORS.muted,
     marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
   eventSummary: {
     fontFamily: FONTS.medium,
@@ -605,32 +555,19 @@ const createStyles = (COLORS: ThemedColors) => StyleSheet.create({
     lineHeight: 18,
     marginTop: 4,
   },
-  chipWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 6,
-  },
-  detailChip: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.mist,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-  },
-  detailChipText: {
-    fontFamily: FONTS.medium,
+  detailMetaLine: {
+    fontFamily: FONTS.semibold,
     fontSize: 12,
-    color: COLORS.ink3,
+    lineHeight: 18,
+    color: COLORS.muted,
+    fontVariant: ['tabular-nums'],
+    marginTop: 5,
   },
   expandBtn: {
-    marginTop: SPACING.sm,
-    minHeight: 44,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.seaGlassBorder,
-    backgroundColor: COLORS.seaGlassSoft,
+    marginTop: SPACING.xs,
+    minHeight: MOTION.touchMinSize,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.line,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

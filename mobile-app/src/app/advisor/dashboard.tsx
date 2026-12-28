@@ -161,7 +161,7 @@ function formatIsoDateVi(value?: string | null): string | null {
   return value;
 }
 
-function savedCardBadgeStyle(status: string, c: ThemedColors = COLORS): { bg: string; text: string } {
+function savedCardStatusColor(status: string, c: ThemedColors = COLORS): string {
   const upper = status.toUpperCase();
   if (
     upper === 'COMPLETED' ||
@@ -169,10 +169,10 @@ function savedCardBadgeStyle(status: string, c: ThemedColors = COLORS): { bg: st
     upper === 'QC_PASSED' ||
     upper === 'INSPECTION_COMPLETED'
   ) {
-    return { bg: c.successSoft, text: c.successStrong };
+    return c.successStrong;
   }
   if (upper === 'CANCELLED' || upper === 'REJECTED') {
-    return { bg: c.errorSoft, text: c.error };
+    return c.error;
   }
   if (
     upper === 'QUOTED' ||
@@ -180,9 +180,17 @@ function savedCardBadgeStyle(status: string, c: ThemedColors = COLORS): { bg: st
     upper === 'QC_PENDING' ||
     upper === 'PAYMENT_PENDING'
   ) {
-    return { bg: c.warningSoft, text: c.warning };
+    return c.warning;
   }
-  return { bg: c.seaGlassSoft, text: c.peacockDark };
+  return c.peacockDark;
+}
+
+function receptionStatusColor(status: string, c: ThemedColors = COLORS): string {
+  const upper = status.toUpperCase();
+  if (upper === 'RECEIVED' || upper === 'CONVERTED') return c.successStrong;
+  if (upper === 'CANCELLED') return c.error;
+  if (upper === 'WAITING' || upper === 'CHECKING') return c.warning;
+  return c.peacockDark;
 }
 
 export default function ServiceAdvisorIntakeScreen() {
@@ -1262,7 +1270,7 @@ function ServiceAdvisorWorkScreen() {
         )}
 
         {advisorTab === 'LOOKUP' && showCompactVinBar && vehicle ? (
-          <View style={[styles.compactVinBar, SHADOWS.card]}>
+          <View style={styles.compactVinBar}>
             <View style={styles.compactVinInfo}>
               <Text style={styles.compactVinEyebrow}>ĐANG XEM VIN</Text>
               <Text
@@ -1285,9 +1293,10 @@ function ServiceAdvisorWorkScreen() {
                   setVinSearchExpanded(true);
                 }}
               >
-                <Ionicons name="create-outline" size={15} color={COLORS.ink} accessible={false} />
+                <Ionicons name="create-outline" size={15} color={COLORS.ink3} accessible={false} />
                 <Text style={styles.compactVinChangeText}>Đổi</Text>
               </TouchableOpacity>
+              <View style={styles.compactVinActionDivider} />
               <TouchableOpacity
                 style={styles.compactVinScanBtn}
                 disabled={formLocked || loading || pickingPhoto || creatingVehicle}
@@ -1480,11 +1489,9 @@ function ServiceAdvisorWorkScreen() {
                     >
                       <LicensePlateBadge plate={vehicle.license_plate} />
                     </TouchableOpacity>
-                    <View style={styles.dossierSpecTag}>
-                      <Text style={styles.dossierSpecTagText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                        SX {vehicle.production_year} · {getBodyTypeLabelVi(detectVehicleBodyType(vehicle.model))}
-                      </Text>
-                    </View>
+                    <Text style={styles.dossierSpecTagText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                      SX {vehicle.production_year} · {getBodyTypeLabelVi(detectVehicleBodyType(vehicle.model))}
+                    </Text>
                   </View>
 
                   <Text style={styles.dossierModelTitle} accessibilityRole="header">
@@ -1574,43 +1581,45 @@ function ServiceAdvisorWorkScreen() {
                   )}
 
                   {warrantyPolicy && (
-                    <View
-                      style={[
-                        styles.warrantyStrip,
-                        warrantyPolicy.eligible ? styles.warrantyStripOk : styles.warrantyStripMuted,
-                      ]}
-                    >
-                      <View style={styles.warrantyHeaderRow}>
-                        <Ionicons
-                          name={warrantyPolicy.eligible ? 'shield-checkmark-outline' : 'shield-outline'}
-                          size={16}
-                          color={warrantyPolicy.eligible ? COLORS.successStrong : COLORS.warning}
-                          accessible={false}
-                        />
-                        <Text
-                          style={[
-                            styles.warrantyTitle,
-                            { color: warrantyPolicy.eligible ? COLORS.successStrong : COLORS.warning },
-                          ]}
-                        >
-                          {warrantyPolicy.eligible ? 'Đủ điều kiện bảo hành hãng' : 'Không còn trong diện bảo hành'}
+                    <View style={styles.warrantyStrip}>
+                      <View
+                        style={[
+                          styles.warrantyInset,
+                          warrantyPolicy.eligible ? styles.warrantyInsetOk : styles.warrantyInsetMuted,
+                        ]}
+                      >
+                        <View style={styles.warrantyHeaderRow}>
+                          <Ionicons
+                            name={warrantyPolicy.eligible ? 'shield-checkmark-outline' : 'shield-outline'}
+                            size={16}
+                            color={warrantyPolicy.eligible ? COLORS.successStrong : COLORS.warning}
+                            accessible={false}
+                          />
+                          <Text
+                            style={[
+                              styles.warrantyTitle,
+                              { color: warrantyPolicy.eligible ? COLORS.successStrong : COLORS.warning },
+                            ]}
+                          >
+                            {warrantyPolicy.eligible ? 'Đủ điều kiện bảo hành hãng' : 'Không còn trong diện bảo hành'}
+                          </Text>
+                        </View>
+                        <Text style={styles.warrantyMeta}>
+                          {[
+                            warrantyPolicy.endDate ? `Hạn đến ${formatIsoDateVi(warrantyPolicy.endDate)}` : null,
+                            warrantyPolicy.kmRemaining != null
+                              ? `Còn ${warrantyPolicy.kmRemaining.toLocaleString('vi-VN')} km`
+                              : warrantyPolicy.kmLimit != null
+                              ? `Giới hạn ${warrantyPolicy.kmLimit.toLocaleString('vi-VN')} km`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ') || warrantyPolicy.reason || 'Đã tra cứu chính sách bảo hành từ Workshop.'}
                         </Text>
+                        {!!warrantyPolicy.reason && (warrantyPolicy.endDate || warrantyPolicy.kmRemaining != null) && (
+                          <Text style={styles.warrantyReason}>{warrantyPolicy.reason}</Text>
+                        )}
                       </View>
-                      <Text style={styles.warrantyMeta}>
-                        {[
-                          warrantyPolicy.endDate ? `Hạn đến ${formatIsoDateVi(warrantyPolicy.endDate)}` : null,
-                          warrantyPolicy.kmRemaining != null
-                            ? `Còn ${warrantyPolicy.kmRemaining.toLocaleString('vi-VN')} km`
-                            : warrantyPolicy.kmLimit != null
-                            ? `Giới hạn ${warrantyPolicy.kmLimit.toLocaleString('vi-VN')} km`
-                            : null,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ') || warrantyPolicy.reason || 'Đã tra cứu chính sách bảo hành từ Workshop.'}
-                      </Text>
-                      {!!warrantyPolicy.reason && (warrantyPolicy.endDate || warrantyPolicy.kmRemaining != null) && (
-                        <Text style={styles.warrantyReason}>{warrantyPolicy.reason}</Text>
-                      )}
                     </View>
                   )}
 
@@ -1672,11 +1681,9 @@ function ServiceAdvisorWorkScreen() {
                                 {item.jobCardNumber}
                               </Text>
                               {!!typeText && (
-                                <View style={styles.historyTypePill}>
-                                  <Text style={styles.historyTypeText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                                    {typeText}
-                                  </Text>
-                                </View>
+                                <Text style={styles.historyTypeText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                                  {typeText}
+                                </Text>
                               )}
                             </View>
                             <Text style={styles.historyMetaLine}>
@@ -1788,26 +1795,44 @@ function ServiceAdvisorWorkScreen() {
             )}
 
             {appointments.length > 0 && (
-              <View style={styles.receptionAppointmentBox}>
-                <Text style={styles.fieldLabel}>Lịch hẹn đang chờ Check-in ({appointments.length})</Text>
-                {appointments.map((item) => {
+              <View style={styles.receptionGroup}>
+                <Text style={styles.receptionGroupLabel}>
+                  LỊCH HẸN CHỜ CHECK-IN ({appointments.length})
+                </Text>
+                {appointments.map((item, idx) => {
                   const date = Date.parse(item.appointmentDate);
                   const punctuality = punctualityLabel(item.punctualityStatus, item.earlyMinutes, item.lateMinutes);
                   const canAdvance = ['PENDING_CONFIRMATION', 'CONFIRMED'].includes(item.status);
+                  const punctualityColor =
+                    item.punctualityStatus === 'LATE'
+                      ? COLORS.warning
+                      : item.punctualityStatus === 'EARLY' || item.punctualityStatus === 'ON_TIME'
+                      ? COLORS.successStrong
+                      : COLORS.peacockDark;
                   return (
-                    <View key={item.id} style={styles.receptionItem}>
-                      <Text style={styles.receptionCode}>
-                        {item.appointmentCode || 'Lịch bảo dưỡng'}
-                        {Number.isFinite(date) ? ` · ${appointmentTime.format(date)}` : ''}
-                      </Text>
-                      <Text style={styles.infoLabel}>
-                        {appointmentStatusLabel(item.status)}
-                        {punctuality ? ` (${punctuality})` : ''}
-                      </Text>
+                    <View
+                      key={item.id}
+                      style={[styles.receptionRow, idx === 0 && styles.receptionRowFirst]}
+                    >
+                      <View style={styles.receptionTopRow}>
+                        <Text style={styles.receptionCode}>
+                          {item.appointmentCode || 'Lịch bảo dưỡng'}
+                          {Number.isFinite(date) ? ` · ${appointmentTime.format(date)}` : ''}
+                        </Text>
+                        {!!punctuality && (
+                          <View style={styles.statusInline}>
+                            <View style={[styles.statusDot, { backgroundColor: punctualityColor }]} />
+                            <Text style={[styles.statusInlineText, { color: punctualityColor }]}>
+                              {punctuality}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={styles.infoLabel}>{appointmentStatusLabel(item.status)}</Text>
                       {canAdvance && (
-                        <View style={styles.appointmentActionCol}>
+                        <View style={styles.appointmentActionRow}>
                           <TouchableOpacity
-                            style={styles.appointmentStepBtn}
+                            style={styles.appointmentSecondaryBtn}
                             onPress={() => void handleAdvanceAppointment(item)}
                             disabled={formLocked || loading || updatingAppointmentId !== null || checkingInAppointmentId !== null}
                             accessibilityRole="button"
@@ -1817,27 +1842,27 @@ function ServiceAdvisorWorkScreen() {
                             ) : (
                               <>
                                 <Ionicons name="checkmark-circle-outline" size={16} color={COLORS.peacockDark} accessible={false} />
-                                <Text style={styles.appointmentStepBtnText}>
+                                <Text style={styles.appointmentSecondaryBtnText}>
                                   {item.status === 'PENDING_CONFIRMATION'
                                     ? 'Xác nhận lịch hẹn'
-                                    : 'Đánh dấu xe đã đến xưởng'}
+                                    : 'Đã đến xưởng'}
                                 </Text>
                               </>
                             )}
                           </TouchableOpacity>
                           <TouchableOpacity
-                            style={styles.appointmentStepBtn}
+                            style={styles.appointmentPrimaryBtn}
                             onPress={() => void handleCheckInAppointmentToReception(item)}
                             disabled={formLocked || loading || updatingAppointmentId !== null || checkingInAppointmentId !== null}
                             accessibilityRole="button"
                           >
                             {checkingInAppointmentId === item.id ? (
-                              <ActivityIndicator size="small" color={COLORS.peacockDark} />
+                              <ActivityIndicator size="small" color={COLORS.white} />
                             ) : (
                               <>
-                                <Ionicons name="clipboard-outline" size={16} color={COLORS.peacockDark} accessible={false} />
-                                <Text style={styles.appointmentStepBtnText}>
-                                  Check-in tạo phiếu tiếp nhận
+                                <Ionicons name="clipboard-outline" size={16} color={COLORS.white} accessible={false} />
+                                <Text style={styles.appointmentPrimaryBtnText}>
+                                  Check-in tạo phiếu
                                 </Text>
                               </>
                             )}
@@ -1851,70 +1876,83 @@ function ServiceAdvisorWorkScreen() {
             )}
 
             {receptions.length === 0 ? (
-              <Text style={styles.infoLabel}>
+              <Text style={[styles.infoLabel, styles.receptionEmptyHint]}>
                 {appointments.length > 0
                   ? 'Chưa có phiếu tiếp nhận cho VIN này. Bấm Check-in từ lịch hẹn phía trên hoặc chọn Khách vãng lai.'
                   : 'Chưa có phiếu tiếp nhận cho VIN này. Bấm + Khách vãng lai ở góc phải để mở biên bản kiểm tra.'}
               </Text>
             ) : (
-              receptions.slice(0, 5).map((reception) => {
-                const openVinCard = savedCards.find(
-                  (card) => isOpenJobCardStatus(card.status),
-                );
-                const canCreateCard = reception.status === 'RECEIVED';
-                const busyReception = creatingFromReceptionId === reception.id;
-                const busyOpeningCard = Boolean(openVinCard && openingCardId === openVinCard.id);
-                return (
-                  <View key={reception.id} style={styles.receptionItem}>
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      accessibilityLabel={`Mở chi tiết phiếu tiếp nhận ${reception.receptionNumber}`}
-                      onPress={() => setOpeningReceptionId(reception.id)}
-                      style={styles.receptionHeaderTap}
+              <View style={styles.receptionGroup}>
+                <Text style={styles.receptionGroupLabel}>
+                  PHIẾU TIẾP NHẬN ({receptions.length})
+                </Text>
+                {receptions.slice(0, 5).map((reception, idx) => {
+                  const openVinCard = savedCards.find(
+                    (card) => isOpenJobCardStatus(card.status),
+                  );
+                  const canCreateCard = reception.status === 'RECEIVED';
+                  const busyReception = creatingFromReceptionId === reception.id;
+                  const busyOpeningCard = Boolean(openVinCard && openingCardId === openVinCard.id);
+                  const statusColor = receptionStatusColor(reception.status, COLORS);
+                  return (
+                    <View
+                      key={reception.id}
+                      style={[styles.receptionRow, idx === 0 && styles.receptionRowFirst]}
                     >
-                      <View style={styles.receptionTopRow}>
-                        <Text selectable style={styles.receptionCode}>{reception.receptionNumber}</Text>
-                        <View style={styles.receptionBadge}>
-                          <Text style={styles.receptionBadgeText}>{receptionStatusLabel(reception.status)}</Text>
-                        </View>
-                      </View>
-                      <Text style={styles.infoLabel}>
-                        {reception.type === 'WALK_IN' ? 'Khách vãng lai' : 'Theo lịch hẹn'} · {reception.itemCount} hạng mục · Chạm để xử lý
-                      </Text>
-                    </TouchableOpacity>
-                    {canCreateCard && (
                       <TouchableOpacity
-                        style={styles.receptionActionBtn}
-                        onPress={() =>
-                          openVinCard
-                            ? void openSavedCard(openVinCard.id)
-                            : void handleCreateCardFromReception(reception)
-                        }
-                        disabled={busyReception || busyOpeningCard || submitting || loading}
                         accessibilityRole="button"
-                        accessibilityLabel={
-                          openVinCard
-                            ? `Mở Lệnh sửa chữa đang mở ${openVinCard.jobCardNumber}`
-                            : `Lập Lệnh sửa chữa từ ${reception.receptionNumber}`
-                        }
+                        accessibilityLabel={`Mở chi tiết phiếu tiếp nhận ${reception.receptionNumber}`}
+                        onPress={() => setOpeningReceptionId(reception.id)}
+                        style={styles.receptionHeaderTap}
                       >
-                        {busyReception || busyOpeningCard ? (
-                          <ActivityIndicator size="small" color={COLORS.white} />
-                        ) : (
-                          <>
-                            <Ionicons name="document-text-outline" size={15} color={COLORS.white} />
-                            <Text style={styles.receptionActionText}>
-                              {openVinCard
-                                ? `Mở lệnh đang mở (${openVinCard.jobCardNumber})`
-                                : 'Lập Lệnh sửa chữa từ phiếu tiếp nhận'}
+                        <View style={styles.receptionTopRow}>
+                          <Text selectable style={styles.receptionCode}>{reception.receptionNumber}</Text>
+                          <View style={styles.statusInline}>
+                            <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+                            <Text style={[styles.statusInlineText, { color: statusColor }]}>
+                              {receptionStatusLabel(reception.status)}
                             </Text>
-                          </>
-                        )}
+                            <Ionicons name="chevron-forward" size={14} color={COLORS.muted} accessible={false} />
+                          </View>
+                        </View>
+                        <Text style={styles.infoLabel}>
+                          {reception.type === 'WALK_IN' ? 'Khách vãng lai' : 'Theo lịch hẹn'} · {reception.itemCount} hạng mục · Chạm để mở
+                        </Text>
                       </TouchableOpacity>
-                    )}
-                  </View>
-                );
-              })
+                      {canCreateCard && (
+                        <TouchableOpacity
+                          style={styles.receptionActionBtn}
+                          onPress={() =>
+                            openVinCard
+                              ? void openSavedCard(openVinCard.id)
+                              : void handleCreateCardFromReception(reception)
+                          }
+                          disabled={busyReception || busyOpeningCard || submitting || loading}
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            openVinCard
+                              ? `Mở Lệnh sửa chữa đang mở ${openVinCard.jobCardNumber}`
+                              : `Lập Lệnh sửa chữa từ ${reception.receptionNumber}`
+                          }
+                        >
+                          {busyReception || busyOpeningCard ? (
+                            <ActivityIndicator size="small" color={COLORS.white} />
+                          ) : (
+                            <>
+                              <Ionicons name="document-text-outline" size={15} color={COLORS.white} />
+                              <Text style={styles.receptionActionText}>
+                                {openVinCard
+                                  ? `Mở lệnh đang mở (${openVinCard.jobCardNumber})`
+                                  : 'Lập Lệnh sửa chữa từ phiếu tiếp nhận'}
+                              </Text>
+                            </>
+                          )}
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
             )}
           </View>
         )}
@@ -1962,7 +2000,7 @@ function ServiceAdvisorWorkScreen() {
                       SAVED_CARDS_PER_PAGE,
                   )
                   .map((card, rowIdx) => {
-                    const badge = savedCardBadgeStyle(card.status, COLORS);
+                    const statusColor = savedCardStatusColor(card.status, COLORS);
                     const createdLabel = formatSavedCardTime(card.createdAt);
                     const billingLabel =
                       card.billingMode === 'RECALL'
@@ -1995,8 +2033,9 @@ function ServiceAdvisorWorkScreen() {
                               <Text style={styles.savedCardCode} numberOfLines={1}>
                                 {card.jobCardNumber}
                               </Text>
-                              <View style={[styles.savedStatusPill, { backgroundColor: badge.bg }]}>
-                                <Text style={[styles.savedStatusText, { color: badge.text }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                              <View style={styles.statusInline}>
+                                <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+                                <Text style={[styles.statusInlineText, { color: statusColor }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
                                   {cardStatusLabel(card.status)}
                                 </Text>
                               </View>
@@ -2106,7 +2145,7 @@ function ServiceAdvisorWorkScreen() {
                     {selectedAppointment && ['PENDING_CONFIRMATION', 'CONFIRMED'].includes(selectedAppointment.status) && (
                       <View style={styles.appointmentActionCol}>
                         <TouchableOpacity
-                          style={styles.appointmentStepBtn}
+                          style={styles.appointmentSecondaryBtn}
                           onPress={() => void handleAdvanceAppointment(selectedAppointment)}
                           disabled={formLocked || loading || updatingAppointmentId !== null || checkingInAppointmentId !== null}
                           accessibilityRole="button"
@@ -2116,7 +2155,7 @@ function ServiceAdvisorWorkScreen() {
                           ) : (
                             <>
                               <Ionicons name="checkmark-circle-outline" size={16} color={COLORS.peacockDark} accessible={false} />
-                              <Text style={styles.appointmentStepBtnText}>
+                              <Text style={styles.appointmentSecondaryBtnText}>
                                 {selectedAppointment.status === 'PENDING_CONFIRMATION'
                                   ? 'Xác nhận lịch hẹn'
                                   : 'Đánh dấu xe đã đến xưởng'}
@@ -2754,16 +2793,16 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     maxWidth: 162,
     paddingHorizontal: 11,
     paddingVertical: 7,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.surfaceGlass,
+    borderRadius: RADIUS.sm,
+    backgroundColor: theme.mist2,
     borderWidth: 1,
-    borderColor: COLORS.surfaceGlassBorder,
+    borderColor: 'transparent',
     justifyContent: 'center',
     gap: 2,
   },
   recentVinChipActive: {
     backgroundColor: theme.soft,
-    borderColor: theme.interactiveAccent,
+    borderColor: COLORS.seaGlassBorder,
   },
   recentVinChipTop: {
     flexDirection: 'row',
@@ -2803,12 +2842,12 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     justifyContent: 'space-between',
     gap: SPACING.sm,
     backgroundColor: COLORS.surfaceGlass,
-    borderRadius: AUTOMOTIVE.panelRadius,
+    borderRadius: RADIUS.md,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 11,
+    paddingVertical: 8,
     marginBottom: SPACING.md,
     borderWidth: 1,
-    borderColor: COLORS.surfaceGlassBorder,
+    borderColor: COLORS.line,
   },
   compactVinInfo: {
     flex: 1,
@@ -2837,28 +2876,28 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 38,
-    paddingHorizontal: 10,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.line,
+    minHeight: MOTION.touchMinSize,
+    paddingHorizontal: 8,
+    borderRadius: RADIUS.sm,
   },
   compactVinChangeText: {
     fontFamily: FONTS.bold,
     fontSize: 12.5,
-    color: COLORS.ink,
+    color: COLORS.ink3,
+  },
+  compactVinActionDivider: {
+    width: 1,
+    height: 18,
+    backgroundColor: COLORS.line,
   },
   compactVinScanBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 38,
-    paddingHorizontal: 10,
-    borderRadius: RADIUS.md,
+    minHeight: MOTION.touchMinSize,
+    paddingHorizontal: 11,
+    borderRadius: RADIUS.sm,
     backgroundColor: COLORS.seaGlassSoft,
-    borderWidth: 1,
-    borderColor: COLORS.seaGlass,
   },
   compactVinScanText: {
     fontFamily: FONTS.bold,
@@ -3017,7 +3056,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
 
   dossierCard: {
     backgroundColor: COLORS.surfaceGlass,
-    borderRadius: AUTOMOTIVE.panelRadius,
+    borderRadius: RADIUS.card,
     overflow: 'hidden',
     marginBottom: SPACING.lg,
     borderWidth: 1,
@@ -3036,18 +3075,10 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     gap: SPACING.sm,
     flexWrap: 'wrap',
   },
-  dossierSpecTag: {
-    backgroundColor: theme.glassSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-  },
   dossierSpecTagText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-    color: COLORS.ink,
+    fontFamily: FONTS.semibold,
+    fontSize: 12.5,
+    color: COLORS.muted,
   },
   dossierModelTitle: {
     fontFamily: FONTS.extraBold,
@@ -3095,17 +3126,13 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    minHeight: 36,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.seaGlassSoft,
-    borderWidth: 1,
-    borderColor: COLORS.seaGlassBorder,
+    minHeight: MOTION.touchMinSize,
+    paddingHorizontal: 6,
+    borderRadius: RADIUS.sm,
   },
   copyVinPillText: {
     fontFamily: FONTS.bold,
-    fontSize: 12,
+    fontSize: 12.5,
     color: COLORS.peacockDark,
   },
   quickSymptomWrap: {
@@ -3118,13 +3145,13 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 36,
+    minHeight: 38,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.xs,
+    backgroundColor: theme.mist2,
     borderWidth: 1,
-    borderColor: COLORS.line,
+    borderColor: 'transparent',
   },
   quickSymptomChipActive: {
     backgroundColor: COLORS.seaGlassSoft,
@@ -3133,7 +3160,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   quickSymptomChipText: {
     fontFamily: FONTS.semibold,
     fontSize: 12,
-    color: COLORS.muted,
+    color: COLORS.ink3,
   },
   quickSymptomChipTextActive: {
     color: COLORS.peacockDark,
@@ -3212,20 +3239,18 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     minHeight: MOTION.touchMinSize,
     backgroundColor: COLORS.peacock,
     paddingHorizontal: 14,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.sm,
   },
   quickActionCircleText: {
     fontFamily: FONTS.bold,
-    fontSize: 12,
+    fontSize: 12.5,
     color: COLORS.white,
   },
   quickActionOutline: {
     width: MOTION.touchMinSize,
     height: MOTION.touchMinSize,
-    borderRadius: 22,
+    borderRadius: RADIUS.sm,
     backgroundColor: COLORS.seaGlassSoft,
-    borderWidth: 1.25,
-    borderColor: COLORS.seaGlass,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -3415,37 +3440,37 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   photoActionRow: { flexDirection: 'row', gap: 10 },
   photoBtn: {
     flex: 1,
-    height: 46,
+    minHeight: 46,
     backgroundColor: COLORS.seaGlassSoft,
-    borderWidth: 1.25,
-    borderColor: COLORS.seaGlass,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.sm,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     gap: 6,
+    paddingHorizontal: SPACING.sm,
   },
   photoBtnText: {
     fontFamily: FONTS.bold,
     color: COLORS.peacockDark,
-    fontSize: 12,
+    fontSize: 12.5,
   },
   photoBtnOutline: {
     flex: 1,
-    height: 46,
-    backgroundColor: COLORS.surface,
+    minHeight: 46,
+    backgroundColor: COLORS.surfaceSubtle,
     borderWidth: 1,
-    borderColor: COLORS.borderInput,
-    borderRadius: RADIUS.pill,
+    borderColor: COLORS.line,
+    borderRadius: RADIUS.sm,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     gap: 6,
+    paddingHorizontal: SPACING.sm,
   },
   photoBtnOutlineText: {
     fontFamily: FONTS.bold,
     color: COLORS.ink3,
-    fontSize: 12,
+    fontSize: 12.5,
   },
   savedCardRow: {
     flexDirection: 'row',
@@ -3476,13 +3501,20 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontFamily: FONTS.extraBold,
     fontSize: 14,
     color: COLORS.ink,
+    fontVariant: ['tabular-nums'],
   },
-  savedStatusPill: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: RADIUS.pill,
+  statusInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexShrink: 0,
   },
-  savedStatusText: {
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  statusInlineText: {
     fontFamily: FONTS.bold,
     fontSize: 12,
   },
@@ -3660,14 +3692,28 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     color: COLORS.white,
     textAlign: 'center',
   },
-  receptionItem: {
-    marginTop: SPACING.sm,
-    padding: SPACING.md,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    backgroundColor: COLORS.surfaceSubtle,
+  receptionGroup: {
+    paddingTop: SPACING.md,
+  },
+  receptionGroupLabel: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 11.5,
+    letterSpacing: 0.6,
+    color: COLORS.muted,
+    marginBottom: 4,
+  },
+  receptionEmptyHint: {
+    marginTop: SPACING.md,
+  },
+  receptionRow: {
+    paddingVertical: SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.line,
     gap: SPACING.xs,
+  },
+  receptionRowFirst: {
+    borderTopWidth: 0,
+    paddingTop: SPACING.xs,
   },
   receptionTopRow: {
     flexDirection: 'row',
@@ -3676,28 +3722,17 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     gap: SPACING.sm,
   },
   receptionCode: {
-    fontFamily: FONTS.bold,
+    flexShrink: 1,
+    fontFamily: FONTS.extraBold,
     fontSize: 14,
     color: COLORS.navy,
-  },
-  receptionBadge: {
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: 3,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.seaGlassSoft,
-    borderWidth: 1,
-    borderColor: COLORS.seaGlassBorder,
-  },
-  receptionBadgeText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-    color: COLORS.peacockDark,
+    fontVariant: ['tabular-nums'],
   },
   receptionActionBtn: {
-    marginTop: SPACING.xs,
-    minHeight: 44,
+    marginTop: SPACING.sm,
+    minHeight: MOTION.touchMinSize,
     paddingHorizontal: SPACING.md,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     backgroundColor: COLORS.brand700,
     flexDirection: 'row',
     alignItems: 'center',
@@ -3709,27 +3744,48 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontSize: 13,
     color: COLORS.white,
   },
-  appointmentStepBtn: {
-    marginTop: SPACING.xs,
-    marginBottom: SPACING.xs,
-    minHeight: 44,
+  appointmentActionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+    marginTop: SPACING.sm,
+  },
+  appointmentSecondaryBtn: {
+    flexGrow: 1,
+    flexBasis: 132,
+    minHeight: MOTION.touchMinSize,
     paddingHorizontal: SPACING.md,
-    borderRadius: RADIUS.md,
-    borderWidth: 1.25,
-    borderColor: COLORS.seaGlass,
+    borderRadius: RADIUS.sm,
     backgroundColor: COLORS.seaGlassSoft,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: SPACING.xs,
   },
-  appointmentStepBtnText: {
+  appointmentSecondaryBtnText: {
     fontFamily: FONTS.bold,
-    fontSize: 13,
+    fontSize: 12.5,
     color: COLORS.peacockDark,
   },
+  appointmentPrimaryBtn: {
+    flexGrow: 1.15,
+    flexBasis: 148,
+    minHeight: MOTION.touchMinSize,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.brand700,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.xs,
+  },
+  appointmentPrimaryBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12.5,
+    color: COLORS.white,
+  },
   appointmentActionCol: {
-    gap: 2,
+    marginTop: SPACING.xs,
     marginBottom: SPACING.xs,
   },
   receptionCardHeader: {
@@ -3737,12 +3793,14 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
-    marginBottom: SPACING.xs,
+    paddingBottom: SPACING.md,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.line,
   },
   walkInBtn: {
     minHeight: MOTION.touchMinSize,
     paddingHorizontal: SPACING.md,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.sm,
     backgroundColor: COLORS.brand700,
     flexDirection: 'row',
     alignItems: 'center',
@@ -3750,7 +3808,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   walkInBtnText: {
     fontFamily: FONTS.bold,
-    fontSize: 12,
+    fontSize: 12.5,
     color: COLORS.white,
   },
   receptionHeaderTap: {
@@ -3807,18 +3865,21 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   warrantyStrip: {
     marginTop: SPACING.md,
-    padding: 12,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
+    paddingTop: SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.line,
+  },
+  warrantyInset: {
+    borderLeftWidth: 3,
+    paddingLeft: 10,
+    paddingVertical: 2,
     gap: 4,
   },
-  warrantyStripOk: {
-    backgroundColor: COLORS.successSoft,
-    borderColor: COLORS.successBg,
+  warrantyInsetOk: {
+    borderLeftColor: COLORS.successStrong,
   },
-  warrantyStripMuted: {
-    backgroundColor: COLORS.warningSoft,
-    borderColor: COLORS.warningBg,
+  warrantyInsetMuted: {
+    borderLeftColor: COLORS.warning,
   },
   warrantyHeaderRow: {
     flexDirection: 'row',
@@ -3832,7 +3893,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   warrantyMeta: {
     fontFamily: FONTS.semibold,
     fontSize: 12.5,
-    color: COLORS.ink,
+    color: COLORS.ink3,
   },
   warrantyReason: {
     fontFamily: FONTS.medium,
@@ -3855,27 +3916,22 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   intakeModeSegment: {
     marginBottom: SPACING.md,
   },
-  receptionAppointmentBox: {
-    marginBottom: SPACING.sm,
-  },
   draftRestoredBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.xs,
     paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.xs,
+    paddingVertical: 4,
     marginBottom: SPACING.sm,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     backgroundColor: COLORS.seaGlassSoft,
-    borderWidth: 1,
-    borderColor: COLORS.seaGlassBorder,
   },
   draftRestoredText: {
     flex: 1,
     fontFamily: FONTS.semibold,
     fontSize: 12.5,
     lineHeight: 17,
-    color: COLORS.peacockDark,
+    color: COLORS.ink,
   },
   draftClearBtn: {
     minHeight: 44,
@@ -3913,14 +3969,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontSize: 13.5,
     color: COLORS.ink,
     fontVariant: ['tabular-nums'],
-  },
-  historyTypePill: {
-    backgroundColor: COLORS.seaGlassSoft,
-    borderColor: COLORS.seaGlassBorder,
-    borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: RADIUS.pill,
   },
   historyTypeText: {
     fontFamily: FONTS.bold,
