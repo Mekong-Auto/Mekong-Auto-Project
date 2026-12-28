@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, useRoutes, type RouteObject } from 'react-router-dom';
 import { getDefaultRouteForRoles, getPortalForRoles, hasAnyRole, useAuth, type Role } from '@mekong/auth';
 import { AdminLayout } from '../layouts/AdminLayout';
-import { AdminOverviewPage, AdminWarrantyPage, AdminWorkshopCatalogPage } from '../pages/AdminPages';
 import { AdminUsersPage } from '../pages/AdminUsersPage';
 import {
   AdminDirectorSectionPage,
@@ -79,11 +78,7 @@ const routes: RouteObject[] = [
       { index: true, element: <AdminHomeRedirect /> },
       {
         path: 'system',
-        element: (
-          <RequireAdminRole roles={['SYSTEM_ADMIN']}>
-            <AdminOverviewPage section="system" />
-          </RequireAdminRole>
-        ),
+        element: <Navigate to="/admin/users" replace />,
       },
       {
         path: 'users',
@@ -161,22 +156,6 @@ const routes: RouteObject[] = [
             children: managerRoutes,
           },
         ],
-      },
-      {
-        path: 'warranty',
-        element: (
-          <RequireAdminRole roles={['SYSTEM_ADMIN']}>
-            <AdminWarrantyPage />
-          </RequireAdminRole>
-        ),
-      },
-      {
-        path: 'workshop-catalog',
-        element: (
-          <RequireAdminRole roles={['SYSTEM_ADMIN']}>
-            <AdminWorkshopCatalogPage />
-          </RequireAdminRole>
-        ),
       },
     ],
   },
