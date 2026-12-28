@@ -41,7 +41,7 @@ import {
   ServiceProgressEvent,
   USE_MOCK_SOCKET,
 } from '../../services/socketService';
-import { AUTOMOTIVE, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT, type RoleThemePalette } from '../../theme/tokens';
+import { FONTS, HIT_SLOP, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT, type RoleThemePalette } from '../../theme/tokens';
 import { RoleThemeProvider, useRoleTheme, useThemedColors, useThemedStyles, type ThemedColors } from '../../theme/RoleThemeContext';
 import { useAppForeground } from '../../hooks/useAppForeground';
 import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
@@ -608,47 +608,41 @@ function TechnicianWorkScreen() {
     switch (status) {
       case 'IN_PROGRESS':
         return (
-          <View
-            style={[
-              styles.badge,
-              styles.badgeInProgress,
-              { backgroundColor: theme.soft, borderColor: theme.accent },
-            ]}
-          >
-            <View style={[styles.badgeDot, { backgroundColor: theme.interactiveAccent }]} />
-            <Text style={[styles.badgeText, { color: theme.primaryDark }]}>
+          <View style={styles.statusInline}>
+            <View style={[styles.statusDot, { backgroundColor: theme.interactiveAccent }]} />
+            <Text style={[styles.statusInlineText, { color: theme.primaryDark }]}>
               Đang sửa chữa
             </Text>
           </View>
         );
       case 'PAUSED':
         return (
-          <View style={[styles.badge, { backgroundColor: COLORS.warningSoft, borderColor: COLORS.warningBg }]}>
-            <View style={[styles.badgeDot, { backgroundColor: COLORS.warningBright }]} />
-            <Text style={[styles.badgeText, { color: COLORS.warning }]}>Tạm dừng</Text>
+          <View style={styles.statusInline}>
+            <View style={[styles.statusDot, { backgroundColor: COLORS.warningBright }]} />
+            <Text style={[styles.statusInlineText, { color: COLORS.warning }]}>Tạm dừng</Text>
           </View>
         );
       case 'FINISHED':
         return (
-          <View style={[styles.badge, { backgroundColor: COLORS.successSoft, borderColor: COLORS.successBg }]}>
-            <View style={[styles.badgeDot, { backgroundColor: COLORS.success }]} />
-            <Text style={[styles.badgeText, { color: COLORS.success }]}>
+          <View style={styles.statusInline}>
+            <View style={[styles.statusDot, { backgroundColor: COLORS.success }]} />
+            <Text style={[styles.statusInlineText, { color: COLORS.success }]}>
               {USE_WORKSHOP_TECH_API ? 'Đã xong' : 'Đã xong · Chờ QC'}
             </Text>
           </View>
         );
       case 'CANCELLED':
         return (
-          <View style={[styles.badge, { backgroundColor: COLORS.errorSoft, borderColor: COLORS.errorBg }]}>
-            <View style={[styles.badgeDot, { backgroundColor: COLORS.error }]} />
-            <Text style={[styles.badgeText, { color: COLORS.error }]}>Đã hủy</Text>
+          <View style={styles.statusInline}>
+            <View style={[styles.statusDot, { backgroundColor: COLORS.error }]} />
+            <Text style={[styles.statusInlineText, { color: COLORS.error }]}>Đã hủy</Text>
           </View>
         );
       default:
         return (
-          <View style={[styles.badge, { backgroundColor: theme.mist2, borderColor: theme.line }]}>
-            <View style={[styles.badgeDot, { backgroundColor: theme.muted }]} />
-            <Text style={[styles.badgeText, { color: theme.ink }]}>
+          <View style={styles.statusInline}>
+            <View style={[styles.statusDot, { backgroundColor: theme.muted }]} />
+            <Text style={[styles.statusInlineText, { color: theme.ink }]}>
               Chờ nhận việc
             </Text>
           </View>
@@ -812,25 +806,24 @@ function TechnicianWorkScreen() {
           </View>
 
           {(task.task_type === 'RECALL' || task.job_card_status === 'WAITING_PARTS' || showApprovalTag) && (
-            <View style={styles.heroMetaTagRow}>
+            <View style={styles.heroMetaAlertRow}>
               {task.task_type === 'RECALL' && (
-                <View style={styles.heroWarnPill}>
+                <View style={styles.heroAlertItem}>
                   <Ionicons name="warning-outline" size={13} color="#FDE68A" accessible={false} />
-                  <Text style={styles.heroWarnPillText}>Triệu hồi hãng</Text>
+                  <Text style={styles.heroWarnAlertText}>Triệu hồi hãng</Text>
                 </View>
               )}
               {task.job_card_status === 'WAITING_PARTS' && (
-                <View style={styles.heroWarnPill}>
+                <View style={styles.heroAlertItem}>
                   <Ionicons name="cube-outline" size={13} color="#FDE68A" accessible={false} />
-                  <Text style={styles.heroWarnPillText}>Chờ phụ tùng</Text>
+                  <Text style={styles.heroWarnAlertText}>Chờ phụ tùng</Text>
                 </View>
               )}
               {showApprovalTag && (
-                <View style={styles.heroInfoPill}>
-                  <Text style={styles.heroInfoPillText}>
-                    {taskApprovalLabel(task.approval_status)}
-                  </Text>
-                </View>
+                <Text style={styles.heroInfoAlertText}>
+                  {(task.task_type === 'RECALL' || task.job_card_status === 'WAITING_PARTS') ? '· ' : ''}
+                  {taskApprovalLabel(task.approval_status)}
+                </Text>
               )}
             </View>
           )}
@@ -860,8 +853,8 @@ function TechnicianWorkScreen() {
             </TouchableOpacity>
           )}
 
-          {/* 1-Tap Lift-Side Utility Row: Notes + Intake Photos + Vehicle Details */}
-          <View style={styles.heroUtilityRow}>
+          {/* 1-Tap Lift-Side Utility Bar: hairline-bounded flat actions */}
+          <View style={styles.heroUtilityBar}>
             {canEditTaskNotes(task) && (
               <TouchableOpacity
                 style={styles.heroUtilityBtn}
@@ -875,6 +868,9 @@ function TechnicianWorkScreen() {
                 </Text>
               </TouchableOpacity>
             )}
+            {canEditTaskNotes(task) && intakeImages.length > 0 && (
+              <View style={styles.heroUtilityDivider} />
+            )}
             {intakeImages.length > 0 && (
               <TouchableOpacity
                 style={styles.heroUtilityBtn}
@@ -884,9 +880,12 @@ function TechnicianWorkScreen() {
               >
                 <Ionicons name="camera-outline" size={15} color="#FFFFFF" accessible={false} />
                 <Text style={styles.heroUtilityText} numberOfLines={1}>
-                  Xem ảnh ({intakeImages.length})
+                  Ảnh ({intakeImages.length})
                 </Text>
               </TouchableOpacity>
+            )}
+            {(canEditTaskNotes(task) || intakeImages.length > 0) && (
+              <View style={styles.heroUtilityDivider} />
             )}
             <TouchableOpacity
               style={[
@@ -1037,7 +1036,7 @@ function TechnicianWorkScreen() {
               onPress={() => toggleTaskDetails(task.task_id)}
             >
               <View style={styles.queueBadgeRow}>
-                <View style={[styles.queueBayPill, { backgroundColor: theme.soft, borderColor: theme.accent }]}>
+                <View style={[styles.queueBayTag, { backgroundColor: theme.soft }]}>
                   <Text
                     style={[styles.queueBayText, { color: theme.primaryDark }]}
                     maxFontSizeMultiplier={MOTION.maxFontScale}
@@ -1052,43 +1051,6 @@ function TechnicianWorkScreen() {
                 )}
                 {(task.status === 'PAUSED' || task.status === 'FINISHED' || task.status === 'CANCELLED') &&
                   renderStatusBadge(task.status)}
-                {task.task_type === 'RECALL' && (
-                  <View style={[styles.queueWarnPill, { backgroundColor: COLORS.warningSoft }]}>
-                    <Ionicons name="warning-outline" size={11} color={COLORS.warning} accessible={false} />
-                    <Text style={[styles.queueWarnText, { color: COLORS.warning }]}>Triệu hồi</Text>
-                  </View>
-                )}
-                {task.job_card_status === 'WAITING_PARTS' && (
-                  <View style={[styles.queueWarnPill, { backgroundColor: COLORS.warningSoft }]}>
-                    <Ionicons name="cube-outline" size={11} color={COLORS.warning} accessible={false} />
-                    <Text style={[styles.queueWarnText, { color: COLORS.warning }]}>Chờ phụ tùng</Text>
-                  </View>
-                )}
-                {showApprovalTag && (
-                  <View
-                    style={[
-                      styles.queueWarnPill,
-                      task.approval_status === 'APPROVED'
-                        ? { backgroundColor: COLORS.successSoft }
-                        : task.approval_status === 'REJECTED'
-                        ? { backgroundColor: COLORS.errorSoft }
-                        : { backgroundColor: COLORS.warningSoft },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.queueWarnText,
-                        task.approval_status === 'APPROVED'
-                          ? { color: COLORS.success }
-                          : task.approval_status === 'REJECTED'
-                          ? { color: COLORS.error }
-                          : { color: COLORS.warning },
-                      ]}
-                    >
-                      {taskApprovalLabel(task.approval_status)}
-                    </Text>
-                  </View>
-                )}
               </View>
 
               <Text
@@ -1098,6 +1060,38 @@ function TechnicianWorkScreen() {
               >
                 {task.task_name}
               </Text>
+
+              {(task.task_type === 'RECALL' || task.job_card_status === 'WAITING_PARTS' || showApprovalTag) && (
+                <View style={styles.queueAlertRow}>
+                  {task.task_type === 'RECALL' && (
+                    <View style={styles.queueAlertItem}>
+                      <Ionicons name="warning-outline" size={12} color={COLORS.warning} accessible={false} />
+                      <Text style={[styles.queueAlertText, { color: COLORS.warning }]}>Triệu hồi</Text>
+                    </View>
+                  )}
+                  {task.job_card_status === 'WAITING_PARTS' && (
+                    <View style={styles.queueAlertItem}>
+                      <Ionicons name="cube-outline" size={12} color={COLORS.warning} accessible={false} />
+                      <Text style={[styles.queueAlertText, { color: COLORS.warning }]}>Chờ phụ tùng</Text>
+                    </View>
+                  )}
+                  {showApprovalTag && (
+                    <Text
+                      style={[
+                        styles.queueAlertText,
+                        task.approval_status === 'APPROVED'
+                          ? { color: COLORS.success }
+                          : task.approval_status === 'REJECTED'
+                          ? { color: COLORS.error }
+                          : { color: COLORS.warning },
+                      ]}
+                    >
+                      {(task.task_type === 'RECALL' || task.job_card_status === 'WAITING_PARTS') ? '· ' : ''}
+                      {taskApprovalLabel(task.approval_status)}
+                    </Text>
+                  )}
+                </View>
+              )}
 
               <View style={styles.queueFooterMeta}>
                 <Text style={[styles.queueMetaText, { color: theme.muted }]} numberOfLines={1}>
@@ -1137,13 +1131,14 @@ function TechnicianWorkScreen() {
 
               {intakeImages.length > 0 && (
                 <TouchableOpacity
-                  style={[styles.queuePhotoPill, { backgroundColor: theme.mist, borderColor: theme.line }]}
+                  style={styles.queuePhotoLink}
+                  hitSlop={HIT_SLOP}
                   accessibilityRole="button"
                   accessibilityLabel={`Xem ${intakeImages.length} ảnh tiếp nhận`}
                   onPress={() => openIntakeImageViewer(intakeImages, 0, task)}
                 >
                   <Ionicons name="camera-outline" size={13} color={theme.primaryDark} accessible={false} />
-                  <Text style={[styles.queuePhotoPillText, { color: theme.primaryDark }]}>
+                  <Text style={[styles.queuePhotoLinkText, { color: theme.primaryDark }]}>
                     {intakeImages.length} ảnh
                   </Text>
                 </TouchableOpacity>
@@ -1182,54 +1177,43 @@ function TechnicianWorkScreen() {
                 </Text>
               )}
 
-              <View style={[styles.vinTelemetryBar, { borderBottomColor: theme.line }]}>
+              <View style={styles.vinTelemetryBar}>
                 <Text selectable style={[styles.vinTelemetryText, { color: theme.muted }]} numberOfLines={1}>
                   VIN · {task.vin ?? 'Đang cập nhật'}
                 </Text>
                 {task.operation_code && (
-                  <Text selectable style={[styles.opCodeText, { color: theme.ink, backgroundColor: theme.mist2 }]} numberOfLines={1}>
+                  <Text selectable style={[styles.opCodeText, { color: theme.ink3 }]} numberOfLines={1}>
                     {task.operation_code}
                   </Text>
                 )}
               </View>
 
               {(task.mileage_at_intake !== undefined || task.fuel_level) && (
-                <View style={styles.intakeMetaRow}>
-                  {task.mileage_at_intake !== undefined && (
-                    <View style={[styles.intakeMetaChip, { backgroundColor: theme.mist, borderColor: theme.line }]}>
-                      <Ionicons name="speedometer-outline" size={14} color={theme.ink} accessible={false} />
-                      <Text style={[styles.intakeMetaText, { color: theme.ink }]}>
-                        ODO: {task.mileage_at_intake.toLocaleString('vi-VN')} km
-                      </Text>
-                    </View>
-                  )}
-                  {task.fuel_level && (
-                    <View style={[styles.intakeMetaChip, { backgroundColor: theme.mist, borderColor: theme.line }]}>
-                      <Ionicons name="water-outline" size={14} color={theme.ink} accessible={false} />
-                      <Text style={[styles.intakeMetaText, { color: theme.ink }]}>
-                        Nhiên liệu · {fuelLabel(task.fuel_level)}
-                      </Text>
-                    </View>
-                  )}
-                </View>
+                <Text style={[styles.intakeMetaInline, { color: theme.ink3 }]}>
+                  {[
+                    task.mileage_at_intake !== undefined
+                      ? `ODO ${task.mileage_at_intake.toLocaleString('vi-VN')} km`
+                      : null,
+                    task.fuel_level ? `Nhiên liệu ${fuelLabel(task.fuel_level)}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
               )}
 
               {(task.notes || canEditTaskNotes(task)) && (
-                <View style={[styles.techNotesBox, { backgroundColor: theme.soft, borderColor: theme.border }]}>
+                <View style={[styles.techNotesSection, { borderTopColor: theme.line }]}>
                   <View style={styles.techNotesHeader}>
-                    <View style={styles.techNotesLabelRow}>
-                      <Ionicons name="document-text-outline" size={14} color={theme.primaryDark} accessible={false} />
-                      <Text style={[styles.techNotesLabel, { color: theme.primaryDark }]}>Ghi chú kỹ thuật</Text>
-                    </View>
+                    <Text style={[styles.techNotesLabel, { color: theme.muted }]}>GHI CHÚ KỸ THUẬT</Text>
                     {canEditTaskNotes(task) && (
                       <TouchableOpacity
-                        style={[styles.techNotesBtn, { borderColor: theme.accent }]}
+                        style={styles.techNotesInlineBtn}
                         onPress={() => openNotesModal(task)}
                         accessibilityRole="button"
                         accessibilityLabel={task.notes ? 'Chỉnh sửa ghi chú kỹ thuật' : 'Thêm ghi chú kỹ thuật'}
                       >
-                        <Ionicons name="create-outline" size={14} color={theme.interactiveAccent} accessible={false} />
-                        <Text style={[styles.techNotesBtnText, { color: theme.interactiveAccent }]}>
+                        <Ionicons name="create-outline" size={14} color={theme.primaryDark} accessible={false} />
+                        <Text style={[styles.techNotesBtnText, { color: theme.primaryDark }]}>
                           {task.notes ? 'Sửa ghi chú' : 'Ghi kết quả'}
                         </Text>
                       </TouchableOpacity>
@@ -1246,15 +1230,12 @@ function TechnicianWorkScreen() {
               )}
 
               {intakeImages.length > 0 && (
-                <View style={[styles.intakeGalleryBox, { backgroundColor: theme.mist, borderColor: theme.line }]}>
+                <View style={[styles.intakeGallerySection, { borderTopColor: theme.line }]}>
                   <View style={styles.intakeGalleryHeader}>
-                    <View style={styles.intakeGalleryLeft}>
-                      <Ionicons name="images-outline" size={14} color={theme.ink} accessible={false} />
-                      <Text style={[styles.intakeGalleryTitle, { color: theme.ink }]}>
-                        Ảnh tiếp nhận ({intakeImages.length})
-                      </Text>
-                    </View>
-                    <Text style={[styles.intakeGalleryHint, { color: theme.muted }]}>Chạm để phóng to</Text>
+                    <Text style={[styles.intakeGalleryTitle, { color: theme.muted }]}>
+                      ẢNH TIẾP NHẬN ({intakeImages.length})
+                    </Text>
+                    <Text style={[styles.intakeGalleryHint, { color: theme.muted }]}>Chạm phóng to</Text>
                   </View>
 
                   <ScrollView
@@ -1278,7 +1259,7 @@ function TechnicianWorkScreen() {
                 </View>
               )}
 
-              <View style={styles.timeRow}>
+              <View style={[styles.timeRow, { borderTopColor: theme.line }]}>
                 <Text style={[styles.timeText, { color: theme.muted }]}>
                   Bắt đầu: <Text style={[styles.timeBold, { color: theme.ink }]}>{task.started_at || '--:--'}</Text>
                 </Text>
@@ -1352,7 +1333,7 @@ function TechnicianWorkScreen() {
         />
       )}
 
-      <View style={[styles.searchBarWrap, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
+      <View style={[styles.searchBarWrap, { backgroundColor: theme.cardGlass, borderColor: theme.line }]}>
         <Ionicons name="search-outline" size={18} color={theme.muted} accessible={false} />
         <TextInput
           style={[styles.searchInput, { color: theme.ink }]}
@@ -1601,7 +1582,7 @@ function TechnicianWorkScreen() {
                 )}
               </View>
               <TouchableOpacity
-                style={[styles.notesCloseBtn, { backgroundColor: theme.mist }]}
+                style={[styles.notesCloseBtn, { backgroundColor: theme.mist2 }]}
                 onPress={closeNotesModal}
                 disabled={savingNotes}
                 accessibilityRole="button"
@@ -1630,20 +1611,20 @@ function TechnicianWorkScreen() {
                       onPress={() => applyTechGradePrefix(g.key)}
                       style={[
                         styles.gradeChip,
-                        { backgroundColor: theme.mist, borderColor: theme.line },
+                        { backgroundColor: theme.mist2, borderColor: 'transparent' },
                         active && { backgroundColor: g.bg, borderColor: g.border, borderWidth: 1.5 },
                       ]}
                     >
                       <Ionicons
                         name={g.icon}
                         size={14}
-                        color={active ? g.color : theme.muted}
+                        color={active ? g.color : theme.ink3}
                         accessible={false}
                       />
                       <Text
                         style={[
                           styles.gradeChipText,
-                          { color: active ? g.color : theme.muted },
+                          { color: active ? g.color : theme.ink3 },
                         ]}
                         numberOfLines={1}
                       >
@@ -1673,20 +1654,20 @@ function TechnicianWorkScreen() {
                       onPress={() => toggleTechTemplate(tpl)}
                       style={[
                         styles.templateChip,
-                        { backgroundColor: theme.surface, borderColor: theme.line },
+                        { backgroundColor: theme.mist2, borderColor: 'transparent' },
                         active && { backgroundColor: theme.soft, borderColor: theme.interactiveAccent },
                       ]}
                     >
                       <Ionicons
                         name={active ? 'checkmark' : 'add'}
                         size={13}
-                        color={active ? theme.primaryDark : theme.muted}
+                        color={active ? theme.primaryDark : theme.ink3}
                         accessible={false}
                       />
                       <Text
                         style={[
                           styles.templateChipText,
-                          { color: active ? theme.primaryDark : theme.muted },
+                          { color: active ? theme.primaryDark : theme.ink3 },
                         ]}
                       >
                         {tpl}
@@ -1718,7 +1699,7 @@ function TechnicianWorkScreen() {
 
             <View style={styles.notesModalActions}>
               <TouchableOpacity
-                style={[styles.notesCancelBtn, { borderColor: theme.line, backgroundColor: theme.mist }]}
+                style={[styles.notesCancelBtn, { backgroundColor: theme.mist2 }]}
                 onPress={closeNotesModal}
                 disabled={savingNotes}
                 accessibilityRole="button"
@@ -1809,11 +1790,11 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
 
   // Tier 1: Fieldday Hero Active Card (IN_PROGRESS)
   heroTaskCard: {
-    borderRadius: AUTOMOTIVE.panelRadius,
+    borderRadius: RADIUS.card,
     padding: SPACING.lg,
     marginBottom: SPACING.md,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.22)',
+    borderColor: 'rgba(255, 255, 255, 0.16)',
     overflow: 'hidden',
     position: 'relative',
     gap: 11,
@@ -1878,46 +1859,33 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   heroSubtitle: {
     fontFamily: FONTS.semibold,
     fontSize: 12.5,
-    color: 'rgba(255, 255, 255, 0.80)',
+    color: 'rgba(255, 255, 255, 0.82)',
   },
   heroCustomerLine: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: 'rgba(255, 255, 255, 0.72)',
+    color: 'rgba(255, 255, 255, 0.74)',
   },
-  heroMetaTagRow: {
+  heroMetaAlertRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    alignItems: 'center',
+    gap: 8,
   },
-  heroWarnPill: {
+  heroAlertItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
-    backgroundColor: 'rgba(253, 230, 138, 0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(253, 230, 138, 0.35)',
   },
-  heroWarnPillText: {
+  heroWarnAlertText: {
     fontFamily: FONTS.bold,
-    fontSize: 11.5,
+    fontSize: 12,
     color: '#FDE68A',
   },
-  heroInfoPill: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.24)',
-  },
-  heroInfoPillText: {
-    fontFamily: FONTS.bold,
-    fontSize: 11.5,
-    color: '#FFFFFF',
+  heroInfoAlertText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    color: 'rgba(255, 255, 255, 0.90)',
   },
   heroProgressTrack: {
     height: 6,
@@ -1936,10 +1904,8 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     gap: 7,
     paddingHorizontal: 11,
     paddingVertical: 8,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     backgroundColor: 'rgba(0, 0, 0, 0.20)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.16)',
   },
   heroNotePreviewText: {
     flex: 1,
@@ -1948,26 +1914,29 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     lineHeight: 17,
     color: 'rgba(255, 255, 255, 0.92)',
   },
-  heroUtilityRow: {
+  heroUtilityBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
   },
   heroUtilityBtn: {
     flex: 1,
-    minHeight: 42,
+    minHeight: MOTION.touchMinSize,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingHorizontal: 10,
-    borderRadius: RADIUS.md,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.24)',
+    paddingHorizontal: 6,
   },
   heroUtilityCompactBtn: {
-    flex: 0.72,
+    flex: 0.78,
+  },
+  heroUtilityDivider: {
+    width: 1,
+    height: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
   },
   heroUtilityText: {
     fontFamily: FONTS.bold,
@@ -1975,9 +1944,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     color: '#FFFFFF',
   },
   heroDetailsDrawer: {
-    paddingTop: SPACING.sm,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.16)',
+    paddingTop: SPACING.xs,
     gap: 8,
   },
   heroDetailsRow: {
@@ -1997,7 +1964,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontFamily: FONTS.bold,
     fontSize: 11.5,
     color: '#FFFFFF',
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 6,
@@ -2011,14 +1978,15 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontFamily: FONTS.semibold,
     fontSize: 12,
     color: 'rgba(255, 255, 255, 0.82)',
+    fontVariant: ['tabular-nums'],
   },
   heroThumbWrap: {
     width: 72,
     height: 72,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.28)',
+    borderColor: 'rgba(255, 255, 255, 0.24)',
     backgroundColor: 'rgba(0, 0, 0, 0.22)',
   },
   heroBlockedNotice: {
@@ -2026,10 +1994,8 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     alignItems: 'center',
     gap: 8,
     padding: SPACING.sm,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     backgroundColor: 'rgba(0, 0, 0, 0.24)',
-    borderWidth: 1,
-    borderColor: 'rgba(253, 230, 138, 0.35)',
   },
   heroBlockedText: {
     flex: 1,
@@ -2052,9 +2018,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     gap: 5,
     paddingHorizontal: 10,
     borderRadius: RADIUS.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    borderWidth: 1.25,
-    borderColor: 'rgba(253, 230, 138, 0.45)',
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
   },
   heroPauseBtnText: {
     fontFamily: FONTS.bold,
@@ -2096,13 +2060,12 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 7,
   },
-  queueBayPill: {
-    paddingHorizontal: 8,
+  queueBayTag: {
+    paddingHorizontal: 7,
     paddingVertical: 3,
-    borderRadius: 7,
-    borderWidth: 1,
+    borderRadius: 6,
   },
   queueBayText: {
     fontFamily: FONTS.extraBold,
@@ -2115,17 +2078,34 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontSize: 12.5,
     fontVariant: ['tabular-nums'],
   },
-  queueWarnPill: {
+  statusInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  statusInlineText: {
+    fontFamily: FONTS.bold,
+    fontSize: 11.5,
+  },
+  queueAlertRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  queueAlertItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: RADIUS.pill,
   },
-  queueWarnText: {
+  queueAlertText: {
     fontFamily: FONTS.bold,
-    fontSize: 11,
+    fontSize: 11.5,
   },
   queueTitle: {
     fontFamily: FONTS.bold,
@@ -2152,14 +2132,14 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   queueBusyWrap: {
     minWidth: 82,
-    minHeight: 42,
+    minHeight: MOTION.touchMinSize,
     alignItems: 'center',
     justifyContent: 'center',
   },
   queueStartBtn: {
-    minHeight: 42,
+    minHeight: MOTION.touchMinSize,
     paddingHorizontal: 13,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2170,24 +2150,22 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontSize: 12.5,
     color: COLORS.white,
   },
-  queuePhotoPill: {
-    minHeight: 30,
-    paddingHorizontal: 9,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
+  queuePhotoLink: {
+    minHeight: 34,
+    paddingHorizontal: 4,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
-  queuePhotoPillText: {
+  queuePhotoLinkText: {
     fontFamily: FONTS.bold,
-    fontSize: 11.5,
+    fontSize: 12,
   },
   queueBlockedNotice: {
     marginTop: 9,
     paddingHorizontal: 10,
     paddingVertical: 7,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     backgroundColor: COLORS.warningSoft,
     flexDirection: 'row',
     alignItems: 'center',
@@ -2198,104 +2176,21 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     paddingTop: 10,
     borderTopWidth: 1,
   },
-
-  taskCard: {
-    backgroundColor: COLORS.surfaceGlass,
-    borderRadius: AUTOMOTIVE.panelRadius,
-    padding: SPACING.lg,
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: COLORS.surfaceGlassBorder,
-  },
-  taskCardActive: {
-    borderColor: COLORS.seaGlass,
-    borderWidth: 1.5,
-  },
   taskCardHighlighted: {
     borderColor: COLORS.peacockDark,
     borderWidth: 2,
   },
-  cardTopRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: SPACING.md,
-  },
-  bayIdentityGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-    flexShrink: 1,
-  },
-  bayTag: {
-    backgroundColor: COLORS.seaGlassSoft,
-    borderWidth: 1,
-    borderColor: COLORS.seaGlass,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderRadius: 8,
-  },
-  bayTagText: {
-    fontFamily: FONTS.extraBold,
-    color: COLORS.peacockDark,
-    fontSize: 12,
-    letterSpacing: 0.5,
-    fontVariant: ['tabular-nums'],
-  },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
-  },
-  badgeInProgress: {
-    backgroundColor: COLORS.seaGlassSoft,
-    borderColor: COLORS.seaGlass,
-  },
-  badgeDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  badgeText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-    letterSpacing: 0.2,
-  },
 
-  vehicleRow: {
-    paddingBottom: SPACING.md,
-  },
-  taskHeading: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 20,
-    lineHeight: 26,
-    letterSpacing: -0.45,
-    color: COLORS.ink,
-  },
   vehicleMetaLine: {
     fontFamily: FONTS.semibold,
     fontSize: 13,
     color: COLORS.peacockDark,
-    marginTop: 4,
-  },
-  plateText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 13,
-    color: COLORS.muted,
-    marginTop: 4,
+    marginTop: 8,
   },
   workOrderGrid: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    paddingVertical: 10,
-    borderTopWidth: 1,
+    paddingBottom: 10,
     borderBottomWidth: 1,
     borderColor: COLORS.line,
   },
@@ -2316,7 +2211,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   workOrderLabel: {
     fontFamily: FONTS.bold,
-    fontSize: 12,
+    fontSize: 11.5,
     letterSpacing: 0.6,
     color: COLORS.muted,
   },
@@ -2331,9 +2226,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
-    paddingVertical: 9,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.line,
+    marginTop: 8,
   },
   vinTelemetryText: {
     flex: 1,
@@ -2347,85 +2240,19 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontFamily: FONTS.bold,
     fontSize: 12,
     fontVariant: ['tabular-nums'],
-    color: COLORS.ink,
-    backgroundColor: COLORS.mist2,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
+    color: COLORS.ink3,
   },
-
-  liveClockBox: {
-    marginTop: SPACING.md,
-    padding: 13,
-    backgroundColor: COLORS.seaGlassSoft,
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    borderColor: COLORS.seaGlassBorder,
-  },
-  liveClockTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 9,
-  },
-  liveClockLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  liveClockTitle: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-    letterSpacing: 0.6,
-    color: COLORS.muted,
-  },
-  liveClockValue: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 15,
+  intakeMetaInline: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12.5,
     fontVariant: ['tabular-nums'],
-    color: COLORS.ink,
-  },
-  liveClockTrack: {
-    height: 6,
-    backgroundColor: COLORS.mist2,
-    borderRadius: RADIUS.pill,
-    overflow: 'hidden',
-  },
-  liveClockFill: {
-    height: '100%',
-    borderRadius: RADIUS.pill,
+    marginTop: 4,
   },
 
-  intakeMetaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+  intakeGallerySection: {
     marginTop: SPACING.md,
-  },
-  intakeMetaChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: COLORS.mist,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-  },
-  intakeMetaText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-    color: COLORS.text,
-  },
-
-  intakeGalleryBox: {
-    marginTop: SPACING.md,
-    padding: SPACING.md,
-    backgroundColor: COLORS.surfaceSubtle,
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    borderColor: COLORS.line,
+    paddingTop: SPACING.md,
+    borderTopWidth: 1,
   },
   intakeGalleryHeader: {
     flexDirection: 'row',
@@ -2433,20 +2260,14 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     alignItems: 'center',
     marginBottom: 8,
   },
-  intakeGalleryLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
   intakeGalleryTitle: {
     fontFamily: FONTS.extraBold,
-    fontSize: 12,
-    color: COLORS.text,
+    fontSize: 11.5,
+    letterSpacing: 0.5,
   },
   intakeGalleryHint: {
     fontFamily: FONTS.medium,
-    fontSize: 12,
-    color: COLORS.muted,
+    fontSize: 11.5,
   },
   intakeThumbRow: {
     flexDirection: 'row',
@@ -2455,7 +2276,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   intakeThumbWrap: {
     width: 82,
     height: 82,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.sm,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: COLORS.line,
@@ -2466,14 +2287,11 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     height: '100%',
   },
 
-  techNotesBox: {
+  techNotesSection: {
     marginTop: SPACING.md,
-    padding: 12,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.seaGlassSoft,
-    borderWidth: 1,
-    borderColor: COLORS.seaGlassBorder,
-    gap: 6,
+    paddingTop: SPACING.sm,
+    borderTopWidth: 1,
+    gap: 4,
   },
   techNotesHeader: {
     flexDirection: 'row',
@@ -2481,32 +2299,21 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     justifyContent: 'space-between',
     gap: 8,
   },
-  techNotesLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
   techNotesLabel: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-    color: COLORS.peacockDark,
+    fontFamily: FONTS.extraBold,
+    fontSize: 11.5,
+    letterSpacing: 0.5,
   },
-  techNotesBtn: {
+  techNotesInlineBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    minHeight: 44,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.seaGlass,
+    minHeight: MOTION.touchMinSize,
+    paddingHorizontal: 4,
   },
   techNotesBtnText: {
     fontFamily: FONTS.bold,
-    fontSize: 12,
-    color: COLORS.peacockDark,
+    fontSize: 12.5,
   },
   techNotesBody: {
     fontFamily: FONTS.medium,
@@ -2528,7 +2335,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   notesModalCard: {
     backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.modal,
+    borderRadius: RADIUS.xl,
     padding: SPACING.lg,
     gap: SPACING.md,
     borderWidth: 1,
@@ -2551,42 +2358,11 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     color: COLORS.muted,
     marginTop: 2,
   },
-  detailsDrawerWrap: {
-    marginTop: SPACING.sm,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  detailsToggleBtn: {
-    minHeight: 44,
-    paddingHorizontal: SPACING.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: SPACING.sm,
-  },
-  detailsToggleCopy: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  detailsToggleText: {
-    flex: 1,
-    fontFamily: FONTS.semibold,
-    fontSize: 12.5,
-  },
-  detailsDrawerBody: {
-    borderTopWidth: 1,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
-  },
   notesCloseBtn: {
     width: 44,
     height: 44,
-    borderRadius: 22,
-    backgroundColor: COLORS.mist,
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.mist2,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2594,7 +2370,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     minHeight: 112,
     maxHeight: 200,
     backgroundColor: COLORS.inputBg,
-    borderWidth: 1.25,
+    borderWidth: 1,
     borderColor: COLORS.borderInput,
     borderRadius: RADIUS.md,
     padding: 12,
@@ -2623,10 +2399,8 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   notesCancelBtn: {
     flex: 1,
     minHeight: 46,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    backgroundColor: COLORS.mist,
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.mist2,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2638,7 +2412,7 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   notesSaveBtn: {
     flex: 1.4,
     minHeight: 46,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.sm,
     backgroundColor: COLORS.peacock,
     alignItems: 'center',
     justifyContent: 'center',
@@ -2649,77 +2423,17 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     color: COLORS.white,
   },
   timeRow: {
-    flexDirection: 'row', flexWrap: 'wrap', gap: 6,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
     justifyContent: 'space-between',
     marginTop: SPACING.md,
-    paddingHorizontal: 4,
+    paddingTop: SPACING.sm,
+    borderTopWidth: 1,
   },
-  timeText: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted },
+  timeText: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted, fontVariant: ['tabular-nums'] },
   timeBold: { fontFamily: FONTS.bold, color: COLORS.text },
 
-  actionRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  startBtn: {
-    flex: 1,
-    minHeight: 46,
-    backgroundColor: COLORS.brand700,
-    borderRadius: RADIUS.md,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 6,
-  },
-  startBtnText: {
-    fontFamily: FONTS.bold,
-    color: COLORS.white,
-    fontSize: 13,
-  },
-  pauseBtn: {
-    flex: 1,
-    minHeight: 50,
-    flexDirection: 'row',
-    gap: 5,
-    borderWidth: 1.5,
-    borderColor: COLORS.warningBright,
-    borderRadius: RADIUS.pill,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: COLORS.warningSoft,
-    paddingHorizontal: 10,
-  },
-  focusBannerStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    marginBottom: SPACING.sm,
-  },
-  focusBannerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flex: 1,
-    minWidth: 0,
-  },
-  focusLiveDot: {
-    width: 8,
-    height: 8,
-    borderRadius: RADIUS.pill,
-  },
-  focusBannerText: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 12,
-    letterSpacing: 0.4,
-    flexShrink: 1,
-  },
-  focusBannerTime: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 12,
-    fontVariant: ['tabular-nums'],
-  },
   notesQuickSection: {
     gap: 6,
   },
@@ -2733,8 +2447,8 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   gradeChip: {
     flex: 1,
-    minHeight: 38,
-    borderRadius: RADIUS.md,
+    minHeight: 40,
+    borderRadius: RADIUS.sm,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -2755,46 +2469,24 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 34,
+    minHeight: 36,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.xs,
     borderWidth: 1,
   },
   templateChipText: {
     fontFamily: FONTS.semibold,
     fontSize: 12,
   },
-  pauseBtnText: {
-    fontFamily: FONTS.bold,
-    color: COLORS.warning,
-    fontSize: 13,
-  },
-  finishBtn: {
-    flex: 1.5,
-    minHeight: 46,
-    backgroundColor: theme.isDark ? theme.successBg : COLORS.successStrong,
-    borderRadius: RADIUS.md,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 6,
-  },
-  finishBtnText: {
-    fontFamily: FONTS.bold,
-    color: COLORS.white,
-    fontSize: 13,
-  },
 
-  emptyBox: { padding: SPACING.xxl, alignItems: 'center', gap: 10, backgroundColor: COLORS.surfaceGlass,
-    borderRadius: RADIUS.card, borderColor: COLORS.surfaceGlassBorder, borderWidth: 1 },
   emptyTitle: { fontFamily: FONTS.bold, fontSize: 17, lineHeight: 24, color: COLORS.navy },
   loadNotice: {
     padding: SPACING.lg,
     marginBottom: SPACING.md,
     gap: 6,
     backgroundColor: COLORS.warningSoft,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.warningBg,
   },
@@ -2803,14 +2495,13 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     alignItems: 'center',
     gap: SPACING.sm,
     backgroundColor: COLORS.surfaceGlass,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
-    borderColor: COLORS.surfaceGlassBorder,
+    borderColor: COLORS.line,
     paddingLeft: SPACING.md,
     paddingRight: SPACING.xs,
     minHeight: 48,
     marginBottom: SPACING.md,
-    ...SHADOWS.card,
   },
   searchInput: {
     flex: 1,
@@ -2827,90 +2518,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     justifyContent: 'center',
   },
   noticeText: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 20, color: COLORS.muted },
-  emptyText: {
-    fontFamily: FONTS.medium,
-    color: COLORS.muted,
-    fontSize: 14,
-    textAlign: 'center',
-  },
-  taskMetaTagRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: SPACING.sm,
-  },
-  taskMetaPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: 3,
-    borderRadius: RADIUS.pill,
-  },
-  taskMetaPillText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-  },
-  techTabBar: {
-    flexDirection: 'row',
-    paddingHorizontal: SPACING.xs,
-    paddingVertical: SPACING.xs,
-  },
-  techTabItem: {
-    flex: 1,
-    minHeight: 58,
-    gap: 3,
-    paddingVertical: SPACING.xs,
-    paddingHorizontal: 2,
-    alignItems: 'center',
-  },
-  techTabIcon: {
-    minWidth: 44,
-    minHeight: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: RADIUS.pill,
-  },
-  techTabIconActive: {
-    backgroundColor: theme.badgeBg,
-  },
-  techTabText: {
-    textAlign: 'center',
-    fontFamily: FONTS.medium,
-    fontSize: 12,
-    lineHeight: 16,
-    color: theme.muted,
-  },
-  techTabTextActive: {
-    color: theme.ink,
-    fontFamily: FONTS.bold,
-  },
-  canopyReloadBtn: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 8,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.seaGlassSoft,
-    borderWidth: 1,
-    borderColor: COLORS.seaGlassBorder,
-  },
-  canopyReloadText: {
-    fontFamily: FONTS.bold,
-    color: COLORS.peacockDark,
-    fontSize: 12,
-  },
-  taskBlockedNotice: {
-    marginTop: 12,
-    padding: SPACING.sm,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.warningSoft,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs,
-  },
   taskBlockedText: {
     flex: 1,
     fontFamily: FONTS.medium,
