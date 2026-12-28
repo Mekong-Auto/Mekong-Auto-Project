@@ -749,3 +749,35 @@ test('StaffPrimitives enforces >= 44px touch targets across all button sizes and
   assert.equal(typeof primitives.StatusDotLabel, 'function');
   assert.equal(typeof primitives.InlineNotice, 'function');
 });
+
+test('EmptyStateCard maps all 4 illustration kinds to crisp Ionicons without react-native-svg', () => {
+  const source = readFileSync(join(__dirname, '../src/components/EmptyStateCard.tsx'), 'utf8');
+  assert.equal(source.includes('react-native-svg'), false);
+  assert.equal(source.includes('StaffButton'), true);
+
+  const tokens = load('theme/tokens.ts', (name) => {
+    if (name === 'react-native') return { Platform: { select: (m) => m.default ?? {} } };
+    return {};
+  });
+  const emptyMod = load('components/EmptyStateCard.tsx', (name) => {
+    if (name === 'react') return {};
+    if (name === 'react/jsx-runtime') return { jsx: () => null, jsxs: () => null, Fragment: 'Fragment' };
+    if (name === 'react-native') return { StyleSheet: { create: (s) => s }, Text: 'Text', View: 'View' };
+    if (name === '@expo/vector-icons/Ionicons') return () => null;
+    if (name === '../theme/tokens') return tokens;
+    if (name === '../theme/RoleThemeContext') return { useRoleTheme: () => tokens.ROLE_THEMES.SERVICE_ADVISOR };
+    if (name === './ui/StaffPrimitives') return { StaffButton: () => null };
+    return {};
+  });
+
+  assert.deepEqual(
+    { ...emptyMod.EMPTY_STATE_ICONS },
+    {
+      leads: 'people-outline',
+      inventory: 'car-sport-outline',
+      workshop: 'construct-outline',
+      history: 'document-text-outline',
+    },
+  );
+  assert.equal(typeof emptyMod.EmptyStateCard, 'function');
+});
