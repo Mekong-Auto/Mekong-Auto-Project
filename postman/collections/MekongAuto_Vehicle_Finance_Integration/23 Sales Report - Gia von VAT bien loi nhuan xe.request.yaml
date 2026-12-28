@@ -1,0 +1,18 @@
+$kind: http-request
+name: '23 Sales Report - GM xem bao cao gia von VAT bien loi nhuan xe (200)'
+description: 'Xác minh API mới PR #219: GENERAL_MANAGER đọc báo cáo giá vốn, VAT và biên lợi nhuận gộp bán xe.'
+url: '{{gateway_base_url}}/api/v1/sales/reports/vehicle-margin?from=2026-01-01T00:00:00Z&to=2026-12-31T23:59:59Z'
+method: GET
+headers:
+  Accept: application/json
+  Authorization: 'Bearer {{jwt_gm}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-23 - GM đọc báo cáo giá vốn & biên lợi nhuận xe (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var body = pm.response.json();
+          pm.expect(body.data).to.be.an('object');
+      });
+    language: text/javascript
+order: 23000

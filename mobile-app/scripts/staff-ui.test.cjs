@@ -50,6 +50,19 @@ function modalHarness(platform) {
       },
     };
     if (name === '../theme/tokens') return { COLORS: {}, FONTS: {}, RADIUS: {}, SHADOWS: {}, SPACING: {} };
+    if (name === '../theme/RoleThemeContext') {
+      return {
+        useActiveRoleTheme: () => ({
+          primary: '#8E661A',
+          primaryDark: '#6B4B0F',
+          soft: '#FBF5E8',
+          border: '#E4CFA3',
+          mist: '#FAF7F0',
+          line: '#ECE3D0',
+          ink: '#2B2110',
+        }),
+      };
+    }
     return {};
   }, { setTimeout: (callback) => timers.push(callback) });
 
@@ -114,14 +127,25 @@ test('Workshop display helpers describe new statuses, punctuality, recall remedi
   assert.equal(display.appointmentStatusLabel('PENDING_CONFIRMATION'), 'Chờ xác nhận');
   assert.equal(display.appointmentStatusLabel('ARRIVED'), 'Đã đến xưởng');
   assert.equal(display.receptionStatusLabel('RECEIVED'), 'Đã nhận bàn giao');
+  assert.equal(display.receptionItemTypeLabel('DIAGNOSTIC'), 'Kiểm tra / Chẩn đoán');
+  assert.equal(display.receptionItemTypeLabel('RECALL'), 'Triệu hồi hãng');
+  assert.equal(display.serviceTypeLabel('PERIODIC_MAINTENANCE'), 'Bảo dưỡng định kỳ');
+  assert.equal(display.serviceTypeLabel('INSPECTION_PACKAGE'), 'Gói kiểm tra kỹ thuật');
+  assert.equal(display.serviceTypeLabel('WARRANTY_CLAIM'), 'Bảo hành chính hãng');
+  assert.equal(display.serviceTypeLabel('RECALL_SERVICE'), 'Triệu hồi hãng');
   assert.equal(display.punctualityLabel('EARLY', 25, 0), 'Đến sớm 25 phút');
   assert.equal(display.punctualityLabel('LATE', 0, 18), 'Đến trễ 18 phút');
+  assert.equal(display.punctualityLabel('LATE', 0, 135), 'Đến trễ 2 giờ 15 phút');
+  assert.equal(display.punctualityLabel('LATE', 0, 8977), 'Đến trễ 6 ngày 5 giờ');
   assert.equal(display.punctualityLabel('ON_TIME', 0, 0), 'Đúng giờ');
   assert.match(display.recallRemedyLabel('INSPECT_AND_REPLACE'), /checklist/i);
   assert.match(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', job_card_status: 'QUOTED' }), /báo giá/i);
   assert.match(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', approval_status: 'PENDING_APPROVAL' }), /phê duyệt/i);
   assert.match(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', approval_status: 'REJECTED' }), /từ chối/i);
   assert.match(display.getTechnicianTaskBlockReason({ status: 'CANCELLED' }), /hủy/i);
+  assert.match(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', approval_status: 'APPROVED', job_card_status: 'IN_PROGRESS', bay_id: null }), /khoang xưởng/i);
+  assert.equal(display.getTechnicianTaskBlockReason({ status: 'FINISHED', bay_id: null }), null);
+  assert.equal(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', approval_status: 'APPROVED', job_card_status: 'IN_PROGRESS', bay_id: 3 }), null);
   assert.equal(display.getTechnicianTaskBlockReason({ status: 'DISPATCHED', approval_status: 'APPROVED', job_card_status: 'IN_PROGRESS' }), null);
 });
 
@@ -137,6 +161,7 @@ test('PaginationBar builds compact numbered page tokens with ellipsis for large 
   const { buildPaginationTokens } = load('components/PaginationBar.tsx', (name) => {
     if (name === 'react-native') return { StyleSheet: { create: (styles) => styles } };
     if (name === '../theme/tokens') return { AUTOMOTIVE: {}, COLORS: {}, FONTS: {}, MOTION: {}, RADIUS: {}, SHADOWS: {}, SPACING: {}, STAFF_CONTENT: {} };
+    if (name === '../theme/RoleThemeContext') return { useRoleTheme: () => ({}) };
     return {};
   });
   assert.deepEqual([...buildPaginationTokens(1, 5)], [1, 2, 3, 4, 5]);
@@ -145,4 +170,111 @@ test('PaginationBar builds compact numbered page tokens with ellipsis for large 
   assert.deepEqual([...buildPaginationTokens(5, 99)], [1, 'ellipsis-left', 4, 5, 6, 'ellipsis-right', 99]);
   assert.deepEqual([...buildPaginationTokens(250, 251)], [1, 'ellipsis-left', 248, 249, 250, 251]);
   assert.deepEqual([...buildPaginationTokens(120, 251, true)], [1, 'ellipsis-left', 120, 'ellipsis-right', 251]);
+});
+
+test('currencyInput formats and parses Vietnamese VNĐ inputs cleanly', () => {
+  const { formatVndInput, parseVndInput } = load('utils/currencyInput.ts');
+  assert.equal(formatVndInput('700000000'), '700.000.000');
+  assert.equal(formatVndInput('0015000000'), '15.000.000');
+  assert.equal(formatVndInput('0'), '0');
+  assert.equal(formatVndInput('abc'), '');
+  assert.equal(parseVndInput('15.000.000'), 15000000);
+  assert.equal(parseVndInput('700 000 000'), 700000000);
+  assert.equal(parseVndInput(''), 0);
+  assert.ok(Number.isNaN(parseVndInput('12a')));
+});
+
+test('advisorIntakeDraft persists, restores, expires after 24h, and detects meaningful draft changes', () => {
+  const map = new Map();
+  const draftMod = load(
+    'services/advisorIntakeDraft.ts',
+    (name) => {
+      if (name === 'react-native') return { Platform: { OS: 'web' } };
+      if (name === 'expo-file-system') return {};
+      return {};
+    },
+    {
+      localStorage: {
+        getItem: (key) => map.get(key) ?? null,
+        setItem: (key, value) => map.set(key, value),
+        removeItem: (key) => map.delete(key),
+      },
+    },
+  );
+
+  assert.equal(
+    draftMod.hasMeaningfulDraftContent({ initialSymptoms: '   ', photos: [], intakeOdometer: '15000' }, 15000),
+    false,
+  );
+  assert.equal(
+    draftMod.hasMeaningfulDraftContent({ initialSymptoms: 'Rung phanh', photos: [], intakeOdometer: '15000' }, 15000),
+    true,
+  );
+  assert.equal(
+    draftMod.hasMeaningfulDraftContent({ initialSymptoms: '', photos: [], intakeOdometer: '15200' }, 15000),
+    true,
+  );
+
+  const now = Date.parse('2026-12-19T15:00:00Z');
+  draftMod.saveAdvisorIntakeDraft({
+    vin: 'rl4bz3cdx00000001',
+    intakeOdometer: '16500',
+    selectedMilestone: 20000,
+    fuelLevel: '3/4',
+    selectedZones: ['Cản trước', 'Sườn trái'],
+    initialSymptoms: 'Kiểm tra gầm khi qua gờ giảm tốc',
+    customerId: '11111111-1111-4111-8111-111111111201',
+    customerName: 'Nguyễn Minh Quân',
+    customerPhone: '0909123456',
+    photos: [{ uri: 'file:///photo1.jpg', zone: 'Cản trước' }],
+    savedAt: new Date(now).toISOString(),
+  });
+
+  const restored = draftMod.readAdvisorIntakeDraft('RL4BZ3CDX00000001', now + 60_000);
+  assert.ok(restored);
+  assert.equal(restored.intakeOdometer, '16500');
+  assert.equal(restored.photos.length, 1);
+  assert.equal(restored.customerName, 'Nguyễn Minh Quân');
+
+  // Expired after 24h returns null and cleans up storage
+  assert.equal(draftMod.readAdvisorIntakeDraft('RL4BZ3CDX00000001', now + 25 * 60 * 60 * 1000), null);
+  assert.equal(map.size, 0);
+});
+
+test('socketService computeReconnectDelayMs backs off exponentially up to 30s', () => {
+  const { computeReconnectDelayMs } = load('services/socketService.ts', () => ({}), { process: { env: {} } });
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 8].map((attempt) => computeReconnectDelayMs(attempt)),
+    [2000, 4000, 8000, 15000, 30000, 30000],
+  );
+});
+
+test('workshopDisplay formats 360° lifecycle event labels, statuses and JOB_CARD highlights in Vietnamese', () => {
+  const display = load('utils/workshopDisplay.ts');
+  assert.equal(display.lifecycleEventTypeLabel('SALES_DELIVERY_SYNC'), 'Bàn giao xe mới');
+  assert.equal(display.lifecycleEventTypeLabel('PRE_DELIVERY_ACCESSORY'), 'Phụ kiện trước giao');
+  assert.equal(display.lifecycleEventTypeLabel('WARRANTY_RETURNED_PART'), 'Phụ tùng thu hồi');
+  assert.equal(display.lifecycleEventShortLabel('RECALL_CAMPAIGN'), 'Triệu hồi');
+  assert.equal(display.lifecycleEventStatusLabel('JOB_CARD', 'COMPLETED'), 'Đã hoàn thành');
+  assert.equal(display.lifecycleEventStatusLabel('APPOINTMENT', 'ARRIVED'), 'Đã đến xưởng');
+  assert.equal(display.lifecycleEventStatusLabel('PRE_DELIVERY_ACCESSORY', 'SHORTAGE_DELAYED'), 'Thiếu hàng · dời lịch');
+  assert.equal(
+    display.lifecycleEventDisplayTitle({
+      eventType: 'APPOINTMENT',
+      title: 'Lịch hẹn dịch vụ (PERIODIC_MAINTENANCE)',
+      referenceCode: 'APT-01',
+    }),
+    'Lịch hẹn · Bảo dưỡng định kỳ',
+  );
+  const jobHighlights = display.lifecycleEventHighlights({
+    eventType: 'JOB_CARD',
+    summary: 'Loại: PERIODIC_MAINTENANCE · Thanh toán: CUSTOMER · Trạng thái: COMPLETED',
+    metadata: { serviceType: 'PERIODIC_MAINTENANCE', billingMode: 'CUSTOMER', intakeOdometer: 15000, approvedQuotationTotal: 1529000 },
+    details: { bayName: 'Khoang BAY-03', qcResult: 'PASSED', technicianNames: ['KTV Nguyễn Minh Quân'] },
+  });
+  assert.equal(jobHighlights.summary, 'Bảo dưỡng định kỳ · Khách thanh toán');
+  assert.ok(jobHighlights.chips.some((chip) => chip.includes('15') && chip.includes('km')));
+  assert.ok(jobHighlights.chips.includes('Khoang BAY-03'));
+  assert.ok(jobHighlights.chips.includes('QC đạt'));
+  assert.ok(jobHighlights.chips.includes('KTV: KTV Nguyễn Minh Quân'));
 });

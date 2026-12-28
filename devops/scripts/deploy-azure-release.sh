@@ -225,6 +225,11 @@ compute_sql_checksum() {
 }
 
 reload_services_configs() {
+  for fe_c in mekong-customer-portal mekong-staff-portal mekong-admin-portal mekong-mobile-web; do
+    if is_container_running "$fe_c"; then
+      docker exec "$fe_c" nginx -s reload >/dev/null 2>&1 || true
+    fi
+  done
   if is_container_running "mekong-caddy"; then
     docker exec mekong-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || true
   fi

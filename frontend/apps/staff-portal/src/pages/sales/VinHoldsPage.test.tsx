@@ -2,12 +2,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { VinHoldsPage } from './VinHoldsPage';
+import { MemoryRouter } from 'react-router-dom';
+import { VinHoldsPage } from '@mekong/sales/pages/VinHoldsPage';
 import {
   createVinReservation,
   extendVinReservation,
-} from '../../features/sales/services/vin-reservations';
-import { SalesApiError } from '../../features/sales/services/sales-api';
+} from '@mekong/sales/features/services/vin-reservations';
+import { SalesApiError } from '@mekong/sales/features/services/sales-api';
 
 const pageMocks = vi.hoisted(() => ({
   auth: {
@@ -40,17 +41,18 @@ const pageMocks = vi.hoisted(() => ({
   reservationCalls: 0,
 }));
 
-vi.mock('@mekong/auth', () => ({
+vi.mock('@mekong/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@mekong/auth')>(),
   useAuth: () => pageMocks.auth,
 }));
-vi.mock('../../features/sales/services/leads', () => ({
+vi.mock('@mekong/sales/features/services/leads', () => ({
   listAllLeads: vi.fn().mockImplementation(async () => ({ items: pageMocks.leads })),
   listLeadAssignees: vi.fn().mockImplementation(async () => pageMocks.staff),
 }));
-vi.mock('../../features/sales/services/quotations', () => ({
+vi.mock('@mekong/sales/features/services/quotations', () => ({
   listQuotations: vi.fn().mockImplementation(async () => ({ items: pageMocks.quotations })),
 }));
-vi.mock('../../features/sales/services/vin-reservations', () => ({
+vi.mock('@mekong/sales/features/services/vin-reservations', () => ({
   cancelVinReservation: vi.fn(),
   createVinReservation: vi.fn(),
   extendVinReservation: vi.fn(),
@@ -89,7 +91,9 @@ function mountPage() {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <VinHoldsPage />
+      <MemoryRouter initialEntries={['/staff/sales/vin-holds']}>
+        <VinHoldsPage />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }

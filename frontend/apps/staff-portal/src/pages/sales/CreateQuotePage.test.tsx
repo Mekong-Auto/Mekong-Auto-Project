@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { CreateQuotePage } from './CreateQuotePage';
+import { CreateQuotePage } from '@mekong/sales/pages/CreateQuotePage';
 
 const quoteMock = vi.hoisted(() => ({
   lead: null as Record<string, unknown> | null,
@@ -14,7 +14,7 @@ const quoteMock = vi.hoisted(() => ({
 vi.mock('@mekong/auth', () => ({
   useAuth: () => ({ session: { accessToken: 'test-token' } }),
 }));
-vi.mock('../../features/sales/hooks/use-leads', () => ({
+vi.mock('@mekong/sales/features/hooks/use-leads', () => ({
   useLeads: () => ({
     data: { items: quoteMock.lead ? [quoteMock.lead] : [] },
     isLoading: false,
@@ -28,11 +28,11 @@ vi.mock('../../features/sales/hooks/use-leads', () => ({
     isFetched: true,
   }),
 }));
-vi.mock('../../features/sales/hooks/use-lead-workflows', () => ({
+vi.mock('@mekong/sales/features/hooks/use-lead-workflows', () => ({
   useCreateLeadQuotation: () => ({ mutateAsync: quoteMock.create, isPending: false }),
   useSubmitLeadQuotation: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
-vi.mock('../../features/sales/services/vehicle-models', () => ({
+vi.mock('@mekong/sales/features/services/vehicle-models', () => ({
   getVehicleModels: vi.fn().mockResolvedValue([
     { id: 2, modelCode: 'COROLLA', modelName: 'Toyota Corolla', segment: 'SEDAN', manufacturer: 'Toyota' },
   ]),
@@ -40,7 +40,8 @@ vi.mock('../../features/sales/services/vehicle-models', () => ({
     { id: 7, modelId: 2, name: 'Corolla 1.8G', price: 725_000_000 },
   ]),
 }));
-vi.mock('../../features/parts/services/parts-api', () => ({
+vi.mock('@mekong/api-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@mekong/api-client')>()),
   fetchParts: vi.fn().mockImplementation(() => Promise.resolve({ content: quoteMock.parts })),
 }));
 

@@ -1,0 +1,11 @@
+$kind: collection
+description: 'Bộ kiểm thử tích hợp không phá hủy dữ liệu cho Vehicle Service (8083), Finance Service (8086) và Sales Analytics v2 (8082) đi qua API Gateway (8080 / HTTPS Azure Live).'
+variables:
+  gateway_base_url: http://localhost:8080
+  seed_password: MekongAuto@2026
+  jwt_gm: ""
+  jwt_sales_staff: ""
+  jwt_sales_manager: ""
+  jwt_finance_cashier: ""
+  sample_model_id: "1"
+  sample_vin: "MR0BA8CD4N0239739"

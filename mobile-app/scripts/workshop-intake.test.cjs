@@ -422,7 +422,11 @@ test('authenticates Workshop and maps VIN and recall responses', async () => {
     switch (url) {
       case '/services/service-bays': return [];
       case `/services/vehicles/${vin}`:
-        return { vin, brand: 'Toyota', model: 'Vios', licensePlate: '51A-TEST01', productionYear: 2026, currentMileage: 15000 };
+        return {
+          vin, brand: 'Toyota', model: 'Vios', licensePlate: '51A-TEST01',
+          productionYear: 2026, currentMileage: 15000,
+          customerName: 'Nguyễn Văn An', customerPhone: '0908111222',
+        };
       case `/services/recalls/check/${vin}`:
         return { recallFound: true, campaigns: [{ campaignId: 'RC-01', campaignName: 'Airbag' }] };
       default: assert.fail(`Unexpected request ${url}`);
@@ -433,6 +437,8 @@ test('authenticates Workshop and maps VIN and recall responses', async () => {
   const vehicle = await service.getVehicleByVin(vin.toLowerCase());
   assert.equal(vehicle.current_mileage, 15000);
   assert.equal(vehicle.license_plate, '51A-TEST01');
+  assert.equal(vehicle.customer_name, 'Nguyễn Văn An');
+  assert.equal(vehicle.customer_phone, '0908111222');
   const recalls = await service.checkRecallByVin(vin);
   assert.equal(recalls[0].campaign_code, 'RC-01');
   assert.equal(recalls[0].title, 'Airbag');
@@ -873,6 +879,8 @@ test('runs full Workshop Reception lifecycle: check-in, walk-in, checking/waitin
     if (url === '/services/receptions/walk-ins') {
       assert.equal(data.vin, vin);
       assert.equal(data.items[0].itemType, 'DIAGNOSTIC');
+      assert.equal(data.items[0].name, 'Kiểm tra phanh');
+      assert.equal(data.items[0].description, 'Kiểm tra phanh');
       return { ...baseReception, receptionType: 'WALK_IN', status: 'CHECKING' };
     }
     if (url === `/services/receptions/${receptionId}/start-checking`) return { ...baseReception, status: 'CHECKING' };
@@ -880,11 +888,17 @@ test('runs full Workshop Reception lifecycle: check-in, walk-in, checking/waitin
     if (url === `/services/receptions/${receptionId}/items`) {
       assert.equal(data.itemType, 'DIAGNOSTIC');
       assert.equal(data.name, 'Kiểm tra gầm');
-      return { ...baseReception, status: 'CHECKING', items: [{ id: cardId, itemType: 'DIAGNOSTIC', name: data.name }] };
+      assert.equal(data.description, 'Kiểm tra gầm');
+      return { ...baseReception, status: 'CHECKING', items: [{ id: cardId, itemType: 'DIAGNOSTIC', name: data.name, description: data.description }] };
+    }
+    if (method === 'PATCH' && url === `/services/receptions/${receptionId}/preliminary-diagnosis`) {
+      assert.equal(data.symptoms, 'Phanh kêu khi rà phanh');
+      assert.equal(data.findings, 'Đĩa phanh trước mòn nhẹ');
+      return { ...baseReception, status: 'CHECKING', preliminarySymptoms: data.symptoms, preliminaryFindings: data.findings };
     }
     if (url === `/services/receptions/${receptionId}/intake-images`) {
       assert.equal(data.get('files').type, 'image/webp');
-      return [{ id: cardId, url: 'http://localhost:9000/workshop/rec.webp', contentType: 'image/webp' }];
+      return [{ id: cardId, photoUrl: 'http://localhost:9000/workshop/rec.webp', contentType: 'image/webp' }];
     }
     if (url === `/services/receptions/${receptionId}/received`) {
       assert.equal(data.handedOverBy, 'Nguyễn Văn An');
@@ -912,6 +926,11 @@ test('runs full Workshop Reception lifecycle: check-in, walk-in, checking/waitin
   assert.equal((await service.startReceptionChecking(receptionId)).status, 'CHECKING');
   assert.equal((await service.returnReceptionToWaiting(receptionId)).status, 'WAITING');
   assert.equal((await service.addReceptionItem(receptionId, 'Kiểm tra gầm')).items.length, 1);
+  const diagnosed = await service.updateReceptionPreliminaryDiagnosis(receptionId, {
+    symptoms: 'Phanh kêu khi rà phanh',
+    findings: 'Đĩa phanh trước mòn nhẹ',
+  });
+  assert.equal(diagnosed.preliminarySymptoms, 'Phanh kêu khi rà phanh');
 
   const webp = new File(['img'], 'rec.webp', { type: 'image/webp' });
   const photos = await service.uploadReceptionPhoto(receptionId, { uri: 'blob:rec.webp', fileName: 'rec.webp', mimeType: 'image/webp', file: webp });
@@ -929,7 +948,7 @@ test('runs full Workshop Reception lifecycle: check-in, walk-in, checking/waitin
   assert.equal(finalized.status, 'RECEIVED');
 
   assert.equal((await service.cancelReception(receptionId, 'Khách đổi lịch')).status, 'CANCELLED');
-  assert.equal(calls.length, 9);
+  assert.equal(calls.length, 10);
 });
 
 test('KTV updates technician notes with notes-only payload and Advisor sends DRAFT Workshop quotation with inspection fee', async () => {
@@ -1020,4 +1039,341 @@ test('KTV updates technician notes with notes-only payload and Advisor sends DRA
   assert.equal(sentQuote.status, 'SENT_TO_CUSTOMER');
   assert.equal(sentQuote.sentAt, '2026-12-16T10:00:00+07:00');
   assert.equal(sentQuote.totalInspectionFee, 250000);
+});
+
+test('Workshop technician maps enriched BE-16-06 task list fields, skips redundant vehicle lookups, and preserves fields across PATCH', async () => {
+  const localTechId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+  const enrichedCardId = '11111111-1111-4111-8111-111111111201';
+  const taskId = '22222222-2222-4222-8222-222222222201';
+  const enrichedVin = 'RL4BZ3CDX00000036';
+  const enrichedRow = {
+    id: taskId,
+    jobCardId: enrichedCardId,
+    technicianId: localTechId,
+    bayId: 4,
+    bayNumber: 'BAY-04',
+    taskName: 'Bảo dưỡng phanh 20.000 km',
+    operationCode: 'PM-20K',
+    standardLaborHours: 1.5,
+    hourlyRate: 350000,
+    status: 'DISPATCHED',
+    vehicleModel: 'Toyota Corolla Cross 1.8HEV',
+    licensePlate: '51A-888.99',
+    vin: enrichedVin,
+    jobCardNumber: 'JC-2026-0888',
+    customerName: 'Nguyễn Minh Quân',
+  };
+  let vehicleLookups = 0;
+  const { workshopTechnicianService: tech } = loadServiceModule('workshopTechnicianService', ({ method, url }) => {
+    if (url === '/services/job-cards/technician-tasks') return [enrichedRow];
+    if (url === `/services/job-cards/${enrichedCardId}`) {
+      return { id: enrichedCardId, jobCardNumber: 'JC-2026-0888', vin: enrichedVin, status: 'IN_PROGRESS', intakeOdometer: 20150, fuelLevel: 'THREE_QUARTERS', intakePhotos: [] };
+    }
+    if (url.startsWith('/services/vehicles/')) {
+      vehicleLookups += 1;
+      return { vin: enrichedVin, licensePlate: 'SHOULD-NOT-CALL' };
+    }
+    if (method === 'PATCH' && url === `/services/job-cards/${enrichedCardId}/tasks/${taskId}/status`) {
+      // PATCH response intentionally omits enriched fields (raw JobTask payload)
+      return { id: taskId, jobCardId: enrichedCardId, technicianId: localTechId, taskName: enrichedRow.taskName, standardLaborHours: 1.5, hourlyRate: 350000, status: 'IN_PROGRESS', startedAt: '2026-12-17T09:15:00' };
+    }
+    if (method === 'PATCH' && url === `/services/job-cards/${enrichedCardId}/tasks/${taskId}`) {
+      return { id: taskId, jobCardId: enrichedCardId, technicianId: localTechId, taskName: enrichedRow.taskName, standardLaborHours: 1.5, hourlyRate: 350000, status: 'IN_PROGRESS', notes: 'Đã vệ sinh cụm phanh' };
+    }
+    assert.fail(`Unexpected request ${method ?? 'GET'} ${url}`);
+  }, { technicianId: localTechId });
+
+  await tech.signIn('technician', 'tech-test-password');
+  const [summary] = await tech.getTechnicianTasks();
+  assert.equal(summary.vehicle_model, 'Toyota Corolla Cross 1.8HEV');
+  assert.equal(summary.license_plate, '51A-888.99');
+  assert.equal(summary.vin, enrichedVin);
+  assert.equal(summary.job_card_number, 'JC-2026-0888');
+  assert.equal(summary.customer_name, 'Nguyễn Minh Quân');
+
+  const [detailed] = await tech.getTaskDetails([summary]);
+  assert.equal(vehicleLookups, 0);
+  assert.equal(detailed.license_plate, '51A-888.99');
+  assert.equal(detailed.vehicle_model, 'Toyota Corolla Cross 1.8HEV');
+  assert.equal(detailed.customer_name, 'Nguyễn Minh Quân');
+  assert.equal(detailed.mileage_at_intake, 20150);
+
+  const started = await tech.updateTaskStatus(detailed, 'IN_PROGRESS');
+  assert.equal(started.license_plate, '51A-888.99');
+  assert.equal(started.vehicle_model, 'Toyota Corolla Cross 1.8HEV');
+  assert.equal(started.job_card_number, 'JC-2026-0888');
+  assert.equal(started.customer_name, 'Nguyễn Minh Quân');
+  assert.equal(started.bay_number, 'BAY-04');
+
+  const noted = await tech.updateTaskNotes(started, 'Đã vệ sinh cụm phanh');
+  assert.equal(noted.notes, 'Đã vệ sinh cụm phanh');
+  assert.equal(noted.license_plate, '51A-888.99');
+  assert.equal(noted.vehicle_model, 'Toyota Corolla Cross 1.8HEV');
+  assert.equal(noted.bay_number, 'BAY-04');
+});
+
+test('Workshop surfaces Vietnamese message for PR #200 JOB_TASK_ASSIGNMENT_REQUIRED conflict', async () => {
+  const localTechId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const taskId = '22222222-2222-4222-8222-222222222209';
+  const { workshopTechnicianService: tech } = loadServiceModule('workshopTechnicianService', ({ method, url }) => {
+    if (url === '/services/job-cards/technician-tasks') {
+      return [{
+        id: taskId,
+        jobCardId: cardId,
+        technicianId: localTechId,
+        bayId: null,
+        taskName: 'Thay lọc gió điều hoà',
+        operationCode: 'CABIN_AIR_FILTER_REPLACEMENT',
+        standardLaborHours: 0.3,
+        hourlyRate: 350000,
+        status: 'DISPATCHED',
+      }];
+    }
+    if (method === 'PATCH' && url === `/services/job-cards/${cardId}/tasks/${taskId}/status`) {
+      const error = new Error('Conflict');
+      error.isAxiosError = true;
+      error.response = { status: 409, data: { code: 'JOB_TASK_ASSIGNMENT_REQUIRED' } };
+      throw error;
+    }
+    assert.fail(`Unexpected request ${method ?? 'GET'} ${url}`);
+  }, { technicianId: localTechId });
+
+  await tech.signIn('technician', 'tech-test-password');
+  const [unassignedBayTask] = await tech.getTechnicianTasks();
+  assert.equal(unassignedBayTask.bay_id, null);
+  await assert.rejects(
+    tech.updateTaskStatus(unassignedBayTask, 'IN_PROGRESS'),
+    /phân công đủ kỹ thuật viên và khoang xưởng/i,
+  );
+});
+
+test('Workshop maps PR #213 QUOTATION_NOT_APPROVED, preserves server minOdometer, parses taxRate, and reads warranty + service history', async () => {
+  const receptionId = '77777777-7777-4777-8777-777777777099';
+  const quoteId = '99999999-9999-4999-8999-999999999088';
+  const localTechId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const taskId = '22222222-2222-4222-8222-222222222219';
+
+  const { workshopTechnicianService: tech } = loadServiceModule('workshopTechnicianService', ({ method, url }) => {
+    if (url === '/services/job-cards/technician-tasks') {
+      return [{
+        id: taskId,
+        jobCardId: cardId,
+        technicianId: localTechId,
+        bayId: 4,
+        taskName: 'Thay má phanh trước',
+        standardLaborHours: 1.0,
+        hourlyRate: 350000,
+        status: 'DISPATCHED',
+      }];
+    }
+    if (method === 'PATCH' && url === `/services/job-cards/${cardId}/tasks/${taskId}/status`) {
+      const err = new Error('Conflict');
+      err.isAxiosError = true;
+      err.response = { status: 409, data: { code: 'QUOTATION_NOT_APPROVED' } };
+      throw err;
+    }
+    assert.fail(`Unexpected tech request ${method ?? 'GET'} ${url}`);
+  }, { technicianId: localTechId });
+
+  await tech.signIn('technician', 'tech-test-password');
+  const [task] = await tech.getTechnicianTasks();
+  await assert.rejects(
+    tech.updateTaskStatus(task, 'IN_PROGRESS'),
+    /báo giá được khách hàng phê duyệt/i,
+  );
+
+  let odoAttempt = 0;
+  const service = loadService(({ method, url }) => {
+    if (url === '/services/service-bays') return [];
+    if (method === 'POST' && url === `/services/receptions/${receptionId}/received`) {
+      odoAttempt += 1;
+      const err = new Error('Bad Request');
+      err.isAxiosError = true;
+      err.response = odoAttempt === 1
+        ? {
+            status: 400,
+            data: {
+              code: 'INVALID_RECEPTION_ODOMETER',
+              message: 'Số km tiếp nhận (10000 km) không được nhỏ hơn số km tối thiểu hợp lệ 15000 km.',
+            },
+          }
+        : { status: 400, data: { code: 'INVALID_RECEPTION_ODOMETER' } };
+      throw err;
+    }
+    if (url === `/services/job-cards/${cardId}/quotations`) {
+      return [{
+        id: quoteId,
+        jobCardId: cardId,
+        status: 'DRAFT',
+        quotationVersion: 1,
+        current: true,
+        totalLaborCost: 350000,
+        totalPartsCost: 0,
+        totalInspectionFee: 200000,
+        taxRate: 0.08,
+        taxAmount: 44000,
+        grandTotal: 594000,
+        partsItems: '[]',
+      }];
+    }
+    if (url === `/services/vehicles/${vin}/warranty-policy`) {
+      return {
+        eligible: true,
+        endDate: '2029-12-31',
+        kmLimit: 100000,
+        currentMileage: 15000,
+        kmRemaining: 85000,
+        reason: 'Còn bảo hành chính hãng 3 năm / 100.000 km.',
+      };
+    }
+    if (url === `/services/vehicles/${vin}/service-history`) {
+      return [{
+        jobCardId: cardId,
+        jobCardNumber: 'JC-HIST-001',
+        status: 'COMPLETED',
+        completedAt: '2026-11-20T10:00:00+07:00',
+        totalAmount: 1529000,
+        services: ['Bảo dưỡng định kỳ 10.000 km'],
+        intakeOdometer: 10200,
+        serviceType: 'PERIODIC_MAINTENANCE',
+        dealerName: 'Mekong Auto 3S',
+      }];
+    }
+    assert.fail(`Unexpected request ${method ?? 'GET'} ${url}`);
+  });
+
+  await service.signIn('advisor', 'dev-password');
+  await assert.rejects(
+    service.finalizeReception(receptionId, {
+      handedOverBy: 'Nguyễn Văn A', odometerAtReception: 10000, fuelLevel: 'HALF',
+      exteriorChecklist: ['Cản trước'], customerAcknowledged: true,
+    }),
+    /15000 km/,
+  );
+  await assert.rejects(
+    service.finalizeReception(receptionId, {
+      handedOverBy: 'Nguyễn Văn A', odometerAtReception: 10000, fuelLevel: 'HALF',
+      exteriorChecklist: ['Cản trước'], customerAcknowledged: true,
+    }),
+    /số km hiện tại của xe/i,
+  );
+
+  const [quote] = await service.getJobCardQuotations(cardId);
+  assert.equal(quote.taxRate, 0.08);
+  assert.equal(quote.totalInspectionFee, 200000);
+
+  const warranty = await service.getWarrantyPolicy(vin);
+  assert.equal(warranty?.eligible, true);
+  assert.equal(warranty?.kmRemaining, 85000);
+  assert.equal(warranty?.endDate, '2029-12-31');
+
+  const history = await service.getVehicleServiceHistory(vin);
+  assert.equal(history.length, 1);
+  assert.equal(history[0].jobCardNumber, 'JC-HIST-001');
+  assert.equal(history[0].serviceType, 'PERIODIC_MAINTENANCE');
+  assert.deepEqual(Array.from(history[0].services), ['Bảo dưỡng định kỳ 10.000 km']);
+});
+
+test('searchCustomers queries Workshop customer directory by phone or name and filters valid UUIDs', async () => {
+  const seen = [];
+  const validCustomerId = '11111111-1111-4111-8111-111111111201';
+  const service = loadService((config) => {
+    if (config.url === '/services/service-bays') return [];
+    seen.push({ url: config.url, params: config.params });
+    if (config.url === '/services/customers') {
+      return {
+        data: [
+          { customerId: validCustomerId, fullName: 'Nguyễn Minh Quân', phone: '0909123456', email: 'quan@example.com', hasPortalAccount: true },
+          { customerId: 'not-a-uuid', fullName: 'Invalid Row', phone: '0900000000' },
+        ],
+        meta: { total: 2, page: 1, size: 10 },
+      };
+    }
+    assert.fail(`Unexpected request ${config.url}`);
+  });
+
+  await service.signIn('advisor', 'dev-password');
+  const byPhone = await service.searchCustomers('0909 123 456');
+  assert.equal(byPhone.length, 1);
+  assert.equal(byPhone[0].customerId, validCustomerId);
+  assert.equal(byPhone[0].fullName, 'Nguyễn Minh Quân');
+  assert.equal(seen[0].params.phone, '0909123456');
+  assert.equal(seen[0].params.name, undefined);
+
+  const byName = await service.searchCustomers('Minh Quân');
+  assert.equal(byName.length, 1);
+  assert.equal(seen[1].params.name, 'Minh Quân');
+  assert.equal(seen[1].params.phone, undefined);
+});
+
+test('getVehicleLifecycle reads PR #223/225 360° lifecycle payload, forwards date filters, and returns null on 404', async () => {
+  const seen = [];
+  let mode = 'ok';
+  const service = loadService((config) => {
+    if (config.url === '/services/service-bays') return [];
+    seen.push({ url: config.url, params: config.params });
+    if (config.url === `/services/vehicles/${vin}/lifecycle`) {
+      if (mode === 'not-found') {
+        const err = new Error('Not Found');
+        err.isAxiosError = true;
+        err.response = { status: 404, data: { code: 'VEHICLE_NOT_FOUND' } };
+        throw err;
+      }
+      return {
+        generatedAt: '2026-12-24T17:00:00+07:00',
+        fromDate: '2026-01-01T00:00:00+07:00',
+        toDate: '2026-12-31T23:59:59+07:00',
+        sortOrder: 'DESC',
+        totalEvents: 2,
+        vehicle: {
+          vin,
+          deliveredAt: '2026-02-15',
+        },
+        events: [
+          {
+            eventType: 'JOB_CARD',
+            occurredAt: '2026-11-10T10:30:00+07:00',
+            referenceId: cardId,
+            referenceCode: 'JC-2026-0199',
+            status: 'COMPLETED',
+            title: 'Lệnh sửa chữa JC-2026-0199',
+            summary: 'Loại: PERIODIC_MAINTENANCE · Thanh toán: CUSTOMER · Trạng thái: COMPLETED',
+            metadata: { serviceType: 'PERIODIC_MAINTENANCE', billingMode: 'CUSTOMER', intakeOdometer: 15000, approvedQuotationTotal: 1529000 },
+            details: { bay: 'BAY-03', bayName: 'Khoang BAY-03', qcResult: 'PASSED', technicianNames: ['KTV Nguyễn Minh Quân'] },
+          },
+          {
+            eventType: 'SALES_DELIVERY_SYNC',
+            occurredAt: '2026-02-15T09:00:00+07:00',
+            referenceId: vin,
+            referenceCode: vin,
+            status: 'DELIVERED',
+            title: 'Bàn giao xe mới (hồ sơ gốc)',
+            summary: 'Xe được ghi nhận ngày bàn giao 2026-02-15',
+            metadata: {},
+            details: {},
+          },
+        ],
+      };
+    }
+    assert.fail(`Unexpected request ${config.url}`);
+  });
+
+  await service.signIn('advisor', 'dev-password');
+  const lifecycle = await service.getVehicleLifecycle(vin.toLowerCase(), {
+    fromDate: '2026-01-01',
+    toDate: '2026-12-31',
+  });
+  assert.ok(lifecycle);
+  assert.equal(lifecycle.totalEvents, 2);
+  assert.equal(lifecycle.deliveredAt, '2026-02-15');
+  assert.equal(lifecycle.events.length, 2);
+  assert.equal(lifecycle.events[0].eventType, 'JOB_CARD');
+  assert.equal(lifecycle.events[0].referenceId, cardId);
+  assert.equal(lifecycle.events[0].details.bayName, 'Khoang BAY-03');
+  assert.equal(seen[0].params.fromDate, '2026-01-01');
+  assert.equal(seen[0].params.toDate, '2026-12-31');
+
+  mode = 'not-found';
+  assert.equal(await service.getVehicleLifecycle(vin), null);
+  assert.equal(await service.getVehicleLifecycle('SHORTVIN'), null);
 });

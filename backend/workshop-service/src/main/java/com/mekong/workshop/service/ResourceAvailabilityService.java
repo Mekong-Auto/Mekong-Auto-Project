@@ -3,8 +3,6 @@ package com.mekong.workshop.service;
 import com.mekong.workshop.dto.ServiceBayAvailabilityDTO;
 import com.mekong.workshop.dto.TechnicianAvailabilityDTO;
 import com.mekong.workshop.entity.JobTask;
-import com.mekong.workshop.entity.ServiceBay;
-import com.mekong.workshop.entity.WorkshopPersonnel;
 import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.repository.JobCardRepository;
 import com.mekong.workshop.repository.JobTaskRepository;

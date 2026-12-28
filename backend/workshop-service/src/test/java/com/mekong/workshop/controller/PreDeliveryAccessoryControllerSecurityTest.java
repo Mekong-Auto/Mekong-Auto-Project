@@ -22,7 +22,6 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -128,7 +127,8 @@ class PreDeliveryAccessoryControllerSecurityTest {
                 "/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/request-revision",
                 "/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/reject",
                 "/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/sync-execution",
-                "/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/reconcile-cancellation");
+                "/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/reconcile-cancellation",
+                "/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/schedule-or-shortage");
 
         for (String role : List.of("CAR_SALES_STAFF", "SALES_MANAGER")) {
             for (String path : protectedPaths) {
@@ -140,6 +140,14 @@ class PreDeliveryAccessoryControllerSecurityTest {
                         .andExpect(status().isForbidden());
             }
         }
+        mockMvc.perform(get("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID)
+                        .with(user(OWNER_STAFF_ID.toString()).roles("CUSTOMER")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/schedule-or-shortage")
+                        .with(user(OWNER_STAFF_ID.toString()).roles("CUSTOMER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"shortageItems\":[]}"))
+                .andExpect(status().isForbidden());
         verifyNoInteractions(service);
     }
 
@@ -148,23 +156,42 @@ class PreDeliveryAccessoryControllerSecurityTest {
         when(service.get(REQUEST_ID)).thenReturn(snapshot());
         when(service.evaluatePricing(REQUEST_ID)).thenReturn(snapshot());
         when(service.reconcileCancellation(REQUEST_ID)).thenReturn(snapshot());
+        when(service.updateScheduleOrShortage(eq(REQUEST_ID), any())).thenReturn(snapshot());
         for (String role : List.of("SERVICE_ADVISOR", "FOREMAN_QC", "SYSTEM_ADMIN", "GENERAL_MANAGER",
                 "ADMIN", "MANAGER", "GM", "SERVICE_MANAGER")) {
             mockMvc.perform(get("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID)
                             .with(user("workshop").roles(role)))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.confirmation.shortageItems").isArray())
+                    .andExpect(jsonPath("$.confirmation.shortageItems").isEmpty());
             mockMvc.perform(post("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/evaluate-pricing")
                             .with(user("workshop").roles(role)))
                     .andExpect(status().isOk());
             mockMvc.perform(post("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/reconcile-cancellation")
                             .with(user("workshop").roles(role)))
                     .andExpect(status().isOk());
+            mockMvc.perform(post("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/schedule-or-shortage")
+                            .with(user("workshop").roles(role))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"scheduleChangeReason\":\"Dời lịch lắp\",\"shortageItems\":[]}"))
+                    .andExpect(status().isOk());
         }
+    }
+
+    @Test
+    void scheduleOrShortageRejectsInvalidShortageItemWithBadRequest() throws Exception {
+        mockMvc.perform(post("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/schedule-or-shortage")
+                        .with(user("workshop").roles("SERVICE_ADVISOR"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"shortageItems\":[{\"partNumber\":\"\",\"partName\":\"Phim\",\"missingQuantity\":0}]}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(service);
     }
 
     private WorkshopSummarySnapshot snapshot() {
         return new WorkshopSummarySnapshot(REQUEST_ID, 1, REQUEST_ID, "VIN", 1, "sha256:hash",
-                new WorkshopSummarySnapshot.ConfirmationSummary("PENDING_REVIEW", null, null, null, null, null, null),
+                new WorkshopSummarySnapshot.ConfirmationSummary(
+                        "PENDING_REVIEW", null, null, null, null, null, null, null, null, null),
                 new WorkshopSummarySnapshot.SourcedPricingSummary(null, null, "VND", null, null, null, null, null),
                 "NOT_STARTED", false, "PENDING", null, null, null, null, null, null, null);
     }

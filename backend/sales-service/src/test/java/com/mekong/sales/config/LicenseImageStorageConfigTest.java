@@ -3,6 +3,7 @@ package com.mekong.sales.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.mekong.sales.client.LicenseImageStorage;
+import com.mekong.sales.client.ContractDocumentStorage;
 import io.minio.MinioClient;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -38,6 +39,24 @@ class LicenseImageStorageConfigTest {
                     assertThat(context).hasNotFailed();
                     assertThat(context).hasSingleBean(MinioClient.class);
                     assertThat(context).hasSingleBean(LicenseImageStorage.class);
+                });
+    }
+
+    @Test
+    void contractDocumentsCanReusePrivateMinioWithoutRequiringPublicImageOrigin() {
+        contextRunner
+                .withPropertyValues(
+                        "sales.features.license-image-storage-enabled=false",
+                        "sales.features.contract-document-storage-enabled=true",
+                        "sales.license-storage.endpoint=http://minio.internal:9000",
+                        "sales.license-storage.bucket=mekong-sales-private",
+                        "sales.license-storage.access-key=sales-key",
+                        "sales.license-storage.secret-key=sales-secret")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(MinioClient.class);
+                    assertThat(context).doesNotHaveBean(LicenseImageStorage.class);
+                    assertThat(context).hasSingleBean(ContractDocumentStorage.class);
                 });
     }
 

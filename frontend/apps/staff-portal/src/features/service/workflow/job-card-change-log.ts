@@ -7,6 +7,8 @@ const ACTION_LABELS: Record<string, string> = {
   CREATED_FROM_APPOINTMENT: 'Tạo từ lịch hẹn',
   RO_UPDATED: 'Cập nhật thông tin',
   RO_CANCELLED: 'Huỷ lệnh sửa chữa',
+  INSPECTION_SELECTION_UPDATED: 'Đổi gói kiểm tra',
+  QC_FAILED_REWORK: 'QC không đạt — chuyển làm lại',
   TASK_CREATED: 'Thêm hạng mục',
   TASK_UPDATED: 'Sửa hạng mục',
   TASK_CANCELLED: 'Huỷ hạng mục',
@@ -16,6 +18,8 @@ const ACTION_LABELS: Record<string, string> = {
   WARRANTY_POLICY_OVERRIDE: 'Duyệt ghi đè bảo hành',
   POLICY_TASK_CREATED: 'Tạo hạng mục theo chính sách',
   POLICY_PREAPPROVED: 'Áp dụng thanh toán theo chính sách',
+  POLICY_PARTS_RESERVED: 'Giữ chỗ phụ tùng chính sách',
+  POLICY_PARTS_ISSUED: 'Xuất kho phụ tùng chính sách',
 };
 
 const FIELD_LABELS: Record<string, string> = {
@@ -23,9 +27,12 @@ const FIELD_LABELS: Record<string, string> = {
   intake_odometer: 'Số km tiếp nhận',
   fuel_level: 'Mức nhiên liệu',
   initial_symptoms: 'Triệu chứng / ghi chú',
+  promised_at: 'Hẹn trả khách',
+  inspection_package_code: 'Gói kiểm tra',
   resolution: 'Hướng xử lý',
   reception_id: 'Phiếu tiếp nhận',
   source_request_item_id: 'Hạng mục tiếp nhận',
+  source_sales_item_id: 'Hạng mục phụ kiện Sales',
   task_type: 'Loại hạng mục',
   operation_code: 'Mã thao tác',
   source_type: 'Nguồn tạo hạng mục',
@@ -40,6 +47,7 @@ const FIELD_LABELS: Record<string, string> = {
   status: 'Trạng thái',
   technician_id: 'Kỹ thuật viên',
   bay_id: 'Khoang',
+  policy_parts: 'Phụ tùng chính sách',
 };
 
 const ID_ONLY_FIELDS = new Set([
@@ -76,6 +84,7 @@ const COMMON_VALUE_LABELS: Record<string, string> = {
   INSPECTION_ONLY: 'Chỉ kiểm tra',
   CUSTOMER_APPROVED: 'Khách đã duyệt',
   IN_PROGRESS: 'Đang thi công',
+  WAITING_PARTS: 'Chờ phụ tùng',
   QUOTED: 'Đã báo giá',
   QC_PENDING: 'Chờ QC',
   QC_PASSED: 'QC đạt',

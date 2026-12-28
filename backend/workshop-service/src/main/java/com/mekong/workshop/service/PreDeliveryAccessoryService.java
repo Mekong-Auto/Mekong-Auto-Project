@@ -18,6 +18,7 @@ import com.mekong.workshop.dto.PreDeliveryAccessoryCancelRequest;
 import com.mekong.workshop.dto.PreDeliveryAccessoryConfirmRequest;
 import com.mekong.workshop.dto.PreDeliveryAccessoryDecisionRequest;
 import com.mekong.workshop.dto.PreDeliveryAccessoryPutRequest;
+import com.mekong.workshop.dto.PreDeliveryAccessoryScheduleShortageRequest;
 import com.mekong.workshop.dto.PreDeliveryAccessorySyncRequest;
 import com.mekong.workshop.dto.WorkshopSummarySnapshot;
 import com.mekong.workshop.entity.JobCard;
@@ -66,7 +67,7 @@ public class PreDeliveryAccessoryService {
     private static final ZoneId WORKSHOP_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final BigDecimal ZERO = new BigDecimal("0.00");
     private static final Set<String> LOCKED_JOB_CARD_STATUSES =
-            Set.of("IN_PROGRESS", "WAITING_PARTS", "QC_PENDING", "QC_PASSED", "PAYMENT_PENDING",
+            Set.of("IN_PROGRESS", "QC_PENDING", "QC_PASSED", "PAYMENT_PENDING",
                     "COMPLETED", "CLOSED", "HANDED_OVER");
 
     private final PreDeliveryAccessoryRequestRepository requestRepository;
@@ -78,6 +79,7 @@ public class PreDeliveryAccessoryService {
     private final QcInspectionRepository qcInspectionRepository;
     private final PartsClient partsClient;
     private final ObjectMapper objectMapper;
+    private com.mekong.workshop.repository.JobCardStatusHistoryRepository jobCardStatusHistoryRepository;
 
     public PreDeliveryAccessoryService(
             PreDeliveryAccessoryRequestRepository requestRepository,
@@ -98,6 +100,12 @@ public class PreDeliveryAccessoryService {
         this.qcInspectionRepository = qcInspectionRepository;
         this.partsClient = partsClient;
         this.objectMapper = objectMapper;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setJobCardStatusHistoryRepository(
+            com.mekong.workshop.repository.JobCardStatusHistoryRepository jobCardStatusHistoryRepository) {
+        this.jobCardStatusHistoryRepository = jobCardStatusHistoryRepository;
     }
 
     @Transactional
@@ -259,6 +267,11 @@ public class PreDeliveryAccessoryService {
         request.setCancelReason(outcomeReason);
         if ("CANCELLED".equals(outcome)) {
             request.setExecutionStatus("CANCELLED");
+            request.setShortageItems("[]");
+            request.setPartsEta(null);
+            if (request.getJobCardId() != null) {
+                cancelLinkedJobCardAndTasks(request.getJobCardId(), outcomeReason);
+            }
         }
         request.setUpdatedAt(now());
         updateSequenceIfChanged(request, before);
@@ -359,10 +372,11 @@ public class PreDeliveryAccessoryService {
         }
         WorkshopSummarySnapshot before = snapshot(request);
         UUID jobCardId = payload.jobCardId();
+        JobCard linkedJobCard = null;
         if (jobCardId != null) {
-            JobCard jobCard = jobCardRepository.findByIdForUpdate(jobCardId)
+            linkedJobCard = jobCardRepository.findByIdForUpdate(jobCardId)
                     .orElseThrow(() -> notFound("JOB_CARD_NOT_FOUND", "Linked Job Card was not found."));
-            if (!request.getVin().equalsIgnoreCase(jobCard.getVin())) {
+            if (!request.getVin().equalsIgnoreCase(linkedJobCard.getVin())) {
                 throw conflict("JOB_CARD_VIN_MISMATCH", "Job Card VIN does not match the Sales request.");
             }
             reserveAccessoryParts(request, jobCardId, items);
@@ -377,6 +391,16 @@ public class PreDeliveryAccessoryService {
         request.setAdvisorNotes(payload.advisorNotes());
         request.setVerifiedVersion(request.getRequestVersion());
         request.setVerifiedWorkItemsHash(request.getWorkItemsHash());
+        if (linkedJobCard != null) {
+            request.setShortageItems("[]");
+            request.setPartsEta(null);
+            if ("WAITING_PARTS".equals(request.getExecutionStatus())) {
+                if ("WAITING_PARTS".equals(linkedJobCard.getStatus())) {
+                    resumeJobCardFromWaitingParts(linkedJobCard, "pre-delivery-accessory-confirmed");
+                }
+                request.setExecutionStatus(executionStatus(linkedJobCard.getStatus()));
+            }
+        }
         request.setUpdatedAt(now());
         updateSequenceIfChanged(request, before);
         requestRepository.saveAndFlush(request);
@@ -417,43 +441,130 @@ public class PreDeliveryAccessoryService {
         if (!pendingCancellation) {
             reserveAccessoryParts(request, jobCard.getId(), items);
         }
-        List<PartsJobCardItemResponse> parts = partsClient.getJobCardParts(jobCard.getId());
-        Map<String, Integer> issuedByPartNumber = parts.stream()
-                .filter(part -> part.partNumber() != null)
-                .collect(Collectors.toMap(
-                        part -> part.partNumber().trim().toUpperCase(Locale.ROOT),
-                        part -> part.quantityIssued() == null ? 0 : part.quantityIssued(),
-                        Integer::sum));
-        Map<UUID, JobTask> accessoryTasks = jobTaskRepository.findByJobCardId(jobCard.getId()).stream()
-                .filter(task -> task.getSourceRequestItemId() != null)
-                .collect(Collectors.toMap(JobTask::getSourceRequestItemId, task -> task, (first, ignored) -> first));
+        List<PartsJobCardItemResponse> rawParts = partsClient.getJobCardParts(jobCard.getId());
+        List<PartsJobCardItemResponse> parts = rawParts == null ? List.of()
+                : rawParts.stream()
+                        .filter(part -> part != null && part.partNumber() != null && !part.partNumber().isBlank())
+                        .filter(part -> part.jobCardId() == null || jobCard.getId().equals(part.jobCardId()))
+                        .toList();
+        boolean hasRealPartsData = !parts.isEmpty();
+        Map<String, Integer> totalIssuedByPartNumber = new LinkedHashMap<>();
+        Map<String, Integer> remainingIssuedByPartNumber = new LinkedHashMap<>();
+        Map<String, Integer> remainingReservedByPartNumber = new LinkedHashMap<>();
+        for (PartsJobCardItemResponse part : parts) {
+            String sku = part.partNumber().trim().toUpperCase(Locale.ROOT);
+            int issuedQty = part.quantityIssued() == null ? 0 : Math.max(0, part.quantityIssued());
+            totalIssuedByPartNumber.merge(sku, issuedQty, Integer::sum);
+            remainingIssuedByPartNumber.merge(sku, issuedQty, Integer::sum);
+            String partStatus = part.status() == null ? "" : part.status().trim().toUpperCase(Locale.ROOT);
+            boolean activeReservationOnParts = Set.of("RESERVED", "ISSUED", "PARTIALLY_ISSUED").contains(partStatus)
+                    || issuedQty > 0;
+            if (activeReservationOnParts) {
+                int reservedQty = part.quantityRequested() != null && part.quantityRequested() > 0
+                        ? part.quantityRequested() : issuedQty;
+                remainingReservedByPartNumber.merge(sku, reservedQty, Integer::sum);
+            }
+        }
+
+        List<PreDeliveryPartsLink> activeReservationLinks =
+                partsLinkRepository.findBySalesRequestIdAndJobCardIdAndResourceStatus(
+                                salesRequestId, jobCard.getId(), "ACTIVE").stream()
+                        .filter(link -> "RESERVATION".equals(link.getResourceType()))
+                        .filter(link -> Objects.equals(request.getRequestVersion(), link.getRequestVersion()))
+                        .toList();
+        boolean hasLocalActiveReservation = !activeReservationLinks.isEmpty()
+                || partsLinkRepository.existsBySalesRequestIdAndJobCardIdAndRequestVersionAndResourceTypeAndResourceStatus(
+                        salesRequestId, jobCard.getId(), request.getRequestVersion(), "RESERVATION", "ACTIVE");
+
+        Set<UUID> currentSalesItemIds = items.stream()
+                .map(PreDeliveryAccessoryItem::getSalesItemId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        List<JobTask> allJobTasks = jobTaskRepository.findByJobCardId(jobCard.getId());
+        List<JobTask> currentVersionTasks = (allJobTasks == null ? List.<JobTask>of() : allJobTasks).stream()
+                .filter(task -> task != null && !"CANCELLED".equalsIgnoreCase(task.getStatus()))
+                .filter(task -> task.getSourceSalesItemId() != null
+                        && currentSalesItemIds.contains(task.getSourceSalesItemId()))
+                .toList();
+        Map<UUID, List<JobTask>> accessoryTasksBySalesItem = currentVersionTasks.stream()
+                .collect(Collectors.groupingBy(JobTask::getSourceSalesItemId));
 
         boolean allMandatoryCompleted = true;
+        Set<String> staleReservationSkus = new java.util.HashSet<>();
         for (PreDeliveryAccessoryItem item : items) {
-            int issued = issuedByPartNumber.getOrDefault(
-                    item.getPartNumber().trim().toUpperCase(Locale.ROOT), 0);
-            item.setIssuedQuantity(issued);
-            JobTask task = accessoryTasks.get(item.getSalesItemId());
-            boolean completed = task != null && "FINISHED".equals(task.getStatus());
+            String sku = item.getPartNumber().trim().toUpperCase(Locale.ROOT);
+            int requestedQty = item.getQuantityRequested() == null ? 0 : Math.max(0, item.getQuantityRequested());
+            int remainingIssued = remainingIssuedByPartNumber.getOrDefault(sku, 0);
+            int allocatedIssued = Math.min(remainingIssued, requestedQty);
+            remainingIssuedByPartNumber.put(sku, remainingIssued - allocatedIssued);
+            item.setIssuedQuantity(allocatedIssued);
+
+            int remainingReserved = remainingReservedByPartNumber.getOrDefault(sku, 0);
+            int allocatedReserved = hasRealPartsData ? Math.min(remainingReserved, requestedQty) : 0;
+            if (hasRealPartsData) {
+                remainingReservedByPartNumber.put(sku, remainingReserved - allocatedReserved);
+            }
+
+            List<JobTask> linkedTasks = accessoryTasksBySalesItem.getOrDefault(item.getSalesItemId(), List.of());
+            boolean completed = !linkedTasks.isEmpty()
+                    && linkedTasks.stream().allMatch(task -> "FINISHED".equals(task.getStatus()));
             if (completed) {
                 item.setStatus("COMPLETED");
-            } else if (issued > 0) {
+            } else if (allocatedIssued > 0) {
                 item.setStatus("ISSUED");
-            } else if (partsLinkRepository.existsBySalesRequestIdAndJobCardIdAndRequestVersionAndResourceTypeAndResourceStatus(
-                    salesRequestId, jobCard.getId(), request.getRequestVersion(), "RESERVATION", "ACTIVE")) {
+            } else if (hasRealPartsData) {
+                if (allocatedReserved > 0) {
+                    item.setStatus("RESERVED");
+                } else {
+                    staleReservationSkus.add(sku);
+                    if (Set.of("RESERVED", "ISSUED").contains(item.getStatus())) {
+                        item.setStatus(item.getUnitPrice() != null ? "PRICED" : "PENDING");
+                    }
+                }
+            } else if (hasLocalActiveReservation) {
                 item.setStatus("RESERVED");
             }
             if (Boolean.TRUE.equals(item.getMandatoryBeforeHandover()) && !completed) {
                 allMandatoryCompleted = false;
             }
         }
+        if (!staleReservationSkus.isEmpty() && !activeReservationLinks.isEmpty()) {
+            OffsetDateTime reconciledAt = now();
+            List<PreDeliveryPartsLink> linksToRelease = activeReservationLinks.stream()
+                    .filter(link -> link.getPartNumber() != null
+                            && staleReservationSkus.contains(link.getPartNumber().trim().toUpperCase(Locale.ROOT)))
+                    .toList();
+            if (!linksToRelease.isEmpty()) {
+                linksToRelease.forEach(link -> {
+                    link.setResourceStatus("RELEASED");
+                    link.setUpdatedAt(reconciledAt);
+                });
+                partsLinkRepository.saveAll(linksToRelease);
+            }
+        }
         itemRepository.saveAll(items);
-        request.setExecutionStatus(executionStatus(jobCard.getStatus()));
+        String syncedExecutionStatus = executionStatus(jobCard.getStatus());
+        List<WorkshopSummarySnapshot.ShortageItemSnapshot> existingShortages = readShortageItems(request);
+        if (Set.of("COMPLETED", "CANCELLED").contains(syncedExecutionStatus)) {
+            request.setShortageItems("[]");
+            request.setPartsEta(null);
+        } else if (!existingShortages.isEmpty()) {
+            if (!"WAITING_PARTS".equals(jobCard.getStatus())
+                    && areShortageItemsFulfilled(existingShortages, items, totalIssuedByPartNumber)) {
+                request.setShortageItems("[]");
+                request.setPartsEta(null);
+            } else {
+                syncedExecutionStatus = "WAITING_PARTS";
+            }
+        }
+        request.setExecutionStatus(syncedExecutionStatus);
         request.setMandatoryItemsCompleted(allMandatoryCompleted);
         request.setCompletedAt("COMPLETED".equals(request.getExecutionStatus())
                 ? toOffsetDateTime(jobCard.getEndTime()) : null);
-        QcInspection qc = qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(jobCard.getId())
-                .stream().findFirst().orElse(null);
+        boolean allCurrentVersionTasksFinished = currentVersionTasks.stream()
+                .allMatch(task -> "FINISHED".equals(task.getStatus()));
+        QcInspection qc = resolveScopedQcInspection(
+                request, jobCard.getId(), currentVersionTasks, allMandatoryCompleted, allCurrentVersionTasksFinished);
         request.setQcInspectionId(qc == null ? null : qc.getId());
         request.setQcStatus(qcStatus(qc));
         request.setQcInspectedAt(qc == null ? null : toOffsetDateTime(qc.getInspectedAt()));
@@ -481,6 +592,215 @@ public class PreDeliveryAccessoryService {
         return snapshot(request);
     }
 
+    @Transactional
+    public WorkshopSummarySnapshot updateScheduleOrShortage(
+            UUID salesRequestId, PreDeliveryAccessoryScheduleShortageRequest payload) {
+        if (payload == null) {
+            throw badRequest("SCHEDULE_SHORTAGE_PAYLOAD_REQUIRED",
+                    "Schedule or shortage update payload is required.");
+        }
+        PreDeliveryAccessoryRequest request = lockRequest(salesRequestId);
+        boolean confirmed = "CONFIRMED".equals(request.getConfirmationStatus());
+        boolean pricedPendingReviewWithShortage = "PENDING_REVIEW".equals(request.getConfirmationStatus())
+                && hasCurrentPricing(request)
+                && payload.shortageItems() != null
+                && !payload.shortageItems().isEmpty();
+        if (!confirmed && !pricedPendingReviewWithShortage) {
+            throw conflict("PRE_DELIVERY_ACCESSORY_NOT_CONFIRMED",
+                    "Only a confirmed request (or a priced PENDING_REVIEW request reporting parts shortage) can update schedule or parts shortage.");
+        }
+        if (Set.of("COMPLETED", "CANCELLED").contains(request.getExecutionStatus())
+                || "CANCELLED".equals(request.getCancelOutcome())) {
+            throw conflict("PRE_DELIVERY_ACCESSORY_LOCKED",
+                    "Cannot update schedule or shortage after the request is completed or cancelled.");
+        }
+        JobCard linkedJobCard = request.getJobCardId() == null ? null
+                : jobCardRepository.findByIdForUpdate(request.getJobCardId())
+                        .orElseGet(() -> jobCardRepository.findById(request.getJobCardId()).orElse(null));
+        if (linkedJobCard != null && Set.of("QC_PENDING", "QC_PASSED", "PAYMENT_PENDING",
+                "INSPECTION_COMPLETED", "COMPLETED", "CLOSED", "CANCELLED").contains(linkedJobCard.getStatus())) {
+            throw conflict("PRE_DELIVERY_ACCESSORY_LOCKED",
+                    "Cannot update schedule or shortage when the linked Job Card is already in QC, completed, or cancelled.");
+        }
+
+        OffsetDateTime requestedStartAt = normalizeWorkshopOffset(payload.estimatedStartAt());
+        OffsetDateTime requestedCompletionAt = normalizeWorkshopOffset(payload.estimatedCompletionAt());
+        OffsetDateTime requestedPartsEta = normalizeWorkshopOffset(payload.partsEta());
+        OffsetDateTime effectiveStartAt = requestedStartAt != null
+                ? requestedStartAt : normalizeWorkshopOffset(request.getEstimatedStartAt());
+        OffsetDateTime effectiveCompletionAt = requestedCompletionAt != null
+                ? requestedCompletionAt : normalizeWorkshopOffset(request.getEstimatedCompletionAt());
+        if (effectiveStartAt != null && effectiveCompletionAt != null
+                && effectiveCompletionAt.isBefore(effectiveStartAt)) {
+            throw badRequest("INVALID_SCHEDULE_RANGE",
+                    "estimatedCompletionAt must be greater than or equal to estimatedStartAt.");
+        }
+
+        List<WorkshopSummarySnapshot.ShortageItemSnapshot> normalizedShortageItems = null;
+        if (payload.shortageItems() != null) {
+            Map<String, String> itemNamesByPartNumber = currentItems(request).stream()
+                    .filter(item -> item.getPartNumber() != null && item.getItemName() != null)
+                    .collect(Collectors.toMap(
+                            item -> item.getPartNumber().trim().toUpperCase(Locale.ROOT),
+                            PreDeliveryAccessoryItem::getItemName,
+                            (first, ignored) -> first));
+            normalizedShortageItems = new ArrayList<>(payload.shortageItems().size());
+            for (PreDeliveryAccessoryScheduleShortageRequest.ShortageItemRequest item : payload.shortageItems()) {
+                if (item == null || item.partNumber() == null || item.partNumber().isBlank()) {
+                    throw badRequest("SHORTAGE_PART_NUMBER_REQUIRED",
+                            "Each shortage item must specify a non-blank partNumber.");
+                }
+                if (item.missingQuantity() == null || item.missingQuantity() <= 0) {
+                    throw badRequest("SHORTAGE_QUANTITY_INVALID",
+                            "Each shortage item must specify missingQuantity > 0.");
+                }
+                String partNumber = item.partNumber().trim();
+                String partName = normalizeReason(item.partName());
+                if (partName == null) {
+                    partName = itemNamesByPartNumber.get(partNumber.toUpperCase(Locale.ROOT));
+                }
+                normalizedShortageItems.add(new WorkshopSummarySnapshot.ShortageItemSnapshot(
+                        partNumber, partName, item.missingQuantity(), normalizeWorkshopOffset(item.eta())));
+            }
+        }
+
+        WorkshopSummarySnapshot before = snapshot(request);
+        if (requestedStartAt != null) {
+            request.setEstimatedStartAt(requestedStartAt);
+        }
+        if (requestedCompletionAt != null) {
+            request.setEstimatedCompletionAt(requestedCompletionAt);
+        }
+        if (payload.scheduleChangeReason() != null) {
+            request.setScheduleChangeReason(normalizeReason(payload.scheduleChangeReason()));
+        }
+
+        if (normalizedShortageItems != null) {
+            request.setShortageItems(serialize(normalizedShortageItems));
+            if (!normalizedShortageItems.isEmpty()) {
+                if (requestedPartsEta != null) {
+                    request.setPartsEta(requestedPartsEta);
+                } else if (request.getPartsEta() == null) {
+                    normalizedShortageItems.stream()
+                            .map(WorkshopSummarySnapshot.ShortageItemSnapshot::eta)
+                            .filter(Objects::nonNull)
+                            .max(Comparator.naturalOrder())
+                            .ifPresent(request::setPartsEta);
+                }
+                request.setExecutionStatus("WAITING_PARTS");
+                if (linkedJobCard != null && Set.of("INTAKE", "INSPECTING", "QUOTED",
+                        "CUSTOMER_APPROVED", "IN_PROGRESS").contains(linkedJobCard.getStatus())) {
+                    transitionLinkedJobCardStatus(
+                            linkedJobCard, "WAITING_PARTS", "pre-delivery-accessory-shortage");
+                }
+            } else {
+                request.setPartsEta(requestedPartsEta);
+                if (linkedJobCard != null && "WAITING_PARTS".equals(linkedJobCard.getStatus())) {
+                    resumeJobCardFromWaitingParts(linkedJobCard, "pre-delivery-accessory-restocked");
+                }
+                if ("WAITING_PARTS".equals(request.getExecutionStatus())) {
+                    request.setExecutionStatus(resolveExecutionStatusAfterShortageCleared(request, linkedJobCard));
+                }
+            }
+        } else if (requestedPartsEta != null) {
+            request.setPartsEta(requestedPartsEta);
+        }
+
+        request.setUpdatedAt(now());
+        updateSequenceIfChanged(request, before);
+        requestRepository.saveAndFlush(request);
+        return snapshot(request);
+    }
+
+    private void transitionLinkedJobCardStatus(JobCard jobCard, String targetStatus, String changedBy) {
+        if (jobCard == null || Objects.equals(jobCard.getStatus(), targetStatus)) {
+            return;
+        }
+        jobCard.setStatus(targetStatus);
+        jobCardRepository.save(jobCard);
+        if (jobCardStatusHistoryRepository != null) {
+            com.mekong.workshop.entity.JobCardStatusHistory history =
+                    new com.mekong.workshop.entity.JobCardStatusHistory();
+            history.setJobCardId(jobCard.getId());
+            history.setStatus(targetStatus);
+            history.setChangedAt(LocalDateTime.now(WORKSHOP_ZONE));
+            history.setChangedBy(changedBy);
+            jobCardStatusHistoryRepository.save(history);
+        }
+    }
+
+    private void resumeJobCardFromWaitingParts(JobCard jobCard, String changedBy) {
+        if (jobCard == null || !"WAITING_PARTS".equals(jobCard.getStatus())) {
+            return;
+        }
+        List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCard.getId());
+        boolean hasDispatchedOrActiveTask = tasks != null && tasks.stream()
+                .anyMatch(task -> task != null && Set.of("DISPATCHED", "IN_PROGRESS", "PAUSED", "FINISHED")
+                        .contains(task.getStatus()));
+        boolean alreadyDispatchedOrStarted = jobCard.getStartTime() != null
+                || jobCard.getLeadTechnicianId() != null
+                || jobCard.getHelperTechnicianId() != null
+                || hasDispatchedOrActiveTask;
+        String resumedStatus = alreadyDispatchedOrStarted ? "IN_PROGRESS" : "CUSTOMER_APPROVED";
+        transitionLinkedJobCardStatus(jobCard, resumedStatus, changedBy);
+    }
+
+    private String resolveExecutionStatusAfterShortageCleared(
+            PreDeliveryAccessoryRequest request, JobCard linkedJobCard) {
+        if (request.getJobCardId() == null) {
+            return "NOT_STARTED";
+        }
+        JobCard jobCard = linkedJobCard != null
+                ? linkedJobCard : jobCardRepository.findById(request.getJobCardId()).orElse(null);
+        if (jobCard == null) {
+            return "IN_PROGRESS";
+        }
+        String status = executionStatus(jobCard.getStatus());
+        return "WAITING_PARTS".equals(status) ? "IN_PROGRESS" : status;
+    }
+
+    private QcInspection resolveScopedQcInspection(
+            PreDeliveryAccessoryRequest request,
+            UUID jobCardId,
+            List<JobTask> currentVersionTasks,
+            boolean allMandatoryCompleted,
+            boolean allCurrentVersionTasksFinished) {
+        List<QcInspection> inspections =
+                qcInspectionRepository.findByJobCardIdOrderByInspectedAtDescIdDesc(jobCardId);
+        if (inspections == null || inspections.isEmpty()) {
+            return null;
+        }
+        OffsetDateTime confirmedAt = normalizeWorkshopOffset(request.getConfirmedAt());
+        OffsetDateTime latestTaskFinishedAt = currentVersionTasks.stream()
+                .map(JobTask::getFinishedAt)
+                .filter(Objects::nonNull)
+                .map(this::toOffsetDateTime)
+                .max(Comparator.naturalOrder())
+                .orElse(null);
+        QcInspection scoped = null;
+        for (QcInspection candidate : inspections) {
+            if (candidate == null) {
+                continue;
+            }
+            if (candidate.getInspectedAt() != null) {
+                OffsetDateTime inspectedAt = toOffsetDateTime(candidate.getInspectedAt());
+                if (confirmedAt != null && inspectedAt.isBefore(confirmedAt)) {
+                    continue;
+                }
+                if (latestTaskFinishedAt != null && inspectedAt.isBefore(latestTaskFinishedAt)) {
+                    continue;
+                }
+            }
+            scoped = candidate;
+            break;
+        }
+        if (scoped != null && "PASSED".equals(qcStatus(scoped))
+                && (!allMandatoryCompleted || !allCurrentVersionTasksFinished)) {
+            return null;
+        }
+        return scoped;
+    }
+
     private void applyPendingCancellationReconciliation(PreDeliveryAccessoryRequest request) {
         if (isLocked(request)) {
             request.setCancelOutcome("REJECTED_BY_WORKSHOP");
@@ -500,7 +820,10 @@ public class PreDeliveryAccessoryService {
         if ("CANCELLED".equals(attempt.outcome())) {
             request.setCancelOutcome("CANCELLED");
             request.setExecutionStatus("CANCELLED");
+            request.setShortageItems("[]");
+            request.setPartsEta(null);
             request.setCancelReason("Cancellation reconciled by Workshop.");
+            cancelLinkedJobCardAndTasks(request.getJobCardId(), request.getCancelReason());
         } else if ("REJECTED_BY_WORKSHOP".equals(attempt.outcome())) {
             request.setCancelOutcome("REJECTED_BY_WORKSHOP");
             request.setCancelReason(attempt.reason());
@@ -591,6 +914,8 @@ public class PreDeliveryAccessoryService {
             }
             holdsByPart.put(item.getPartId(), null);
         }
+        boolean holdReleaseFailed = false;
+        Set<UUID> releasedHoldPartIds = new java.util.HashSet<>();
         for (Map.Entry<UUID, PreDeliveryPartsLink> entry : holdsByPart.entrySet()) {
             UUID requestId = UUID.nameUUIDFromBytes((operationId + ":hold:" + entry.getKey())
                     .getBytes(StandardCharsets.UTF_8));
@@ -599,6 +924,7 @@ public class PreDeliveryAccessoryService {
                 var response = partsClient.releaseBackorderHolds(jobCardId,
                         new PartsBackorderHoldReleaseRequest(requestId, holdId, entry.getKey(), null,
                                 "PRE_DELIVERY_ACCESSORY_CANCELLED", "Sales request " + request.getSalesRequestId()));
+                releasedHoldPartIds.add(entry.getKey());
                 if (entry.getValue() != null) {
                     entry.getValue().setResourceStatus("RELEASED");
                 }
@@ -608,6 +934,7 @@ public class PreDeliveryAccessoryService {
                 }
             } catch (RuntimeException exception) {
                 clean = false;
+                holdReleaseFailed = true;
                 failures.add("Backorder hold release did not complete.");
             }
         }
@@ -630,9 +957,38 @@ public class PreDeliveryAccessoryService {
             String status = backorder.orderStatus();
             if ("CANCELLED".equals(status)) {
                 markBackorderLink(request.getSalesRequestId(), backorder.poId(), "RELEASED");
-            } else if ("IN_TRANSIT".equals(status) || "RECEIVED".equals(status)) {
+            } else if ("IN_TRANSIT".equals(status)) {
                 clean = false;
                 failures.add("A related backorder PO is already " + status + ".");
+            } else if ("RECEIVED".equals(status)) {
+                boolean poHoldsReleasedClean = !holdReleaseFailed;
+                for (var poItem : backorder.items()) {
+                    if (poItem == null || poItem.partId() == null || poItem.partNumber() == null
+                            || !requestedPartNumbers.contains(poItem.partNumber().trim().toUpperCase(Locale.ROOT))
+                            || releasedHoldPartIds.contains(poItem.partId())) {
+                        continue;
+                    }
+                    UUID requestId = UUID.nameUUIDFromBytes((operationId + ":hold:" + poItem.partId())
+                            .getBytes(StandardCharsets.UTF_8));
+                    try {
+                        var response = partsClient.releaseBackorderHolds(jobCardId,
+                                new PartsBackorderHoldReleaseRequest(requestId, null, poItem.partId(), null,
+                                        "PRE_DELIVERY_ACCESSORY_CANCELLED",
+                                        "Sales request " + request.getSalesRequestId()));
+                        releasedHoldPartIds.add(poItem.partId());
+                        if (response != null && response.items() != null) {
+                            response.items().forEach(released -> persistReleasedHold(request, jobCardId,
+                                    released.holdId(), poItem.partId(), released.quantityReleased(), requestId));
+                        }
+                    } catch (RuntimeException exception) {
+                        clean = false;
+                        poHoldsReleasedClean = false;
+                        failures.add("Backorder hold release did not complete for RECEIVED PO.");
+                    }
+                }
+                if (poHoldsReleasedClean) {
+                    markBackorderLink(request.getSalesRequestId(), backorder.poId(), "RELEASED");
+                }
             } else if ("DRAFT".equals(status) || "ORDERED_FACTORY".equals(status)) {
                 try {
                     PartsBackorderCancelResponse cancelled = partsClient.cancelBackorder(backorder.poId(),
@@ -659,14 +1015,139 @@ public class PreDeliveryAccessoryService {
                 : CancellationAttempt.pending(String.join(" ", failures));
     }
 
+    private boolean areShortageItemsFulfilled(
+            List<WorkshopSummarySnapshot.ShortageItemSnapshot> existingShortages,
+            List<PreDeliveryAccessoryItem> items,
+            Map<String, Integer> issuedByPartNumber) {
+        if (existingShortages == null || existingShortages.isEmpty()) {
+            return true;
+        }
+        Map<String, Integer> totalRequiredByPartNumber = new LinkedHashMap<>();
+        Map<String, Boolean> allItemsCompletedByPartNumber = new LinkedHashMap<>();
+        for (PreDeliveryAccessoryItem item : items) {
+            if (item == null || item.getPartNumber() == null) {
+                continue;
+            }
+            String key = item.getPartNumber().trim().toUpperCase(Locale.ROOT);
+            int qty = item.getQuantityRequested() == null ? 0 : Math.max(0, item.getQuantityRequested());
+            totalRequiredByPartNumber.merge(key, qty, Integer::sum);
+            boolean itemCompleted = "COMPLETED".equals(item.getStatus());
+            allItemsCompletedByPartNumber.merge(key, itemCompleted, Boolean::logicalAnd);
+        }
+        for (WorkshopSummarySnapshot.ShortageItemSnapshot shortage : existingShortages) {
+            if (shortage == null || shortage.partNumber() == null || shortage.partNumber().isBlank()) {
+                continue;
+            }
+            String key = shortage.partNumber().trim().toUpperCase(Locale.ROOT);
+            if (Boolean.TRUE.equals(allItemsCompletedByPartNumber.get(key))) {
+                continue;
+            }
+            int issued = issuedByPartNumber.getOrDefault(key, 0);
+            int required = totalRequiredByPartNumber.containsKey(key)
+                    ? totalRequiredByPartNumber.get(key)
+                    : (shortage.missingQuantity() == null ? 1 : shortage.missingQuantity());
+            if (issued < required) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void cancelLinkedJobCardAndTasks(UUID jobCardId, String reason) {
+        if (jobCardId == null) {
+            return;
+        }
+        JobCard jobCard = jobCardRepository.findByIdForUpdate(jobCardId)
+                .orElseGet(() -> jobCardRepository.findById(jobCardId).orElse(null));
+        if (jobCard == null || Set.of("COMPLETED", "CLOSED", "CANCELLED", "INSPECTION_COMPLETED")
+                .contains(jobCard.getStatus())) {
+            return;
+        }
+        List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCardId);
+        if (tasks != null && tasks.stream().anyMatch(task -> task != null && "FINISHED".equals(task.getStatus()))) {
+            return;
+        }
+        OffsetDateTime timestamp = now();
+        if (tasks != null && !tasks.isEmpty()) {
+            List<JobTask> toCancel = new ArrayList<>();
+            for (JobTask task : tasks) {
+                if (task == null || "CANCELLED".equals(task.getStatus())) {
+                    continue;
+                }
+                task.setStatus("CANCELLED");
+                task.setTechnicianId(null);
+                task.setBayId(null);
+                task.setUpdatedAt(timestamp);
+                toCancel.add(task);
+            }
+            if (!toCancel.isEmpty()) {
+                jobTaskRepository.saveAll(toCancel);
+            }
+        }
+        java.time.LocalDateTime cancelledAt = java.time.LocalDateTime.now(WORKSHOP_ZONE);
+        jobCard.setStatus("CANCELLED");
+        jobCard.setCancelledReason(reason == null || reason.isBlank()
+                ? "Cancelled via pre-delivery accessory request" : reason.trim());
+        jobCard.setEndTime(cancelledAt);
+        jobCardRepository.save(jobCard);
+        if (jobCardStatusHistoryRepository != null) {
+            com.mekong.workshop.entity.JobCardStatusHistory history =
+                    new com.mekong.workshop.entity.JobCardStatusHistory();
+            history.setJobCardId(jobCard.getId());
+            history.setStatus("CANCELLED");
+            history.setChangedAt(cancelledAt);
+            history.setChangedBy("pre-delivery-accessory-cancel");
+            jobCardStatusHistoryRepository.save(history);
+        }
+    }
+
     private void reserveAccessoryParts(
             PreDeliveryAccessoryRequest request, UUID jobCardId, List<PreDeliveryAccessoryItem> items) {
-        if (partsLinkRepository.existsBySalesRequestIdAndJobCardIdAndRequestVersionAndResourceTypeAndResourceStatus(
+        Map<String, Integer> requestedBySku = new LinkedHashMap<>();
+        Map<String, String> canonicalPartNumberBySku = new LinkedHashMap<>();
+        for (PreDeliveryAccessoryItem item : items) {
+            if (item == null || item.getPartNumber() == null || item.getPartNumber().isBlank()) {
+                continue;
+            }
+            String trimmed = item.getPartNumber().trim();
+            String sku = trimmed.toUpperCase(Locale.ROOT);
+            canonicalPartNumberBySku.putIfAbsent(sku, trimmed);
+            requestedBySku.merge(sku, item.getQuantityRequested() == null ? 0 : item.getQuantityRequested(), Integer::sum);
+        }
+        List<PreDeliveryPartsLink> activeReservationLinks =
+                partsLinkRepository.findBySalesRequestIdAndJobCardIdAndResourceStatus(
+                                request.getSalesRequestId(), jobCardId, "ACTIVE").stream()
+                        .filter(link -> "RESERVATION".equals(link.getResourceType()))
+                        .filter(link -> Objects.equals(request.getRequestVersion(), link.getRequestVersion()))
+                        .toList();
+        if (!activeReservationLinks.isEmpty()) {
+            Map<String, Integer> linkedBySku = new LinkedHashMap<>();
+            boolean validMetadata = true;
+            for (PreDeliveryPartsLink link : activeReservationLinks) {
+                if (!Objects.equals(request.getRequestVersion(), link.getQuotationVersion())
+                        || !jobCardId.equals(link.getJobCardId())
+                        || link.getPartNumber() == null || link.getQuantity() == null) {
+                    validMetadata = false;
+                    break;
+                }
+                linkedBySku.merge(link.getPartNumber().trim().toUpperCase(Locale.ROOT), link.getQuantity(), Integer::sum);
+            }
+            if (validMetadata && linkedBySku.equals(requestedBySku)) {
+                return;
+            }
+            OffsetDateTime staleAt = now();
+            activeReservationLinks.forEach(link -> {
+                link.setResourceStatus("RELEASED");
+                link.setUpdatedAt(staleAt);
+            });
+            partsLinkRepository.saveAll(activeReservationLinks);
+        } else if (partsLinkRepository.existsBySalesRequestIdAndJobCardIdAndRequestVersionAndResourceTypeAndResourceStatus(
                 request.getSalesRequestId(), jobCardId, request.getRequestVersion(), "RESERVATION", "ACTIVE")) {
             return;
         }
-        List<PartsReservationItemDTO> reservationItems = items.stream()
-                .map(item -> new PartsReservationItemDTO(item.getPartNumber(), item.getQuantityRequested()))
+        List<PartsReservationItemDTO> reservationItems = requestedBySku.entrySet().stream()
+                .map(entry -> new PartsReservationItemDTO(
+                        canonicalPartNumberBySku.get(entry.getKey()), entry.getValue()))
                 .toList();
         partsClient.reserveParts(jobCardId, new PartsReservationRequest(
                 request.getSalesRequestId(), request.getRequestVersion(), reservationItems,
@@ -785,6 +1266,9 @@ public class PreDeliveryAccessoryService {
         request.setEstimatedCompletionAt(null);
         request.setConfirmationReason(null);
         request.setAdvisorNotes(null);
+        request.setScheduleChangeReason(null);
+        request.setPartsEta(null);
+        request.setShortageItems("[]");
         request.setExecutionStatus("NOT_STARTED");
         request.setMandatoryItemsCompleted(null);
         request.setQcStatus("PENDING");
@@ -824,13 +1308,19 @@ public class PreDeliveryAccessoryService {
     }
 
     private boolean isPreExecution(PreDeliveryAccessoryRequest request) {
-        return "NOT_STARTED".equals(request.getExecutionStatus()) && request.getCompletedAt() == null;
+        return Set.of("NOT_STARTED", "WAITING_PARTS").contains(request.getExecutionStatus())
+                && request.getCompletedAt() == null;
+    }
+
+    private boolean hasCurrentPricing(PreDeliveryAccessoryRequest request) {
+        return request.getPricingValidUntil() != null
+                && !request.getPricingValidUntil().isBefore(now())
+                && "PARTS_CATALOG".equals(request.getPricingSource())
+                && request.getEstimatedTotalAmount() != null;
     }
 
     private void requireCurrentPricing(PreDeliveryAccessoryRequest request) {
-        if (request.getPricingValidUntil() == null || request.getPricingValidUntil().isBefore(now())
-                || !"PARTS_CATALOG".equals(request.getPricingSource())
-                || request.getEstimatedTotalAmount() == null) {
+        if (!hasCurrentPricing(request)) {
             throw conflict("PRE_DELIVERY_ACCESSORY_PRICING_REQUIRED",
                     "Current Parts catalog pricing is required before confirmation.");
         }
@@ -858,15 +1348,19 @@ public class PreDeliveryAccessoryService {
                 snapshot.confirmation(), snapshot.sourcedPricing(), snapshot.executionStatus(),
                 snapshot.mandatoryItemsCompleted(), snapshot.qcStatus(), snapshot.jobCardId(),
                 snapshot.qcInspectionId(), snapshot.verifiedVersion(), snapshot.verifiedWorkItemsHash(),
-                snapshot.completedAt(), snapshot.qcInspectedAt(), snapshot.cancellation());
+                snapshot.completedAt(), snapshot.qcInspectedAt(), snapshot.cancellation(),
+                snapshot.itemStatuses());
     }
 
     private WorkshopSummarySnapshot snapshot(PreDeliveryAccessoryRequest request) {
         WorkshopSummarySnapshot.ConfirmationSummary confirmation =
                 new WorkshopSummarySnapshot.ConfirmationSummary(
                         request.getConfirmationStatus(), request.getConfirmedBy(), request.getConfirmedAt(),
-                        request.getEstimatedStartAt(), request.getEstimatedCompletionAt(),
-                        request.getConfirmationReason(), request.getAdvisorNotes());
+                        normalizeWorkshopOffset(request.getEstimatedStartAt()),
+                        normalizeWorkshopOffset(request.getEstimatedCompletionAt()),
+                        request.getConfirmationReason(), request.getAdvisorNotes(),
+                        request.getScheduleChangeReason(), normalizeWorkshopOffset(request.getPartsEta()),
+                        readShortageItems(request));
         WorkshopSummarySnapshot.SourcedPricingSummary pricing =
                 new WorkshopSummarySnapshot.SourcedPricingSummary(
                         request.getPricingSource(), request.getPricingReference(), request.getCurrency(),
@@ -878,13 +1372,25 @@ public class PreDeliveryAccessoryService {
                         : new WorkshopSummarySnapshot.CancellationSummary(
                                 request.getCancelOperationId(), request.getCancelOutcome(),
                                 request.getCancelReason());
+        List<WorkshopSummarySnapshot.ItemExecutionSummary> itemStatuses = currentItems(request).stream()
+                .map(item -> new WorkshopSummarySnapshot.ItemExecutionSummary(
+                        item.getSalesItemId(),
+                        item.getPartNumber(),
+                        item.getItemName(),
+                        item.getQuantityRequested(),
+                        Boolean.TRUE.equals(item.getMandatoryBeforeHandover()),
+                        item.getFeasibility(),
+                        item.getStatus(),
+                        item.getIssuedQuantity() == null ? 0 : item.getIssuedQuantity(),
+                        "COMPLETED".equals(item.getStatus())))
+                .toList();
         return new WorkshopSummarySnapshot(
                 request.getSalesRequestId(), request.getRequestVersion(), request.getContractId(),
                 request.getVin(), request.getEventSequence(), request.getWorkItemsHash(), confirmation,
                 pricing, request.getExecutionStatus(), Boolean.TRUE.equals(request.getMandatoryItemsCompleted()),
                 request.getQcStatus(), request.getJobCardId(), request.getQcInspectionId(),
                 request.getVerifiedVersion(), request.getVerifiedWorkItemsHash(),
-                request.getCompletedAt(), request.getQcInspectedAt(), cancellation);
+                request.getCompletedAt(), request.getQcInspectedAt(), cancellation, itemStatuses);
     }
 
     private void saveOperation(
@@ -921,6 +1427,34 @@ public class PreDeliveryAccessoryService {
                     "Idempotency-Key has already been used for a different operation.");
         }
         return null;
+    }
+
+    private List<WorkshopSummarySnapshot.ShortageItemSnapshot> readShortageItems(
+            PreDeliveryAccessoryRequest request) {
+        String raw = request == null ? null : request.getShortageItems();
+        if (raw == null || raw.isBlank() || "[]".equals(raw.trim())) {
+            return List.of();
+        }
+        try {
+            List<WorkshopSummarySnapshot.ShortageItemSnapshot> parsed = objectMapper.readValue(
+                    raw,
+                    objectMapper.getTypeFactory().constructCollectionType(
+                            List.class, WorkshopSummarySnapshot.ShortageItemSnapshot.class));
+            if (parsed == null) {
+                return List.of();
+            }
+            return parsed.stream()
+                    .map(item -> new WorkshopSummarySnapshot.ShortageItemSnapshot(
+                            item.partNumber(), item.partName(), item.missingQuantity(),
+                            normalizeWorkshopOffset(item.eta())))
+                    .toList();
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Saved pre-delivery shortage items JSON is invalid.", exception);
+        }
+    }
+
+    private OffsetDateTime normalizeWorkshopOffset(OffsetDateTime value) {
+        return value == null ? null : value.atZoneSameInstant(WORKSHOP_ZONE).toOffsetDateTime();
     }
 
     private WorkshopSummarySnapshot readSnapshot(String json) {
@@ -1033,11 +1567,14 @@ public class PreDeliveryAccessoryService {
         if (jobCardStatus == null) {
             return "NOT_STARTED";
         }
+        if ("WAITING_PARTS".equals(jobCardStatus)) {
+            return "WAITING_PARTS";
+        }
         if (Set.of("COMPLETED", "CLOSED", "HANDED_OVER", "QC_PASSED", "PAYMENT_PENDING")
                 .contains(jobCardStatus)) {
             return "COMPLETED";
         }
-        if (Set.of("INTAKE", "INSPECTING", "IN_PROGRESS", "WAITING_PARTS", "QC_PENDING",
+        if (Set.of("INTAKE", "INSPECTING", "IN_PROGRESS", "QC_PENDING",
                 "QUOTED", "CUSTOMER_APPROVED").contains(jobCardStatus)) {
             return "IN_PROGRESS";
         }

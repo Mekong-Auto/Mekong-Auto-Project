@@ -12,4 +12,6 @@ public interface WorkshopDeliverySyncRecordRepository
     @Query("select deliveryRecord.syncStatus, count(deliveryRecord) "
             + "from WorkshopDeliverySyncRecord deliveryRecord group by deliveryRecord.syncStatus")
     List<Object[]> countBySyncStatus();
+
+    List<WorkshopDeliverySyncRecord> findByVinOrderByHandoverDateDesc(String vin);
 }

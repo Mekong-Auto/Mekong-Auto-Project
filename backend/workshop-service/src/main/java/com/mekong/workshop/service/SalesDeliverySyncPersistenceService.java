@@ -1,19 +1,21 @@
 package com.mekong.workshop.service;
 
-import com.mekong.workshop.dto.SalesDeliveryPage;
 import com.mekong.workshop.dto.SalesDeliverySyncRunResponse;
 import com.mekong.workshop.dto.SalesDeliverySyncStatusResponse;
 import com.mekong.workshop.dto.WorkshopDeliveryResponse;
 import com.mekong.workshop.entity.CustomerVehicle;
+import com.mekong.workshop.entity.VehicleOwnershipHistory;
 import com.mekong.workshop.entity.WarrantyPolicy;
 import com.mekong.workshop.entity.WorkshopDeliverySyncRecord;
 import com.mekong.workshop.entity.WorkshopDeliverySyncState;
 import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
+import com.mekong.workshop.repository.VehicleOwnershipHistoryRepository;
 import com.mekong.workshop.repository.WarrantyPolicyRepository;
 import com.mekong.workshop.repository.WorkshopDeliverySyncRecordRepository;
 import com.mekong.workshop.repository.WorkshopDeliverySyncStateRepository;
 import com.mekong.workshop.util.VehicleModelCodes;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -41,6 +43,7 @@ public class SalesDeliverySyncPersistenceService {
     private final CustomerVehicleRepository customerVehicleRepository;
     private final WarrantyPolicyRepository warrantyPolicyRepository;
     private final String defaultBrand;
+    private VehicleOwnershipHistoryRepository ownershipHistoryRepository;
 
     public SalesDeliverySyncPersistenceService(
             WorkshopDeliverySyncStateRepository stateRepository,
@@ -53,6 +56,11 @@ public class SalesDeliverySyncPersistenceService {
         this.customerVehicleRepository = customerVehicleRepository;
         this.warrantyPolicyRepository = warrantyPolicyRepository;
         this.defaultBrand = defaultBrand;
+    }
+
+    @Autowired(required = false)
+    public void setOwnershipHistoryRepository(VehicleOwnershipHistoryRepository ownershipHistoryRepository) {
+        this.ownershipHistoryRepository = ownershipHistoryRepository;
     }
 
     @Transactional
@@ -230,6 +238,7 @@ public class SalesDeliverySyncPersistenceService {
         }
 
         UUID identityUserId = delivery.contractBuyer().identityUserId();
+        boolean preservedTransferredOwner = false;
         if (existing == null) {
             if (identityUserId == null) {
                 return saveOutcome(syncRecord, "SKIPPED_MISSING_IDENTITY",
@@ -241,8 +250,12 @@ public class SalesDeliverySyncPersistenceService {
                         "No registration plate is available for this handover.");
             }
         } else if (identityUserId != null && !existing.getCustomerId().equals(identityUserId)) {
-            return saveOutcome(syncRecord, "CONFLICT_OWNERSHIP_DIFF",
-                    "Existing Workshop vehicle belongs to a different Identity user.");
+            if (isVerifiedOwnershipTransfer(vin, identityUserId, existing.getCustomerId())) {
+                preservedTransferredOwner = true;
+            } else {
+                return saveOutcome(syncRecord, "CONFLICT_OWNERSHIP_DIFF",
+                        "Existing Workshop vehicle belongs to a different Identity user.");
+            }
         }
 
         String plate = trimToNull(delivery.licensePlate());
@@ -302,7 +315,27 @@ public class SalesDeliverySyncPersistenceService {
         syncRecord.setWarrantyPolicyCode(policy.getPolicyCode());
         syncRecord.setWarrantyEndDate(deliveredAt.plusMonths(policy.getWarrantyMonths()));
         syncRecord.setWarrantyKmLimit(policy.getWarrantyKmLimit());
-        return saveOutcome(syncRecord, existing == null ? "SYNCED" : "UPDATED", null);
+        String detailMessage = preservedTransferredOwner
+                ? "Preserved current Workshop owner after verified ownership transfer."
+                : null;
+        return saveOutcome(syncRecord, existing == null ? "SYNCED" : "UPDATED", detailMessage);
+    }
+
+    private boolean isVerifiedOwnershipTransfer(String vin, UUID originalBuyerId, UUID currentOwnerId) {
+        if (ownershipHistoryRepository == null || vin == null || originalBuyerId == null || currentOwnerId == null) {
+            return false;
+        }
+        List<VehicleOwnershipHistory> history =
+                ownershipHistoryRepository.findByVinOrderByTransferredAtDescCreatedAtDesc(vin);
+        if (history == null || history.isEmpty()) {
+            return false;
+        }
+        VehicleOwnershipHistory latest = history.get(0);
+        if (latest == null || !currentOwnerId.equals(latest.getToCustomerId())) {
+            return false;
+        }
+        return history.stream()
+                .anyMatch(record -> record != null && originalBuyerId.equals(record.getFromCustomerId()));
     }
 
     private void applyPolicy(CustomerVehicle vehicle, WarrantyPolicy policy, java.time.LocalDate deliveredAt) {

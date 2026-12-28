@@ -26,9 +26,21 @@ public interface UserRepository extends JpaRepository<UserEntity, UUID> {
 
     boolean existsByEmailIgnoreCase(String email);
 
+    boolean existsByEmailIgnoreCaseAndUserIdNot(String email, UUID userId);
+
     boolean existsByPhone(String phone);
 
+    boolean existsByPhoneAndUserIdNot(String phone, UUID userId);
+
     boolean existsByUsernameIgnoreCase(String username);
+
+    @Query("""
+            select count(distinct u) from UserEntity u
+            join u.roles r
+            where u.active = true
+              and r.roleCode = :roleCode
+            """)
+    long countActiveUsersWithRole(@Param("roleCode") String roleCode);
 
     Optional<UserEntity> findByPhone(String phone);
 }

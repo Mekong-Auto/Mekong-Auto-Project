@@ -117,7 +117,7 @@ export const STAFF_CONTENT: ViewStyle = {
 
 export const AUTOMOTIVE = {
   midnight: '#0B2A2F',
-  authBackground: '#06181D',
+  authBackground: '#007B77',
   steel: '#526C70',
   canvas: '#EDF8F7',
   border: '#DDE9EC',
@@ -275,4 +275,219 @@ export const SHADOWS: Record<'card' | 'modal' | 'floating', ViewStyle> = {
     android: { elevation: 6 },
     default: {},
   }) as ViewStyle,
+};
+
+// ============================================================================
+// PER-ROLE COLOR THEMES (Ý tưởng 1 — Đồng Thau & Lam Thép, verified csstools.io)
+//   - SERVICE_ADVISOR : Ngọc Bích (Peacock Jade #005F69 — giữ nguyên gốc)
+//   - TECHNICIAN      : Hổ Phách Đồng Thau (Warm Amber-Bronze #8E661A — Split-Complement của #0F5D6B)
+//   - CAR_SALES_STAFF : Xanh Lam Thép (Steel Sapphire #2E5090 — YInMn Blue)
+// ============================================================================
+export type RoleThemeKey = 'SERVICE_ADVISOR' | 'TECHNICIAN' | 'CAR_SALES_STAFF';
+
+export interface RoleThemePalette {
+  key: RoleThemeKey;
+  label: string;
+  // Core ink & metadata text
+  ink: string;
+  ink3: string;
+  muted: string;
+  // Primary interactive actions (WCAG AA/AAA vs white)
+  primary: string;
+  primaryDark: string;
+  primaryPressed: string;
+  // Mid-tone accents & active rims
+  accent: string;
+  accentDeep: string;
+  // Soft tinted surfaces & architectural hairlines
+  soft: string;
+  softActive: string;
+  border: string;
+  line: string;
+  borderInput: string;
+  mist: string;
+  mist2: string;
+  canvas: string;
+  stage: string;
+  // Translucent chrome & glass cards
+  headerFrosted: string;
+  cardGlass: string;
+  glassSoft: string;
+  glassBorder: string;
+  canopyBorder: string;
+  dividerAlpha: string;
+  dividerHairline: string;
+  // Fixed watermark backdrop
+  bgTop: string;
+  bgMid: string;
+  bgBottom: string;
+  glowTop: string;
+  glowMid: string;
+  glowBot: string;
+  fadeOut: string;
+  logoA: string;
+  logoB: string;
+  logoC: string;
+  roadA: string;
+  // Liquid Glass droplet refraction & glow
+  dockGlowCore: string;
+  dockGlowMid: string;
+  dockGlowEdge: string;
+  dockPillEnd: string;
+  dockRimShade: string;
+  dockRimHighlight: string;
+  dockRimBounce: string;
+  dockSpecularTint: string;
+  dockLensBorder: string;
+  shadowTint: string;
+}
+
+export const ROLE_THEMES: Record<RoleThemeKey, RoleThemePalette> = {
+  SERVICE_ADVISOR: {
+    key: 'SERVICE_ADVISOR',
+    label: 'Ngọc Bích',
+    ink: COLORS.ink,
+    ink3: COLORS.ink3,
+    muted: COLORS.muted,
+    primary: COLORS.peacock,
+    primaryDark: COLORS.peacockDark,
+    primaryPressed: COLORS.peacockPressed,
+    accent: COLORS.seaGlass,
+    accentDeep: COLORS.seaGlassDeep,
+    soft: COLORS.seaGlassSoft,
+    softActive: '#E2F1F4',
+    border: COLORS.seaGlassBorder,
+    line: COLORS.line,
+    borderInput: COLORS.borderInput,
+    mist: COLORS.mist,
+    mist2: COLORS.mist2,
+    canvas: AUTOMOTIVE.canvas,
+    stage: AUTOMOTIVE.stage,
+    headerFrosted: AUTOMOTIVE.headerFrosted,
+    cardGlass: COLORS.surfaceGlass,
+    glassSoft: COLORS.surfaceGlassSoft,
+    glassBorder: COLORS.surfaceGlassBorder,
+    canopyBorder: AUTOMOTIVE.canopyBorder,
+    dividerAlpha: 'rgba(0, 95, 105, 0.14)',
+    dividerHairline: 'rgba(0, 95, 105, 0.10)',
+    bgTop: COLORS.jadeBgTop,
+    bgMid: COLORS.jadeBgMid,
+    bgBottom: COLORS.jadeBgBottom,
+    glowTop: COLORS.jadeTiffany,
+    glowMid: COLORS.jadePaleTurq,
+    glowBot: COLORS.jadeAquaMist,
+    fadeOut: '#EDF9F7',
+    logoA: COLORS.jadePersian,
+    logoB: COLORS.jadeLightSea,
+    logoC: COLORS.jadeTiffany,
+    roadA: COLORS.jadePine,
+    dockGlowCore: '#5EE3F2',
+    dockGlowMid: '#6FD8E5',
+    dockGlowEdge: '#77B2BD',
+    dockPillEnd: '#ECFAF9',
+    dockRimShade: '#08404A',
+    dockRimHighlight: '#073A44',
+    dockRimBounce: '#7CEEF8',
+    dockSpecularTint: '#C8F6FC',
+    dockLensBorder: 'rgba(119, 178, 189, 0.35)',
+    shadowTint: 'rgba(11, 42, 47, 0.05)',
+  },
+  TECHNICIAN: {
+    key: 'TECHNICIAN',
+    label: 'Hổ Phách Đồng Thau',
+    ink: '#2A2213',
+    ink3: '#4A3D26',
+    muted: '#665A45',
+    primary: '#8E661A',       // 5.17:1 AA vs white (csstools.io #6B4B0F scale)
+    primaryDark: '#6B4B0F',   // 7.96:1 AAA vs white
+    primaryPressed: '#765414',
+    accent: '#C7A05C',
+    accentDeep: '#A57E3B',
+    soft: '#F2E9D9',
+    softActive: '#EAE0CE',
+    border: '#E1C99D',
+    line: '#E8DAC2',
+    borderInput: '#DFCCB0',
+    mist: '#FBF7F0',
+    mist2: '#F2E9D9',
+    canvas: '#F8F3EA',
+    stage: '#F2E9D9',
+    headerFrosted: 'rgba(252, 249, 244, 0.91)',
+    cardGlass: 'rgba(255, 255, 255, 0.90)',
+    glassSoft: 'rgba(255, 255, 255, 0.82)',
+    glassBorder: 'rgba(225, 201, 157, 0.78)',
+    canopyBorder: '#E5D3B3',
+    dividerAlpha: 'rgba(142, 102, 26, 0.16)',
+    dividerHairline: 'rgba(142, 102, 26, 0.11)',
+    bgTop: '#F8F3EA',
+    bgMid: '#FCF9F4',
+    bgBottom: '#F2E9D9',
+    glowTop: '#E5CFA6',
+    glowMid: '#F2E4C9',
+    glowBot: '#DFC79C',
+    fadeOut: '#FCF9F4',
+    logoA: '#B5893C',
+    logoB: '#C7A05C',
+    logoC: '#E1C99D',
+    roadA: '#8E661A',
+    dockGlowCore: '#E8C582',
+    dockGlowMid: '#DAB26C',
+    dockGlowEdge: '#C7A05C',
+    dockPillEnd: '#F8F3EA',
+    dockRimShade: '#4A3309',
+    dockRimHighlight: '#3D2A07',
+    dockRimBounce: '#F0D5A0',
+    dockSpecularTint: '#FBF1DC',
+    dockLensBorder: 'rgba(199, 160, 92, 0.42)',
+    shadowTint: 'rgba(42, 34, 19, 0.06)',
+  },
+  CAR_SALES_STAFF: {
+    key: 'CAR_SALES_STAFF',
+    label: 'Xanh Lam Thép',
+    ink: '#13203A',
+    ink3: '#2E3F61',
+    muted: '#4D5D78',
+    primary: '#2E5090',       // 7.88:1 AAA vs white (csstools.io YInMn Blue)
+    primaryDark: '#2D487B',   // 9.03:1 AAA vs white
+    primaryPressed: '#233F74',
+    accent: '#6F8EC6',
+    accentDeep: '#4A6FB5',
+    soft: '#E3E6EE',
+    softActive: '#D8DDE9',
+    border: '#C7D0E0',
+    line: '#D6DCE8',
+    borderInput: '#C5CEE0',
+    mist: '#F4F6FA',
+    mist2: '#E5E9F2',
+    canvas: '#ECF0F8',
+    stage: '#E5E9F2',
+    headerFrosted: 'rgba(245, 247, 251, 0.91)',
+    cardGlass: 'rgba(255, 255, 255, 0.90)',
+    glassSoft: 'rgba(255, 255, 255, 0.82)',
+    glassBorder: 'rgba(199, 208, 224, 0.88)',
+    canopyBorder: '#CDD5E4',
+    dividerAlpha: 'rgba(46, 80, 144, 0.14)',
+    dividerHairline: 'rgba(46, 80, 144, 0.10)',
+    bgTop: '#ECF0F8',
+    bgMid: '#F5F7FB',
+    bgBottom: '#E3E8F2',
+    glowTop: '#B6C2D8',
+    glowMid: '#DCE3F0',
+    glowBot: '#C7D0E0',
+    fadeOut: '#F5F7FB',
+    logoA: '#2E5090',
+    logoB: '#4A6FB5',
+    logoC: '#A5B8D9',
+    roadA: '#2D487B',
+    dockGlowCore: '#8BB2F0',
+    dockGlowMid: '#7A9ED8',
+    dockGlowEdge: '#6F8EC6',
+    dockPillEnd: '#EEF2FA',
+    dockRimShade: '#1B315A',
+    dockRimHighlight: '#16284B',
+    dockRimBounce: '#B8CEF5',
+    dockSpecularTint: '#E1EAF9',
+    dockLensBorder: 'rgba(111, 142, 198, 0.38)',
+    shadowTint: 'rgba(19, 32, 58, 0.06)',
+  },
 };

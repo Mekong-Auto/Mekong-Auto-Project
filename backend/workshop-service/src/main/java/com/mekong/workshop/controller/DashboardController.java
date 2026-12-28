@@ -2,6 +2,7 @@ package com.mekong.workshop.controller;
 
 import com.mekong.workshop.dto.DashboardSummaryDTO;
 import com.mekong.workshop.service.DashboardService;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import java.time.*;
 import java.time.format.DateTimeParseException;
@@ -12,6 +13,7 @@ public class DashboardController {
     private final DashboardService service;
     public DashboardController(DashboardService service) { this.service = service; }
     @GetMapping("/summary")
+    @PreAuthorize("hasAnyRole('SERVICE_ADVISOR','FOREMAN_QC','ADMIN','SYSTEM_ADMIN','GENERAL_MANAGER')")
     public DashboardSummaryDTO summary(@RequestParam(required = false) String from,
                                        @RequestParam(required = false) String to) {
         return service.summary(parse(from, false), parse(to, true));

@@ -84,6 +84,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/parts/health").permitAll()
 
                         // 1. Tồn kho, cảnh báo & đề xuất đặt hàng (đặt trước /api/v1/parts/*)
+                        .requestMatchers(HttpMethod.GET, "/api/v1/parts/analytics/**")
+                        .hasAnyRole("WAREHOUSE_STAFF", "GENERAL_MANAGER", "SYSTEM_ADMIN", "SALES_MANAGER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/parts/inventory/**")
                         .hasAnyRole("WAREHOUSE_STAFF", "SERVICE_ADVISOR", "FINANCE_CASHIER", "GENERAL_MANAGER", "SYSTEM_ADMIN")
 

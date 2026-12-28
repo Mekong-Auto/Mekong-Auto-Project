@@ -1,7 +1,7 @@
 import { useAuth } from '@mekong/auth';
 import { Forbidden } from '../../app/guards';
 import { LeadsPage } from './LeadsPage';
-import { LeadManagementPage } from './LeadManagementPage';
+import { LeadManagementView } from '@mekong/sales/pages/LeadManagementView';
 
 export function SalesLeadsRoute() {
   const { session, user } = useAuth();
@@ -15,7 +15,7 @@ export function SalesLeadsRoute() {
   const demoOnly = session?.accessToken.startsWith('demo.') ?? false;
   const canManage = user?.roles.includes('SALES_MANAGER') ?? false;
   if (user?.roles.some((role) => role === 'SALES_MANAGER' || role === 'GENERAL_MANAGER')) {
-    return <LeadManagementPage demoOnly={demoOnly} readOnly={!canManage} />;
+    return <LeadManagementView demoOnly={demoOnly} readOnly={!canManage} />;
   }
   if (demoOnly) return <LeadsPage demoOnly />;
   return <LeadsPage />;

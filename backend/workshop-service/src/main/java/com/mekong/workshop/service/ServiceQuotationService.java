@@ -18,7 +18,6 @@ import com.mekong.workshop.entity.JobCardStatusHistory;
 import com.mekong.workshop.dto.ServiceQuotationSummaryDTO;
 import org.springframework.stereotype.Service;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -278,18 +277,30 @@ public class ServiceQuotationService {
             }
         }
         recalculateQuotationTotals(quotation, tasks);
+        releaseSupersededQuotationsBeforeReserve(quotation);
         List<QuotationPart> reservableParts = QuotationLineEligibility.reservableParts(quotationParts, tasks);
         boolean reserved = false;
+        int currentVersion = quotation.getQuotationVersion() == null ? 1 : quotation.getQuotationVersion();
         if (!reservableParts.isEmpty()) {
+            int targetVersion = quotation.getPartsReservedAt() != null
+                    ? currentVersion + 1
+                    : currentVersion;
             List<PartsReservationItemDTO> items = reservableParts.stream()
                     .map(this::toReservationItem)
                     .toList();
             partsClient.reserveParts(quotation.getJobCardId(), new PartsReservationRequest(
                     quotation.getId(),
-                    quotation.getQuotationVersion(),
+                    targetVersion,
                     items,
                     "Quotation approved"));
+            quotation.setQuotationVersion(targetVersion);
             reserved = true;
+        } else if (quotation.getPartsReservedAt() != null && partsClient != null) {
+            partsClient.releaseParts(quotation.getJobCardId(), new com.mekong.workshop.dto.PartsReleaseRequest(
+                    quotation.getId(),
+                    currentVersion,
+                    "QUOTATION_APPROVED_EMPTY_PARTS",
+                    "Giải phóng giữ chỗ do báo giá duyệt không còn phụ tùng"));
         }
         quotation.setStatus("APPROVED");
         quotation.setCustomerApprovedAt(approvedAt);
@@ -320,6 +331,44 @@ public class ServiceQuotationService {
             }
             throw exception;
         }
+    }
+
+    private void releaseSupersededQuotationsBeforeReserve(ServiceQuotation targetQuotation) {
+        if (partsClient == null || targetQuotation == null || targetQuotation.getJobCardId() == null) {
+            return;
+        }
+        List<ServiceQuotation> allForCard = quotationRepository.findByJobCardId(targetQuotation.getJobCardId());
+        if (allForCard == null || allForCard.isEmpty()) {
+            return;
+        }
+        List<ServiceQuotation> priorReserved = allForCard.stream()
+                .filter(other -> other != null
+                        && !java.util.Objects.equals(targetQuotation.getId(), other.getId())
+                        && other.getPartsReservedAt() != null
+                        && !readParts(other).isEmpty())
+                .toList();
+        if (priorReserved.isEmpty()) {
+            return;
+        }
+        List<com.mekong.workshop.dto.PartsJobCardItemResponse> existingJobCardParts =
+                partsClient.getJobCardParts(targetQuotation.getJobCardId());
+        boolean hasIssuedParts = existingJobCardParts != null && existingJobCardParts.stream()
+                .anyMatch(item -> item != null && item.quantityIssued() != null && item.quantityIssued() > 0);
+        if (hasIssuedParts) {
+            throw new BusinessException(HttpStatus.CONFLICT, "PRIOR_QUOTATION_PARTS_ALREADY_ISSUED",
+                    "Báo giá trước đó đã có phụ tùng xuất kho. Cần phối hợp kho phụ tùng xử lý trước khi giữ chỗ báo giá bổ sung.");
+        }
+        for (ServiceQuotation prior : priorReserved) {
+            partsClient.releaseParts(targetQuotation.getJobCardId(),
+                    new com.mekong.workshop.dto.PartsReleaseRequest(
+                            prior.getId(),
+                            prior.getQuotationVersion(),
+                            "QUOTATION_SUPERSEDED",
+                            "Giải phóng giữ chỗ báo giá cũ trước khi giữ chỗ báo giá mới"));
+            prior.setPartsReservedAt(null);
+            prior.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
+        }
+        quotationRepository.saveAll(priorReserved);
     }
 
     @Transactional

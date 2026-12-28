@@ -1,0 +1,26 @@
+$kind: http-request
+name: '13 Vehicle - [RBAC NEGATIVE] Sales Staff bi chan ghi nhan PDI (403)'
+description: 'Xác nhận CAR_SALES_STAFF không thể tự ghi nhận phiếu PDI trên vehicle-service (chỉ VEHICLE_WAREHOUSE được phép).'
+url: '{{gateway_base_url}}/api/v1/vehicles/pdi-inspections'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: 'Bearer {{jwt_sales_staff}}'
+body:
+  type: json
+  content: |-
+    {
+      "vin": "{{sample_vin}}",
+      "pdiType": "PRE_DELIVERY_PDI",
+      "overallResult": "PASSED",
+      "notes": "Sales Staff không có quyền ghi PDI"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-13 - CAR_SALES_STAFF bị chặn ghi nhận PDI (HTTP 403)', function () {
+          pm.response.to.have.status(403);
+      });
+    language: text/javascript
+order: 13000

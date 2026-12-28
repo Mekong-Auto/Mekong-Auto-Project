@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the actual 6-DB CI bootstrap, upgrade/replay and populated Finance receipts.
+"""Exercise the 6-DB CI bootstrap, upgrade/replay and populated Finance ledgers.
 
 Docker PostgreSQL 17 fixture only: unique IDs, network none, no published ports or
 host/production mounts. No changes to the checkout or existing Docker resources.
@@ -149,26 +149,48 @@ def main():
                 VALUES ('51000000-0000-4000-8000-000000000001','SALES_RESERVATION','61000000-0000-4000-8000-000000000001',
                     'CAR_DEPOSIT',200,'BANK_TRANSFER','71000000-0000-4000-8000-000000000001','CONFIRMED','VND','bootstrap-deposit',CURRENT_TIMESTAMP),
                     ('51000000-0000-4000-8000-000000000002','SALES_CONTRACT','81000000-0000-4000-8000-000000000001',
-                    'CONTRACT_INSTALLMENT',300,'BANK_TRANSFER','71000000-0000-4000-8000-000000000001','CONFIRMED','VND','bootstrap-payment',CURRENT_TIMESTAMP);
+                    'CONTRACT_INSTALLMENT',300,'BANK_TRANSFER','71000000-0000-4000-8000-000000000001','CONFIRMED','VND','bootstrap-payment',CURRENT_TIMESTAMP),
+                    ('51000000-0000-4000-8000-000000000003','REGISTRATION_EXPENSE','61000000-0000-4000-8000-000000000002',
+                    'REGISTRATION_FEE',400,'BANK_TRANSFER','71000000-0000-4000-8000-000000000001','CONFIRMED','VND','bootstrap-registration',CURRENT_TIMESTAMP);
                 INSERT INTO public.sales_receipt_links(transaction_id,kind,reservation_id,contract_id,lead_id,vin)
                 VALUES ('51000000-0000-4000-8000-000000000001','DEPOSIT','61000000-0000-4000-8000-000000000001',NULL,
                     '91000000-0000-4000-8000-000000000001','RL4BZ3CDX00000001'),
                     ('51000000-0000-4000-8000-000000000002','CONTRACT_PAYMENT','61000000-0000-4000-8000-000000000001',
                     '81000000-0000-4000-8000-000000000001','91000000-0000-4000-8000-000000000001','RL4BZ3CDX00000001');
+                INSERT INTO public.registration_expense_transactions(transaction_id,registration_expense_id,
+                    contract_id,entry_type,amount,payment_method,cashier_id,idempotency_key,payload_hash)
+                VALUES ('51000000-0000-4000-8000-000000000003','61000000-0000-4000-8000-000000000002',
+                    '81000000-0000-4000-8000-000000000001','COLLECTION',400,'BANK_TRANSFER',
+                    '71000000-0000-4000-8000-000000000001','bootstrap-registration',repeat('0',64));
             """)
             original = fixture.snapshot()
-            fixture.bootstrap("head", "C1-populated-sales-receipts-full-replay", existing=True)
+            fixture.bootstrap("head", "C1-populated-finance-ledgers-full-replay", existing=True)
             assert fixture.snapshot() == original, "Receipt/ledger rows or schema changed on full replay"
             print("[PASS] C1 Finance receipt/ledger full-row/xmin/schema invariant", flush=True)
 
-            fixture.sql("""ALTER TABLE public.transactions DROP CONSTRAINT ck_transactions_reference_type;
-                ALTER TABLE public.transactions ADD CONSTRAINT ck_transactions_reference_type
-                    CHECK (reference_type IN ('INVOICE','SALES_CONTRACT','JOB_CARD','SALES_RESERVATION') OR TRUE);""")
-            original = fixture.snapshot()
-            result = fixture.sql((ROOT / "Data Mekong-Auto/postgresql/migrations/006_finance.sql").read_text(encoding="utf-8"), check=False)
-            assert result.returncode != 0 and b"MIGRATION-006" in result.stderr, "Unexpected CHECK was accepted"
-            assert fixture.snapshot() == original, "Unexpected CHECK was replaced or data changed"
-            print("[PASS] N1 unknown CHECK rejected without rewriting schema/data", flush=True)
+            guards = ("006_finance.sql", "029_finance_sales_receipts.sql")
+            for case, drift in (
+                ("N1 missing registration ledger", """
+                    ALTER TABLE public.registration_expense_transactions RENAME TO displaced_registration_ledger;
+                """),
+                ("N2 unknown CHECK", """
+                    ALTER TABLE public.displaced_registration_ledger RENAME TO registration_expense_transactions;
+                    ALTER TABLE public.transactions DROP CONSTRAINT ck_transactions_reference_type;
+                    ALTER TABLE public.transactions ADD CONSTRAINT ck_transactions_reference_type CHECK (
+                        reference_type IN ('INVOICE','SALES_CONTRACT','JOB_CARD',
+                            'SALES_RESERVATION','REGISTRATION_EXPENSE') OR TRUE
+                    );
+                """),
+            ):
+                fixture.sql(drift)
+                original = fixture.snapshot()
+                for filename in guards:
+                    migration = ROOT / "Data Mekong-Auto/postgresql/migrations" / filename
+                    result = fixture.sql(migration.read_text(encoding="utf-8"), check=False)
+                    error = ("MIGRATION-" + filename[:3]).encode("ascii")
+                    assert result.returncode != 0 and error in result.stderr, (case, filename, result.stderr)
+                    assert fixture.snapshot() == original, (case, filename, "schema or rows changed")
+                print("[PASS] " + case + " rejected by 006 and 029 without rewriting schema/data", flush=True)
 
         with Fixture(payload) as fixture:
             fixture.bootstrap("base", "B0-base-six-databases")

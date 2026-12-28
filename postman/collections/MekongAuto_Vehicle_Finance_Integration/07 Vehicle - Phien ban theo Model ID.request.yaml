@@ -1,0 +1,22 @@
+$kind: http-request
+name: '07 Vehicle - Lay danh sach phien ban theo Model ID'
+description: 'Kiểm tra truy vấn các phiên bản xe kèm giá niêm yết theo dòng xe.'
+url: '{{gateway_base_url}}/api/v1/vehicles/catalog/models/{{sample_model_id}}/variants'
+method: GET
+headers:
+  Accept: application/json
+  Authorization: 'Bearer {{jwt_sales_staff}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-07 - Danh sách phiên bản theo modelId hợp lệ (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var list = pm.response.json().data;
+          pm.expect(list).to.be.an('array');
+          pm.expect(list.length).to.be.at.least(1);
+          pm.expect(list[0]).to.have.property('id');
+          pm.expect(list[0]).to.have.property('name');
+          pm.expect(Number(list[0].price)).to.be.above(0);
+      });
+    language: text/javascript
+order: 7000

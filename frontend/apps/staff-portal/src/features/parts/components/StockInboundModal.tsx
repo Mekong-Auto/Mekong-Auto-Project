@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   X,
@@ -58,7 +58,9 @@ export function StockInboundModal({
 
   // 2. Form state
   const [quantity, setQuantity] = useState<number>(10);
-  const [unitCost, setUnitCost] = useState<number>(0);
+  const [unitCost, setUnitCost] = useState<number | undefined>();
+  const costEdited = useRef(false);
+  const locationEdited = useRef(false);
   const [warehouseLocation, setWarehouseLocation] = useState<string>('');
   const [referenceNumber, setReferenceNumber] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
@@ -70,19 +72,7 @@ export function StockInboundModal({
 
   // Khi initialPart thay đổi
   useEffect(() => {
-    if (initialPart) {
-      setSelectedPart(initialPart);
-      setWarehouseLocation((initialPart as PartDetailDTO).warehouseLocation || 'KHO-A-01-K1');
-      if ((initialPart as PartDetailDTO).unitCost !== undefined && (initialPart as PartDetailDTO).unitCost! > 0) {
-        setUnitCost((initialPart as PartDetailDTO).unitCost!);
-      } else {
-        setUnitCost(0);
-      }
-    } else {
-      setSelectedPart(null);
-      setUnitCost(0);
-      setWarehouseLocation('KHO-A-01-K1');
-    }
+    setSelectedPart(initialPart ?? null);
     setPreviewResult(null);
     setExecutionResult(null);
     setErrorMessage(null);
@@ -106,25 +96,36 @@ export function StockInboundModal({
     }
   };
 
-  const handleSelectPart = async (part: PartSummaryDTO) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    costEdited.current = false;
+    locationEdited.current = false;
+    const cost = selectedPart && 'unitCost' in selectedPart ? selectedPart.unitCost : undefined;
+    setUnitCost(cost ?? undefined);
+    setWarehouseLocation((selectedPart as PartDetailDTO | null)?.warehouseLocation || 'KHO-A-01-K1');
+    if (!selectedPart || cost != null) return;
+
+    let active = true;
+    fetchPartById(selectedPart.partId)
+      .then((detail) => {
+        if (!active) return;
+        if (!costEdited.current) setUnitCost(detail.unitCost ?? undefined);
+        if (!initialPart && !locationEdited.current && detail.warehouseLocation) {
+          setWarehouseLocation(detail.warehouseLocation);
+        }
+      })
+      .catch(() => {
+        // Khi không tải được giá vốn, nhân viên vẫn có thể nhập tay.
+      });
+    return () => { active = false; };
+  }, [isOpen, selectedPart, initialPart]);
+
+  const handleSelectPart = (part: PartSummaryDTO) => {
     setSelectedPart(part);
     setSearchResults([]);
     setSearchQuery('');
     setPreviewResult(null);
     setErrorMessage(null);
-
-    try {
-      const detail = await fetchPartById(part.partId);
-      setWarehouseLocation(detail.warehouseLocation || 'KHO-A-01-K1');
-      if (detail.unitCost !== undefined && detail.unitCost > 0) {
-        setUnitCost(detail.unitCost);
-      } else {
-        setUnitCost(0);
-      }
-    } catch {
-      setWarehouseLocation('KHO-A-01-K1');
-      setUnitCost(0);
-    }
   };
 
   // Mutation Preview WAC
@@ -132,7 +133,8 @@ export function StockInboundModal({
     mutationFn: async () => {
       if (!selectedPart) throw new Error('Vui lòng chọn phụ tùng cần nhập kho');
       if (!quantity || quantity <= 0) throw new Error('Số lượng nhập phải lớn hơn 0');
-      if (unitCost === undefined || unitCost < 0) throw new Error('Đơn giá vốn không được âm');
+      if (unitCost === undefined) throw new Error('Vui lòng nhập đơn giá vốn đợt nhập');
+      if (unitCost < 0) throw new Error('Đơn giá vốn không được âm');
 
       const dto: StockInboundRequestDTO = {
         quantity: Number(quantity),
@@ -165,7 +167,8 @@ export function StockInboundModal({
     mutationFn: async () => {
       if (!selectedPart) throw new Error('Vui lòng chọn phụ tùng cần nhập kho');
       if (!quantity || quantity <= 0) throw new Error('Số lượng nhập phải lớn hơn 0');
-      if (unitCost === undefined || unitCost < 0) throw new Error('Đơn giá vốn không được âm');
+      if (unitCost === undefined) throw new Error('Vui lòng nhập đơn giá vốn đợt nhập');
+      if (unitCost < 0) throw new Error('Đơn giá vốn không được âm');
 
       const dto: StockInboundRequestDTO = {
         quantity: Number(quantity),
@@ -428,10 +431,11 @@ export function StockInboundModal({
                   type="number"
                   min="0"
                   step="1000"
-                  value={unitCost || ''}
+                  value={unitCost ?? ''}
                   onChange={(e) => {
                     const val = parseFloat(e.target.value);
-                    setUnitCost(isNaN(val) ? 0 : val);
+                    costEdited.current = true;
+                    setUnitCost(isNaN(val) ? undefined : val);
                     setPreviewResult(null);
                   }}
                   className="w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 focus:border-red-500 focus:outline-hidden"
@@ -440,7 +444,7 @@ export function StockInboundModal({
                 />
               </div>
               <span className="text-[11px] text-slate-400 mt-0.5 block">
-                {unitCost > 0 ? formatVND(unitCost) : '0 ₫'}
+                {unitCost !== undefined ? formatVND(unitCost) : 'Vui lòng nhập giá vốn nếu chưa có dữ liệu'}
               </span>
             </div>
 
@@ -471,7 +475,10 @@ export function StockInboundModal({
                   type="text"
                   maxLength={64}
                   value={warehouseLocation}
-                  onChange={(e) => setWarehouseLocation(e.target.value)}
+                  onChange={(e) => {
+                    locationEdited.current = true;
+                    setWarehouseLocation(e.target.value);
+                  }}
                   placeholder="Ví dụ: KHO-A-01-K1"
                   className="w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 focus:border-red-500 focus:outline-hidden"
                 />
@@ -543,7 +550,7 @@ export function StockInboundModal({
                   </div>
                   <div className="flex items-baseline justify-between text-xs text-blue-700 font-medium">
                     <span>Đơn giá nhập đợt này:</span>
-                    <span>{formatVND(unitCost)}</span>
+                    <span>{unitCost != null ? formatVND(unitCost) : '—'}</span>
                   </div>
                   <div className="border-t border-slate-200 pt-1.5 flex items-baseline justify-between font-bold text-sm text-blue-900">
                     <span>Giá vốn WAC mới:</span>

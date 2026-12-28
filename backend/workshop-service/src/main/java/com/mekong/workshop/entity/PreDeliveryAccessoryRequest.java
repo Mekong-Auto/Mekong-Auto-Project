@@ -88,6 +88,16 @@ public class PreDeliveryAccessoryRequest {
     @Column(name = "advisor_notes", length = 1000)
     private String advisorNotes;
 
+    @Column(name = "schedule_change_reason", columnDefinition = "text")
+    private String scheduleChangeReason;
+
+    @Column(name = "parts_eta", columnDefinition = "timestamptz")
+    private OffsetDateTime partsEta;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "shortage_items", nullable = false, columnDefinition = "jsonb")
+    private String shortageItems = "[]";
+
     @Column(name = "execution_status", nullable = false, length = 40)
     private String executionStatus = "NOT_STARTED";
 

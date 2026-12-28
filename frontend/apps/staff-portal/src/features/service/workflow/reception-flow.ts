@@ -12,12 +12,11 @@ import { branchTasksOf, isZeroCostTask, type VerifyBranch } from './warranty-rec
 /**
  * Luồng "sau tiếp nhận → trước khi giao quản đốc" của cố vấn dịch vụ.
  *
- * BE hiện chưa có trường `requestMode` / `promisedAt` (ghi được) / trạng thái `INSPECTING`
- * và KTV chưa có endpoint ghi kết quả kiểm tra. Vì vậy FE tổ chức luồng bằng:
- *  - hạng mục `DIAGNOSIS` để mở việc kiểm tra cho xưởng;
- *  - khối marker `[WORKSHOP-FLOW]` trong `job_cards.initial_symptoms` để mang
- *    `requestMode`, `promisedAt`, ghi chú bàn giao (tạm thời, đã ghi trong tài liệu BE);
- *  - ghi chú của hạng mục `DIAGNOSIS` để mang kết quả kiểm tra về cố vấn.
+ * BE đã có trạng thái `INSPECTING` và báo cáo kiểm tra structured; FE vẫn giữ:
+ *  - hạng mục `DIAGNOSIS` cho tương thích luồng cũ và hiển thị tiến độ;
+ *  - khối marker `[WORKSHOP-FLOW]` trong `job_cards.initial_symptoms` cho phần BE chưa có
+ *    field structured (lựa chọn sửa, ủy quyền, override phí, hoãn sửa);
+ *  - ghi chú hạng mục `DIAGNOSIS` như fallback cho Job Card legacy không có gói kiểm tra.
  *
  * Khi BE bổ sung field thật, chỉ cần thay phần encode/parse marker, phần còn lại giữ nguyên.
  */
@@ -496,7 +495,7 @@ export function encodeDiagnosisBrief(input: {
 }
 
 /* ------------------------------------------------------------------ */
-/* Tiến trình hiển thị (gồm bước kiểm tra ảo khi BE chưa có INSPECTING) */
+/* Tiến trình hiển thị */
 /* ------------------------------------------------------------------ */
 
 export type FlowStageId =
@@ -567,11 +566,14 @@ export function stageIndex(params: {
     switch (params.status) {
       case 'INTAKE':
         return verifyAt;
+      case 'INSPECTING':
+        return indexOf('VERIFY') >= 0 ? indexOf('VERIFY') : verifyAt;
       case 'QUOTED':
       case 'CUSTOMER_APPROVED':
         // BE vẫn bắt đi qua chuỗi thương mại; với chính sách 0đ, FE gộp về bước xác minh.
         return verifyAt;
       case 'IN_PROGRESS':
+      case 'WAITING_PARTS':
         return indexOf('IN_PROGRESS');
       case 'QC_PENDING':
         return indexOf('QC');
@@ -593,11 +595,14 @@ export function stageIndex(params: {
     case 'INTAKE':
       if (!FLOW_LANE_META[params.lane].needsInspection) return indexOf('INTAKE');
       return params.diagnosisState === 'DONE' ? indexOf('QUOTED') : indexOf('INSPECTING');
+    case 'INSPECTING':
+      return FLOW_LANE_META[params.lane].needsInspection ? indexOf('INSPECTING') : indexOf('INTAKE');
     case 'QUOTED':
       return indexOf('QUOTED');
     case 'CUSTOMER_APPROVED':
       return indexOf('CUSTOMER_APPROVED');
     case 'IN_PROGRESS':
+    case 'WAITING_PARTS':
       return indexOf('IN_PROGRESS');
     case 'QC_PENDING':
       return indexOf('QC');
@@ -727,7 +732,7 @@ export function quotationSendGuard(tasks: StaffJobTask[]): QuotationGuard {
 export function handoffChecklist(params: {
   job: Pick<
     StaffJobCard,
-    'intakeOdometer' | 'fuelLevel' | 'foremanId' | 'serviceAdvisorId' | 'intakePhotos'
+    'intakeOdometer' | 'fuelLevel' | 'foremanId' | 'serviceAdvisorId' | 'intakePhotos' | 'promisedAt'
   >;
   symptoms: string;
   meta: FlowMeta;
@@ -735,6 +740,7 @@ export function handoffChecklist(params: {
   lane: FlowLane;
 }): FlowCheck[] {
   const { job, symptoms, meta, tasks, lane } = params;
+  const promised = promisedAtOf(job, meta);
   const billable = customerPayTasks(tasks);
   const priced = billable.filter((task) => !isDiagnosisTask(task));
   const zeroLabor = zeroLaborTasks(tasks);
@@ -773,9 +779,9 @@ export function handoffChecklist(params: {
     {
       id: 'promised',
       label: 'Chốt giờ hẹn trả khách',
-      ok: Boolean(meta.promisedAt),
-      detail: meta.promisedAt ?? 'Chưa nhập',
-      hint: 'Quản đốc dùng để xếp khoang/KTV; PATCH Job Card hiện chưa nhận promisedAt nên FE giữ trong hồ sơ.',
+      ok: Boolean(promised),
+      detail: promised ?? 'Chưa nhập',
+      hint: 'Quản đốc dùng để xếp khoang/KTV; cập nhật qua "Sửa bàn giao / hẹn trả".',
     },
     {
       id: 'handoffNote',

@@ -35,6 +35,7 @@ public class AuthService {
     private final PasswordPolicyService passwordPolicyService;
     private final SecurityRateLimitService rateLimitService;
     private final OtpService otpService;
+    private final EmailService emailService;
     private final JwtTokenService jwtTokenService;
     private final RefreshTokenService refreshTokenService;
     private final StringRedisTemplate redisTemplate;
@@ -51,6 +52,7 @@ public class AuthService {
             PasswordPolicyService passwordPolicyService,
             SecurityRateLimitService rateLimitService,
             OtpService otpService,
+            EmailService emailService,
             JwtTokenService jwtTokenService,
             RefreshTokenService refreshTokenService,
             StringRedisTemplate redisTemplate
@@ -63,6 +65,7 @@ public class AuthService {
         this.passwordPolicyService = passwordPolicyService;
         this.rateLimitService = rateLimitService;
         this.otpService = otpService;
+        this.emailService = emailService;
         this.jwtTokenService = jwtTokenService;
         this.refreshTokenService = refreshTokenService;
         this.redisTemplate = redisTemplate;
@@ -127,6 +130,7 @@ public class AuthService {
 
         redisTemplate.opsForValue().set(PENDING_VERIFY_PREFIX + user.getUserId(), "1", Duration.ofHours(24));
         String otp = otpService.issueOtp(user.getUserId(), OtpService.Purpose.REGISTER_VERIFY);
+        emailService.sendRegistrationOtp(normalizedEmail, fullName, otp);
         recordAudit(user.getUserId(), "INSERT", "users", user.getUserId().toString(), clientIp);
 
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -170,7 +174,9 @@ public class AuthService {
                 && "CUSTOMER".equals(found.get().getUserType())
                 && !found.get().isActive()
                 && Boolean.TRUE.equals(redisTemplate.hasKey(PENDING_VERIFY_PREFIX + found.get().getUserId()))) {
-            String otp = otpService.issueOtp(found.get().getUserId(), OtpService.Purpose.REGISTER_VERIFY);
+            UserEntity user = found.get();
+            String otp = otpService.issueOtp(user.getUserId(), OtpService.Purpose.REGISTER_VERIFY);
+            emailService.sendRegistrationOtp(user.getEmail(), user.getFullName(), otp);
             if (devOtpEcho) {
                 payload.put("devOtp", otp);
             }
@@ -209,6 +215,8 @@ public class AuthService {
 
         assertPortal(user, portalType);
         rateLimitService.clearFailures(identifier, clientIp);
+        user.setLastLoginAt(LocalDateTime.now());
+        userRepository.save(user);
 
         RefreshTokenService.IssuedSession session = refreshTokenService.createSession(
                 user.getUserId(),
@@ -282,7 +290,9 @@ public class AuthService {
         Map<String, Object> payload = new LinkedHashMap<>();
         Optional<UserEntity> found = userRepository.findByIdentifier(request.identifier().trim());
         if (found.isPresent() && "CUSTOMER".equals(found.get().getUserType()) && found.get().isActive()) {
-            String otp = otpService.issueOtp(found.get().getUserId(), OtpService.Purpose.PASSWORD_RESET);
+            UserEntity user = found.get();
+            String otp = otpService.issueOtp(user.getUserId(), OtpService.Purpose.PASSWORD_RESET);
+            emailService.sendPasswordResetOtp(user.getEmail(), user.getFullName(), otp);
             if (devOtpEcho) {
                 payload.put("devOtp", otp);
             }

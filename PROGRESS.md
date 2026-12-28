@@ -1,5 +1,12 @@
 # Mekong Auto 3S — Tiến độ Sales
 
+## Nghiệm thu FE Sales và Finance — 24/12/2026
+
+- Nhánh hiện tại `feature/fe-sales-contracts-payments-reports` tại `96debd8`, đã push theo lệnh người dùng. FE hợp đồng, thu tiền, duyệt và báo cáo nằm trong `c55e95e`. Commit `96debd8` bổ sung kiểm tra object MinIO trước khi xác minh bản ký.
+- Đã chốt ca ký qua Staff Portal và Admin Portal trên môi trường cô lập. PDF hợp lệ tải xuống khớp SHA-256 và xác minh trả `200 VERIFIED`. Ca thiếu object trả `404 CONTRACT_SIGNED_DOCUMENT_NOT_FOUND`, giữ nguyên workflow và `signedAt` rỗng. Bằng chứng `%TEMP%\mekong-signed-doc-e2e-20261224\two-cases-agent1.log`, SHA-256 `01CD0C074E94F7820BA97B21C74DCAC5BBFBADBC8594406ED692EC2AC02E2674`.
+- Nghiệm thu tích hợp FE Sales, Identity, Sales, Finance và MinIO đạt trên môi trường cô lập tại `96debd8`, với AI scoring tắt. Luồng báo giá, giữ VIN, thu cọc, ký qua MinIO và thu theo đợt đã chạy. Với hợp đồng `HDMB-2026-0202` trị giá 1.415.000.000 VND, lần thử lại sau mất phản hồi giữ nguyên `Idempotency-Key` và `transactionId`. Sau cọc và đợt đầu, Sales và Finance cùng ghi nhận 250.000.000 VND. Sau đợt cuối, hợp đồng `FULLY_PAID`, số dư bằng 0. Log `%TEMP%\mekong-sales-fin-e2e-20261224\e2e-4stages.log`, SHA-256 `DED648EFF525F1678E1029890ED1EA308F5ED31E45767055E6D730AF34CA0C34`.
+- Kiểm thử bổ sung đạt trên Staff Portal khi tạo và trình báo giá, giữ VIN và tạo hợp đồng nháp. Tổng giá trị, đã thu và còn phải thu trên UI khớp API ở ba mốc trên ba hợp đồng: sau cọc, sau thu một phần và tất toán. `GENERAL_MANAGER` nhận `403` khi gọi API duyệt báo giá. Trên hợp đồng `HDMB-2026-0203`, gọi đúng `POST .../workflow/review` với `decision=APPROVE` trả `403`, giữ `contractStatus=DRAFT` và workflow `PENDING_REVIEW`. Bằng chứng cùng thư mục gồm `e2e-supplement.log` cho các ca giao diện và `gm-review-403.log` cho ca duyệt hợp đồng, SHA-256 `6D1A6E2642509CBEBEE6EFC2FFD6BBB4B4E27E62238570FAD331E38050AD3945`.
+
 ## Merge develop mới nhất vào phụ kiện — 17/12/2026
 
 - Người dùng giao fetch/merge develop, commit/push lại nhánh phụ kiện. `origin/develop` mới nhất đã lấy là `93ac57f2f7c86dfc7aace32028b44f5f8934df85`; nền nhánh `82d6dfc`. Merge không xung đột, 100 file upstream (Workshop/AI/devops/migration), không đổi Sales/common-library/backend pom.

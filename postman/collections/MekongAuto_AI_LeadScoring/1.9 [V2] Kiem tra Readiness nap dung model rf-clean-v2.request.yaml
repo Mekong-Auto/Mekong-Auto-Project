@@ -1,0 +1,18 @@
+$kind: http-request
+name: '1.9 [V2] Kiem tra Readiness nap dung model rf-clean-v2 (GET /health/ready)'
+description: 'Xác minh ai-service v2 (PR #218) sẵn sàng phục vụ và trả đúng model_version rf-clean-v2.'
+url: '{{ai_base_url}}/health/ready'
+method: GET
+headers:
+  Accept: application/json
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_AI_01.9 - AI Service READY và nạp đúng rf-clean-v2 (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var json = pm.response.json();
+          pm.expect(json.status).to.eql('READY');
+          pm.expect(json.model_version).to.eql('rf-clean-v2');
+      });
+    language: text/javascript
+order: 9000

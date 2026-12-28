@@ -18,7 +18,7 @@ import { DatePicker } from '../../shared/components/date-picker';
 import {
   useLeadActivities,
   useCreateLeadActivity,
-} from '../../features/sales/hooks/use-lead-activities';
+} from '@mekong/sales/features/hooks/use-lead-activities';
 import {
   useCreateLead,
   useLead,
@@ -26,12 +26,12 @@ import {
   usePatchLead,
   useLeads,
   useUpdateLeadStatus,
-} from '../../features/sales/hooks/use-leads';
-import { demoLeadActivities } from '../../features/sales/data/demo-lead-activities';
-import { demoLeads } from '../../features/sales/data/demo-leads';
-import { resolveLeadAiDisplay } from '../../features/sales/lib/ai-scoring';
-import { SalesApiError } from '../../features/sales/services/leads';
-import { LeadCreateDialog, type LeadCreateValues, type LeadUpdateValues } from './LeadCreateDialog';
+} from '@mekong/sales/features/hooks/use-leads';
+import { demoLeadActivities } from '@mekong/sales/features/data/demo-lead-activities';
+import { demoLeads } from '@mekong/sales/features/data/demo-leads';
+import { resolveLeadAiDisplay } from '@mekong/sales/features/lib/ai-scoring';
+import { SalesApiError } from '@mekong/sales/features/services/leads';
+import { LeadCreateDialog, type LeadCreateValues, type LeadUpdateValues } from '@mekong/sales/pages/LeadCreateDialog';
 import { LeadWorkflowPanel } from './LeadWorkflowPanel';
 import type {
   CreateLeadRequest,
@@ -44,11 +44,11 @@ import type {
   LeadSort,
   LeadSource,
   LeadStatus,
-} from '../../features/sales/types';
+} from '@mekong/sales/features/types';
 
 const INITIAL_FILTERS: LeadListFilters = {
   page: 1,
-  pageSize: 50,
+  pageSize: 10,
   q: '',
   status: '',
   source: '',
@@ -1339,21 +1339,9 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
             ) : null}
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
-              <label className="flex items-center gap-2 text-[11.5px] font-semibold text-muted">
-                Số khách mỗi trang
-                <DropdownSelect
-                  aria-label="Số khách mỗi trang"
-                  value={filters.pageSize}
-                  onChange={(event) => updateFilter('pageSize', Number(event.target.value))}
-                  className="h-8 rounded-lg border border-line bg-white px-2 text-ink"
-                >
-                  {[20, 50, 100].map((pageSize) => (
-                    <option key={pageSize} value={pageSize}>
-                      {pageSize}
-                    </option>
-                  ))}
-                </DropdownSelect>
-              </label>
+              <span className="text-[11.5px] font-semibold text-muted">
+                {filters.pageSize} khách/trang
+              </span>
               <div className="flex items-center gap-2">
                 <span className="text-[11.5px] text-muted">
                   {total === 0

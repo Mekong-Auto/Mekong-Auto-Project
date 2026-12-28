@@ -1,12 +1,16 @@
 package com.mekong.sales.config;
 
 import com.mekong.sales.client.LicenseImageStorage;
+import com.mekong.sales.client.ContractDocumentStorage;
+import com.mekong.sales.client.MinioContractDocumentStorage;
 import com.mekong.sales.client.MinioLicenseImageStorage;
 import io.minio.MinioClient;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Locale;
 import okhttp3.OkHttpClient;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -17,9 +21,46 @@ import org.springframework.context.annotation.Configuration;
 public class LicenseImageStorageConfig {
 
     @Bean
+    @ConditionalOnExpression("'${sales.features.license-image-storage-enabled:false}' == 'true' or '${sales.features.contract-document-storage-enabled:false}' == 'true'")
+    MinioClient salesPrivateMinioClient(
+            LicenseImageStorageProperties properties,
+            @Value("${sales.features.license-image-storage-enabled:false}") boolean licenseStorageEnabled) {
+        if (licenseStorageEnabled) {
+            validateEnabledProperties(properties);
+        } else {
+            validatePrivateStorageProperties(properties);
+        }
+        return createMinioClient(properties);
+    }
+
+    @Bean
     @ConditionalOnProperty(prefix = "sales.features", name = "license-image-storage-enabled", havingValue = "true")
-    MinioClient licenseImageMinioClient(LicenseImageStorageProperties properties) {
-        validateEnabledProperties(properties);
+    LicenseImageStorage minioLicenseImageStorage(MinioClient salesPrivateMinioClient,
+            LicenseImageStorageProperties properties) {
+        return new MinioLicenseImageStorage(salesPrivateMinioClient, properties);
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "sales.features", name = "contract-document-storage-enabled", havingValue = "true")
+    ContractDocumentStorage minioContractDocumentStorage(
+            MinioClient salesPrivateMinioClient,
+            LicenseImageStorageProperties properties) {
+        return new MinioContractDocumentStorage(salesPrivateMinioClient, properties);
+    }
+
+    static void validateEnabledProperties(LicenseImageStorageProperties properties) {
+        validatePrivateStorageProperties(properties);
+        requireHttpsOrigin(properties.publicOrigin());
+    }
+
+    static void validatePrivateStorageProperties(LicenseImageStorageProperties properties) {
+        requireHttpOrHttpsUri(properties.endpoint(), "sales.license-storage.endpoint");
+        requireBucket(properties.bucket());
+        requireNonBlank(properties.accessKey(), "sales.license-storage.access-key");
+        requireNonBlank(properties.secretKey(), "sales.license-storage.secret-key");
+    }
+
+    private static MinioClient createMinioClient(LicenseImageStorageProperties properties) {
         OkHttpClient httpClient = new OkHttpClient.Builder()
                 .connectTimeout(Duration.ofMillis(properties.connectTimeoutMs()))
                 .readTimeout(Duration.ofMillis(properties.readTimeoutMs()))
@@ -27,27 +68,11 @@ public class LicenseImageStorageConfig {
                 .callTimeout(Duration.ofMillis(properties.connectTimeoutMs() + properties.readTimeoutMs()))
                 .retryOnConnectionFailure(false)
                 .build();
-
         return MinioClient.builder()
                 .endpoint(properties.endpoint().trim())
                 .credentials(properties.accessKey().trim(), properties.secretKey().trim())
                 .httpClient(httpClient)
                 .build();
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "sales.features", name = "license-image-storage-enabled", havingValue = "true")
-    LicenseImageStorage minioLicenseImageStorage(MinioClient licenseImageMinioClient,
-            LicenseImageStorageProperties properties) {
-        return new MinioLicenseImageStorage(licenseImageMinioClient, properties);
-    }
-
-    static void validateEnabledProperties(LicenseImageStorageProperties properties) {
-        requireHttpOrHttpsUri(properties.endpoint(), "sales.license-storage.endpoint");
-        requireBucket(properties.bucket());
-        requireNonBlank(properties.accessKey(), "sales.license-storage.access-key");
-        requireNonBlank(properties.secretKey(), "sales.license-storage.secret-key");
-        requireHttpsOrigin(properties.publicOrigin());
     }
 
     private static void requireNonBlank(String value, String propertyName) {

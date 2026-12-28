@@ -56,8 +56,8 @@ const manifest = { \
   short_name: "Mekong 3S", \
   start_url: "/", \
   display: "standalone", \
-  background_color: "#0F172A", \
-  theme_color: "#0F172A", \
+  background_color: "#0F5D6B", \
+  theme_color: "#0F5D6B", \
   icons: [ \
     { src: "/icon-192.png", sizes: "192x192", type: "image/png" }, \
     { src: "/apple-touch-icon.png", sizes: "512x512", type: "image/png" } \
@@ -71,7 +71,7 @@ const pwaTags = [ \
   "<meta name=\"mobile-web-app-capable\" content=\"yes\" />", \
   "<meta name=\"apple-mobile-web-app-status-bar-style\" content=\"black-translucent\" />", \
   "<meta name=\"apple-mobile-web-app-title\" content=\"Mekong Auto 3S\" />", \
-  "<meta name=\"theme-color\" content=\"#0F172A\" />", \
+  "<meta name=\"theme-color\" content=\"#0F5D6B\" />", \
   "<link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\" />", \
   "<link rel=\"manifest\" href=\"/manifest.json\" />" \
 ].join("\n    "); \

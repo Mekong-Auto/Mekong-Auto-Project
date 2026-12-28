@@ -1,0 +1,36 @@
+$kind: http-request
+name: '1.10 [V2] Cham diem Lead v2 nullable + FACEBOOK + Model 8'
+description: 'Kiểm thử hợp đồng v2 (PR #217 + PR #218): gửi payload sạch không chứa trường rò rỉ dữ liệu, hỗ trợ kênh FACEBOOK, dòng xe số 8 và các trường budget/days mang giá trị null.'
+url: '{{ai_base_url}}/api/ai/lead-score'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "lead_id": "LEAD-QA-V2-FB-M8",
+      "source": "FACEBOOK",
+      "interested_model_id": "8",
+      "budget_min": null,
+      "budget_max": null,
+      "days_since_last_contact": null,
+      "lead_age_days": 0,
+      "days_to_next_follow_up": null,
+      "has_test_drive": 0,
+      "has_quotation": 0
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_AI_01.10 - Payload v2 nullable + FACEBOOK + Model 8 chấm điểm thành công (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var json = pm.response.json();
+          pm.expect(json.lead_id).to.eql('LEAD-QA-V2-FB-M8');
+          pm.expect(json.probability).to.be.within(0, 1);
+          pm.expect(json.level).to.be.oneOf(['HOT', 'WARM', 'COLD']);
+          pm.expect(json.model_version).to.eql('rf-clean-v2');
+      });
+    language: text/javascript
+order: 10000

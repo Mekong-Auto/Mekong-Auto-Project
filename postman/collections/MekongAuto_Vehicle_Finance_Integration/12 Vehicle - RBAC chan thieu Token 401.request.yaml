@@ -1,0 +1,15 @@
+$kind: http-request
+name: '12 Vehicle - [RBAC NEGATIVE] Khong co Token bi chan Inventory Summary (401)'
+description: 'Xác nhận request thiếu Authorization Bearer bị API Gateway chặn HTTP 401 Unauthorized.'
+url: '{{gateway_base_url}}/api/v1/vehicles/inventory/summary'
+method: GET
+headers:
+  Accept: application/json
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-12 - Request không có Token bị chặn HTTP 401', function () {
+          pm.response.to.have.status(401);
+      });
+    language: text/javascript
+order: 12000

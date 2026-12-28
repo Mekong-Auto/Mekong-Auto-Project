@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Quick health check (Smoke Test) for Mekong Auto 3S infrastructure and active services.
 .DESCRIPTION
@@ -102,33 +102,46 @@ $redisOk = ($LASTEXITCODE -eq 0 -and ($redisOut -match "PONG"))
 $sw.Stop()
 Add-Result -Service "Redis 7" -Endpoint "localhost:6379" -Passed $redisOk -Detail "$redisOut" -DurationMs $sw.ElapsedMilliseconds
 
-# 3. MinIO Storage + Sales Private Bucket check (must block anonymous GET with 403)
+# 3. MinIO Storage + Sales Private Bucket check (must block anonymous GET with 403 on license-images & contracts)
 Test-HttpEndpoint -Name "MinIO Storage" -Url "http://localhost:9000/minio/health/live" -ExpectedCodes @(200)
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 $minioInitCode = docker inspect mekong-minio-init --format "{{.State.ExitCode}}" 2>$null
-$anonBlocked = $false
-$anonStatus = 0
+$anonBlockedLicense = $false
+$anonStatusLicense = 0
 try {
     $r = Invoke-WebRequest -Uri "http://localhost:9000/mekong-sales-private/sales/license-images/probe" -Method Get -TimeoutSec 5 -UseBasicParsing
-    $anonStatus = [int]$r.StatusCode
+    $anonStatusLicense = [int]$r.StatusCode
 }
 catch {
     if ($_.Exception.Response) {
-        $anonStatus = [int]$_.Exception.Response.StatusCode
-        $anonBlocked = ($anonStatus -eq 403)
+        $anonStatusLicense = [int]$_.Exception.Response.StatusCode
+        $anonBlockedLicense = ($anonStatusLicense -eq 403)
+    }
+}
+$anonBlockedContract = $false
+$anonStatusContract = 0
+try {
+    $r = Invoke-WebRequest -Uri "http://localhost:9000/mekong-sales-private/sales/contracts/probe" -Method Get -TimeoutSec 5 -UseBasicParsing
+    $anonStatusContract = [int]$r.StatusCode
+}
+catch {
+    if ($_.Exception.Response) {
+        $anonStatusContract = [int]$_.Exception.Response.StatusCode
+        $anonBlockedContract = ($anonStatusContract -eq 403)
     }
 }
 $sw.Stop()
-Add-Result -Service "MinIO Sales Private" -Endpoint "localhost:9000/mekong-sales-private" -Passed (($minioInitCode -eq "0") -and $anonBlocked) -Detail "minio-init=$minioInitCode, anonGET=HTTP $anonStatus (expect 403)" -DurationMs $sw.ElapsedMilliseconds
+Add-Result -Service "MinIO Sales Private" -Endpoint "localhost:9000/mekong-sales-private" -Passed (($minioInitCode -eq "0") -and $anonBlockedLicense -and $anonBlockedContract) -Detail "minio-init=$minioInitCode, license=HTTP $anonStatusLicense, contracts=HTTP $anonStatusContract (expect 403)" -DurationMs $sw.ElapsedMilliseconds
 
 # 4. Adminer Web UI
 Test-HttpEndpoint -Name "Adminer Web" -Url "http://localhost:8087/" -ExpectedCodes @(200)
 
-# 5. Mockoon OEM Factory API (verify 50th VIN exists)
-Test-HttpEndpoint -Name "Mockoon OEM" -Url "http://localhost:3001/api/v1/oem/recalls" -ExpectedCodes @(200) -ContainText "RL4BZ3CDX00000050"
+# 5. Mockoon OEM Factory API (verify 50th VIN exists — 37 sold / 13 external per migration 052)
+Test-HttpEndpoint -Name "Mockoon OEM" -Url "http://localhost:3001/api/v1/oem/recalls" -ExpectedCodes @(200) -ContainText "RL4BZ3CDX90000012"
 
-# 6. AI Service (FastAPI)
+# 6. AI Service (FastAPI) + Model v2 Readiness
 Test-HttpEndpoint -Name "AI Service" -Url "http://localhost:8000/" -ExpectedCodes @(200) -ContainText "UP"
+Test-HttpEndpoint -Name "AI Service Ready v2" -Url "http://localhost:8000/health/ready" -ExpectedCodes @(200) -ContainText "rf-clean-v2"
 
 # 7. Identity Service (Spring Boot) + JWKS RS256
 Test-HttpEndpoint -Name "Identity Service" -Url "http://localhost:8081/api/v1/auth/health" -ExpectedCodes @(200) -ContainText "UP"
@@ -141,10 +154,16 @@ Test-HttpEndpoint -Name "Gateway Auth Guard" -Url "http://localhost:8080/api/v1/
 # 9. Sales Service (Spring Boot)
 Test-HttpEndpoint -Name "Sales Service" -Url "http://localhost:8082/health" -ExpectedCodes @(200) -ContainText "UP"
 
-# 10. Parts Service (Spring Boot)
+# 10. Vehicle Service (Spring Boot)
+Test-HttpEndpoint -Name "Vehicle Service" -Url "http://localhost:8083/health" -ExpectedCodes @(200) -ContainText "UP"
+
+# 11. Parts Service (Spring Boot)
 Test-HttpEndpoint -Name "Parts Service" -Url "http://localhost:8085/api/v1/parts/health" -ExpectedCodes @(200) -ContainText "UP"
 
-# 11. Workshop Service (Spring Boot - 200 or 401 when Basic Auth is active)
+# 12. Finance Service (Spring Boot)
+Test-HttpEndpoint -Name "Finance Service" -Url "http://localhost:8086/health" -ExpectedCodes @(200) -ContainText "UP"
+
+# 13. Workshop Service (Spring Boot - 200 or 401 when Basic Auth is active)
 Test-HttpEndpoint -Name "Workshop Service" -Url "http://localhost:8084/" -ExpectedCodes @(200, 401)
 Test-HttpEndpoint -Name "Workshop Recall API" -Url "http://localhost:8084/api/v1/services/public/recalls/check/RL4BZ3CDX00000001" -ExpectedCodes @(200) -ContainText "recallFound"
 
@@ -190,6 +209,7 @@ $runningFrontends = docker ps --filter "name=mekong-customer-portal" --filter "s
 if ($IncludeFrontend -or $runningFrontends) {
     Test-HttpEndpoint -Name "Customer Portal" -Url "http://localhost:5173/" -ExpectedCodes @(200)
     Test-HttpEndpoint -Name "Staff Portal" -Url "http://localhost:5174/" -ExpectedCodes @(200)
+    Test-HttpEndpoint -Name "Admin Portal" -Url "http://localhost:5175/" -ExpectedCodes @(200)
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $noBasicPopup = $false
     $hdrDetail = ""

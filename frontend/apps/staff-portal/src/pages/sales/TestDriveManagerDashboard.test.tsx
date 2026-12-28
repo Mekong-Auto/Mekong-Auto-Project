@@ -2,8 +2,8 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { LeadAssignee, TestDriveResponse, TestDriveStatus } from '../../features/sales/types';
-import { TestDriveManagerDashboard } from './TestDriveManagerDashboard';
+import type { LeadAssignee, TestDriveResponse, TestDriveStatus } from '@mekong/sales/features/types';
+import { TestDriveManagerDashboard } from '@mekong/sales/pages/TestDriveManagerDashboard';
 
 function appointment(
   id: string,
@@ -32,11 +32,16 @@ function statText(label: string): string {
   return card?.textContent ?? '';
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('TestDriveManagerDashboard', () => {
   it('summarizes live appointment statuses, upcoming schedules, and missing feedback', () => {
-    const now = new Date();
+    const now = new Date(2026, 10, 20, 12);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
     const appointments = [
       appointment('scheduled', 'SCHEDULED', new Date(now.getTime() + 60 * 60 * 1000).toISOString(), null),
       appointment('completed', 'COMPLETED', new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString(), null),

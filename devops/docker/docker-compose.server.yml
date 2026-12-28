@@ -52,6 +52,8 @@ services:
     image: ${GHCR_REGISTRY:-ghcr.io/mekong-auto}/mekong-workshop-service:${IMAGE_TAG:-develop}
     restart: unless-stopped
     ports: !reset []
+    environment:
+      - SPRING_PROFILES_ACTIVE=${WORKSHOP_SPRING_PROFILE:-prod}
 
   finance-service:
     image: ${GHCR_REGISTRY:-ghcr.io/mekong-auto}/mekong-finance-service:${IMAGE_TAG:-develop}

@@ -3,7 +3,6 @@ package com.mekong.workshop.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mekong.workshop.dto.MaintenancePackageRequest;
 import com.mekong.workshop.entity.MaintenancePackage;
-import com.mekong.workshop.entity.MaintenancePackageModelPrice;
 import com.mekong.workshop.entity.MaintenancePackageOperation;
 import com.mekong.workshop.entity.ServiceOperation;
 import com.mekong.workshop.repository.MaintenancePackageOperationRepository;
@@ -94,7 +93,7 @@ public class MaintenancePackageService {
                 throw new IllegalStateException(
                         "Maintenance package operation references a missing service operation");
             }
-            if (!isApplicableToModel(operation, normalizedModel)) {
+            if (!operation.isActive() || !isApplicableToModel(operation, normalizedModel)) {
                 continue;
             }
             operationsByPackage.computeIfAbsent(link.getMaintenancePackageId(), ignored -> new ArrayList<>())

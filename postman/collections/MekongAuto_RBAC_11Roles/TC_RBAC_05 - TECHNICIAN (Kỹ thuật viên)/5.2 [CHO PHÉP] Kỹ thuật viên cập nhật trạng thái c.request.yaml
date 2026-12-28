@@ -24,8 +24,21 @@ scripts:
           _isFresh = Boolean(_pl && _pl.exp && (_pl.exp * 1000 > Date.now() + 60000));
         } catch (_e) { _isFresh = false; }
       }
+      function advanceCardToInProgress() {
+        var jcId = pm.collectionVariables.get('rbac_ws_job_card_id');
+        var fmTok = pm.collectionVariables.get('live_jwt_foreman_qc');
+        var advTok = pm.collectionVariables.get('live_jwt_service_advisor');
+        if (!jcId || !fmTok || !advTok) return;
+        var wsBase = 'http://localhost:8084/api/v1/services/job-cards/' + jcId;
+        pm.sendRequest({ url: wsBase + '/status?status=QUOTED', method: 'PATCH', header: { Accept: 'application/json', Authorization: 'Bearer ' + advTok } }, function () {
+          pm.sendRequest({ url: wsBase + '/status?status=CUSTOMER_APPROVED', method: 'PATCH', header: { Accept: 'application/json', Authorization: 'Bearer ' + advTok } }, function () {
+            pm.sendRequest({ url: wsBase + '/status?status=IN_PROGRESS', method: 'PATCH', header: { Accept: 'application/json', Authorization: 'Bearer ' + fmTok } }, function () {});
+          });
+        });
+      }
       if (_isFresh) {
         pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + _cached });
+        advanceCardToInProgress();
       } else {
         pm.sendRequest({
           url: 'http://localhost:8080/api/v1/auth/internal/login',
@@ -39,6 +52,7 @@ scripts:
             pm.collectionVariables.set(_tsKey, String(Date.now()));
             pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + tok });
           }
+          advanceCardToInProgress();
         });
       }
     language: text/javascript

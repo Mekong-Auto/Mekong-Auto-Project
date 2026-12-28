@@ -66,6 +66,7 @@ class ContractServiceTest {
         when(reservations.lockByIdAndOwner(reservationId, a)).thenReturn(Optional.of(reservation));
         when(jdbc.queryForObject(eq("SELECT clock_timestamp()"), org.mockito.ArgumentMatchers.<RowMapper<OffsetDateTime>>any()))
                 .thenReturn(now);
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), any())).thenReturn(true);
         quotation.setLeadId(l);
         quotation.setSalesStaffId(a);
         quotation.setVariantId(1);
@@ -346,16 +347,16 @@ class ContractServiceTest {
         verifyNoInteractions(items);
     }
 
-    @Test void signEnforcesServiceRolesOwnershipAndLockOrderAcrossAllowedStatuses() {
-        for (String forbidden : List.of("FINANCE_CASHIER", "GENERAL_MANAGER", "SYSTEM_ADMIN", "CUSTOMER")) {
+    @Test void signEnforcesManagerRoleAndLockOrderAcrossAllowedStatuses() {
+        for (String forbidden : List.of("CAR_SALES_STAFF", "FINANCE_CASHIER", "GENERAL_MANAGER", "SYSTEM_ADMIN", "CUSTOMER")) {
             when(actors.current()).thenReturn(new CurrentActor(a, Set.of(forbidden)));
             assertThatThrownBy(() -> service.sign(contractId))
                     .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
         }
         verifyNoInteractions(locks, contracts, handovers);
 
-        when(actors.current()).thenReturn(new CurrentActor(a, Set.of("CAR_SALES_STAFF")));
-        when(contracts.lockByIdAndOwner(contractId, a)).thenReturn(Optional.empty());
+        when(actors.current()).thenReturn(new CurrentActor(a, Set.of("SALES_MANAGER")));
+        when(contracts.lockById(contractId)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.sign(contractId)).isInstanceOfSatisfying(ContractException.class, e -> {
             assertThat(e.getStatus()).isEqualTo(404);
             assertThat(e.getCode()).isEqualTo("CONTRACT_NOT_FOUND");
@@ -370,7 +371,8 @@ class ContractServiceTest {
                     ContractPaymentMethod.BANK_TRANSFER, new BigDecimal("100.00"));
             org.springframework.test.util.ReflectionTestUtils.setField(contract, "id", contractId);
             org.springframework.test.util.ReflectionTestUtils.setField(contract, "contractStatus", status);
-            doReturn(Optional.of(contract)).when(contracts).lockByIdAndOwner(contractId, a);
+            contract.setWorkflowStatus(ContractWorkflowStatus.PENDING_SIGNATURE_VERIFICATION);
+            doReturn(Optional.of(contract)).when(contracts).lockById(contractId);
             when(handovers.lockByContractId(contractId)).thenReturn(Optional.empty());
             when(reservations.lockById(reservationId)).thenReturn(Optional.of(reservation));
             when(contracts.saveAndFlush(contract)).thenReturn(contract);
@@ -387,6 +389,7 @@ class ContractServiceTest {
                 ContractPaymentMethod.CASH, new BigDecimal("100.00"));
         lead.setStatus(LeadStatus.NEW);
         org.springframework.test.util.ReflectionTestUtils.setField(managerContract, "id", contractId);
+        managerContract.setWorkflowStatus(ContractWorkflowStatus.PENDING_SIGNATURE_VERIFICATION);
         when(actors.current()).thenReturn(new CurrentActor(b, Set.of("SALES_MANAGER")));
         when(contracts.lockById(contractId)).thenReturn(Optional.of(managerContract));
         when(handovers.lockByContractId(contractId)).thenReturn(Optional.empty());
@@ -412,8 +415,10 @@ class ContractServiceTest {
                 ContractPaymentMethod.CASH, new BigDecimal("100.00"));
         org.springframework.test.util.ReflectionTestUtils.setField(cancelled, "id", contractId);
         org.springframework.test.util.ReflectionTestUtils.setField(cancelled, "contractStatus", ContractStatus.CANCELLED);
+        cancelled.setWorkflowStatus(ContractWorkflowStatus.PENDING_SIGNATURE_VERIFICATION);
         cancelled.sign(now.minusHours(1));
-        when(contracts.lockByIdAndOwner(contractId, a)).thenReturn(Optional.of(cancelled));
+        when(actors.current()).thenReturn(new CurrentActor(b, Set.of("SALES_MANAGER")));
+        when(contracts.lockById(contractId)).thenReturn(Optional.of(cancelled));
         assertThatThrownBy(() -> service.sign(contractId)).isInstanceOfSatisfying(ContractException.class, e -> {
             assertThat(e.getStatus()).isEqualTo(422);
             assertThat(e.getCode()).isEqualTo("CONTRACT_CANCELLED");
@@ -422,7 +427,8 @@ class ContractServiceTest {
         var active = new SalesContract("HDMB-2026-0203", reservation, customerId,
                 ContractPaymentMethod.CASH, new BigDecimal("100.00"));
         org.springframework.test.util.ReflectionTestUtils.setField(active, "id", contractId);
-        when(contracts.lockByIdAndOwner(contractId, a)).thenReturn(Optional.of(active));
+        active.setWorkflowStatus(ContractWorkflowStatus.PENDING_SIGNATURE_VERIFICATION);
+        when(contracts.lockById(contractId)).thenReturn(Optional.of(active));
 
         var completedHandover = mock(VehicleHandover.class);
         when(completedHandover.getStatus()).thenReturn(HandoverStatus.COMPLETED);
@@ -454,8 +460,10 @@ class ContractServiceTest {
                 ContractPaymentMethod.BANK_TRANSFER, new BigDecimal("100.00"));
         org.springframework.test.util.ReflectionTestUtils.setField(signedContract, "id", contractId);
         org.springframework.test.util.ReflectionTestUtils.setField(signedContract, "contractStatus", ContractStatus.FULLY_PAID);
+        signedContract.setWorkflowStatus(ContractWorkflowStatus.PENDING_SIGNATURE_VERIFICATION);
         signedContract.sign(firstSignedAt);
-        when(contracts.lockByIdAndOwner(contractId, a)).thenReturn(Optional.of(signedContract));
+        when(actors.current()).thenReturn(new CurrentActor(b, Set.of("SALES_MANAGER")));
+        when(contracts.lockById(contractId)).thenReturn(Optional.of(signedContract));
         when(items.findByContractIdOrderByIdAsc(contractId)).thenReturn(List.of());
 
         clearInvocations(handovers, reservations, contracts, jdbc, em);
@@ -496,7 +504,9 @@ class ContractServiceTest {
         var contract = new SalesContract("HDMB-2026-0206", reservation, customerId,
                 ContractPaymentMethod.CASH, new BigDecimal("100.00"));
         org.springframework.test.util.ReflectionTestUtils.setField(contract, "id", contractId);
-        when(contracts.lockByIdAndOwner(contractId, a)).thenThrow(
+        contract.setWorkflowStatus(ContractWorkflowStatus.PENDING_SIGNATURE_VERIFICATION);
+        when(actors.current()).thenReturn(new CurrentActor(b, Set.of("SALES_MANAGER")));
+        when(contracts.lockById(contractId)).thenThrow(
                 new org.springframework.dao.CannotAcquireLockException("timeout", new SQLException("lock", "55P03")));
         int rollbacksBefore = tx.rollbacks;
         assertThatThrownBy(() -> service.sign(contractId)).isInstanceOfSatisfying(ContractException.class, e -> {
@@ -505,7 +515,7 @@ class ContractServiceTest {
         });
         assertThat(tx.rollbacks).isEqualTo(rollbacksBefore + 1);
 
-        doReturn(Optional.of(contract)).when(contracts).lockByIdAndOwner(contractId, a);
+        doReturn(Optional.of(contract)).when(contracts).lockById(contractId);
         when(handovers.lockByContractId(contractId)).thenReturn(Optional.empty());
         when(reservations.lockById(reservationId)).thenReturn(Optional.of(reservation));
         when(contracts.saveAndFlush(contract)).thenThrow(new RuntimeException("db write error"));

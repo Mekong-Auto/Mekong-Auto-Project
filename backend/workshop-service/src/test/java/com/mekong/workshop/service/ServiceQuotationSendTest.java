@@ -12,7 +12,6 @@ import com.mekong.workshop.entity.InspectionReportItem;
 import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.repository.JobCardRepository;
-import com.mekong.workshop.repository.JobTaskRepository;
 import com.mekong.workshop.repository.JobCardStatusHistoryRepository;
 import com.mekong.workshop.repository.ServiceQuotationRepository;
 import com.mekong.workshop.repository.WorkshopPersonnelRepository;

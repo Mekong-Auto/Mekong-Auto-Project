@@ -50,7 +50,15 @@ describe('FE-03 Phase 2: Stock Inbound & Stock Outbound Components', () => {
       status: 'ACTIVE' as const,
     };
 
-    it('renders modal with pre-filled part info when open', () => {
+    beforeEach(() => {
+      vi.spyOn(partsApi, 'fetchPartById').mockResolvedValue({
+        ...mockPart,
+        unitCost: 550000,
+        warrantyMonths: 12,
+      });
+    });
+
+    it('renders modal with pre-filled part info when open', async () => {
       renderWithClient(
         <StockInboundModal
           isOpen={true}
@@ -61,6 +69,7 @@ describe('FE-03 Phase 2: Stock Inbound & Stock Outbound Components', () => {
 
       expect(screen.getByText(/Phiếu Nhập Kho Phụ Tùng/i)).toBeDefined();
       expect(screen.getByText('Dầu nhớt tổng hợp 5W-30')).toBeDefined();
+      expect(await screen.findByDisplayValue('550000')).toBeDefined();
       expect(screen.getByText('OIL-5W30-SYN')).toBeDefined();
     });
 
@@ -102,11 +111,12 @@ describe('FE-03 Phase 2: Stock Inbound & Stock Outbound Components', () => {
         />,
       );
 
+      await screen.findByDisplayValue('550000');
       const previewBtn = screen.getByRole('button', { name: /Xem trước WAC/i });
       fireEvent.click(previewBtn);
 
       await waitFor(() => {
-        expect(partsApi.previewStockInbound).toHaveBeenCalled();
+        expect(partsApi.previewStockInbound).toHaveBeenCalledWith(mockPart.partId, expect.objectContaining({ unitCost: 550000 }));
         expect(screen.getByText(/Kết quả Xem trước Giá vốn WAC/i)).toBeDefined();
       });
     });
@@ -139,11 +149,13 @@ describe('FE-03 Phase 2: Stock Inbound & Stock Outbound Components', () => {
         />,
       );
 
+      const cost = await screen.findByDisplayValue('550000');
+      fireEvent.change(cost, { target: { value: '600000' } });
       const confirmBtn = screen.getByRole('button', { name: /Xác nhận nhập kho/i });
       fireEvent.click(confirmBtn);
 
       await waitFor(() => {
-        expect(partsApi.executeStockInbound).toHaveBeenCalled();
+        expect(partsApi.executeStockInbound).toHaveBeenCalledWith(mockPart.partId, expect.objectContaining({ unitCost: 600000 }));
         expect(screen.getByText(/Nhập kho phụ tùng thành công/i)).toBeDefined();
       });
     });

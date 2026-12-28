@@ -3,12 +3,14 @@ import {
   approveQuotation,
   checkPublicRecall,
   decideJobTaskApproval,
+  getCustomerVehicleLifecycle,
   getJobCard as apiGetJobCard,
   getJobTasks,
   listJobCardsByVin,
   listQuotations,
   rejectQuotation,
   workshopHttp,
+  type CustomerVehicleLifecycle,
 } from '@mekong/api-client';
 import {
   demoJobCard,
@@ -155,6 +157,9 @@ function buildStages(status: JobCardStageKey, job: JobCardApi): JobCardStage[] {
 }
 
 function stageFromStatus(status: string): JobCardStageKey {
+  if (status === 'WAITING_PARTS') return 'IN_PROGRESS';
+  if (status === 'INSPECTING') return 'INTAKE';
+  if (status === 'INSPECTION_COMPLETED') return 'COMPLETED';
   return (STAGE_ORDER as string[]).includes(status) ? (status as JobCardStageKey) : 'INTAKE';
 }
 
@@ -593,6 +598,14 @@ export async function getCsatSurvey(jobCardId: string): Promise<CsatSurvey | nul
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;
   }
+}
+
+/** GET /vehicles/{vin}/lifecycle — hồ sơ vòng đời xe 360° cho chủ xe đăng nhập. */
+export async function getMyVehicleLifecycle(
+  vin: string,
+  params: { fromDate?: string; toDate?: string } = {},
+): Promise<CustomerVehicleLifecycle> {
+  return getCustomerVehicleLifecycle(vin, params);
 }
 
 /** POST /job-cards/{id}/csat — chỉ job card COMPLETED và mỗi job card một lần. */

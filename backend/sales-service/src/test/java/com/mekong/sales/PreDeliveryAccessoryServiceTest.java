@@ -1,6 +1,8 @@
 package com.mekong.sales;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.mekong.sales.client.VehicleClient;
 import com.mekong.sales.client.VehicleInfo;
 import com.mekong.sales.client.WorkshopPreDeliveryClient;
@@ -462,6 +464,76 @@ class PreDeliveryAccessoryServiceTest {
                 false, null, null, null, null, null);
         when(workshopClient.getSummary(req.getId())).thenReturn(olderSeq);
         assertThat(service.sync(req.getId()).qcStatus()).isEqualTo("PASSED");
+    }
+
+    @Test
+    void syncKeepsOldSnapshotsReplayableAndAppliesNewPartsAndScheduleUpdates() throws Exception {
+        var req = sampleRequest(PreDeliveryControlState.SUBMITTED, 1);
+        String hash = req.getWorkItemsHash();
+        when(requests.findById(req.getId())).thenReturn(Optional.of(req));
+        when(requests.lockById(req.getId())).thenReturn(Optional.of(req));
+        when(items.findBySalesRequestIdAndRequestVersionOrderByIdAsc(req.getId(), 1)).thenReturn(List.of());
+
+        var initial = summary(req.getId(), contractId, 1, hash, 3L, "CONFIRMED", "IN_PROGRESS",
+                false, "PENDING", null, 1, hash, null);
+        when(workshopClient.getSummary(req.getId())).thenReturn(initial);
+        assertThat(service.sync(req.getId()).handoverGateSatisfied()).isFalse();
+
+        var mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        ObjectNode update = req.getLastSummarySnapshot().deepCopy();
+        var confirmation = (ObjectNode) update.path("confirmation");
+        assertThat(confirmation.has("scheduleChangeReason")).isFalse();
+        assertThat(confirmation.has("partsEta")).isFalse();
+        assertThat(confirmation.has("shortageItems")).isFalse();
+        confirmation.putNull("scheduleChangeReason");
+        confirmation.putNull("partsEta");
+        confirmation.putArray("shortageItems");
+        when(workshopClient.getSummary(req.getId())).thenReturn(mapper.treeToValue(update, WorkshopSummarySnapshot.class));
+        assertThat(service.sync(req.getId()).lastEventSequence()).isEqualTo(3L);
+
+        String eta = "2026-12-23T08:00:00Z";
+        update.put("eventSequence", 4L).put("executionStatus", "WAITING_PARTS");
+        confirmation.put("scheduleChangeReason", "Chờ camera về kho");
+        confirmation.put("partsEta", eta);
+        confirmation.put("estimatedStartAt", "2026-12-24T01:00:00Z");
+        confirmation.put("estimatedCompletionAt", "2026-12-24T08:00:00Z");
+        confirmation.withArray("shortageItems").addObject()
+                .put("partNumber", "ACC-CAM-001").put("partName", "Camera").put("missingQuantity", 2).put("eta", eta);
+        var waiting = mapper.treeToValue(update, WorkshopSummarySnapshot.class);
+        when(workshopClient.getSummary(req.getId())).thenReturn(waiting);
+        var synced = service.sync(req.getId());
+        assertThat(synced.lastEventSequence()).isEqualTo(4L);
+        assertThat(synced.workshopExecutionStatus()).isEqualTo("WAITING_PARTS");
+        assertThat(synced.workshopConfirmation()).isEqualTo(waiting.confirmation());
+        assertThat(synced.workshopConfirmation().shortageItems()).singleElement().satisfies(item -> {
+            assertThat(item.partNumber()).isEqualTo("ACC-CAM-001");
+            assertThat(item.missingQuantity()).isEqualTo(2);
+        });
+        assertThat(synced.handoverGateSatisfied()).isFalse();
+
+        confirmation.put("scheduleChangeReason", "Lý do khác nhưng cùng sequence");
+        when(workshopClient.getSummary(req.getId())).thenReturn(mapper.treeToValue(update, WorkshopSummarySnapshot.class));
+        assertCode(() -> service.sync(req.getId()), 409, "WORKSHOP_SNAPSHOT_CONFLICT");
+
+        update.put("eventSequence", 5L).put("executionStatus", "IN_PROGRESS");
+        confirmation.put("scheduleChangeReason", "Đã có hàng, đổi lịch lắp");
+        confirmation.put("estimatedStartAt", "2026-12-24T02:00:00Z");
+        confirmation.putNull("partsEta");
+        confirmation.putArray("shortageItems");
+        when(workshopClient.getSummary(req.getId())).thenReturn(mapper.treeToValue(update, WorkshopSummarySnapshot.class));
+        var rescheduled = service.sync(req.getId());
+        assertThat(rescheduled.lastEventSequence()).isEqualTo(5L);
+        assertThat(rescheduled.workshopConfirmation().shortageItems()).isEmpty();
+        assertThat(rescheduled.workshopConfirmation().partsEta()).isNull();
+        assertThat(rescheduled.workshopConfirmation().estimatedStartAt())
+                .isEqualTo(OffsetDateTime.parse("2026-12-24T02:00:00Z"));
+        assertThat(rescheduled.handoverGateSatisfied()).isFalse();
+
+        update.put("eventSequence", 6L).put("executionStatus", "COMPLETED")
+                .put("mandatoryItemsCompleted", true).put("qcStatus", "PASSED")
+                .put("qcInspectionId", UUID.randomUUID().toString()).put("qcInspectedAt", "2026-12-24T08:00:00Z");
+        when(workshopClient.getSummary(req.getId())).thenReturn(mapper.treeToValue(update, WorkshopSummarySnapshot.class));
+        assertThat(service.sync(req.getId()).handoverGateSatisfied()).isTrue();
     }
 
     @Test

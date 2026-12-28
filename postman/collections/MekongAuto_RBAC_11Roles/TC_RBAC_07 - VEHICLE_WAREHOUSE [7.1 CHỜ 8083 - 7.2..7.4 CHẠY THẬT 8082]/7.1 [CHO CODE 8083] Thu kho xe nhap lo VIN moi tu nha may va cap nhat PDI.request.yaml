@@ -1,11 +1,12 @@
 $kind: http-request
-name: "7.1 [CHỜ CODE 8083] Thủ kho xe nhập lô VIN mới từ nhà máy và cập nhật PDI"
-description: "[KHUNG CHỜ CODE VEHICLE-SERVICE 8083] Thủ kho xe ghi nhận kết quả kiểm tra kỹ thuật tiền bàn giao (PDI)."
-url: "http://localhost:8083/api/v1/vehicles/pdi-inspections"
+name: "7.1 [CHẠY THẬT 8083] Thủ kho xe ghi nhận kết quả PDI FAILED cho xe MR0BA8CD4N0239739"
+description: "Thủ kho xe (vehicle.wh - VEHICLE_WAREHOUSE) xác thực RS256 JWT thật qua API Gateway và ghi nhận kết quả kiểm tra tiền bàn giao (PDI = FAILED) trên vehicle-service (8083)."
+url: "http://localhost:8080/api/v1/vehicles/pdi-inspections"
 method: POST
 headers:
   Accept: "application/json"
   Content-Type: "application/json"
+  Authorization: "Bearer {{live_jwt_vehicle_wh}}"
 body:
   type: json
   content: |-
@@ -19,4 +20,48 @@ body:
       },
       "notes": "Ắc quy yếu, chưa đủ điều kiện giao xe"
     }
+scripts:
+  - type: beforeRequest
+    code: |-
+      var _roleUser = 'vehicle.wh';
+      var _cacheKey = 'live_jwt_' + _roleUser.replace(/\./g, '_');
+      var _tsKey = _cacheKey + '_ts';
+      var _cached = pm.collectionVariables.get(_cacheKey);
+      var _cachedAt = Number(pm.collectionVariables.get(_tsKey) || 0);
+      var _isFresh = false;
+      if (_cached && (Date.now() - _cachedAt) < 30000) {
+        try {
+          var _p = _cached.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+          var _pl = JSON.parse(CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(_p)));
+          _isFresh = Boolean(_pl && _pl.exp && (_pl.exp * 1000 > Date.now() + 60000));
+        } catch (_e) { _isFresh = false; }
+      }
+      if (_isFresh) {
+        pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + _cached });
+      } else {
+        pm.sendRequest({
+          url: 'http://localhost:8080/api/v1/auth/internal/login',
+          method: 'POST',
+          header: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: { mode: 'raw', raw: JSON.stringify({ identifier: _roleUser, password: pm.collectionVariables.get('seed_password') || 'MekongAuto@2026' }) }
+        }, function (err, res) {
+          if (!err && res && res.code === 200) {
+            var tok = res.json().data.accessToken;
+            pm.collectionVariables.set(_cacheKey, tok);
+            pm.collectionVariables.set(_tsKey, String(Date.now()));
+            pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + tok });
+          }
+        });
+      }
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('TC_RBAC_07.1 - Thủ kho xe ghi nhận PDI FAILED thành công trên vehicle-service (HTTP 201)', function () {
+          pm.response.to.have.status(201);
+          var body = pm.response.json();
+          var data = body.data || body;
+          pm.expect(data.vin).to.eql('MR0BA8CD4N0239739');
+          pm.expect(data.result || data.overallResult).to.eql('FAILED');
+      });
+    language: text/javascript
 order: 1000

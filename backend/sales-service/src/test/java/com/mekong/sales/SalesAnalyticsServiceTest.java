@@ -3,6 +3,7 @@ package com.mekong.sales;
 import com.mekong.sales.dto.request.AnalyticsRangeRequest;
 import com.mekong.sales.dto.request.StaffConversionRequest;
 import com.mekong.sales.entity.AiClassification;
+import com.mekong.sales.repository.ContractRepository;
 import com.mekong.sales.repository.SalesAnalyticsRepository;
 import com.mekong.sales.repository.SalesAnalyticsRepository.LeadClassificationRow;
 import com.mekong.sales.repository.SalesAnalyticsRepository.LeadCohortTotals;
@@ -32,14 +33,16 @@ class SalesAnalyticsServiceTest {
     private static final UUID STAFF_2 = UUID.fromString("11111111-1111-4111-8111-111111111105");
 
     private SalesAnalyticsRepository repository;
+    private ContractRepository contractRepository;
     private CurrentActorProvider actorProvider;
     private SalesAnalyticsService service;
 
     @BeforeEach
     void setup() {
         repository = mock(SalesAnalyticsRepository.class);
+        contractRepository = mock(ContractRepository.class);
         actorProvider = mock(CurrentActorProvider.class);
-        service = new SalesAnalyticsService(repository, actorProvider);
+        service = new SalesAnalyticsService(repository, contractRepository, actorProvider);
         when(actorProvider.current()).thenReturn(new CurrentActor(MANAGER_ID, Set.of("SALES_MANAGER")));
     }
 

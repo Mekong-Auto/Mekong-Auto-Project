@@ -47,6 +47,7 @@ class ContractSignFeatureSecurityTest {
     @MockitoBean VinReservationService reservations;
     @MockitoBean TestDriveService testDrives;
     @MockitoBean ContractService contracts;
+    @MockitoBean ContractWorkflowService contractWorkflows;
     @MockitoBean FinanceConfirmationService financeConfirmations;
     @MockitoBean SalesAnalyticsService analytics;
     @MockitoBean CustomerProgressService customerProgress;
@@ -56,6 +57,7 @@ class ContractSignFeatureSecurityTest {
     @MockitoBean BankLoanDossierRepository bankLoanDossiers;
     @MockitoBean VehicleHandoverRepository handovers;
     @MockitoBean PreDeliveryAccessoryRequestRepository preDeliveryAccessoryRequests;
+    @MockitoBean com.mekong.sales.repository.CustomerTestDriveRequestRepository customerTestDriveRequests;
     @MockitoBean PreDeliveryAccessoryItemRepository preDeliveryAccessoryItems;
     @MockitoBean PreDeliveryAccessoryOperationRepository preDeliveryAccessoryOperations;
 
