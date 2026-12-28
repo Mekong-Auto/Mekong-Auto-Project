@@ -24,9 +24,9 @@ import Reanimated, { useSharedValue } from 'react-native-reanimated';
 import { Href, Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { JobTaskStatus } from '../../types/database';
-import { USE_IDENTITY_WORKSHOP } from '../../services/axiosClient';
+import { identitySession, USE_IDENTITY_WORKSHOP } from '../../services/axiosClient';
 import { biometricAuth } from '../../services/biometricAuth';
-import { handleStaffSignOutPreferences } from '../../services/staffPreferences';
+import { staffInitials } from '../../utils/staffQuickActions';
 import {
   workshopService,
   TechnicianJobTask,
@@ -529,62 +529,6 @@ function TechnicianWorkScreen() {
       return;
     }
     void executeStatusChange(task, nextStatus);
-  };
-
-  const handleConfirmLogout = async () => {
-    const enrolledProfile = USE_IDENTITY_WORKSHOP ? await biometricAuth.getEnrolledProfile() : null;
-    const hasQuickLock = Boolean(enrolledProfile && enrolledProfile.role === 'TECHNICIAN');
-    const biometricLabel = enrolledProfile?.label ?? 'Face ID';
-
-    if (hasQuickLock) {
-      showModal({
-        type: 'confirm',
-        title: 'Khóa ca hay đăng xuất hẳn?',
-        message: `Khóa nhanh sẽ quay về màn hình đăng nhập nhưng giữ ${biometricLabel} để mở lại ngay. Đăng xuất hẳn sẽ hủy phiên trên máy chủ và tắt ${biometricLabel} trên máy này.`,
-        actions: [
-          { label: 'Ở lại', variant: 'secondary' },
-          {
-            label: `Khóa nhanh (${biometricLabel})`,
-            variant: 'primary',
-            onPress: () => {
-              socketService.disconnect();
-              workshopTechnicianService.lockSession();
-              router.replace('/?step=login' as Href);
-            },
-          },
-          {
-            label: 'Đăng xuất hẳn',
-            variant: 'danger',
-            onPress: async () => {
-              socketService.disconnect();
-              handleStaffSignOutPreferences();
-              await workshopTechnicianService.signOut();
-              router.replace('/?step=login' as Href);
-            },
-          },
-        ],
-      });
-      return;
-    }
-
-    showModal({
-      type: 'confirm',
-      title: 'Đăng xuất ca Kỹ thuật viên?',
-      message: 'Bạn có chắc chắn muốn rời khỏi màn hình điều phối khoang xưởng?',
-      actions: [
-        { label: 'Ở lại', variant: 'secondary' },
-        {
-          label: 'Đăng xuất',
-          variant: 'danger',
-          onPress: async () => {
-            socketService.disconnect();
-            handleStaffSignOutPreferences();
-            await workshopTechnicianService.signOut();
-            router.replace('/?step=login' as Href);
-          },
-        },
-      ],
-    });
   };
 
   const countWaiting = tasks.filter((t) => isWaiting(t.status)).length;
@@ -1222,6 +1166,11 @@ function TechnicianWorkScreen() {
     </View>
   );
 
+  const techProfile = USE_IDENTITY_WORKSHOP ? identitySession.profile('TECHNICIAN') : null;
+  const techAvatarInitials = staffInitials(
+    techProfile?.displayName ?? techProfile?.username ?? '',
+    'KT',
+  );
   const techTitle = techTab === 'ACTIVE' ? 'Việc được giao' : 'Lịch sử hoàn thành';
   const techCompactSubtitle = `${countWaiting} chờ · ${countInProgress} đang sửa · ${totalLaborHours.toLocaleString('vi-VN')}h`;
 
@@ -1229,8 +1178,9 @@ function TechnicianWorkScreen() {
     <SafeAreaView edges={['left', 'right']} style={[styles.safeArea, { backgroundColor: theme.canvas }]}>
       <AutomotiveBackdrop scrollY={scrollY} refreshing={refreshing} />
       <StaffHeader
-        onLogout={handleConfirmLogout}
         onOpenSecurity={() => setSecurityModalOpen(true)}
+        staffInitials={techAvatarInitials}
+        online={!USE_WORKSHOP_TECH_API || socketState === 'CONNECTED'}
         biometricActive={biometricActive}
         disabled={updatingId !== null}
         scrollY={scrollY}

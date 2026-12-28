@@ -50,6 +50,8 @@ export function MekongBrand({
 export function StaffHeader({
   onLogout,
   onOpenSecurity,
+  staffInitials,
+  online = true,
   biometricActive = false,
   disabled = false,
   scrollY,
@@ -58,8 +60,10 @@ export function StaffHeader({
   compactSubtitle,
   rightAction,
 }: {
-  onLogout: () => void;
+  onLogout?: () => void;
   onOpenSecurity?: () => void;
+  staffInitials?: string;
+  online?: boolean;
   biometricActive?: boolean;
   disabled?: boolean;
   scrollY?: SharedValue<number>;
@@ -71,6 +75,9 @@ export function StaffHeader({
   const theme = useRoleTheme();
   const insets = useSafeAreaInsets();
   const hasCollapsible = Boolean(scrollY && compactTitle);
+  const avatarText =
+    staffInitials?.trim().slice(0, 2).toUpperCase() ||
+    (theme.key === 'TECHNICIAN' ? 'KT' : theme.key === 'CAR_SALES_STAFF' ? 'SB' : 'CV');
 
   const fullLogoStyle = useAnimatedStyle(() => {
     if (!scrollY || !hasCollapsible) return { opacity: 1 };
@@ -153,7 +160,6 @@ export function StaffHeader({
           <Animated.View
             style={[
               styles.compactCenter,
-              onOpenSecurity && styles.compactCenterWithSecurity,
               compactCenterStyle,
             ]}
             pointerEvents="none"
@@ -169,13 +175,13 @@ export function StaffHeader({
           </Animated.View>
         )}
 
-        {/* Right slot: Optional quick action + Security settings button + clean Porcelain Logout pill */}
+        {/* Right slot: Optional quick action + Clean Staff Avatar Settings Pill (replaces duplicate Settings + Logout) */}
         <View style={styles.rightSlot}>
           {rightAction}
-          {onOpenSecurity && (
+          {onOpenSecurity ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={biometricActive ? 'Cài đặt bảo mật (Mở khóa nhanh đang bật)' : 'Cài đặt bảo mật'}
+              accessibilityLabel={biometricActive ? 'Cài đặt tài khoản (Mở khóa nhanh đang bật)' : 'Cài đặt tài khoản'}
               accessibilityState={{ disabled }}
               disabled={disabled}
               hitSlop={HIT_SLOP}
@@ -184,48 +190,60 @@ export function StaffHeader({
                 onOpenSecurity();
               }}
               style={({ pressed }) => [
-                styles.securityBtn,
+                styles.avatarSettingsBtn,
                 { backgroundColor: theme.glassSoft, borderColor: theme.glassBorder },
                 (pressed || disabled) && styles.dimmed,
               ]}
             >
-              <Ionicons
-                name={biometricActive ? 'shield-checkmark-outline' : 'settings-outline'}
-                size={17}
-                color={theme.primaryDark}
-                accessible={false}
-              />
-              {biometricActive && (
+              <View style={[styles.avatarCircle, { backgroundColor: theme.badgeBg }]}>
+                <Text style={[styles.avatarInitials, { color: theme.badgeInk }]} maxFontSizeMultiplier={1.1}>
+                  {avatarText}
+                </Text>
                 <View
                   style={[
-                    styles.securityActiveDot,
-                    { backgroundColor: theme.success, borderColor: theme.surface },
+                    styles.avatarStatusDot,
+                    {
+                      backgroundColor: online ? theme.success : theme.warning,
+                      borderColor: theme.surface,
+                    },
                   ]}
+                />
+              </View>
+              <Text style={[styles.avatarSettingsLabel, { color: theme.ink }]} maxFontSizeMultiplier={1.15}>
+                Cài đặt
+              </Text>
+              {biometricActive && (
+                <Ionicons
+                  name="shield-checkmark"
+                  size={13}
+                  color={theme.interactiveAccent}
+                  accessible={false}
                 />
               )}
             </Pressable>
-          )}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Đăng xuất"
-            accessibilityState={{ disabled }}
-            disabled={disabled}
-            hitSlop={HIT_SLOP}
-            onPress={() => {
-              hapticLight();
-              onLogout();
-            }}
-            style={({ pressed }) => [
-              styles.logout,
-              { backgroundColor: theme.glassSoft, borderColor: theme.glassBorder },
-              (pressed || disabled) && styles.dimmed,
-            ]}
-          >
-            <Ionicons name="log-out-outline" size={15} color={theme.primaryDark} accessible={false} />
-            <Text style={[styles.logoutText, { color: theme.primaryDark }]} maxFontSizeMultiplier={1.2}>
-              Thoát
-            </Text>
-          </Pressable>
+          ) : onLogout ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Đăng xuất"
+              accessibilityState={{ disabled }}
+              disabled={disabled}
+              hitSlop={HIT_SLOP}
+              onPress={() => {
+                hapticLight();
+                onLogout();
+              }}
+              style={({ pressed }) => [
+                styles.logout,
+                { backgroundColor: theme.glassSoft, borderColor: theme.glassBorder },
+                (pressed || disabled) && styles.dimmed,
+              ]}
+            >
+              <Ionicons name="log-out-outline" size={15} color={theme.primaryDark} accessible={false} />
+              <Text style={[styles.logoutText, { color: theme.primaryDark }]} maxFontSizeMultiplier={1.2}>
+                Thoát
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
       <Animated.View pointerEvents="none" style={[styles.collapsedRim, { backgroundColor: theme.canopyBorder }, collapsedRimStyle]} />
@@ -461,13 +479,10 @@ const styles = StyleSheet.create({
   },
   compactCenter: {
     position: 'absolute',
-    left: 60,
-    right: 98,
+    left: 56,
+    right: 118,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  compactCenterWithSecurity: {
-    right: 146,
   },
   compactTitle: {
     fontFamily: FONTS.extraBold,
@@ -502,25 +517,42 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.surfaceGlassBorder,
   },
-  securityBtn: {
-    width: 42,
-    height: 42,
+  avatarSettingsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    minHeight: 42,
+    paddingLeft: 5,
+    paddingRight: 12,
+    paddingVertical: 5,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
+  },
+  avatarCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
   },
-  securityActiveDot: {
+  avatarInitials: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 11.5,
+    letterSpacing: 0.2,
+  },
+  avatarStatusDot: {
     position: 'absolute',
-    top: 7,
-    right: 7,
-    width: 8,
-    height: 8,
+    bottom: -1,
+    right: -1,
+    width: 9,
+    height: 9,
     borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.success,
     borderWidth: 1.5,
-    borderColor: COLORS.white,
+  },
+  avatarSettingsLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 12.5,
   },
   dimmed: { opacity: 0.58 },
   logoutText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.peacockDark },

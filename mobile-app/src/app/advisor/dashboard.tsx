@@ -23,9 +23,15 @@ import { CameraView, useCameraPermissions, type BarcodeSettings } from 'expo-cam
 import * as ImagePicker from 'expo-image-picker';
 
 import type { CustomerVehicle } from '../../types/database';
-import { USE_IDENTITY_WORKSHOP } from '../../services/axiosClient';
+import { identitySession, USE_IDENTITY_WORKSHOP } from '../../services/axiosClient';
 import { biometricAuth } from '../../services/biometricAuth';
-import { handleStaffSignOutPreferences } from '../../services/staffPreferences';
+import {
+  clearRecentAdvisorVins,
+  formatShortVehicleModel,
+  listRecentAdvisorVins,
+  recordRecentAdvisorVin,
+  type RecentAdvisorVin,
+} from '../../services/advisorRecentVins';
 import { WORKSHOP_SAMPLE_VINS, workshopService } from '../../services/workshopService';
 import {
   clearAdvisorIntakeDraft,
@@ -82,7 +88,7 @@ import { WorkshopCustomerPicker } from '../../components/WorkshopCustomerPicker'
 import { CarWalkaroundDiagram, type CarWalkaroundZone } from '../../components/CarWalkaroundDiagram';
 import { useToast } from '../../components/LiquidToast';
 import { RoleSkeletonCard } from '../../components/RoleSkeletonCard';
-import { copyOrShareStaffText } from '../../utils/staffQuickActions';
+import { copyOrShareStaffText, staffInitials } from '../../utils/staffQuickActions';
 import { WorkshopVehicleLifecycleCard } from '../../components/WorkshopVehicleLifecycleCard';
 import { hapticSelection } from '../../utils/haptics';
 import { detectVehicleBodyType, getBodyTypeLabelVi } from '../../utils/vehicleImage';
@@ -201,6 +207,9 @@ function ServiceAdvisorWorkScreen() {
   const [torchEnabled, setTorchEnabled] = useState(false);
   const [loading, setLoading] = useState(false);
   const [advisorTab, setAdvisorTab] = useState<'LOOKUP' | 'INTAKE' | 'SAVED'>('LOOKUP');
+  const [recentVins, setRecentVins] = useState<RecentAdvisorVin[]>(() => listRecentAdvisorVins());
+  const [vinSearchExpanded, setVinSearchExpanded] = useState(true);
+  const [lookupSubTab, setLookupSubTab] = useState<'PROFILE' | 'HISTORY'>('PROFILE');
   const [intakeMode, setIntakeMode] = useState<'RECEPTION' | 'DIRECT_JOB_CARD'>('RECEPTION');
   const [savedCardsPage, setSavedCardsPage] = useState(1);
   const dockBottomInset = useDockBottomInset();
@@ -355,7 +364,16 @@ function ServiceAdvisorWorkScreen() {
         const changedVehicle = vehicle?.vin !== vehicleData.vin;
         setMissingVin(null);
         setVehicle(vehicleData);
+        setVinSearchExpanded(false);
+        setRecentVins(
+          recordRecentAdvisorVin({
+            vin: vehicleData.vin,
+            licensePlate: vehicleData.license_plate,
+            model: vehicleData.model,
+          }),
+        );
         if (changedVehicle) {
+          setLookupSubTab('PROFILE');
           draftCardNumber.current = null;
           setRecallAlerts([]);
           const initialOdometer = USE_WORKSHOP_INTAKE_API
@@ -469,6 +487,7 @@ function ServiceAdvisorWorkScreen() {
         }
       } catch (err: unknown) {
         setVehicle(null);
+        setVinSearchExpanded(true);
         setRecallAlerts([]);
         setSavedCards([]);
         setWarrantyPolicy(null);
@@ -667,6 +686,8 @@ function ServiceAdvisorWorkScreen() {
     if (vehicle) clearAdvisorIntakeDraft(vehicle.vin);
     draftCardNumber.current = null;
     setVehicle(null);
+    setVinSearchExpanded(true);
+    setLookupSubTab('PROFILE');
     setSelectedCustomerMeta({});
     setIntakeMode('RECEPTION');
     setRestoredDraftLabel(null);
@@ -998,63 +1019,6 @@ function ServiceAdvisorWorkScreen() {
     }
   };
 
-  const handleConfirmLogout = async () => {
-    const enrolledProfile = USE_IDENTITY_WORKSHOP ? await biometricAuth.getEnrolledProfile() : null;
-    const hasQuickLock = Boolean(enrolledProfile && enrolledProfile.role === 'SERVICE_ADVISOR');
-    const biometricLabel = enrolledProfile?.label ?? 'Face ID';
-
-    if (hasQuickLock) {
-      showModal({
-        type: 'confirm',
-        title: 'Khóa ca hay đăng xuất hẳn?',
-        message: uploadProgress && !intakeComplete
-          ? `Phiếu đã lưu, ảnh còn chờ gửi sẽ bị bỏ khi rời màn hình. Khóa nhanh sẽ giữ ${biometricLabel} để mở lại ngay; Đăng xuất hẳn sẽ tắt ${biometricLabel} trên máy này.`
-          : `Khóa nhanh sẽ quay về màn hình đăng nhập nhưng giữ ${biometricLabel} để mở lại ngay. Đăng xuất hẳn sẽ hủy phiên trên máy chủ và tắt ${biometricLabel} trên máy này.`,
-        actions: [
-          { label: 'Ở lại', variant: 'secondary' },
-          {
-            label: `Khóa nhanh (${biometricLabel})`,
-            variant: 'primary',
-            onPress: () => {
-              workshopIntakeService.lockSession();
-              router.replace({ pathname: '/', params: { step: 'login' } });
-            },
-          },
-          {
-            label: 'Đăng xuất hẳn',
-            variant: 'danger',
-            onPress: async () => {
-              handleStaffSignOutPreferences();
-              await workshopIntakeService.signOut();
-              router.replace({ pathname: '/', params: { step: 'login' } });
-            },
-          },
-        ],
-      });
-      return;
-    }
-
-    showModal({
-      type: 'confirm',
-      title: 'Đăng xuất ca làm việc?',
-      message: uploadProgress && !intakeComplete
-        ? 'Phiếu đã được lưu. Ảnh còn chờ gửi trong phiên này sẽ bị bỏ khi đăng xuất.'
-        : 'Bạn có chắc chắn muốn thoát khỏi phiên làm việc của Cố vấn dịch vụ?',
-      actions: [
-        { label: 'Ở lại', variant: 'secondary' },
-        {
-          label: 'Đăng xuất',
-          variant: 'danger',
-          onPress: async () => {
-            handleStaffSignOutPreferences();
-            await workshopIntakeService.signOut();
-            router.replace({ pathname: '/', params: { step: 'login' } });
-          },
-        },
-      ],
-    });
-  };
-
   const handleOpenRecallModal = (initialIndex = 0) => {
     if (!vehicle) {
       showModal({
@@ -1110,6 +1074,16 @@ function ServiceAdvisorWorkScreen() {
   const odoInvalidFormat =
     trimmedOdo.length > 0 && (!/^\d+$/.test(trimmedOdo) || parsedOdo > 2147483647);
 
+  const advisorProfile = USE_IDENTITY_WORKSHOP ? identitySession.profile('SERVICE_ADVISOR') : null;
+  const advisorAvatarInitials = staffInitials(
+    advisorProfile?.displayName ?? advisorProfile?.username ?? '',
+    'CV',
+  );
+  const historyTotalCount =
+    vehicleServiceHistory.length +
+    (vehicleLifecycle?.totalEvents ?? vehicleLifecycle?.events.length ?? 0);
+  const showCompactVinBar = Boolean(vehicle && !vinSearchExpanded && !missingVin);
+
   const advisorTitle =
     advisorTab === 'LOOKUP'
       ? 'Tra VIN & Hồ sơ xe'
@@ -1122,8 +1096,9 @@ function ServiceAdvisorWorkScreen() {
     <SafeAreaView edges={['left', 'right']} style={styles.safeArea}>
       <AutomotiveBackdrop scrollY={scrollY} refreshing={refreshing} />
       <StaffHeader
-        onLogout={handleConfirmLogout}
         onOpenSecurity={() => setSecurityModalOpen(true)}
+        staffInitials={advisorAvatarInitials}
+        online={USE_WORKSHOP_INTAKE_API}
         biometricActive={biometricActive}
         disabled={submitting || pickingPhoto || creatingVehicle}
         scrollY={scrollY}
@@ -1219,13 +1194,136 @@ function ServiceAdvisorWorkScreen() {
 
         <DirectionalTabStage tabIndex={ADVISOR_TAB_ORDER.indexOf(advisorTab)}>
 
-        {advisorTab === 'LOOKUP' && <View style={[styles.heroCard, SHADOWS.card]}>
+        {advisorTab === 'LOOKUP' && recentVins.length > 0 && (
+          <View style={styles.recentVinSection}>
+            <View style={styles.recentVinHeader}>
+              <Text style={styles.recentVinTitle}>Xe vừa tra trong ca</Text>
+              <Text style={styles.recentVinCount}>{recentVins.length} xe</Text>
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.recentVinScroll}
+            >
+              {recentVins.map((item) => {
+                const isActive = vehicle?.vin === item.vin;
+                return (
+                  <TouchableOpacity
+                    key={item.vin}
+                    activeOpacity={0.82}
+                    disabled={formLocked || loading || pickingPhoto || creatingVehicle}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isActive }}
+                    accessibilityLabel={`Tra lại xe ${item.licensePlate || item.vin}`}
+                    onPress={() => {
+                      hapticSelection();
+                      setVinInput(item.vin);
+                      setMissingVin(null);
+                      void handleLookupVin(item.vin);
+                    }}
+                    style={[
+                      styles.recentVinChip,
+                      isActive && styles.recentVinChipActive,
+                    ]}
+                  >
+                    <View style={styles.recentVinChipTop}>
+                      <View
+                        style={[
+                          styles.recentVinDot,
+                          isActive && styles.recentVinDotActive,
+                        ]}
+                      />
+                      <Text
+                        style={[
+                          styles.recentVinPlate,
+                          isActive && styles.recentVinPlateActive,
+                        ]}
+                        numberOfLines={1}
+                        maxFontSizeMultiplier={MOTION.maxFontScale}
+                      >
+                        {item.licensePlate || `…${item.vin.slice(-6)}`}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.recentVinModel,
+                        isActive && styles.recentVinModelActive,
+                      ]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={MOTION.maxFontScale}
+                    >
+                      {formatShortVehicleModel(item.model)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
+
+        {advisorTab === 'LOOKUP' && showCompactVinBar && vehicle ? (
+          <View style={[styles.compactVinBar, SHADOWS.card]}>
+            <View style={styles.compactVinInfo}>
+              <Text style={styles.compactVinEyebrow}>ĐANG XEM VIN</Text>
+              <Text
+                selectable
+                style={styles.compactVinCode}
+                numberOfLines={1}
+                ellipsizeMode="middle"
+              >
+                {vehicle.vin}
+              </Text>
+            </View>
+            <View style={styles.compactVinActions}>
+              <TouchableOpacity
+                style={styles.compactVinChangeBtn}
+                disabled={formLocked || loading || pickingPhoto || creatingVehicle}
+                accessibilityRole="button"
+                accessibilityLabel="Đổi số khung VIN"
+                onPress={() => {
+                  hapticSelection();
+                  setVinSearchExpanded(true);
+                }}
+              >
+                <Ionicons name="create-outline" size={15} color={COLORS.ink} accessible={false} />
+                <Text style={styles.compactVinChangeText}>Đổi</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.compactVinScanBtn}
+                disabled={formLocked || loading || pickingPhoto || creatingVehicle}
+                accessibilityRole="button"
+                accessibilityLabel="Quét số VIN mới"
+                onPress={handleOpenScanner}
+              >
+                <Ionicons name="scan-outline" size={15} color={COLORS.peacockDark} accessible={false} />
+                <Text style={styles.compactVinScanText}>Quét</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : advisorTab === 'LOOKUP' ? (
+          <View style={[styles.heroCard, SHADOWS.card]}>
           <View style={styles.cardHeaderRow}>
             <View style={styles.cardHeading}>
               <Text accessibilityRole="header" style={styles.sectionTitle}>Số khung VIN</Text>
             </View>
-            <View style={styles.vinCountBadge}>
-              <Text style={styles.vinCountText}>{vinInput.length}/17</Text>
+            <View style={styles.vinHeaderRight}>
+              {vehicle && !missingVin && (
+                <TouchableOpacity
+                  style={styles.vinCollapsePill}
+                  accessibilityRole="button"
+                  accessibilityLabel="Thu gọn ô nhập VIN"
+                  onPress={() => {
+                    hapticSelection();
+                    setVinSearchExpanded(false);
+                  }}
+                >
+                  <Ionicons name="chevron-up" size={14} color={COLORS.peacockDark} accessible={false} />
+                  <Text style={styles.vinCollapsePillText}>Thu gọn</Text>
+                </TouchableOpacity>
+              )}
+              <View style={styles.vinCountBadge}>
+                <Text style={styles.vinCountText}>{vinInput.length}/17</Text>
+              </View>
             </View>
           </View>
 
@@ -1313,7 +1411,8 @@ function ServiceAdvisorWorkScreen() {
               </>
             )}
           </MotionPressable>
-        </View>}
+        </View>
+        ) : null}
 
         {advisorTab === 'LOOKUP' && missingVin && (
           <WorkshopVehicleForm
@@ -1336,266 +1435,299 @@ function ServiceAdvisorWorkScreen() {
           alerts={recallAlerts}
           autoAttachedInDemo={!USE_WORKSHOP_INTAKE_API}
           onInspect={(index) => handleOpenRecallModal(index)}
+          onStartIntake={
+            advisorTab === 'LOOKUP' && vehicle && !intakeComplete
+              ? () => switchAdvisorTab('INTAKE')
+              : undefined
+          }
         />
 
         {advisorTab === 'LOOKUP' && vehicle && (
           <StaggeredEntrance delay={40}>
-            <View style={[styles.dossierCard, SHADOWS.card]}>
-              <View style={styles.dossierStage}>
-                <View style={styles.dossierTopBar}>
+            <SlidingSegmentControl
+              options={[
+                { key: 'PROFILE', label: 'Hồ sơ xe' },
+                {
+                  key: 'HISTORY',
+                  label: 'Lịch sử & 360°',
+                  count: historyTotalCount > 0 ? historyTotalCount : undefined,
+                },
+              ]}
+              activeKey={lookupSubTab}
+              onSelect={(next) => setLookupSubTab(next)}
+              style={styles.lookupSubTabSegment}
+            />
+
+            {lookupSubTab === 'PROFILE' ? (
+              <View style={[styles.dossierCard, SHADOWS.card]}>
+                <View style={styles.dossierStage}>
+                  <View style={styles.dossierTopBar}>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`Sao chép biển số ${vehicle.license_plate}`}
+                      activeOpacity={0.82}
+                      onPress={async () => {
+                        const res = await copyOrShareStaffText(vehicle.license_plate, 'Biển số xe');
+                        if (res.ok) {
+                          showToast(
+                            res.mode === 'copied'
+                              ? `Đã sao chép biển số ${vehicle.license_plate}`
+                              : `Đã mở chia sẻ biển số ${vehicle.license_plate}`,
+                            'info',
+                          );
+                        }
+                      }}
+                    >
+                      <LicensePlateBadge plate={vehicle.license_plate} />
+                    </TouchableOpacity>
+                    <View style={styles.dossierSpecTag}>
+                      <Text style={styles.dossierSpecTagText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                        SX {vehicle.production_year} · {getBodyTypeLabelVi(detectVehicleBodyType(vehicle.model))}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <Text style={styles.dossierModelTitle} accessibilityRole="header">
+                    {vehicle.model}
+                  </Text>
+
+                  <View style={styles.dossierCarWrap}>
+                    <VehicleThumbnail
+                      imageUrl={vehicle.image_url ?? vehicle.imageUrl}
+                      modelName={vehicle.model}
+                      color={vehicle.color}
+                      style={styles.dossierCarImg}
+                    />
+                    <View style={styles.dossierFloorLine} />
+                  </View>
+                </View>
+
+                <View style={styles.dossierVinStrip}>
+                  <View style={styles.dossierVinCopyCol}>
+                    <Text style={styles.dossierVinLabel}>SỐ KHUNG (VIN)</Text>
+                    <Text selectable style={styles.dossierVinValue} numberOfLines={1}>
+                      {vehicle.vin}
+                    </Text>
+                  </View>
                   <TouchableOpacity
+                    style={styles.copyVinPill}
                     accessibilityRole="button"
-                    accessibilityLabel={`Sao chép biển số ${vehicle.license_plate}`}
-                    activeOpacity={0.82}
+                    accessibilityLabel={`Sao chép số khung ${vehicle.vin}`}
                     onPress={async () => {
-                      const res = await copyOrShareStaffText(vehicle.license_plate, 'Biển số xe');
+                      const res = await copyOrShareStaffText(vehicle.vin, 'Số khung VIN');
                       if (res.ok) {
                         showToast(
                           res.mode === 'copied'
-                            ? `Đã sao chép biển số ${vehicle.license_plate}`
-                            : `Đã mở chia sẻ biển số ${vehicle.license_plate}`,
+                            ? `Đã sao chép VIN: ${vehicle.vin}`
+                            : `Đã mở chia sẻ VIN: ${vehicle.vin}`,
                           'info',
                         );
+                      } else {
+                        showToast(res.error, 'warning');
                       }
                     }}
                   >
-                    <LicensePlateBadge plate={vehicle.license_plate} />
+                    <Ionicons name="copy-outline" size={14} color={COLORS.peacockDark} accessible={false} />
+                    <Text style={styles.copyVinPillText}>Sao chép</Text>
                   </TouchableOpacity>
-                  <View style={styles.dossierSpecTag}>
-                    <Text style={styles.dossierSpecTagText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                      SX {vehicle.production_year} · {getBodyTypeLabelVi(detectVehicleBodyType(vehicle.model))}
-                    </Text>
-                  </View>
                 </View>
 
-                <Text style={styles.dossierModelTitle} accessibilityRole="header">
-                  {vehicle.model}
-                </Text>
-
-                <View style={styles.dossierCarWrap}>
-                  <VehicleThumbnail
-                    imageUrl={vehicle.image_url ?? vehicle.imageUrl}
-                    modelName={vehicle.model}
-                    color={vehicle.color}
-                    style={styles.dossierCarImg}
-                  />
-                  <View style={styles.dossierFloorLine} />
-                </View>
-              </View>
-
-              <View style={styles.dossierVinStrip}>
-                <View style={styles.dossierVinCopyCol}>
-                  <Text style={styles.dossierVinLabel}>SỐ KHUNG (VIN)</Text>
-                  <Text selectable style={styles.dossierVinValue} numberOfLines={1}>
-                    {vehicle.vin}
-                  </Text>
-                </View>
-                <TouchableOpacity
-                  style={styles.copyVinPill}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Sao chép số khung ${vehicle.vin}`}
-                  onPress={async () => {
-                    const res = await copyOrShareStaffText(vehicle.vin, 'Số khung VIN');
-                    if (res.ok) {
-                      showToast(
-                        res.mode === 'copied'
-                          ? `Đã sao chép VIN: ${vehicle.vin}`
-                          : `Đã mở chia sẻ VIN: ${vehicle.vin}`,
-                        'info',
-                      );
-                    } else {
-                      showToast(res.error, 'warning');
-                    }
-                  }}
-                >
-                  <Ionicons name="copy-outline" size={14} color={COLORS.peacockDark} accessible={false} />
-                  <Text style={styles.copyVinPillText}>Sao chép</Text>
-                </TouchableOpacity>
-              </View>
-
-              <View style={styles.dossierBody}>
-                <View style={styles.infoGrid}>
-                  <View style={styles.infoItem}>
-                    <Text style={styles.infoLabel}>Chủ sở hữu</Text>
-                    <Text style={styles.infoValue}>{vehicle.customer_name ?? 'Chưa có tên trong hồ sơ VIN'}</Text>
-                  </View>
-                  <View style={styles.infoDivider} />
-                  <View style={styles.infoItem}>
-                    <Text style={styles.infoLabel}>ODO lịch sử</Text>
-                    <Text style={[styles.infoValue, styles.tabularValue]}>
-                      {vehicle.current_mileage.toLocaleString('vi-VN')} km
-                    </Text>
-                  </View>
-                </View>
-
-                {!!vehicle.customer_phone && (
-                  <View style={styles.customerContactRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.infoLabel}>Liên hệ khách hàng</Text>
-                      <Text selectable style={styles.phoneText}>{vehicle.customer_phone}</Text>
+                <View style={styles.dossierBody}>
+                  <View style={styles.infoGrid}>
+                    <View style={styles.infoItem}>
+                      <Text style={styles.infoLabel}>Chủ sở hữu</Text>
+                      <Text style={styles.infoValue}>{vehicle.customer_name ?? 'Chưa có tên trong hồ sơ VIN'}</Text>
                     </View>
-                    <TouchableOpacity
-                      style={styles.quickActionCircle}
-                      accessibilityRole="button"
-                      accessibilityLabel="Gọi khách hàng"
-                      onPress={() => handleCallCustomer(vehicle.customer_phone)}
-                    >
-                      <Ionicons name="call" size={15} color={COLORS.white} accessible={false} />
-                      <Text style={styles.quickActionCircleText}>Gọi ngay</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.quickActionOutline}
-                      accessibilityRole="button"
-                      accessibilityLabel="Nhắn tin cho khách hàng"
-                      onPress={() => handleSmsCustomer(vehicle.customer_phone)}
-                    >
-                      <Ionicons name="chatbubble-ellipses-outline" size={18} color={COLORS.peacockDark} accessible={false} />
-                    </TouchableOpacity>
+                    <View style={styles.infoDivider} />
+                    <View style={styles.infoItem}>
+                      <Text style={styles.infoLabel}>ODO lịch sử</Text>
+                      <Text style={[styles.infoValue, styles.tabularValue]}>
+                        {vehicle.current_mileage.toLocaleString('vi-VN')} km
+                      </Text>
+                    </View>
                   </View>
-                )}
 
-                {warrantyPolicy && (
-                  <View
-                    style={[
-                      styles.warrantyStrip,
-                      warrantyPolicy.eligible ? styles.warrantyStripOk : styles.warrantyStripMuted,
-                    ]}
-                  >
-                    <View style={styles.warrantyHeaderRow}>
-                      <Ionicons
-                        name={warrantyPolicy.eligible ? 'shield-checkmark-outline' : 'shield-outline'}
-                        size={16}
-                        color={warrantyPolicy.eligible ? COLORS.successStrong : COLORS.warning}
-                        accessible={false}
-                      />
-                      <Text
-                        style={[
-                          styles.warrantyTitle,
-                          { color: warrantyPolicy.eligible ? COLORS.successStrong : COLORS.warning },
-                        ]}
+                  {!!vehicle.customer_phone && (
+                    <View style={styles.customerContactRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.infoLabel}>Liên hệ khách hàng</Text>
+                        <Text selectable style={styles.phoneText}>{vehicle.customer_phone}</Text>
+                      </View>
+                      <TouchableOpacity
+                        style={styles.quickActionCircle}
+                        accessibilityRole="button"
+                        accessibilityLabel="Gọi khách hàng"
+                        onPress={() => handleCallCustomer(vehicle.customer_phone)}
                       >
-                        {warrantyPolicy.eligible ? 'Đủ điều kiện bảo hành hãng' : 'Không còn trong diện bảo hành'}
-                      </Text>
+                        <Ionicons name="call" size={15} color={COLORS.white} accessible={false} />
+                        <Text style={styles.quickActionCircleText}>Gọi ngay</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.quickActionOutline}
+                        accessibilityRole="button"
+                        accessibilityLabel="Nhắn tin cho khách hàng"
+                        onPress={() => handleSmsCustomer(vehicle.customer_phone)}
+                      >
+                        <Ionicons name="chatbubble-ellipses-outline" size={18} color={COLORS.peacockDark} accessible={false} />
+                      </TouchableOpacity>
                     </View>
-                    <Text style={styles.warrantyMeta}>
-                      {[
-                        warrantyPolicy.endDate ? `Hạn đến ${formatIsoDateVi(warrantyPolicy.endDate)}` : null,
-                        warrantyPolicy.kmRemaining != null
-                          ? `Còn ${warrantyPolicy.kmRemaining.toLocaleString('vi-VN')} km`
-                          : warrantyPolicy.kmLimit != null
-                          ? `Giới hạn ${warrantyPolicy.kmLimit.toLocaleString('vi-VN')} km`
-                          : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ') || warrantyPolicy.reason || 'Đã tra cứu chính sách bảo hành từ Workshop.'}
-                    </Text>
-                    {!!warrantyPolicy.reason && (warrantyPolicy.endDate || warrantyPolicy.kmRemaining != null) && (
-                      <Text style={styles.warrantyReason}>{warrantyPolicy.reason}</Text>
-                    )}
-                  </View>
-                )}
+                  )}
 
-                {!intakeComplete && (
-                  <MotionPressable
-                    haptic="light"
-                    contentStyle={styles.proceedIntakeBtn}
-                    onPress={() => switchAdvisorTab('INTAKE')}
-                    accessibilityLabel="Chuyển sang lập phiếu tiếp nhận"
-                  >
-                    <Text style={styles.proceedIntakeBtnText}>Tiếp tục lập phiếu tiếp nhận</Text>
-                    <Ionicons name="arrow-forward" size={16} color={COLORS.white} accessible={false} />
-                  </MotionPressable>
-                )}
-              </View>
-            </View>
-
-            {vehicleServiceHistory.length > 0 && (
-              <View style={[styles.card, SHADOWS.card, { marginTop: SPACING.md }]}>
-                <View style={styles.historyHeaderRow}>
-                  <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>
-                    Lịch sử dịch vụ xe ({vehicleServiceHistory.length})
-                  </Text>
-                  {vehicleServiceHistory.length > 3 && (
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      onPress={() => {
-                        hapticSelection();
-                        setShowAllServiceHistory((prev) => !prev);
-                      }}
+                  {warrantyPolicy && (
+                    <View
+                      style={[
+                        styles.warrantyStrip,
+                        warrantyPolicy.eligible ? styles.warrantyStripOk : styles.warrantyStripMuted,
+                      ]}
                     >
-                      <Text style={styles.historyToggleText}>
-                        {showAllServiceHistory ? 'Thu gọn' : 'Xem tất cả'}
+                      <View style={styles.warrantyHeaderRow}>
+                        <Ionicons
+                          name={warrantyPolicy.eligible ? 'shield-checkmark-outline' : 'shield-outline'}
+                          size={16}
+                          color={warrantyPolicy.eligible ? COLORS.successStrong : COLORS.warning}
+                          accessible={false}
+                        />
+                        <Text
+                          style={[
+                            styles.warrantyTitle,
+                            { color: warrantyPolicy.eligible ? COLORS.successStrong : COLORS.warning },
+                          ]}
+                        >
+                          {warrantyPolicy.eligible ? 'Đủ điều kiện bảo hành hãng' : 'Không còn trong diện bảo hành'}
+                        </Text>
+                      </View>
+                      <Text style={styles.warrantyMeta}>
+                        {[
+                          warrantyPolicy.endDate ? `Hạn đến ${formatIsoDateVi(warrantyPolicy.endDate)}` : null,
+                          warrantyPolicy.kmRemaining != null
+                            ? `Còn ${warrantyPolicy.kmRemaining.toLocaleString('vi-VN')} km`
+                            : warrantyPolicy.kmLimit != null
+                            ? `Giới hạn ${warrantyPolicy.kmLimit.toLocaleString('vi-VN')} km`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || warrantyPolicy.reason || 'Đã tra cứu chính sách bảo hành từ Workshop.'}
                       </Text>
-                    </TouchableOpacity>
+                      {!!warrantyPolicy.reason && (warrantyPolicy.endDate || warrantyPolicy.kmRemaining != null) && (
+                        <Text style={styles.warrantyReason}>{warrantyPolicy.reason}</Text>
+                      )}
+                    </View>
+                  )}
+
+                  {!intakeComplete && (
+                    <MotionPressable
+                      haptic="light"
+                      contentStyle={styles.proceedIntakeBtn}
+                      onPress={() => switchAdvisorTab('INTAKE')}
+                      accessibilityLabel="Chuyển sang lập phiếu tiếp nhận"
+                    >
+                      <Text style={styles.proceedIntakeBtnText}>Tiếp tục lập phiếu tiếp nhận</Text>
+                      <Ionicons name="arrow-forward" size={16} color={COLORS.white} accessible={false} />
+                    </MotionPressable>
                   )}
                 </View>
-                {(showAllServiceHistory ? vehicleServiceHistory : vehicleServiceHistory.slice(0, 3)).map((item) => {
-                  const completedText = formatSavedCardTime(item.completedAt);
-                  const typeText = serviceTypeLabel(item.serviceType);
-                  const canOpen = USE_WORKSHOP_INTAKE_API && isWorkshopId(item.jobCardId);
-                  const isOpeningThis = openingCardId === item.jobCardId;
-                  return (
-                    <TouchableOpacity
-                      key={item.jobCardId}
-                      style={styles.historyItemRow}
-                      disabled={!canOpen || submitting || openingCardId !== null}
-                      activeOpacity={canOpen ? 0.72 : 1}
-                      accessibilityRole={canOpen ? 'button' : undefined}
-                      accessibilityLabel={
-                        canOpen ? `Mở chi tiết lịch sử phiếu ${item.jobCardNumber}` : undefined
-                      }
-                      onPress={canOpen ? () => void openSavedCard(item.jobCardId) : undefined}
-                    >
-                      <View style={styles.historyItemBody}>
-                        <View style={styles.historyItemTop}>
-                          <Text selectable={!canOpen} style={styles.historyCardNo} numberOfLines={1}>
-                            {item.jobCardNumber}
-                          </Text>
-                          {!!typeText && (
-                            <View style={styles.historyTypePill}>
-                              <Text style={styles.historyTypeText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                                {typeText}
-                              </Text>
-                            </View>
-                          )}
-                        </View>
-                        <Text style={styles.historyMetaLine}>
-                          {[
-                            completedText,
-                            item.intakeOdometer != null ? `${item.intakeOdometer.toLocaleString('vi-VN')} km` : null,
-                            item.totalAmount != null ? `${item.totalAmount.toLocaleString('vi-VN')} đ` : null,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ') || cardStatusLabel(item.status)}
-                        </Text>
-                        {item.services.length > 0 && (
-                          <Text style={styles.historyServicesText} numberOfLines={2}>
-                            {item.services.join(' · ')}
-                          </Text>
-                        )}
-                      </View>
-                      {canOpen && (
-                        isOpeningThis ? (
-                          <ActivityIndicator size="small" color={COLORS.peacockDark} />
-                        ) : (
-                          <Ionicons name="chevron-forward" size={16} color={COLORS.muted} accessible={false} />
-                        )
-                      )}
-                    </TouchableOpacity>
-                  );
-                })}
               </View>
-            )}
+            ) : (
+              <>
+                {vehicleServiceHistory.length > 0 && (
+                  <View style={[styles.card, SHADOWS.card]}>
+                    <View style={styles.historyHeaderRow}>
+                      <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>
+                        Lịch sử dịch vụ xe ({vehicleServiceHistory.length})
+                      </Text>
+                      {vehicleServiceHistory.length > 3 && (
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          onPress={() => {
+                            hapticSelection();
+                            setShowAllServiceHistory((prev) => !prev);
+                          }}
+                        >
+                          <Text style={styles.historyToggleText}>
+                            {showAllServiceHistory ? 'Thu gọn' : 'Xem tất cả'}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                    {(showAllServiceHistory ? vehicleServiceHistory : vehicleServiceHistory.slice(0, 3)).map((item) => {
+                      const completedText = formatSavedCardTime(item.completedAt);
+                      const typeText = serviceTypeLabel(item.serviceType);
+                      const canOpen = USE_WORKSHOP_INTAKE_API && isWorkshopId(item.jobCardId);
+                      const isOpeningThis = openingCardId === item.jobCardId;
+                      return (
+                        <TouchableOpacity
+                          key={item.jobCardId}
+                          style={styles.historyItemRow}
+                          disabled={!canOpen || submitting || openingCardId !== null}
+                          activeOpacity={canOpen ? 0.72 : 1}
+                          accessibilityRole={canOpen ? 'button' : undefined}
+                          accessibilityLabel={
+                            canOpen ? `Mở chi tiết lịch sử phiếu ${item.jobCardNumber}` : undefined
+                          }
+                          onPress={canOpen ? () => void openSavedCard(item.jobCardId) : undefined}
+                        >
+                          <View style={styles.historyItemBody}>
+                            <View style={styles.historyItemTop}>
+                              <Text selectable={!canOpen} style={styles.historyCardNo} numberOfLines={1}>
+                                {item.jobCardNumber}
+                              </Text>
+                              {!!typeText && (
+                                <View style={styles.historyTypePill}>
+                                  <Text style={styles.historyTypeText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                                    {typeText}
+                                  </Text>
+                                </View>
+                              )}
+                            </View>
+                            <Text style={styles.historyMetaLine}>
+                              {[
+                                completedText,
+                                item.intakeOdometer != null ? `${item.intakeOdometer.toLocaleString('vi-VN')} km` : null,
+                                item.totalAmount != null ? `${item.totalAmount.toLocaleString('vi-VN')} đ` : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ') || cardStatusLabel(item.status)}
+                            </Text>
+                            {item.services.length > 0 && (
+                              <Text style={styles.historyServicesText} numberOfLines={2}>
+                                {item.services.join(' · ')}
+                              </Text>
+                            )}
+                          </View>
+                          {canOpen && (
+                            isOpeningThis ? (
+                              <ActivityIndicator size="small" color={COLORS.peacockDark} />
+                            ) : (
+                              <Ionicons name="chevron-forward" size={16} color={COLORS.muted} accessible={false} />
+                            )
+                          )}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                )}
 
-            <WorkshopVehicleLifecycleCard
-              key={vehicle.vin}
-              lifecycle={vehicleLifecycle}
-              error={vehicleLifecycleError}
-              canOpenJobCard={USE_WORKSHOP_INTAKE_API}
-              openingCardId={openingCardId}
-              disabled={submitting}
-              onOpenJobCard={(cardId) => void openSavedCard(cardId)}
-            />
+                <WorkshopVehicleLifecycleCard
+                  key={vehicle.vin}
+                  lifecycle={vehicleLifecycle}
+                  error={vehicleLifecycleError}
+                  canOpenJobCard={USE_WORKSHOP_INTAKE_API}
+                  openingCardId={openingCardId}
+                  disabled={submitting}
+                  onOpenJobCard={(cardId) => void openSavedCard(cardId)}
+                />
+
+                {vehicleServiceHistory.length === 0 &&
+                  !vehicleLifecycleError &&
+                  (!vehicleLifecycle || vehicleLifecycle.events.length === 0) && (
+                    <EmptyStateCard
+                      illustration="workshop"
+                      title="Chưa có lịch sử dịch vụ"
+                      description="Xe chưa ghi nhận phiếu sửa chữa hay sự kiện vòng đời 360° nào trong hệ thống."
+                    />
+                  )}
+              </>
+            )}
           </StaggeredEntrance>
         )}
 
@@ -2477,6 +2609,8 @@ function ServiceAdvisorWorkScreen() {
           router.replace({ pathname: '/', params: { step: 'login' } });
         }}
         onSignOut={async () => {
+          clearRecentAdvisorVins();
+          setRecentVins([]);
           await workshopIntakeService.signOut();
           router.replace({ pathname: '/', params: { step: 'login' } });
         }}
@@ -2567,6 +2701,173 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     marginBottom: SPACING.sm,
   },
   cardHeading: { flex: 1 },
+  vinHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  vinCollapsePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    minHeight: 30,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderWidth: 1,
+    borderColor: COLORS.seaGlassBorder,
+  },
+  vinCollapsePillText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.peacockDark,
+  },
+  recentVinSection: {
+    marginBottom: SPACING.md,
+  },
+  recentVinHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+    paddingHorizontal: 2,
+  },
+  recentVinTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    letterSpacing: 0.3,
+    color: COLORS.muted,
+  },
+  recentVinCount: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    color: COLORS.muted,
+  },
+  recentVinScroll: {
+    gap: 8,
+    paddingRight: 4,
+  },
+  recentVinChip: {
+    minHeight: 46,
+    minWidth: 118,
+    maxWidth: 162,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.surfaceGlass,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceGlassBorder,
+    justifyContent: 'center',
+    gap: 2,
+  },
+  recentVinChipActive: {
+    backgroundColor: theme.soft,
+    borderColor: theme.interactiveAccent,
+  },
+  recentVinChipTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  recentVinDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: COLORS.muted,
+  },
+  recentVinDotActive: {
+    backgroundColor: theme.interactiveAccent,
+  },
+  recentVinPlate: {
+    flexShrink: 1,
+    fontFamily: FONTS.bold,
+    fontSize: 12.5,
+    color: COLORS.ink,
+  },
+  recentVinPlateActive: {
+    color: theme.primaryDark,
+  },
+  recentVinModel: {
+    fontFamily: FONTS.medium,
+    fontSize: 11.5,
+    color: COLORS.muted,
+    paddingLeft: 12,
+  },
+  recentVinModelActive: {
+    color: COLORS.ink3,
+  },
+  compactVinBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    backgroundColor: COLORS.surfaceGlass,
+    borderRadius: AUTOMOTIVE.panelRadius,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 11,
+    marginBottom: SPACING.md,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceGlassBorder,
+  },
+  compactVinInfo: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  compactVinEyebrow: {
+    fontFamily: FONTS.bold,
+    fontSize: 10.5,
+    letterSpacing: 0.7,
+    color: COLORS.muted,
+  },
+  compactVinCode: {
+    fontFamily: FONTS.bold,
+    fontSize: 13.5,
+    letterSpacing: 0.4,
+    color: COLORS.ink,
+  },
+  compactVinActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  compactVinChangeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 38,
+    paddingHorizontal: 10,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.line,
+  },
+  compactVinChangeText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12.5,
+    color: COLORS.ink,
+  },
+  compactVinScanBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 38,
+    paddingHorizontal: 10,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.seaGlassSoft,
+    borderWidth: 1,
+    borderColor: COLORS.seaGlass,
+  },
+  compactVinScanText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12.5,
+    color: COLORS.peacockDark,
+  },
+  lookupSubTabSegment: {
+    marginBottom: SPACING.md,
+  },
   vinCountBadge: {
     backgroundColor: COLORS.surface,
     paddingHorizontal: 9,

@@ -633,3 +633,73 @@ test('moodSounds plays distinct native WAV chimes via expo-audio with playsInSil
   assert.equal(nightPlayer.playCount, 1);
   assert.equal(hapticsLog.length, beforeHaptics);
 });
+
+test('advisorRecentVins tracks real looked-up VINs newest-first, caps at 5, expires after 12h, and clears on sign-out', () => {
+  const store = new Map();
+  const makeLocalStorage = () => ({
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, v),
+    removeItem: (k) => store.delete(k),
+  });
+  const loadRecent = () => load('services/advisorRecentVins.ts', () => ({}), { localStorage: makeLocalStorage() });
+
+  const mod = loadRecent();
+  const t0 = Date.parse('2026-12-28T08:00:00+07:00');
+  assert.deepEqual([...mod.listRecentAdvisorVins(t0)], []);
+
+  // Add 6 distinct VINs -> capped at 5 newest-first
+  for (let i = 1; i <= 6; i++) {
+    mod.recordRecentAdvisorVin(
+      {
+        vin: `rl4bz3cdx0000000${i}`,
+        licensePlate: `51K-100.0${i}`,
+        model: `Toyota Fortuner 2.4 AT Legender ${i}`,
+      },
+      t0 + i * 60_000,
+    );
+  }
+  const afterSix = mod.listRecentAdvisorVins(t0 + 10 * 60_000);
+  assert.equal(afterSix.length, 5);
+  assert.deepEqual(
+    Array.from(afterSix, (item) => item.vin),
+    [
+      'RL4BZ3CDX00000006',
+      'RL4BZ3CDX00000005',
+      'RL4BZ3CDX00000004',
+      'RL4BZ3CDX00000003',
+      'RL4BZ3CDX00000002',
+    ],
+  );
+
+  // Re-looking up an existing VIN promotes it to the front without duplicating
+  const promoted = mod.recordRecentAdvisorVin(
+    { vin: 'RL4BZ3CDX00000003', licensePlate: '51K-100.03', model: 'Toyota Vios 1.5G' },
+    t0 + 20 * 60_000,
+  );
+  assert.equal(promoted.length, 5);
+  assert.equal(promoted[0].vin, 'RL4BZ3CDX00000003');
+  assert.equal(promoted[0].model, 'Toyota Vios 1.5G');
+
+  // Fresh module instance restores from web localStorage and expires items older than 12h
+  const reloaded = loadRecent();
+  const stillFresh = reloaded.listRecentAdvisorVins(t0 + 25 * 60_000);
+  assert.equal(stillFresh.length, 5);
+  assert.equal(stillFresh[0].vin, 'RL4BZ3CDX00000003');
+
+  // At t0 + 12h + 10m: entries recorded at t0+2m..t0+6m are expired (>12h), only the promoted entry (t0+20m) remains
+  const afterTtl = reloaded.listRecentAdvisorVins(t0 + 12 * 60 * 60 * 1000 + 10 * 60_000);
+  assert.deepEqual(
+    Array.from(afterTtl, (item) => item.vin),
+    ['RL4BZ3CDX00000003'],
+  );
+
+  // Sign-out clears memory and storage completely
+  reloaded.clearRecentAdvisorVins();
+  assert.deepEqual([...reloaded.listRecentAdvisorVins(t0 + 12 * 60 * 60 * 1000 + 11 * 60_000)], []);
+  assert.equal(store.size, 0);
+
+  // Model display helper strips Toyota prefix and truncates safely
+  assert.equal(reloaded.formatShortVehicleModel('Toyota Vios 1.5G'), 'Vios 1.5G');
+  assert.equal(reloaded.formatShortVehicleModel('Toyota Corolla Cross 1.8HEV'), 'Corolla Cross 1…');
+  assert.equal(reloaded.formatShortVehicleModel('   '), 'Xe dịch vụ');
+});

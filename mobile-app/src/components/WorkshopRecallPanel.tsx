@@ -60,10 +60,12 @@ export function WorkshopRecallCarousel({
   alerts,
   autoAttachedInDemo,
   onInspect,
+  onStartIntake,
 }: {
   alerts: RecallPanelItem[];
   autoAttachedInDemo: boolean;
   onInspect: (index: number) => void;
+  onStartIntake?: () => void;
 }) {
   const COLORS = useThemedColors();
   const styles = useThemedStyles(createStyles);
@@ -170,18 +172,37 @@ export function WorkshopRecallCarousel({
             )}
 
             <View style={styles.bannerFooterRow}>
-              {autoAttachedInDemo ? (
-                <View style={styles.autoTagWrap}>
-                  <Ionicons name="checkmark-circle" size={14} color={COLORS.success} />
-                  <Text style={styles.autoTagText} numberOfLines={1}>
-                    Đã gắn tự động vào Lệnh sửa chữa
+              <View style={styles.bannerFooterLeft}>
+                {autoAttachedInDemo ? (
+                  <View style={styles.autoTagWrap}>
+                    <Ionicons name="checkmark-circle" size={14} color={COLORS.success} />
+                    <Text style={styles.autoTagText} numberOfLines={1}>
+                      Đã gắn tự động vào lệnh
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.inspectHintRow}>
+                    <Text style={styles.inspectHintText}>Xem chi tiết</Text>
+                    <Ionicons name="chevron-forward" size={14} color={COLORS.warning} />
+                  </View>
+                )}
+              </View>
+              {onStartIntake && (
+                <TouchableOpacity
+                  style={styles.quickIntakeBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Chuyển sang tiếp nhận kèm triệu hồi"
+                  onPress={(event) => {
+                    event.stopPropagation?.();
+                    hapticSelection();
+                    onStartIntake();
+                  }}
+                >
+                  <Text style={styles.quickIntakeBtnText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                    Tiếp nhận
                   </Text>
-                </View>
-              ) : (
-                <View style={styles.inspectHintRow}>
-                  <Text style={styles.inspectHintText}>Chạm xem chi tiết đầy đủ</Text>
-                  <Ionicons name="chevron-forward" size={14} color={COLORS.warning} />
-                </View>
+                  <Ionicons name="arrow-forward" size={13} color={COLORS.white} accessible={false} />
+                </TouchableOpacity>
               )}
             </View>
           </Pressable>
@@ -715,6 +736,25 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
+  },
+  bannerFooterLeft: {
+    flex: 1,
+    minWidth: 0,
+  },
+  quickIntakeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 34,
+    paddingHorizontal: 11,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.warning,
+  },
+  quickIntakeBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.white,
   },
   autoTagWrap: {
     flexDirection: 'row',
