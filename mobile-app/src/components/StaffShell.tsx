@@ -209,17 +209,12 @@ export function StaffHeader({
                   ]}
                 />
               </View>
-              <Text style={[styles.avatarSettingsLabel, { color: theme.ink }]} maxFontSizeMultiplier={1.15}>
-                Cài đặt
-              </Text>
-              {biometricActive && (
-                <Ionicons
-                  name="shield-checkmark"
-                  size={13}
-                  color={theme.interactiveAccent}
-                  accessible={false}
-                />
-              )}
+              <Ionicons
+                name="settings-outline"
+                size={18}
+                color={biometricActive ? theme.interactiveAccent : theme.ink3}
+                accessible={false}
+              />
             </Pressable>
           ) : onLogout ? (
             <Pressable
@@ -480,7 +475,7 @@ const styles = StyleSheet.create({
   compactCenter: {
     position: 'absolute',
     left: 56,
-    right: 118,
+    right: 90,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -523,7 +518,7 @@ const styles = StyleSheet.create({
     gap: 7,
     minHeight: 42,
     paddingLeft: 5,
-    paddingRight: 12,
+    paddingRight: 11,
     paddingVertical: 5,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
@@ -549,10 +544,6 @@ const styles = StyleSheet.create({
     height: 9,
     borderRadius: RADIUS.pill,
     borderWidth: 1.5,
-  },
-  avatarSettingsLabel: {
-    fontFamily: FONTS.bold,
-    fontSize: 12.5,
   },
   dimmed: { opacity: 0.58 },
   logoutText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.peacockDark },
