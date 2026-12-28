@@ -109,6 +109,6 @@ describe('Chuyển bước trên màn giữ VIN', () => {
     ]);
     const dialog = within(await screen.findByRole('dialog', { name: 'Chi tiết giữ VIN' }));
     expect(dialog.queryByRole('link', { name: 'Tạo hợp đồng' })).toBeNull();
-    expect(dialog.getByRole('button', { name: /Hủy giữ/ })).toBeDefined();
+    expect(dialog.getByRole('button', { name: 'Giải phóng VIN' })).toBeDefined();
   });
 });

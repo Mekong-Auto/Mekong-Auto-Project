@@ -6,10 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContractSignedDocument, ContractWorkflowStatus, SalesContract } from '../../features/sales/services/contracts';
 import { ContractDetailPage } from './ContractDetailPage';
 
-const auth = vi.hoisted(() => ({ roles: ['ROLE_SALES_MANAGER'] }));
+const auth = vi.hoisted(() => ({ roles: ['ROLE_SALES_MANAGER'], id: 'actor-1' }));
 vi.mock('@mekong/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@mekong/auth')>()),
-  useAuth: () => ({ user: { id: 'actor-1', roles: auth.roles }, session: { accessToken: 'test-token' } }),
+  useAuth: () => ({ user: { id: auth.id, roles: auth.roles }, session: { accessToken: 'test-token' } }),
 }));
 vi.mock('./ContractVehicleHandover', () => ({ ContractVehicleHandover: () => null }));
 vi.mock('./ContractRegistrationExpense', () => ({ ContractRegistrationExpense: () => null }));
@@ -31,16 +31,20 @@ const fetchApi = vi.fn<typeof fetch>();
 let status: ContractWorkflowStatus;
 let scan: ContractSignedDocument | null;
 let apiError: string | null;
+let paymentStatus: SalesContract['contractStatus'];
 
 beforeEach(() => {
   auth.roles = ['ROLE_SALES_MANAGER'];
+  auth.id = 'actor-1';
   status = 'PENDING_REVIEW';
+  paymentStatus = contract.contractStatus;
   scan = null;
   apiError = null;
   fetchApi.mockReset().mockImplementation(async (input, init) => {
     const { pathname } = new URL(String(input));
     if (pathname.endsWith('/contracts/contract-1')) {
-      return Response.json({ data: { ...contract, signedAt: status === 'VERIFIED' ? signedAt : null } });
+      return Response.json({ data: { ...contract, contractStatus: paymentStatus,
+        paidAmount: paymentStatus === 'DEPOSITED' ? contract.paidAmount : 0, signedAt: status === 'VERIFIED' ? signedAt : null } });
     }
     if (pathname.endsWith('/customers/customer-1')) return Response.json({ data: contract.customer });
     if (pathname.endsWith('/leads/lead-1')) return Response.json({ data: { id: 'lead-1' } });
@@ -49,6 +53,10 @@ beforeEach(() => {
     }
     if (init?.method === 'POST') {
       if (apiError) return Response.json({ code: apiError, message: 'API error' }, { status: 422 });
+      if (pathname.endsWith('/cancel')) {
+        paymentStatus = 'CANCELLED';
+        return Response.json({ data: { contract: { ...contract, paidAmount: 0, contractStatus: paymentStatus }, reservationStatus: 'LOCKED' } });
+      }
       if (pathname.endsWith('/verify')) {
         status = 'VERIFIED';
         scan = { ...pendingDocument, status: 'VERIFIED', verifiedAt: signedAt };
@@ -64,6 +72,50 @@ beforeEach(() => {
     return Response.json({ data: { contractId: contract.id, status, events: [], latestSignedDocument: scan } });
   });
   vi.stubGlobal('fetch', fetchApi);
+});
+
+describe('Hủy hợp đồng nháp tại trang chi tiết', () => {
+  it('chặn lý do trống, giữ nội dung khi API từ chối và cập nhật trạng thái khi nhân viên hủy thành công', async () => {
+    auth.roles = ['CAR_SALES_STAFF'];
+    auth.id = 'staff-1';
+    paymentStatus = 'DRAFT';
+    apiError = 'LOAN_DOSSIER_EXISTS';
+    const client = renderDetail();
+    client.setQueryData(['sales', 'contract-candidates', 'staff-1'], []);
+    fireEvent.click(await screen.findByRole('button', { name: 'Hủy hợp đồng' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const confirm = dialog.getByRole<HTMLButtonElement>('button', { name: 'Xác nhận hủy hợp đồng' });
+    expect(confirm.disabled).toBe(true);
+    const reason = dialog.getByRole<HTMLTextAreaElement>('textbox', { name: /Lý do hủy/ });
+    fireEvent.change(reason, { target: { value: '  Khách đổi xe  ' } });
+    fireEvent.click(confirm);
+    expect((await dialog.findByRole('alert')).textContent).toContain('Hợp đồng còn hồ sơ vay.');
+    expect(reason.value).toBe('  Khách đổi xe  ');
+
+    apiError = null;
+    fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận hủy hợp đồng' }));
+    expect(await screen.findByText('Đã hủy hợp đồng HD-001.')).toBeTruthy();
+    expect(screen.getByText(/VIN vẫn đang khóa cọc/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Hủy hợp đồng' })).toBeNull();
+    await waitFor(() => expect(client.getQueryState(['sales', 'contract-candidates', 'staff-1'])?.isInvalidated).toBe(true));
+    const request = fetchApi.mock.calls.filter(([url]) => String(url).endsWith('/contracts/contract-1/cancel')).at(-1);
+    expect(request?.[1]).toMatchObject({ method: 'POST', body: JSON.stringify({ reason: 'Khách đổi xe' }) });
+  });
+
+  it.each([
+    { role: 'GENERAL_MANAGER', id: 'actor-1', current: 'DRAFT', workflow: 'DRAFT' },
+    { role: 'CAR_SALES_STAFF', id: 'other-staff', current: 'DRAFT', workflow: 'DRAFT' },
+    { role: 'SALES_MANAGER', id: 'actor-1', current: 'DEPOSITED', workflow: 'DRAFT' },
+    { role: 'SALES_MANAGER', id: 'actor-1', current: 'DRAFT', workflow: 'VERIFIED' },
+  ] as const)('ẩn nút hủy với $role / $id ở trạng thái $current / $workflow', async ({ role, id, current, workflow }) => {
+    auth.roles = [role];
+    auth.id = id;
+    paymentStatus = current;
+    status = workflow;
+    renderDetail();
+    await screen.findByText(/Trạng thái hiện tại:/);
+    expect(screen.queryByRole('button', { name: 'Hủy hợp đồng' })).toBeNull();
+  });
 });
 
 afterEach(() => {

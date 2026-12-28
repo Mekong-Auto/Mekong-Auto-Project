@@ -43,8 +43,13 @@ function hold(id: string, status: VinReservationResponse['status']): VinReservat
 }
 
 function renderQuotes(basePath: string) {
-  quotations.mockResolvedValue({ items: ['free', 'locked', 'pending', 'contracted', 'expired'].map((id) => quote(id)).concat(quote('draft', 'DRAFT')), meta });
-  contracts.mockResolvedValue({ items: [{ id: 'contract-1', quotationId: 'contracted' } satisfies Partial<CustomerSalesContract>], meta });
+  quotations.mockResolvedValue({ items: ['free', 'locked', 'pending', 'contracted', 'expired', 'cancelled'].map((id) => quote(id)).concat(
+    quote('draft', 'DRAFT'), { ...quote('rejected', 'REJECTED'), rejectionReason: 'Chiết khấu vượt hạn mức' },
+  ), meta });
+  contracts.mockResolvedValue({ items: [
+    { id: 'contract-1', quotationId: 'contracted', contractStatus: 'DRAFT' } satisfies Partial<CustomerSalesContract>,
+    { id: 'old-contract', quotationId: 'cancelled', reservationId: 'old-hold', contractStatus: 'CANCELLED' } satisfies Partial<CustomerSalesContract>,
+  ], meta });
   vi.mocked(listVinReservations).mockResolvedValue({ items: [
     hold('locked', 'LOCKED'), hold('pending', 'PENDING_DEPOSIT'), hold('contracted', 'LOCKED'),
     { ...hold('expired', 'LOCKED'), expiresAt: '2000-01-01' },
@@ -82,6 +87,11 @@ describe('Bước tiếp theo của báo giá', () => {
     expect(row('contracted').getByRole('link', { name: 'Xem hợp đồng' }).getAttribute('href')).toBe('/staff/sales/contracts/contract-1');
     expect(row('contracted').queryByRole('link', { name: 'Tạo hợp đồng' })).toBeNull();
     expect(row('draft').queryByRole('link', { name: /Giữ VIN|Tạo hợp đồng|Xem hợp đồng/ })).toBeNull();
+    expect(row('draft').getByRole('link', { name: 'Chỉnh sửa' }).getAttribute('href')).toBe('/staff/sales/quotes/new?quotationId=draft');
+    expect(row('rejected').getByText('Lý do: Chiết khấu vượt hạn mức')).toBeTruthy();
+    expect(row('rejected').getByRole('link', { name: 'Tạo lại từ báo giá này' }).getAttribute('href')).toBe('/staff/sales/quotes/new?copyFrom=rejected');
+    expect(row('cancelled').queryByRole('link', { name: 'Xem hợp đồng' })).toBeNull();
+    expect(row('cancelled').getByRole('link', { name: 'Giữ VIN' })).toBeTruthy();
   });
 
   it('chỉ hiện liên kết xem hợp đồng cho giám đốc', async () => {
@@ -89,6 +99,7 @@ describe('Bước tiếp theo của báo giá', () => {
     renderQuotes('/staff/sales');
     expect(await screen.findByRole('link', { name: 'Xem hợp đồng' })).toBeDefined();
     expect(screen.queryByRole('link', { name: /^(Giữ VIN|Xem giữ VIN|Tạo hợp đồng)$/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Chỉnh sửa|Tạo lại từ báo giá này/ })).toBeNull();
     expect(listVinReservations).not.toHaveBeenCalled();
   });
 });
