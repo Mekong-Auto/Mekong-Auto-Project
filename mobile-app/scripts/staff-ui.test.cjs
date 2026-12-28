@@ -380,6 +380,18 @@ test('Day, Dusk, and Night (Idea 1) design tokens meet >= 4.5:1 WCAG contrast ac
   assert.equal(advNight.error, '#FF9C8C');
   assert.equal(advNight.errorSoft, '#3A201E');
 
+  // Package 3A & 3B: Day warning Burnt Terracotta (#C2410C) separated from Technician Brass (#8E661A)
+  // and crisp sunlight-legible Day cards (>= 98% opaque) across all 3 roles
+  const techDay = ROLE_THEMES_BY_MODE.day.TECHNICIAN;
+  assert.equal(techDay.warning, '#C2410C');
+  assert.equal(techDay.warningSoft, '#FFF3EB');
+  assert.equal(techDay.warningBg, '#F7C6A3');
+  assert.notEqual(techDay.warning, techDay.primary);
+  assert.notEqual(techDay.warningSoft, techDay.soft);
+  for (const role of ['SERVICE_ADVISOR', 'TECHNICIAN', 'CAR_SALES_STAFF']) {
+    assert.equal(ROLE_THEMES_BY_MODE.day[role].cardGlass, 'rgba(255, 255, 255, 0.98)');
+  }
+
   for (const mode of ['day', 'dusk', 'night']) {
     for (const role of ['SERVICE_ADVISOR', 'TECHNICIAN', 'CAR_SALES_STAFF']) {
       const t = ROLE_THEMES_BY_MODE[mode][role];
@@ -398,6 +410,7 @@ test('Day, Dusk, and Night (Idea 1) design tokens meet >= 4.5:1 WCAG contrast ac
         ['success on successSoft', t.success, t.successSoft],
         ['error on surface', t.error, t.surface],
         ['error on errorSoft', t.error, t.errorSoft],
+        ['warning on surface', t.warning, t.surface],
         ['warning on warningSoft', t.warning, t.warningSoft],
       ];
       for (const [label, fg, bg] of checks) {

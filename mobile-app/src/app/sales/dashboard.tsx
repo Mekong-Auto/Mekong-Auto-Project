@@ -18,7 +18,13 @@ import {
   Pressable,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { useSharedValue } from 'react-native-reanimated';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+} from 'react-native-reanimated';
 import { Href, Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
@@ -205,11 +211,19 @@ function SalesWorkScreen() {
   const { showModal } = useLuxuryModal();
   const { showToast } = useToast();
   const [presentationOpen, setPresentationOpen] = useState(false);
+  const reducedMotion = useReducedMotion();
   const dockBottomInset = useDockBottomInset();
   const scrollRef = useRef<React.ComponentRef<typeof Animated.ScrollView>>(null);
   const scrollY = useSharedValue(0);
   const canopyHeight = useSharedValue(216);
   const { dockHidden, dockSlackBridge, onScroll, resetDock } = useCollapsibleDockScroll(scrollY);
+  const quoteStickyAnimStyle = useAnimatedStyle(() => {
+    if (reducedMotion) return { transform: [{ translateY: 0 }] };
+    const p = Math.max(0, Math.min(1, dockHidden.get()));
+    return {
+      transform: [{ translateY: interpolate(p, [0, 1], [0, 72], Extrapolation.CLAMP) }],
+    };
+  }, [dockHidden, reducedMotion]);
   const {
     spacerHeight,
     onScrollViewLayout,
@@ -1477,7 +1491,13 @@ function SalesWorkScreen() {
       ) : loading ? (
         <ScrollView
           style={{ flex: 1 }}
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: dockBottomInset }]}
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingBottom:
+                activeTab === 'QUOTE' && !showHistory ? dockBottomInset + 132 : dockBottomInset,
+            },
+          ]}
           showsVerticalScrollIndicator={false}
         >
           <StaffOverview
@@ -1535,7 +1555,13 @@ function SalesWorkScreen() {
           onContentSizeChange={onContentSizeChange}
           onScroll={onScroll}
           scrollEventThrottle={16}
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: dockBottomInset }]}
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingBottom:
+                activeTab === 'QUOTE' && !showHistory ? dockBottomInset + 132 : dockBottomInset,
+            },
+          ]}
           showsVerticalScrollIndicator={false}
           automaticallyAdjustKeyboardInsets
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
@@ -2122,31 +2148,98 @@ function SalesWorkScreen() {
                   </Text>
                 </View>
               </View>}
+            </View>
+          )}
+          </DirectionalTabStage>
+          {spacerHeight > 0 && <View style={{ height: spacerHeight }} />}
+        </Animated.ScrollView>
+      )}
+      </DirectionalTabStage>
 
-              {validQuote && selectedVariantCar && (
-                <MotionPressable
-                  haptic="light"
-                  contentStyle={[
-                    styles.presentationBtn,
-                    { backgroundColor: theme.soft, borderColor: theme.accent },
+      {activeTab === 'QUOTE' && !showHistory && !loading && (
+        <Animated.View
+          pointerEvents="box-none"
+          style={[
+            styles.quoteStickyFrame,
+            { bottom: Math.max(insets.bottom, 12) + 80 },
+            quoteStickyAnimStyle,
+          ]}
+        >
+          <View
+            style={[
+              styles.quoteStickyCard,
+              SHADOWS.floating,
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.border,
+              },
+            ]}
+          >
+            <View style={styles.quoteStickySummaryRow}>
+              <View style={styles.quoteStickyInfo}>
+                <Text style={[styles.quoteStickyEyebrow, { color: theme.muted }]} numberOfLines={1}>
+                  {selectedVariantCar
+                    ? formatVehicleDisplayName(selectedVariantCar.model_name, selectedVariantCar.variant_name)
+                    : 'Chọn phiên bản xe'}
+                </Text>
+                <Text
+                  style={[
+                    styles.quoteStickyTotal,
+                    { color: validQuote ? theme.primaryDark : theme.error },
                   ]}
-                  onPress={() => {
-                    showToast('Đã mở chế độ Trình chiếu cho khách hàng', 'info', 1700);
-                    setPresentationOpen(true);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Mở chế độ trình chiếu báo giá và ước tính trả góp cho khách xem"
+                  numberOfLines={1}
                 >
-                  <Ionicons name="easel-outline" size={16} color={theme.primaryDark} accessible={false} />
-                  <Text style={[styles.presentationBtnText, { color: theme.primaryDark }]}>
-                    Trình khách xem &amp; Tính trả góp
-                  </Text>
-                </MotionPressable>
+                  {validQuote ? `${totalRollingPrice.toLocaleString('vi-VN')} đ` : 'Kiểm tra lại số tiền'}
+                </Text>
+              </View>
+              {requiresManagerApproval && (
+                <View
+                  style={[
+                    styles.quoteStickyBadge,
+                    { backgroundColor: COLORS.warningSoft, borderColor: COLORS.warningBg },
+                  ]}
+                >
+                  <Ionicons name="warning-outline" size={12} color={COLORS.warning} accessible={false} />
+                  <Text style={[styles.quoteStickyBadgeText, { color: COLORS.warning }]}>Trình duyệt</Text>
+                </View>
               )}
+            </View>
+
+            <View style={styles.quoteStickyBtnRow}>
+              <MotionPressable
+                haptic="light"
+                style={{ flex: 0.92 }}
+                contentStyle={[
+                  styles.quoteStickyPresentBtn,
+                  { backgroundColor: theme.soft, borderColor: theme.accent },
+                  (!validQuote || !selectedVariantCar) && styles.quoteStickyDisabled,
+                ]}
+                disabled={!validQuote || !selectedVariantCar}
+                onPress={() => {
+                  showToast('Đã mở chế độ Trình chiếu cho khách hàng', 'info', 1700);
+                  setPresentationOpen(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Mở chế độ trình chiếu báo giá và ước tính trả góp cho khách xem"
+              >
+                <Ionicons name="easel-outline" size={16} color={theme.primaryDark} accessible={false} />
+                <Text
+                  style={[styles.quoteStickyPresentText, { color: theme.primaryDark }]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={MOTION.maxFontScale}
+                >
+                  Trình khách
+                </Text>
+              </MotionPressable>
 
               <MotionPressable
                 haptic="medium"
-                contentStyle={[styles.primaryBtn, { backgroundColor: theme.primary }]}
+                style={{ flex: 1.38 }}
+                contentStyle={[
+                  styles.quoteStickyPrimaryBtn,
+                  { backgroundColor: theme.primary },
+                  (submittingQuote || !selectedLead || !selectedVariantCar) && styles.quoteStickyDisabled,
+                ]}
                 onPress={handleCreateQuote}
                 disabled={submittingQuote || !selectedLead || !selectedVariantCar}
                 accessibilityRole="button"
@@ -2156,20 +2249,21 @@ function SalesWorkScreen() {
                   <ActivityIndicator color={COLORS.white} />
                 ) : (
                   <>
-                    <Text style={styles.primaryBtnText}>
-                      {USE_MOCK_API ? 'Lưu báo giá ước tính' : 'Lưu bản nháp'}
+                    <Text
+                      style={styles.primaryBtnText}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={MOTION.maxFontScale}
+                    >
+                      {USE_MOCK_API ? 'Lưu báo giá' : 'Lưu bản nháp'}
                     </Text>
                     <Ionicons name="arrow-forward" size={16} color={COLORS.white} accessible={false} />
                   </>
                 )}
               </MotionPressable>
             </View>
-          )}
-          </DirectionalTabStage>
-          {spacerHeight > 0 && <View style={{ height: spacerHeight }} />}
-        </Animated.ScrollView>
+          </View>
+        </Animated.View>
       )}
-      </DirectionalTabStage>
 
       <FloatingDock hiddenProgress={dockHidden}>
         <AnimatedDockTabs tabs={SALES_TABS} activeId={activeTab} onSelect={handleSwitchTab} />
@@ -3068,6 +3162,89 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   inlineZoomImg: {
     flex: 1,
     width: '100%',
+  },
+
+  quoteStickyFrame: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    paddingHorizontal: SPACING.lg,
+    alignItems: 'center',
+  },
+  quoteStickyCard: {
+    width: '100%',
+    maxWidth: 720 - SPACING.lg * 2,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  quoteStickySummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  quoteStickyInfo: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  quoteStickyEyebrow: {
+    fontFamily: FONTS.semibold,
+    fontSize: 11.5,
+  },
+  quoteStickyTotal: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 16.5,
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.2,
+  },
+  quoteStickyBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+  },
+  quoteStickyBadgeText: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+  },
+  quoteStickyBtnRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  quoteStickyPresentBtn: {
+    minHeight: 44,
+    paddingHorizontal: 10,
+    borderRadius: RADIUS.md,
+    borderWidth: 1.25,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  quoteStickyPresentText: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+  },
+  quoteStickyPrimaryBtn: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  quoteStickyDisabled: {
+    opacity: 0.45,
   },
 
   fieldLabel: {

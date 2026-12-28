@@ -63,9 +63,9 @@ export const COLORS = {
   pillSurface: '#E6F0F2',
 
   surface: '#FFFFFF',
-  surfaceGlass: 'rgba(255, 255, 255, 0.89)',       // ~90% crisp porcelain glass over fixed jade emblem
-  surfaceGlassSoft: 'rgba(255, 255, 255, 0.80)',   // Translucent KPI strip & top pill controls
-  surfaceGlassBorder: 'rgba(205, 229, 232, 0.92)', // Subtle jade-porcelain hairline rim
+  surfaceGlass: 'rgba(255, 255, 255, 0.98)',       // Crisp sunlight-legible porcelain card over fixed emblem
+  surfaceGlassSoft: 'rgba(255, 255, 255, 0.94)',   // High-clarity KPI strip & top pill controls
+  surfaceGlassBorder: '#C5DCE1',                   // Crisp jade-porcelain hairline rim for outdoor contrast
   surfaceSubtle: '#F7FAFB',
   inputBg: '#F7FAFB',
   border: '#DDE9EC',
@@ -97,10 +97,10 @@ export const COLORS = {
   errorBg: '#F0C5BC',
   errorSoft: '#FDF0ED',
 
-  warning: '#8A5A20',
-  warningBright: '#B07B3C',
-  warningBg: '#E6CFAF',
-  warningSoft: '#F8F2EA',
+  warning: '#C2410C',       // Burnt Terracotta Orange — 4.75:1 AA on #FFF3EB, 5.17:1 on white, separated from Technician Brass (#8E661A)
+  warningBright: '#EA580C', // Vibrant burnt orange dot/border accent
+  warningBg: '#F7C6A3',     // Apricot border clearly distinct from Brass #E1C99D
+  warningSoft: '#FFF3EB',   // Soft warm apricot tint clearly distinct from Brass #F2E9D9
 
   info: '#526C70',
   infoBg: '#E6F0F2',
@@ -123,8 +123,8 @@ export const AUTOMOTIVE = {
   steel: '#526C70',
   canvas: '#EDF8F7',
   border: '#DDE9EC',
-  glass: 'rgba(255, 255, 255, 0.88)',
-  cardGlass: 'rgba(255, 255, 255, 0.89)',
+  glass: 'rgba(255, 255, 255, 0.94)',
+  cardGlass: 'rgba(255, 255, 255, 0.98)',
   headerFrosted: 'rgba(244, 251, 250, 0.90)',
   glassHighlight: '#FFFFFF',
   active: '#E6F0F2',
@@ -488,10 +488,10 @@ export const ROLE_THEMES: Record<RoleThemeKey, RoleThemePalette> = {
     mist2: '#F2E9D9',
     canvas: '#F8F3EA',
     stage: '#F2E9D9',
-    headerFrosted: 'rgba(252, 249, 244, 0.91)',
-    cardGlass: 'rgba(255, 255, 255, 0.90)',
-    glassSoft: 'rgba(255, 255, 255, 0.82)',
-    glassBorder: 'rgba(225, 201, 157, 0.78)',
+    headerFrosted: 'rgba(252, 249, 244, 0.92)',
+    cardGlass: 'rgba(255, 255, 255, 0.98)',
+    glassSoft: 'rgba(255, 255, 255, 0.94)',
+    glassBorder: '#DECBAE',
     canopyBorder: '#E5D3B3',
     dividerAlpha: 'rgba(142, 102, 26, 0.16)',
     dividerHairline: 'rgba(142, 102, 26, 0.11)',
@@ -543,10 +543,10 @@ export const ROLE_THEMES: Record<RoleThemeKey, RoleThemePalette> = {
     mist2: '#E5E9F2',
     canvas: '#ECF0F8',
     stage: '#E5E9F2',
-    headerFrosted: 'rgba(245, 247, 251, 0.91)',
-    cardGlass: 'rgba(255, 255, 255, 0.90)',
-    glassSoft: 'rgba(255, 255, 255, 0.82)',
-    glassBorder: 'rgba(199, 208, 224, 0.88)',
+    headerFrosted: 'rgba(245, 247, 251, 0.92)',
+    cardGlass: 'rgba(255, 255, 255, 0.98)',
+    glassSoft: 'rgba(255, 255, 255, 0.94)',
+    glassBorder: '#C3CEDF',
     canopyBorder: '#CDD5E4',
     dividerAlpha: 'rgba(46, 80, 144, 0.14)',
     dividerHairline: 'rgba(46, 80, 144, 0.10)',
@@ -591,10 +591,10 @@ const DUSK_SEMANTICS = {
   errorDark: '#FFA899',
   errorSoft: '#472826',
   errorBg: '#663935',
-  warning: '#F5CA76',
-  warningBright: '#F5CA76',
-  warningSoft: '#3E301B',
-  warningBg: '#644C28',
+  warning: '#FDBA74',
+  warningBright: '#FB923C',
+  warningSoft: '#442618',
+  warningBg: '#7A4226',
 };
 
 const NIGHT_SEMANTICS = {
@@ -612,10 +612,10 @@ const NIGHT_SEMANTICS = {
   errorDark: '#FF9C8C',
   errorSoft: '#3A201E',
   errorBg: '#5B322E',
-  warning: '#F2C265',
-  warningBright: '#F2C265',
-  warningSoft: '#332613',
-  warningBg: '#56401F',
+  warning: '#FDBA74',
+  warningBright: '#FB923C',
+  warningSoft: '#381E12',
+  warningBg: '#6B3820',
 };
 
 export const ROLE_THEMES_DUSK: Record<RoleThemeKey, RoleThemePalette> = {
