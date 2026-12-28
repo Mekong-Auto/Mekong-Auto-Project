@@ -400,7 +400,8 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
   ]);
 
   const createMutation = useCreateLeadQuotation(selectedLead?.id ?? null);
-  const submitMutation = useSubmitLeadQuotation(selectedLead?.id ?? null);
+  const quoteLeadId = editing ? sourceQuote?.leadId : selectedLead?.id;
+  const submitMutation = useSubmitLeadQuotation(quoteLeadId ?? null);
   const editMutation = useMutation({
     mutationFn: (request: PatchQuotationRequest) => updateDraftQuotation(sourceQuote!.id, request, session?.accessToken ?? ''),
     onSuccess: (quote) => Promise.all([
@@ -441,7 +442,7 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
   );
   const isPending = createMutation.isPending || editMutation.isPending || submitMutation.isPending;
   const canSave =
-    Boolean(selectedLead) &&
+    Boolean(quoteLeadId) &&
     Number.isInteger(Number(variantId)) &&
     Number(variantId) > 0 &&
     Number(variantId) <= MAX_VARIANT_ID &&
@@ -459,7 +460,7 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
     if (expiry && (Number.isNaN(expiry.getTime()) || expiry <= new Date())) {
       throw new Error('Ngày hết hiệu lực phải nằm trong tương lai.');
     }
-    if (!selectedLead) throw new Error('Vui lòng chọn Lead đang được phụ trách.');
+    if (!quoteLeadId) throw new Error('Vui lòng chọn Lead đang được phụ trách.');
     if (
       !Number.isInteger(Number(variantId)) ||
       Number(variantId) < 1 ||
@@ -484,15 +485,17 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
     if (total > MAX_AMOUNT) {
       throw new Error('Tổng báo giá vượt giới hạn cho phép.');
     }
+    const savedExpiry = editing ? sourceQuote?.validUntil : null;
+    const expiryValue = savedExpiry && validUntil === localDateTime(new Date(savedExpiry)) ? savedExpiry : expiry?.toISOString();
     return {
-      leadId: selectedLead.id,
+      leadId: quoteLeadId,
       variantId: Number(variantId),
       basePrice: price,
       discountAmount: discount,
       accessoriesAmount,
       registrationFeeEstimated: registration,
       insuranceEstimated: insurance,
-      ...(expiry ? { validUntil: expiry.toISOString() } : {}),
+      ...(expiryValue ? { validUntil: expiryValue } : {}),
     };
   };
 
@@ -684,7 +687,8 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
                 </button>}
               </div>
             ) : editing ? (
-              <p className="text-xs text-muted">{linkedLeadQuery.isError ? apiError(linkedLeadQuery.error) : 'Đang tải Lead của báo giá…'}</p>
+              <p className="text-xs text-muted">{linkedLeadQuery.isError
+                ? `Lead của báo giá: ${sourceQuote?.leadId}. Chưa tải được hồ sơ Lead.` : 'Đang tải Lead của báo giá…'}</p>
             ) : (
               <>
                 <div className="space-y-3">
