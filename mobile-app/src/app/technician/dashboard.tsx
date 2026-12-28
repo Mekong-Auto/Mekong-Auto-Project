@@ -4,10 +4,7 @@ import {
   Animated,
   FlatList,
   Image,
-  KeyboardAvoidingView,
-  Modal,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -63,7 +60,9 @@ import { WorkshopTaskPager } from '../../components/WorkshopTaskPager';
 import { TodaySummaryBar } from '../../components/TodaySummaryBar';
 import { DashboardSkeletonList, DirectionalTabStage, MotionPressable } from '../../components/MotionPrimitives';
 import { EmptyStateCard } from '../../components/EmptyStateCard';
-import { hapticMedium, hapticSelection, hapticSuccess } from '../../utils/haptics';
+import { TechnicianNotesModal } from '../../components/TechnicianNotesModal';
+import { InlineNotice, StaffButton, StatusDotLabel } from '../../components/ui/StaffPrimitives';
+import { hapticSelection, hapticSuccess } from '../../utils/haptics';
 import { useRefresh } from '../../hooks/useRefresh';
 
 import {
@@ -167,8 +166,6 @@ function TechnicianWorkScreen() {
   const [viewerVisible, setViewerVisible] = useState<boolean>(false);
   const [viewerTitle, setViewerTitle] = useState<string>('');
   const [notesTask, setNotesTask] = useState<TechnicianJobTask | null>(null);
-  const [notesDraft, setNotesDraft] = useState<string>('');
-  const [notesGrade, setNotesGrade] = useState<'GOOD' | 'WATCH' | 'REPLACE' | null>(null);
   const [notesError, setNotesError] = useState<string>('');
   const [savingNotes, setSavingNotes] = useState<boolean>(false);
   const [expandedTaskIds, setExpandedTaskIds] = useState<Record<string, boolean>>({});
@@ -194,54 +191,17 @@ function TechnicianWorkScreen() {
     hapticSelection();
     setNotesError('');
     setNotesTask(task);
-    setNotesDraft(task.notes ?? '');
   };
 
   const closeNotesModal = () => {
     if (savingNotes) return;
     setNotesError('');
     setNotesTask(null);
-    setNotesDraft('');
-    setNotesGrade(null);
   };
 
-  const applyTechGradePrefix = (grade: 'GOOD' | 'WATCH' | 'REPLACE') => {
-    hapticSelection();
-    const labels: Record<'GOOD' | 'WATCH' | 'REPLACE', string> = {
-      GOOD: '[Đạt chuẩn]',
-      WATCH: '[Cần theo dõi]',
-      REPLACE: '[Khuyến nghị thay]',
-    };
-    const next = notesGrade === grade ? null : grade;
-    setNotesGrade(next);
-    setNotesDraft((prev) => {
-      const stripped = prev.replace(/^\[(Đạt chuẩn|Cần theo dõi|Khuyến nghị thay)\]\s*/i, '').trimStart();
-      if (!next) return stripped;
-      return stripped ? `${labels[next]} ${stripped}` : `${labels[next]} `;
-    });
-  };
-
-  const toggleTechTemplate = (tpl: string) => {
-    hapticSelection();
-    setNotesDraft((prev) => {
-      const trimmed = prev.trim();
-      if (!trimmed) return tpl;
-      if (trimmed.toLowerCase().includes(tpl.toLowerCase())) {
-        return trimmed
-          .split(/\s*;\s*/)
-          .filter((part) => part.toLowerCase() !== tpl.toLowerCase())
-          .join('; ');
-      }
-      if (/^\[(Đạt chuẩn|Cần theo dõi|Khuyến nghị thay)\]$/.test(trimmed)) {
-        return `${trimmed} ${tpl}`;
-      }
-      return `${trimmed.replace(/[;\s]+$/, '')}; ${tpl}`;
-    });
-  };
-
-  const handleSaveTaskNotes = async () => {
+  const handleSaveTaskNotes = async (rawDraft: string) => {
     if (!notesTask || savingNotes) return;
-    const cleanNotes = notesDraft.trim();
+    const cleanNotes = rawDraft.trim();
     if (cleanNotes.length > 4000) {
       setNotesError('Ghi chú kỹ thuật tối đa 4.000 ký tự.');
       return;
@@ -267,8 +227,6 @@ function TechnicianWorkScreen() {
       );
       hapticSuccess();
       setNotesTask(null);
-      setNotesDraft('');
-      setNotesGrade(null);
       showToast('Đã lưu ghi chú kỹ thuật vào phiếu công việc', 'success');
     } catch (error) {
       setNotesError(error instanceof Error ? error.message : 'Không lưu được ghi chú kỹ thuật. Vui lòng thử lại.');
@@ -607,46 +565,20 @@ function TechnicianWorkScreen() {
   const renderStatusBadge = (status: JobTaskStatus) => {
     switch (status) {
       case 'IN_PROGRESS':
-        return (
-          <View style={styles.statusInline}>
-            <View style={[styles.statusDot, { backgroundColor: theme.interactiveAccent }]} />
-            <Text style={[styles.statusInlineText, { color: theme.primaryDark }]}>
-              Đang sửa chữa
-            </Text>
-          </View>
-        );
+        return <StatusDotLabel label="Đang sửa chữa" tone="brand" />;
       case 'PAUSED':
-        return (
-          <View style={styles.statusInline}>
-            <View style={[styles.statusDot, { backgroundColor: COLORS.warningBright }]} />
-            <Text style={[styles.statusInlineText, { color: COLORS.warning }]}>Tạm dừng</Text>
-          </View>
-        );
+        return <StatusDotLabel label="Tạm dừng" tone="warning" />;
       case 'FINISHED':
         return (
-          <View style={styles.statusInline}>
-            <View style={[styles.statusDot, { backgroundColor: COLORS.success }]} />
-            <Text style={[styles.statusInlineText, { color: COLORS.success }]}>
-              {USE_WORKSHOP_TECH_API ? 'Đã xong' : 'Đã xong · Chờ QC'}
-            </Text>
-          </View>
+          <StatusDotLabel
+            label={USE_WORKSHOP_TECH_API ? 'Đã xong' : 'Đã xong · Chờ QC'}
+            tone="success"
+          />
         );
       case 'CANCELLED':
-        return (
-          <View style={styles.statusInline}>
-            <View style={[styles.statusDot, { backgroundColor: COLORS.error }]} />
-            <Text style={[styles.statusInlineText, { color: COLORS.error }]}>Đã hủy</Text>
-          </View>
-        );
+        return <StatusDotLabel label="Đã hủy" tone="danger" />;
       default:
-        return (
-          <View style={styles.statusInline}>
-            <View style={[styles.statusDot, { backgroundColor: theme.muted }]} />
-            <Text style={[styles.statusInlineText, { color: theme.ink }]}>
-              Chờ nhận việc
-            </Text>
-          </View>
-        );
+        return <StatusDotLabel label="Chờ nhận việc" tone="muted" color={theme.ink} />;
     }
   };
 
@@ -1112,21 +1044,13 @@ function TechnicianWorkScreen() {
                   <ActivityIndicator size="small" color={theme.interactiveAccent} />
                 </View>
               ) : isStartable ? (
-                <MotionPressable
-                  haptic="medium"
-                  contentStyle={[styles.queueStartBtn, { backgroundColor: theme.primary }]}
-                  accessibilityRole="button"
+                <StaffButton
+                  size="sm"
+                  icon="play"
+                  label={task.status === 'PAUSED' ? 'Tiếp tục' : 'Bắt đầu'}
                   accessibilityLabel={`${task.status === 'PAUSED' ? 'Tiếp tục' : 'Bắt đầu'} ${task.task_name}`}
-                  onPress={() => {
-                    hapticMedium();
-                    void handleStatusChange(task, 'IN_PROGRESS');
-                  }}
-                >
-                  <Ionicons name="play" size={13} color={COLORS.white} accessible={false} />
-                  <Text style={styles.queueStartBtnText}>
-                    {task.status === 'PAUSED' ? 'Tiếp tục' : 'Bắt đầu'}
-                  </Text>
-                </MotionPressable>
+                  onPress={() => void handleStatusChange(task, 'IN_PROGRESS')}
+                />
               ) : null}
 
               {intakeImages.length > 0 && (
@@ -1147,10 +1071,12 @@ function TechnicianWorkScreen() {
           </View>
 
           {blockReason && task.status !== 'FINISHED' && (
-            <View style={styles.queueBlockedNotice} accessibilityLiveRegion="polite">
-              <Ionicons name="lock-closed-outline" size={14} color={COLORS.warning} accessible={false} />
-              <Text style={styles.taskBlockedText}>{blockReason}</Text>
-            </View>
+            <InlineNotice
+              tone="warning"
+              icon="lock-closed-outline"
+              message={blockReason}
+              style={{ marginTop: 9 }}
+            />
           )}
 
           {isDetailsExpanded && (
@@ -1560,169 +1486,18 @@ function TechnicianWorkScreen() {
         onClose={() => setViewerVisible(false)}
       />
 
-      <Modal
-        visible={Boolean(notesTask)}
-        transparent
-        animationType="fade"
-        onRequestClose={closeNotesModal}
-      >
-        <KeyboardAvoidingView
-          style={styles.notesBackdrop}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <Pressable style={StyleSheet.absoluteFill} onPress={closeNotesModal} accessibilityLabel="Đóng hộp ghi chú" />
-          <View style={[styles.notesModalCard, { borderColor: theme.line }]} accessibilityViewIsModal>
-            <View style={styles.notesModalHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.notesModalTitle, { color: theme.ink }]}>Ghi chú kỹ thuật</Text>
-                {!!notesTask && (
-                  <Text style={[styles.notesModalSub, { color: theme.muted }]} numberOfLines={1}>
-                    {notesTask.task_name}
-                  </Text>
-                )}
-              </View>
-              <TouchableOpacity
-                style={[styles.notesCloseBtn, { backgroundColor: theme.mist2 }]}
-                onPress={closeNotesModal}
-                disabled={savingNotes}
-                accessibilityRole="button"
-                accessibilityLabel="Đóng"
-              >
-                <Ionicons name="close" size={20} color={theme.ink} />
-              </TouchableOpacity>
-            </View>
-
-            {/* #6 Condition Grade Selector + 1-Tap Technical Note Templates */}
-            <View style={styles.notesQuickSection}>
-              <Text style={[styles.notesQuickLabel, { color: theme.muted }]}>Mức đánh giá tình trạng</Text>
-              <View style={styles.gradeRow}>
-                {([
-                  { key: 'GOOD' as const, label: 'Đạt chuẩn', icon: 'checkmark-circle-outline' as const, bg: COLORS.successSoft, border: COLORS.success, color: COLORS.successStrong },
-                  { key: 'WATCH' as const, label: 'Theo dõi', icon: 'alert-circle-outline' as const, bg: COLORS.warningSoft, border: COLORS.warning, color: COLORS.warning },
-                  { key: 'REPLACE' as const, label: 'Nên thay', icon: 'warning-outline' as const, bg: COLORS.errorSoft, border: COLORS.error, color: COLORS.error },
-                ]).map((g) => {
-                  const active = notesGrade === g.key;
-                  return (
-                    <TouchableOpacity
-                      key={g.key}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active, disabled: savingNotes }}
-                      disabled={savingNotes}
-                      onPress={() => applyTechGradePrefix(g.key)}
-                      style={[
-                        styles.gradeChip,
-                        { backgroundColor: theme.mist2, borderColor: 'transparent' },
-                        active && { backgroundColor: g.bg, borderColor: g.border, borderWidth: 1.5 },
-                      ]}
-                    >
-                      <Ionicons
-                        name={g.icon}
-                        size={14}
-                        color={active ? g.color : theme.ink3}
-                        accessible={false}
-                      />
-                      <Text
-                        style={[
-                          styles.gradeChipText,
-                          { color: active ? g.color : theme.ink3 },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {g.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              <Text style={[styles.notesQuickLabel, { color: theme.muted, marginTop: 4 }]}>Mẫu ghi nhanh 1 chạm</Text>
-              <View style={styles.templateWrap}>
-                {[
-                  'Đã thay dầu & lọc nhớt',
-                  'Má phanh còn tốt',
-                  'Cần báo cố vấn thay phụ tùng',
-                  'Đã chạy thử ổn định',
-                  'Đã vệ sinh khoang máy',
-                ].map((tpl) => {
-                  const active = notesDraft.toLowerCase().includes(tpl.toLowerCase());
-                  return (
-                    <TouchableOpacity
-                      key={tpl}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active, disabled: savingNotes }}
-                      disabled={savingNotes}
-                      onPress={() => toggleTechTemplate(tpl)}
-                      style={[
-                        styles.templateChip,
-                        { backgroundColor: theme.mist2, borderColor: 'transparent' },
-                        active && { backgroundColor: theme.soft, borderColor: theme.interactiveAccent },
-                      ]}
-                    >
-                      <Ionicons
-                        name={active ? 'checkmark' : 'add'}
-                        size={13}
-                        color={active ? theme.primaryDark : theme.ink3}
-                        accessible={false}
-                      />
-                      <Text
-                        style={[
-                          styles.templateChipText,
-                          { color: active ? theme.primaryDark : theme.ink3 },
-                        ]}
-                      >
-                        {tpl}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-
-            <TextInput
-              style={[styles.notesInput, { backgroundColor: theme.mist, borderColor: theme.borderInput, color: theme.ink }]}
-              multiline
-              maxLength={4000}
-              textAlignVertical="top"
-              placeholder="Nhập kết quả kiểm tra, tình trạng linh kiện hoặc lưu ý bàn giao QC…"
-              placeholderTextColor={theme.muted}
-              value={notesDraft}
-              onChangeText={setNotesDraft}
-              editable={!savingNotes}
-              accessibilityLabel="Nội dung ghi chú kỹ thuật"
-            />
-            <Text style={[styles.notesCounter, { color: theme.muted }]}>{notesDraft.trim().length}/4.000 ký tự</Text>
-            {!!notesError && (
-              <Text style={styles.notesErrorText} accessibilityLiveRegion="polite">
-                {notesError}
-              </Text>
-            )}
-
-            <View style={styles.notesModalActions}>
-              <TouchableOpacity
-                style={[styles.notesCancelBtn, { backgroundColor: theme.mist2 }]}
-                onPress={closeNotesModal}
-                disabled={savingNotes}
-                accessibilityRole="button"
-              >
-                <Text style={[styles.notesCancelText, { color: theme.ink3 }]}>Hủy</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.notesSaveBtn, { backgroundColor: theme.primary }, savingNotes && { opacity: 0.6 }]}
-                onPress={() => void handleSaveTaskNotes()}
-                disabled={savingNotes}
-                accessibilityRole="button"
-                accessibilityState={{ busy: savingNotes, disabled: savingNotes }}
-              >
-                {savingNotes ? (
-                  <ActivityIndicator size="small" color={COLORS.white} />
-                ) : (
-                  <Text style={styles.notesSaveText}>Lưu ghi chú</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+      {notesTask && (
+        <TechnicianNotesModal
+          key={notesTask.task_id}
+          visible
+          taskName={notesTask.task_name}
+          initialNotes={notesTask.notes ?? ''}
+          saving={savingNotes}
+          error={notesError}
+          onClose={closeNotesModal}
+          onSave={(draft) => void handleSaveTaskNotes(draft)}
+        />
+      )}
       <StaffSecuritySettingsModal
         visible={securityModalOpen}
         role="TECHNICIAN"
@@ -2078,20 +1853,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontSize: 12.5,
     fontVariant: ['tabular-nums'],
   },
-  statusInline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  statusInlineText: {
-    fontFamily: FONTS.bold,
-    fontSize: 11.5,
-  },
   queueAlertRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -2136,20 +1897,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     alignItems: 'center',
     justifyContent: 'center',
   },
-  queueStartBtn: {
-    minHeight: MOTION.touchMinSize,
-    paddingHorizontal: 13,
-    borderRadius: RADIUS.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-  },
-  queueStartBtnText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12.5,
-    color: COLORS.white,
-  },
   queuePhotoLink: {
     minHeight: 34,
     paddingHorizontal: 4,
@@ -2160,16 +1907,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   queuePhotoLinkText: {
     fontFamily: FONTS.bold,
     fontSize: 12,
-  },
-  queueBlockedNotice: {
-    marginTop: 9,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.warningSoft,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
   },
   queueExpandedDrawer: {
     marginTop: 12,
@@ -2327,101 +2064,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     lineHeight: 17,
     color: COLORS.muted,
   },
-  notesBackdrop: {
-    flex: 1,
-    backgroundColor: COLORS.backdrop,
-    justifyContent: 'center',
-    paddingHorizontal: SPACING.lg,
-  },
-  notesModalCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.xl,
-    padding: SPACING.lg,
-    gap: SPACING.md,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    ...SHADOWS.modal,
-  },
-  notesModalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-  },
-  notesModalTitle: {
-    fontFamily: FONTS.extraBold,
-    fontSize: 18,
-    color: COLORS.ink,
-  },
-  notesModalSub: {
-    fontFamily: FONTS.medium,
-    fontSize: 13,
-    color: COLORS.muted,
-    marginTop: 2,
-  },
-  notesCloseBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.mist2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  notesInput: {
-    minHeight: 112,
-    maxHeight: 200,
-    backgroundColor: COLORS.inputBg,
-    borderWidth: 1,
-    borderColor: COLORS.borderInput,
-    borderRadius: RADIUS.md,
-    padding: 12,
-    fontFamily: FONTS.medium,
-    fontSize: 14,
-    lineHeight: 20,
-    color: COLORS.ink,
-  },
-  notesCounter: {
-    fontFamily: FONTS.medium,
-    fontSize: 12,
-    color: COLORS.muted,
-    textAlign: 'right',
-    marginTop: -6,
-  },
-  notesErrorText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 13,
-    color: COLORS.error,
-    marginTop: -2,
-  },
-  notesModalActions: {
-    flexDirection: 'row',
-    gap: SPACING.sm,
-  },
-  notesCancelBtn: {
-    flex: 1,
-    minHeight: 46,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.mist2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  notesCancelText: {
-    fontFamily: FONTS.bold,
-    fontSize: 14,
-    color: COLORS.ink3,
-  },
-  notesSaveBtn: {
-    flex: 1.4,
-    minHeight: 46,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.peacock,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  notesSaveText: {
-    fontFamily: FONTS.bold,
-    fontSize: 14,
-    color: COLORS.white,
-  },
   timeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -2433,52 +2075,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   timeText: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.muted, fontVariant: ['tabular-nums'] },
   timeBold: { fontFamily: FONTS.bold, color: COLORS.text },
-
-  notesQuickSection: {
-    gap: 6,
-  },
-  notesQuickLabel: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-  },
-  gradeRow: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  gradeChip: {
-    flex: 1,
-    minHeight: 40,
-    borderRadius: RADIUS.sm,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingHorizontal: 6,
-  },
-  gradeChipText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-  },
-  templateWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  templateChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    minHeight: 36,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.xs,
-    borderWidth: 1,
-  },
-  templateChipText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-  },
 
   emptyTitle: { fontFamily: FONTS.bold, fontSize: 17, lineHeight: 24, color: COLORS.navy },
   loadNotice: {
@@ -2518,11 +2114,4 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     justifyContent: 'center',
   },
   noticeText: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 20, color: COLORS.muted },
-  taskBlockedText: {
-    flex: 1,
-    fontFamily: FONTS.medium,
-    fontSize: 12,
-    lineHeight: 18,
-    color: COLORS.warning,
-  },
 });

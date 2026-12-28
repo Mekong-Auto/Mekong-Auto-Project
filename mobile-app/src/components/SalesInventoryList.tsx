@@ -28,7 +28,7 @@ import type { Lead, VehicleInventoryItem, VehicleInventoryStatus, VinReservation
 import type { SalesQuotationRecord } from '../services/salesService';
 import { type DockScrollSlackBridge, useDockBottomInset } from './AutomotiveSurface';
 import { EmptyStateCard } from './EmptyStateCard';
-import { MotionPressable } from './MotionPrimitives';
+import { FilterChip, StaffButton, StatusDotLabel } from './ui/StaffPrimitives';
 import { useCanopyScrollSlack } from './StaffShell';
 import { VehicleThumbnail } from './VehicleThumbnail';
 import { SalesLeadPickerBar } from './SalesLeadPickerBar';
@@ -36,7 +36,6 @@ import { useRoleTheme, useThemedColors, useThemedStyles, type ThemedColors } fro
 import { useToast } from './LiquidToast';
 import { RoleSkeletonCard } from './RoleSkeletonCard';
 import { copyOrShareStaffText } from '../utils/staffQuickActions';
-import { hapticSelection } from '../utils/haptics';
 
 type InventoryQuickFilter = 'ALL' | 'READY' | 'DISPLAY' | 'HELD';
 
@@ -319,15 +318,7 @@ export function SalesInventoryList({
                   {colorLabel}
                 </Text>
               </View>
-              <View style={styles.statusInline}>
-                <View style={[styles.statusDot, { backgroundColor: statusDotColor }]} />
-                <Text
-                  maxFontSizeMultiplier={MOTION.maxFontScale}
-                  style={[styles.statusInlineText, { color: theme.ink }]}
-                >
-                  {statusLabel}
-                </Text>
-              </View>
+              <StatusDotLabel label={statusLabel} color={theme.ink} dotColor={statusDotColor} />
             </View>
 
             <View style={styles.stageCarWrap}>
@@ -386,44 +377,33 @@ export function SalesInventoryList({
                   {hasListedPrice ? `${car.listed_price!.toLocaleString('vi-VN')} đ` : 'Xem tại Báo giá'}
                 </Text>
               </View>
-              <View style={styles.statusInline}>
-                <View style={[styles.statusDot, { backgroundColor: pdiInfo.color }]} />
-                <Text style={[styles.pdiInlineText, { color: pdiInfo.color }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                  {pdiInfo.label}
-                </Text>
-              </View>
+              <StatusDotLabel label={pdiInfo.label} color={pdiInfo.color} />
             </View>
 
             {canHold && (
               <View style={styles.holdBtnRow}>
-                <MotionPressable
-                  haptic="medium"
-                  style={styles.holdBtnFlex}
-                  contentStyle={[styles.holdBtn, { backgroundColor: theme.primary }]}
+                <StaffButton
+                  size="lg"
+                  icon="lock-closed"
+                  label={isIncoming ? 'Giữ xe đang về' : 'Khóa giữ VIN'}
                   disabled={workingVin}
+                  style={styles.holdBtnFlex}
                   accessibilityLabel={isIncoming ? `Giữ xe đang về ${car.model_name}` : `Khóa giữ VIN ${car.vin}`}
                   onPress={() => onHoldVin(car, false)}
-                >
-                  <Ionicons name="lock-closed" size={15} color={COLORS.white} accessible={false} />
-                  <Text style={styles.holdBtnText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                    {isIncoming ? 'Giữ xe đang về' : 'Khóa giữ VIN'}
-                  </Text>
-                </MotionPressable>
+                />
 
                 {showDevConflictSimulator && car.vin === 'VN1PICKUP2026RED1' && (
-                  <MotionPressable
+                  <StaffButton
+                    variant="danger"
+                    size="lg"
                     haptic="light"
-                    style={styles.holdBtnFlex}
-                    contentStyle={styles.conflictBtn}
+                    icon="flash-outline"
+                    label="Mô phỏng trùng VIN"
                     disabled={workingVin}
+                    style={styles.holdBtnFlex}
                     accessibilityLabel="Mô phỏng xung đột giữ VIN"
                     onPress={() => onHoldVin(car, true)}
-                  >
-                    <Ionicons name="flash-outline" size={15} color={COLORS.error} accessible={false} />
-                    <Text style={styles.conflictBtnText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                      Mô phỏng trùng VIN
-                    </Text>
-                  </MotionPressable>
+                  />
                 )}
               </View>
             )}
@@ -474,14 +454,14 @@ export function SalesInventoryList({
                 <Ionicons name="chevron-forward" size={16} color={theme.muted} accessible={false} />
               </TouchableOpacity>
             ))}
-            <MotionPressable
-              haptic="light"
+            <StaffButton
+              variant="secondary"
+              size="md"
+              label="Hủy chọn báo giá"
               disabled={workingVin}
+              style={{ marginTop: 8, alignSelf: 'flex-start' }}
               onPress={onCancelVinHold}
-              contentStyle={[styles.resetFilterBtn, { backgroundColor: theme.soft }]}
-            >
-              <Text style={[styles.resetFilterBtnText, { color: theme.primaryDark }]}>Hủy chọn báo giá</Text>
-            </MotionPressable>
+            />
           </View>
         )}
 
@@ -537,15 +517,7 @@ export function SalesInventoryList({
                         <Text selectable style={[styles.reservationVin, { color: theme.ink }]} numberOfLines={1}>
                           {item.vin}
                         </Text>
-                        <View style={styles.statusInline}>
-                          <View style={[styles.statusDot, { backgroundColor: badgeColor }]} />
-                          <Text
-                            style={[styles.reservationStatusText, { color: badgeColor }]}
-                            maxFontSizeMultiplier={MOTION.maxFontScale}
-                          >
-                            {badge.label}
-                          </Text>
-                        </View>
+                        <StatusDotLabel label={badge.label} color={badgeColor} />
                       </View>
                       <Text style={[styles.reservationMeta, { color: theme.muted }]}>
                         {[
@@ -620,36 +592,15 @@ export function SalesInventoryList({
             { key: 'READY' as const, label: `Sẵn giao (${filterCounts.ready})` },
             { key: 'DISPLAY' as const, label: `Trưng bày (${filterCounts.display})` },
             { key: 'HELD' as const, label: `Đang giữ (${filterCounts.held})` },
-          ]).map((chip) => {
-            const active = statusFilter === chip.key;
-            return (
-              <TouchableOpacity
-                key={chip.key}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() => {
-                  hapticSelection();
-                  setStatusFilter(chip.key);
-                }}
-                style={[
-                  styles.quickFilterChip,
-                  { backgroundColor: theme.mist2 },
-                  active && { backgroundColor: theme.primary },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.quickFilterText,
-                    { color: theme.ink3 },
-                    active && { color: COLORS.white },
-                  ]}
-                  maxFontSizeMultiplier={MOTION.maxFontScale}
-                >
-                  {chip.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+          ]).map((chip) => (
+            <FilterChip
+              key={chip.key}
+              label={chip.label}
+              tone="solid"
+              selected={statusFilter === chip.key}
+              onPress={() => setStatusFilter(chip.key)}
+            />
+          ))}
         </View>
       </View>
     </View>
@@ -747,17 +698,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     marginTop: SPACING.sm,
     marginBottom: SPACING.xs,
   },
-  quickFilterChip: {
-    minHeight: 38,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: RADIUS.xs,
-    justifyContent: 'center',
-  },
-  quickFilterText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-  },
   vinRightActions: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -852,22 +792,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     flexShrink: 1,
     fontFamily: FONTS.bold,
     fontSize: 12.5,
-    color: COLORS.ink,
-  },
-  statusInline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    flexShrink: 0,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  statusInlineText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
     color: COLORS.ink,
   },
   stageCarWrap: {
@@ -971,10 +895,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     lineHeight: 22,
     color: COLORS.muted,
   },
-  pdiInlineText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-  },
   holdBtnRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -984,37 +904,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   holdBtnFlex: {
     flex: 1,
     minWidth: 132,
-  },
-  holdBtn: {
-    minHeight: 48,
-    paddingHorizontal: SPACING.md,
-    backgroundColor: COLORS.brand700,
-    borderRadius: RADIUS.sm,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 6,
-  },
-  holdBtnText: {
-    fontFamily: FONTS.bold,
-    color: COLORS.white,
-    fontSize: 13,
-  },
-  conflictBtn: {
-    minHeight: 48,
-    paddingHorizontal: SPACING.sm,
-    backgroundColor: COLORS.errorSoft,
-    borderRadius: RADIUS.sm,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 6,
-  },
-  conflictBtnText: {
-    textAlign: 'center',
-    fontFamily: FONTS.bold,
-    color: COLORS.error,
-    fontSize: 13,
   },
   variantSelectBtn: {
     flexDirection: 'row',
@@ -1037,21 +926,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     ...TYPOGRAPHY.caption,
     color: COLORS.muted,
     marginTop: 2,
-  },
-  resetFilterBtn: {
-    marginTop: 8,
-    minHeight: MOTION.touchMinSize,
-    backgroundColor: COLORS.seaGlassSoft,
-    paddingHorizontal: 14,
-    borderRadius: RADIUS.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    alignSelf: 'flex-start',
-  },
-  resetFilterBtnText: {
-    fontFamily: FONTS.bold,
-    color: COLORS.peacockDark,
-    fontSize: 12.5,
   },
   reservationPanel: {
     borderRadius: RADIUS.card,
@@ -1100,10 +974,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontFamily: FONTS.extraBold,
     fontSize: 13,
     fontVariant: ['tabular-nums'],
-  },
-  reservationStatusText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
   },
   reservationMeta: {
     fontFamily: FONTS.medium,

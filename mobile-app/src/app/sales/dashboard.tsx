@@ -8,7 +8,6 @@ import {
   ScrollView,
   TextInput,
   Image,
-  ActivityIndicator,
   RefreshControl,
   Linking,
   Keyboard,
@@ -81,7 +80,8 @@ import { SalesPresentationModal } from '../../components/SalesPresentationModal'
 import { useToast } from '../../components/LiquidToast';
 import { SalesInventoryList, type VinHoldSelection } from '../../components/SalesInventoryList';
 import { TodaySummaryBar } from '../../components/TodaySummaryBar';
-import { DashboardSkeletonList, DirectionalTabStage, MotionPressable, StaggeredEntrance } from '../../components/MotionPrimitives';
+import { DashboardSkeletonList, DirectionalTabStage, StaggeredEntrance } from '../../components/MotionPrimitives';
+import { FilterChip, InlineNotice, StaffButton, StatusDotLabel } from '../../components/ui/StaffPrimitives';
 import { EmptyStateCard } from '../../components/EmptyStateCard';
 import { formatVndInput, parseVndInput } from '../../utils/currencyInput';
 import { hapticSelection } from '../../utils/haptics';
@@ -1364,54 +1364,29 @@ function SalesWorkScreen() {
     if (!cls || score === null) {
       const normalizedStatus = status?.toUpperCase();
       if (normalizedStatus === 'UNSUPPORTED_INPUT') {
-        return (
-          <Text style={[styles.aiInlineText, { color: COLORS.warning }]}>Không hỗ trợ AI</Text>
-        );
+        return <StatusDotLabel label="Không hỗ trợ AI" tone="warning" showDot={false} />;
       }
       if (normalizedStatus === 'UNAVAILABLE' || normalizedStatus === 'INVALID_RESPONSE') {
-        return (
-          <Text style={[styles.aiInlineText, { color: COLORS.warning }]}>AI tạm không khả dụng</Text>
-        );
+        return <StatusDotLabel label="AI tạm không khả dụng" tone="warning" showDot={false} />;
       }
       if (normalizedStatus === 'INSUFFICIENT_DATA') {
-        return (
-          <Text style={[styles.aiInlineText, { color: theme.muted }]}>Chưa đủ dữ liệu AI</Text>
-        );
+        return <StatusDotLabel label="Chưa đủ dữ liệu AI" tone="muted" showDot={false} />;
       }
       return (
-        <Text style={[styles.aiInlineText, { color: theme.muted }]}>
-          {normalizedStatus === 'DISABLED' ? 'Chấm AI đang tắt' : 'Chưa chấm AI'}
-        </Text>
+        <StatusDotLabel
+          label={normalizedStatus === 'DISABLED' ? 'Chấm AI đang tắt' : 'Chưa chấm AI'}
+          tone="muted"
+          showDot={false}
+        />
       );
     }
     if (cls === 'HOT') {
-      return (
-        <View style={styles.aiInline}>
-          <View style={[styles.aiDot, { backgroundColor: COLORS.error }]} />
-          <Text style={[styles.aiInlineText, { color: COLORS.error }]}>
-            Nóng · {score}đ
-          </Text>
-        </View>
-      );
+      return <StatusDotLabel label={`Nóng · ${score}đ`} tone="danger" />;
     }
     if (cls === 'WARM') {
-      return (
-        <View style={styles.aiInline}>
-          <View style={[styles.aiDot, { backgroundColor: COLORS.warningBright }]} />
-          <Text style={[styles.aiInlineText, { color: COLORS.warning }]}>
-            Ấm · {score}đ
-          </Text>
-        </View>
-      );
+      return <StatusDotLabel label={`Ấm · ${score}đ`} tone="warning" />;
     }
-    return (
-      <View style={styles.aiInline}>
-        <View style={[styles.aiDot, { backgroundColor: theme.accent }]} />
-        <Text style={[styles.aiInlineText, { color: theme.primaryDark }]}>
-          Lạnh · {score}đ
-        </Text>
-      </View>
-    );
+    return <StatusDotLabel label={`Lạnh · ${score}đ`} tone="brand" dotColor={theme.accent} />;
   };
 
   const leadChips: { key: LeadFilterType; label: string }[] = [
@@ -1800,63 +1775,36 @@ function SalesWorkScreen() {
               <View style={[styles.card, SHADOWS.card, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
                 <View style={styles.sectionHeaderRow}>
                   <Text style={[styles.sectionTitle, { marginBottom: 0, color: theme.ink }]}>Khách hàng tiềm năng</Text>
-                  <MotionPressable
+                  <StaffButton
+                    size="sm"
                     haptic="light"
-                    contentStyle={[styles.addLeadBtn, { backgroundColor: theme.primary }]}
-                    accessibilityRole="button"
+                    icon="person-add-outline"
+                    label="Tạo Lead"
                     accessibilityLabel="Tạo khách hàng tiềm năng mới"
                     onPress={() => {
-                    setCreateLeadInitialValues(null);
-                    setCreateLeadOpen(true);
-                  }}
-                  >
-                    <Ionicons name="person-add-outline" size={15} color={COLORS.white} accessible={false} />
-                    <Text style={styles.addLeadBtnText} maxFontSizeMultiplier={MOTION.maxFontScale}>Tạo Lead</Text>
-                  </MotionPressable>
+                      setCreateLeadInitialValues(null);
+                      setCreateLeadOpen(true);
+                    }}
+                  />
                 </View>
 
                 <View style={styles.chipFilterRow}>
-                  {leadChips.map((chip) => {
-                    const isActive = leadFilter === chip.key;
-                    const activeChipStyle =
-                      chip.key === 'HOT'
-                        ? styles.filterChipActiveHot
-                        : chip.key === 'WARM'
-                        ? styles.filterChipActiveWarm
-                        : [styles.filterChipActive, { backgroundColor: theme.soft, borderColor: theme.accent }];
-                    const activeTextStyle =
-                      chip.key === 'HOT'
-                        ? styles.filterChipTextActiveHot
-                        : chip.key === 'WARM'
-                        ? styles.filterChipTextActiveWarm
-                        : [styles.filterChipTextActive, { color: theme.primaryDark }];
-                    return (
-                      <TouchableOpacity
-                        key={chip.key}
-                        style={[
-                          styles.filterChip,
-                          { backgroundColor: theme.mist2, borderColor: 'transparent' },
-                          isActive && activeChipStyle,
-                        ]}
-                        accessibilityRole="button" accessibilityState={{ selected: isActive }}
-                        onPress={() => {
-                          hapticSelection();
-                          handleToggleLeadChip(chip.key);
-                        }}
-                      >
-                        <Text
-                          maxFontSizeMultiplier={MOTION.maxFontScale}
-                          style={[
-                            styles.filterChipText,
-                            { color: theme.ink3 },
-                            isActive && activeTextStyle,
-                          ]}
-                        >
-                          {chip.label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
+                  {leadChips.map((chip) => (
+                    <FilterChip
+                      key={chip.key}
+                      label={chip.label}
+                      selected={leadFilter === chip.key}
+                      tone={
+                        chip.key === 'HOT'
+                          ? 'danger'
+                          : chip.key === 'WARM'
+                          ? 'warning'
+                          : 'brand'
+                      }
+                      flex
+                      onPress={() => handleToggleLeadChip(chip.key)}
+                    />
+                  ))}
                 </View>
 
                 {filteredLeads.length === 0 ? (
@@ -1945,23 +1893,17 @@ function SalesWorkScreen() {
                         </TouchableOpacity>
 
                         {draftQuote && (
-                          <View style={[styles.leadDraftAlert, { backgroundColor: COLORS.warningSoft }]}>
-                            <View style={styles.leadDraftCopy}>
-                              <Ionicons name="document-text-outline" size={14} color={COLORS.warning} accessible={false} />
-                              <Text style={[styles.leadDraftText, { color: COLORS.warning }]} numberOfLines={1}>
-                                Báo giá nháp {draftQuote.quotation_code ?? ''} chưa gửi duyệt
-                              </Text>
-                            </View>
-                            <TouchableOpacity
-                              style={[styles.leadDraftSendBtn, { backgroundColor: COLORS.warning }]}
-                              disabled={submittingQuote}
-                              accessibilityRole="button"
-                              accessibilityLabel={`Gửi duyệt báo giá nháp cho ${lead.customer_name}`}
-                              onPress={() => void handleSubmitQuotation(draftQuote.quotation_id, lead.customer_name, draftVehicleName)}
-                            >
-                              <Text style={styles.leadDraftSendText}>Gửi ngay</Text>
-                            </TouchableOpacity>
-                          </View>
+                          <InlineNotice
+                            tone="warning"
+                            icon="document-text-outline"
+                            message={`Báo giá nháp ${draftQuote.quotation_code ?? ''} chưa gửi duyệt`}
+                            numberOfLines={1}
+                            actionLabel="Gửi ngay"
+                            actionDisabled={submittingQuote}
+                            actionAccessibilityLabel={`Gửi duyệt báo giá nháp cho ${lead.customer_name}`}
+                            style={{ marginTop: SPACING.sm }}
+                            onAction={() => void handleSubmitQuotation(draftQuote.quotation_id, lead.customer_name, draftVehicleName)}
+                          />
                         )}
 
                         <View style={styles.leadActionBar}>
@@ -1986,27 +1928,22 @@ function SalesWorkScreen() {
                             </View>
                           )}
                           <View style={styles.leadCtaPair}>
-                            <TouchableOpacity
-                              style={[styles.leadSecondaryCta, { backgroundColor: isSelected ? theme.surface : theme.soft }]}
-                              accessibilityRole="button"
+                            <StaffButton
+                              variant="secondary"
+                              size="sm"
+                              label="Báo giá"
+                              contentStyle={isSelected ? { backgroundColor: theme.surface } : undefined}
                               accessibilityLabel={`Lập báo giá cho ${lead.customer_name}`}
                               onPress={() => openQuoteForLead(lead)}
-                            >
-                              <Text style={[styles.leadSecondaryCtaText, { color: theme.primaryDark }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                                Báo giá
-                              </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              style={[styles.leadPrimaryCta, { backgroundColor: theme.primary }]}
-                              accessibilityRole="button"
+                            />
+                            <StaffButton
+                              variant="primary"
+                              size="sm"
+                              icon="car-sport-outline"
+                              label="Lái thử"
                               accessibilityLabel={`Đặt lịch lái thử cho ${lead.customer_name}`}
                               onPress={() => openTestDriveModalForLead(lead)}
-                            >
-                              <Ionicons name="car-sport-outline" size={14} color={COLORS.white} accessible={false} />
-                              <Text style={styles.leadPrimaryCtaText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                                Lái thử
-                              </Text>
-                            </TouchableOpacity>
+                            />
                           </View>
                         </View>
                       </View>
@@ -2035,38 +1972,14 @@ function SalesWorkScreen() {
                 <>
                   <Text style={[styles.fieldLabel, { color: theme.ink }]}>Chọn dòng xe</Text>
                   <View style={styles.quoteModelChipWrap}>
-                    {catalogModels.map((model) => {
-                      const isActive = selectedQuoteModelId === model.id;
-                      const shortLabel = model.modelName.replace(/^Toyota\s+/i, '');
-                      return (
-                        <TouchableOpacity
-                          key={model.id}
-                          style={[
-                            styles.quoteModelChip,
-                            { borderColor: 'transparent', backgroundColor: theme.mist2 },
-                            isActive && { backgroundColor: theme.soft, borderColor: theme.accent },
-                          ]}
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: isActive }}
-                          onPress={() => {
-                            hapticSelection();
-                            setSelectedQuoteModelId(model.id);
-                          }}
-                        >
-                          <Text
-                            numberOfLines={1}
-                            maxFontSizeMultiplier={MOTION.maxFontScale}
-                            style={[
-                              styles.quoteModelChipText,
-                              { color: theme.ink3 },
-                              isActive && { fontFamily: FONTS.bold, color: theme.primaryDark },
-                            ]}
-                          >
-                            {shortLabel}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
+                    {catalogModels.map((model) => (
+                      <FilterChip
+                        key={model.id}
+                        label={model.modelName.replace(/^Toyota\s+/i, '')}
+                        selected={selectedQuoteModelId === model.id}
+                        onPress={() => setSelectedQuoteModelId(model.id)}
+                      />
+                    ))}
                   </View>
                 </>
               )}
@@ -2154,13 +2067,11 @@ function SalesWorkScreen() {
               />
 
               {requiresManagerApproval && (
-                <View style={styles.warningBox}>
-                  <Ionicons name="warning" size={16} color={COLORS.warning} />
-                  <Text style={styles.warningText}>
-                    Chiết khấu vượt hạn mức 20 triệu VNĐ — Báo giá sẽ tự động chuyển
-                    trình Trưởng phòng Kinh doanh phê duyệt.
-                  </Text>
-                </View>
+                <InlineNotice
+                  tone="warning"
+                  message="Chiết khấu vượt hạn mức 20 triệu VNĐ — Báo giá sẽ tự động chuyển trình Trưởng phòng Kinh doanh phê duyệt."
+                  style={{ marginTop: 8 }}
+                />
               )}
 
               {!USE_MOCK_API && (
@@ -2199,10 +2110,12 @@ function SalesWorkScreen() {
               />
 
               {quoteValidationError && (
-                <View style={styles.quoteErrorBox} accessibilityRole="alert" accessibilityLiveRegion="polite">
-                  <Ionicons name="alert-circle-outline" size={16} color={COLORS.error} accessible={false} />
-                  <Text style={styles.quoteErrorText}>{quoteValidationError}</Text>
-                </View>
+                <InlineNotice
+                  tone="error"
+                  role="alert"
+                  message={quoteValidationError}
+                  style={{ marginTop: SPACING.md }}
+                />
               )}
 
               {validQuote && <View style={[styles.quoteSummary, { borderTopColor: theme.line }]}>
@@ -2296,60 +2209,30 @@ function SalesWorkScreen() {
             </View>
 
             <View style={styles.quoteStickyBtnRow}>
-              <MotionPressable
-                haptic="light"
-                style={{ flex: 0.92 }}
-                contentStyle={[
-                  styles.quoteStickyPresentBtn,
-                  { backgroundColor: theme.soft },
-                  (!validQuote || !selectedVariantCar) && styles.quoteStickyDisabled,
-                ]}
+              <StaffButton
+                variant="secondary"
+                size="md"
+                icon="easel-outline"
+                label="Trình khách"
                 disabled={!validQuote || !selectedVariantCar}
+                style={{ flex: 0.92 }}
+                accessibilityLabel="Mở chế độ trình chiếu báo giá và ước tính trả góp cho khách xem"
                 onPress={() => {
                   showToast('Đã mở chế độ Trình chiếu cho khách hàng', 'info', 1700);
                   setPresentationOpen(true);
                 }}
-                accessibilityRole="button"
-                accessibilityLabel="Mở chế độ trình chiếu báo giá và ước tính trả góp cho khách xem"
-              >
-                <Ionicons name="easel-outline" size={16} color={theme.primaryDark} accessible={false} />
-                <Text
-                  style={[styles.quoteStickyPresentText, { color: theme.primaryDark }]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={MOTION.maxFontScale}
-                >
-                  Trình khách
-                </Text>
-              </MotionPressable>
+              />
 
-              <MotionPressable
-                haptic="medium"
+              <StaffButton
+                variant="primary"
+                size="md"
+                trailingIcon="arrow-forward"
+                label={USE_MOCK_API ? 'Lưu báo giá' : 'Lưu bản nháp'}
+                loading={submittingQuote}
+                disabled={!selectedLead || !selectedVariantCar}
                 style={{ flex: 1.38 }}
-                contentStyle={[
-                  styles.quoteStickyPrimaryBtn,
-                  { backgroundColor: theme.primary },
-                  (submittingQuote || !selectedLead || !selectedVariantCar) && styles.quoteStickyDisabled,
-                ]}
-                onPress={handleCreateQuote}
-                disabled={submittingQuote || !selectedLead || !selectedVariantCar}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: submittingQuote || !selectedLead || !selectedVariantCar }}
-              >
-                {submittingQuote ? (
-                  <ActivityIndicator color={COLORS.white} />
-                ) : (
-                  <>
-                    <Text
-                      style={styles.primaryBtnText}
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={MOTION.maxFontScale}
-                    >
-                      {USE_MOCK_API ? 'Lưu báo giá' : 'Lưu bản nháp'}
-                    </Text>
-                    <Ionicons name="arrow-forward" size={16} color={COLORS.white} accessible={false} />
-                  </>
-                )}
-              </MotionPressable>
+                onPress={() => void handleCreateQuote()}
+              />
             </View>
           </View>
         </Animated.View>
@@ -2470,47 +2353,25 @@ function SalesWorkScreen() {
                   {testDriveCars.length > 1 && (
                     <View style={styles.testDriveSwitcherRow}>
                       {testDriveCars.map((car) => {
-                        const active = car.vin === testDriveCar.vin;
                         const shortName = (car.model_name ?? car.vin).replace(/^Toyota\s+/i, '');
                         return (
-                          <TouchableOpacity
+                          <FilterChip
                             key={car.vin}
-                            style={[
-                              styles.testDriveChip,
-                              { borderColor: 'transparent', backgroundColor: theme.mist2 },
-                              active && { backgroundColor: theme.soft, borderColor: theme.accent },
-                            ]}
-                            accessibilityRole="button"
-                            accessibilityState={{ selected: active }}
-                            onPress={() => {
-                              hapticSelection();
-                              setSelectedTestDriveVin(car.vin);
-                            }}
-                          >
-                            <Text
-                              numberOfLines={1}
-                              maxFontSizeMultiplier={MOTION.maxFontScale}
-                              style={[
-                                styles.testDriveChipText,
-                                { color: theme.ink3 },
-                                active && { color: theme.primaryDark, fontFamily: FONTS.bold },
-                              ]}
-                            >
-                              {shortName} · …{car.vin.slice(-4)}
-                            </Text>
-                          </TouchableOpacity>
+                            label={`${shortName} · …${car.vin.slice(-4)}`}
+                            selected={car.vin === testDriveCar.vin}
+                            onPress={() => setSelectedTestDriveVin(car.vin)}
+                          />
                         );
                       })}
                     </View>
                   )}
                 </View>
               ) : (
-                <View style={[styles.tdModalErrorBox, { backgroundColor: COLORS.warningSoft, borderColor: COLORS.warningBg }]}>
-                  <Ionicons name="car-outline" size={16} color={COLORS.warning} accessible={false} />
-                  <Text style={[styles.tdModalErrorText, { color: COLORS.warning }]}>
-                    Hiện chưa có xe ở trạng thái lái thử trong kho.
-                  </Text>
-                </View>
+                <InlineNotice
+                  tone="warning"
+                  icon="car-outline"
+                  message="Hiện chưa có xe ở trạng thái lái thử trong kho."
+                />
               )}
 
               <View style={[styles.tdModalCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
@@ -2582,16 +2443,7 @@ function SalesWorkScreen() {
               </View>
 
               {testDriveModalError !== '' && (
-                <View
-                  style={[styles.tdModalErrorBox, { backgroundColor: theme.errorSoft, borderColor: theme.errorBg }]}
-                  accessibilityRole="alert"
-                  accessibilityLiveRegion="polite"
-                >
-                  <Ionicons name="alert-circle-outline" size={16} color={theme.error} accessible={false} />
-                  <Text style={[styles.tdModalErrorText, { color: theme.error }]}>
-                    {testDriveModalError}
-                  </Text>
-                </View>
+                <InlineNotice tone="error" role="alert" message={testDriveModalError} />
               )}
             </ScrollView>
 
@@ -2605,27 +2457,13 @@ function SalesWorkScreen() {
                 },
               ]}
             >
-              <MotionPressable
-                haptic="medium"
-                contentStyle={[styles.primaryBtn, { marginTop: 0, backgroundColor: theme.primary }]}
-                onPress={handleScheduleTestDrive}
-                disabled={submittingTD}
-                accessibilityState={{ disabled: submittingTD, busy: submittingTD }}
-              >
-                {submittingTD ? (
-                  <>
-                    <ActivityIndicator color={COLORS.white} />
-                    <Text style={styles.primaryBtnText}>
-                      {!USE_MOCK_API && !licenseDraft?.uploadedUrl ? 'Đang gửi ảnh…' : 'Đang đặt lịch…'}
-                    </Text>
-                  </>
-                ) : (
-                  <>
-                    <Text style={styles.primaryBtnText}>Xác nhận lịch lái thử</Text>
-                    <Ionicons name="arrow-forward" size={16} color={COLORS.white} accessible={false} />
-                  </>
-                )}
-              </MotionPressable>
+              <StaffButton
+                label="Xác nhận lịch lái thử"
+                trailingIcon="arrow-forward"
+                loading={submittingTD}
+                loadingLabel={!USE_MOCK_API && !licenseDraft?.uploadedUrl ? 'Đang gửi ảnh…' : 'Đang đặt lịch…'}
+                onPress={() => void handleScheduleTestDrive()}
+              />
             </View>
           </KeyboardAvoidingView>
 
@@ -2746,18 +2584,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     flexWrap: 'wrap',
     gap: 6,
   },
-  testDriveChip: {
-    minHeight: 38,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: RADIUS.xs,
-    borderWidth: 1,
-    justifyContent: 'center',
-  },
-  testDriveChipText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-  },
   historySegment: {
     marginBottom: SPACING.md,
   },
@@ -2789,46 +2615,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     flexDirection: 'row',
     gap: 6,
     marginBottom: SPACING.sm,
-  },
-  filterChip: {
-    flex: 1,
-    minHeight: 40,
-    paddingVertical: 7,
-    paddingHorizontal: 4,
-    borderRadius: RADIUS.xs,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  filterChipActive: {
-    backgroundColor: COLORS.seaGlassSoft,
-    borderColor: COLORS.seaGlass,
-  },
-  filterChipActiveHot: {
-    backgroundColor: COLORS.errorSoft,
-    borderColor: COLORS.error,
-  },
-  filterChipActiveWarm: {
-    backgroundColor: COLORS.warningSoft,
-    borderColor: COLORS.warningBright,
-  },
-  filterChipText: {
-    textAlign: 'center',
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-    color: COLORS.muted,
-  },
-  filterChipTextActive: {
-    fontFamily: FONTS.bold,
-    color: COLORS.peacockDark,
-  },
-  filterChipTextActiveHot: {
-    fontFamily: FONTS.bold,
-    color: COLORS.error,
-  },
-  filterChipTextActiveWarm: {
-    fontFamily: FONTS.bold,
-    color: COLORS.warning,
   },
 
   leadRowItem: {
@@ -2865,57 +2651,8 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     color: COLORS.muted,
     marginTop: 2,
   },
-  aiInline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  aiDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  aiInlineText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-    fontVariant: ['tabular-nums'],
-  },
   leadCar: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 20, color: COLORS.text, marginTop: 4 },
   leadStatusTag: { fontFamily: FONTS.medium, fontSize: 12, lineHeight: 18, color: COLORS.muted, marginTop: 2 },
-  leadDraftAlert: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginTop: SPACING.sm,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: RADIUS.sm,
-  },
-  leadDraftCopy: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  leadDraftText: {
-    flex: 1,
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-  },
-  leadDraftSendBtn: {
-    minHeight: 32,
-    paddingHorizontal: 10,
-    borderRadius: RADIUS.xs,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  leadDraftSendText: {
-    fontFamily: FONTS.bold,
-    fontSize: 11.5,
-    color: COLORS.white,
-  },
   leadActionBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2929,8 +2666,8 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     gap: 6,
   },
   leadIconBtn: {
-    width: 40,
-    height: 40,
+    width: MOTION.touchMinSize,
+    height: MOTION.touchMinSize,
     borderRadius: RADIUS.sm,
     alignItems: 'center',
     justifyContent: 'center',
@@ -2941,31 +2678,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     alignItems: 'center',
     justifyContent: 'flex-end',
     gap: 8,
-  },
-  leadSecondaryCta: {
-    minHeight: 40,
-    paddingHorizontal: 12,
-    borderRadius: RADIUS.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  leadSecondaryCtaText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12.5,
-  },
-  leadPrimaryCta: {
-    minHeight: 40,
-    paddingHorizontal: 13,
-    borderRadius: RADIUS.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-  },
-  leadPrimaryCtaText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12.5,
-    color: COLORS.white,
   },
   tdModalScreen: {
     flex: 1,
@@ -3014,20 +2726,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     borderRadius: RADIUS.card,
     borderWidth: 1,
     padding: SPACING.lg,
-  },
-  tdModalErrorBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: SPACING.md,
-    borderRadius: RADIUS.sm,
-    borderWidth: 1,
-  },
-  tdModalErrorText: {
-    flex: 1,
-    fontFamily: FONTS.semibold,
-    fontSize: 12.5,
-    lineHeight: 18,
   },
   tdModalFooter: {
     paddingHorizontal: SPACING.lg,
@@ -3121,31 +2819,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
-  },
-  quoteStickyPresentBtn: {
-    minHeight: MOTION.touchMinSize,
-    paddingHorizontal: 10,
-    borderRadius: RADIUS.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  quoteStickyPresentText: {
-    fontFamily: FONTS.bold,
-    fontSize: 13,
-  },
-  quoteStickyPrimaryBtn: {
-    minHeight: MOTION.touchMinSize,
-    paddingHorizontal: 14,
-    borderRadius: RADIUS.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  quoteStickyDisabled: {
-    opacity: 0.45,
   },
 
   fieldLabel: {
@@ -3254,43 +2927,11 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontSize: 12,
   },
 
-  primaryBtn: {
-    marginTop: 18,
-    minHeight: 50,
-    backgroundColor: COLORS.brand700,
-    borderRadius: RADIUS.md,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 8,
-    ...SHADOWS.card,
-  },
-  primaryBtnText: {
-    flexShrink: 1,
-    textAlign: 'center',
-    fontFamily: FONTS.bold,
-    color: COLORS.white,
-    fontSize: 14,
-  },
-
   quoteModelChipWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
     marginBottom: 4,
-  },
-  quoteModelChip: {
-    minHeight: 38,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: RADIUS.xs,
-    borderWidth: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  quoteModelChipText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 12.5,
   },
 
   variantSelectBtn: {
@@ -3337,23 +2978,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     color: COLORS.ink,
   },
 
-  warningBox: {
-    marginTop: 8,
-    padding: 10,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.warningSoft,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  warningText: {
-    flex: 1,
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-    color: COLORS.warning,
-    lineHeight: 17,
-  },
-
   quoteSummary: {
     marginTop: SPACING.md,
     paddingTop: SPACING.md,
@@ -3396,20 +3020,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     justifyContent: 'space-between',
     gap: SPACING.sm,
     marginBottom: 12,
-  },
-  addLeadBtn: {
-    minHeight: MOTION.touchMinSize,
-    paddingHorizontal: SPACING.md,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.brand700,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  addLeadBtnText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12.5,
-    color: COLORS.white,
   },
   inlineTestDriveCar: {
     marginTop: SPACING.xs,
@@ -3465,21 +3075,5 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   inputBoxError: {
     borderColor: COLORS.error,
     borderWidth: 1.5,
-  },
-  quoteErrorBox: {
-    marginTop: SPACING.md,
-    padding: SPACING.md,
-    borderRadius: RADIUS.sm,
-    backgroundColor: COLORS.errorSoft,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs,
-  },
-  quoteErrorText: {
-    flex: 1,
-    fontFamily: FONTS.semibold,
-    fontSize: 12.5,
-    lineHeight: 18,
-    color: COLORS.error,
   },
 });

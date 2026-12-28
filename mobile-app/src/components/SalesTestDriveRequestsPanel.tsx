@@ -32,7 +32,7 @@ import { ApiRequestError } from '../services/axiosClient';
 import { FONTS, MOTION, RADIUS, SHADOWS, SPACING, type RoleThemePalette } from '../theme/tokens';
 import { useRoleTheme, useThemedColors, useThemedStyles, type ThemedColors } from '../theme/RoleThemeContext';
 import { EmptyStateCard } from './EmptyStateCard';
-import { MotionPressable } from './MotionPrimitives';
+import { FilterChip, InlineNotice, StaffButton, StatusDotLabel } from './ui/StaffPrimitives';
 import { RoleSkeletonCard } from './RoleSkeletonCard';
 import { SalesAppointmentPicker } from './SalesAppointmentPicker';
 import { SlidingSegmentControl } from './AutomotiveSurface';
@@ -368,36 +368,15 @@ export function SalesTestDriveRequestsPanel({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.filterRow}
       >
-        {STATUS_FILTERS.map((item) => {
-          const active = statusFilter === item.key;
-          return (
-            <TouchableOpacity
-              key={item.key}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              onPress={() => {
-                hapticSelection();
-                setStatusFilter(item.key);
-              }}
-              style={[
-                styles.filterChip,
-                { backgroundColor: theme.mist2 },
-                active && { backgroundColor: theme.primary },
-              ]}
-            >
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    { color: theme.ink3 },
-                    active && { color: COLORS.white, fontFamily: FONTS.bold },
-                  ]}
-                  maxFontSizeMultiplier={MOTION.maxFontScale}
-                >
-                  {item.label} ({counts[item.key]})
-                </Text>
-            </TouchableOpacity>
-          );
-        })}
+        {STATUS_FILTERS.map((item) => (
+          <FilterChip
+            key={item.key}
+            label={`${item.label} (${counts[item.key]})`}
+            tone="solid"
+            selected={statusFilter === item.key}
+            onPress={() => setStatusFilter(item.key)}
+          />
+        ))}
       </ScrollView>
 
       {filteredRequests.length === 0 ? (
@@ -434,12 +413,7 @@ export function SalesTestDriveRequestsPanel({
                 <Text selectable style={[styles.requestCode, { color: theme.primaryDark }]}>
                   {req.requestCode}
                 </Text>
-                <View style={styles.statusInline}>
-                  <View style={[styles.statusDot, { backgroundColor: meta.ink }]} />
-                  <Text style={[styles.statusInlineText, { color: meta.ink }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                    {meta.label}
-                  </Text>
-                </View>
+                <StatusDotLabel label={meta.label} color={meta.ink} />
               </View>
 
               <View style={styles.customerRow}>
@@ -523,26 +497,24 @@ export function SalesTestDriveRequestsPanel({
 
               {req.status === 'PENDING' && (
                 <View style={styles.cardActions}>
-                  <TouchableOpacity
-                    style={[styles.rejectOutlineBtn, { backgroundColor: COLORS.errorSoft }]}
-                    accessibilityRole="button"
+                  <StaffButton
+                    variant="danger"
+                    size="md"
+                    icon="close-outline"
+                    label="Từ chối"
+                    style={{ flex: 0.9 }}
                     accessibilityLabel={`Từ chối yêu cầu ${req.requestCode}`}
                     onPress={() => openRejectModal(req)}
-                  >
-                    <Ionicons name="close-outline" size={16} color={COLORS.error} accessible={false} />
-                    <Text style={[styles.rejectOutlineText, { color: COLORS.error }]}>Từ chối</Text>
-                  </TouchableOpacity>
-                  <MotionPressable
-                    haptic="medium"
+                  />
+                  <StaffButton
+                    variant="primary"
+                    size="md"
+                    icon="checkmark-outline"
+                    label="Xác nhận lịch"
                     style={{ flex: 1.4 }}
-                    contentStyle={[styles.confirmPrimaryBtn, { backgroundColor: theme.primary }]}
-                    accessibilityRole="button"
                     accessibilityLabel={`Xác nhận yêu cầu lái thử ${req.requestCode}`}
                     onPress={() => openConfirmModal(req)}
-                  >
-                    <Ionicons name="checkmark-outline" size={16} color={COLORS.white} accessible={false} />
-                    <Text style={styles.confirmPrimaryText}>Xác nhận lịch</Text>
-                  </MotionPressable>
+                  />
                 </View>
               )}
             </View>
@@ -673,35 +645,18 @@ export function SalesTestDriveRequestsPanel({
                     ) : (
                       <View style={styles.chipWrap}>
                         {testDriveCars.map((car) => {
-                          const active = car.vin === selectedVin;
                           const label = formatVehicleDisplayName(car.model_name, car.variant_name)
                             .replace(/^Toyota\s+/i, '');
                           return (
-                            <TouchableOpacity
+                            <FilterChip
                               key={car.vin}
-                              style={[
-                                styles.vinChip,
-                                { backgroundColor: theme.mist2, borderColor: 'transparent' },
-                                active && { backgroundColor: theme.soft, borderColor: theme.interactiveAccent },
-                              ]}
-                              accessibilityRole="button"
-                              accessibilityState={{ selected: active }}
+                              label={`${label} · …${car.vin.slice(-4)}`}
+                              selected={car.vin === selectedVin}
                               onPress={() => {
-                                hapticSelection();
                                 setSelectedVin(car.vin);
                                 setConfirmError('');
                               }}
-                            >
-                              <Text
-                                style={[
-                                  styles.vinChipText,
-                                  { color: active ? theme.primaryDark : theme.ink },
-                                ]}
-                                numberOfLines={1}
-                              >
-                                {label} · …{car.vin.slice(-4)}
-                              </Text>
-                            </TouchableOpacity>
+                            />
                           );
                         })}
                       </View>
@@ -810,14 +765,7 @@ export function SalesTestDriveRequestsPanel({
               )}
 
               {confirmError !== '' && (
-                <View
-                  style={[styles.inlineErrorBox, { backgroundColor: COLORS.errorSoft, borderColor: COLORS.errorBg }]}
-                  accessibilityRole="alert"
-                  accessibilityLiveRegion="polite"
-                >
-                  <Ionicons name="alert-circle-outline" size={16} color={COLORS.error} accessible={false} />
-                  <Text style={[styles.inlineErrorText, { color: COLORS.error }]}>{confirmError}</Text>
-                </View>
+                <InlineNotice tone="error" role="alert" message={confirmError} />
               )}
             </ScrollView>
 
@@ -831,23 +779,12 @@ export function SalesTestDriveRequestsPanel({
                 },
               ]}
             >
-              <MotionPressable
-                haptic="medium"
-                contentStyle={[styles.modalSubmitBtn, { backgroundColor: theme.primary }]}
-                disabled={submittingConfirm}
+              <StaffButton
+                label={confirmMode === 'EXISTING' ? 'Xác nhận & Liên kết lịch' : 'Xác nhận & Tạo lịch lái thử'}
+                trailingIcon="arrow-forward"
+                loading={submittingConfirm}
                 onPress={() => void handleSubmitConfirm()}
-              >
-                {submittingConfirm ? (
-                  <ActivityIndicator color={COLORS.white} />
-                ) : (
-                  <>
-                    <Text style={styles.confirmPrimaryText}>
-                      {confirmMode === 'EXISTING' ? 'Xác nhận & Liên kết lịch' : 'Xác nhận & Tạo lịch lái thử'}
-                    </Text>
-                    <Ionicons name="arrow-forward" size={16} color={COLORS.white} accessible={false} />
-                  </>
-                )}
-              </MotionPressable>
+              />
             </View>
           </KeyboardAvoidingView>
 
@@ -903,21 +840,15 @@ export function SalesTestDriveRequestsPanel({
 
             <View style={styles.chipWrap}>
               {QUICK_REJECT_REASONS.map((preset) => (
-                <TouchableOpacity
+                <FilterChip
                   key={preset}
-                  style={[
-                    styles.vinChip,
-                    { backgroundColor: theme.mist2, borderColor: 'transparent' },
-                    rejectReason === preset && { backgroundColor: theme.soft, borderColor: theme.interactiveAccent },
-                  ]}
+                  label={preset}
+                  selected={rejectReason === preset}
                   onPress={() => {
-                    hapticSelection();
                     setRejectReason(preset);
                     setRejectError('');
                   }}
-                >
-                  <Text style={[styles.vinChipText, { color: theme.ink3 }]}>{preset}</Text>
-                </TouchableOpacity>
+                />
               ))}
             </View>
 
@@ -977,16 +908,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     gap: 6,
     paddingVertical: 2,
   },
-  filterChip: {
-    minHeight: 38,
-    paddingHorizontal: 12,
-    borderRadius: RADIUS.xs,
-    justifyContent: 'center',
-  },
-  filterChipText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 12.5,
-  },
   requestCard: {
     borderRadius: RADIUS.card,
     borderWidth: 1,
@@ -1003,20 +924,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     fontFamily: FONTS.extraBold,
     fontSize: 13.5,
     fontVariant: ['tabular-nums'],
-  },
-  statusInline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  statusInlineText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
   },
   customerRow: {
     flexDirection: 'row',
@@ -1084,29 +991,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     alignItems: 'center',
     gap: SPACING.sm,
     marginTop: 2,
-  },
-  rejectOutlineBtn: {
-    flex: 0.9,
-    minHeight: MOTION.touchMinSize,
-    borderRadius: RADIUS.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-  },
-  rejectOutlineText: {
-    fontFamily: FONTS.bold,
-    fontSize: 13,
-  },
-  confirmPrimaryBtn: {
-    minHeight: MOTION.touchMinSize,
-    borderRadius: RADIUS.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
   },
   confirmPrimaryText: {
     fontFamily: FONTS.bold,
@@ -1222,18 +1106,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     flexWrap: 'wrap',
     gap: 6,
   },
-  vinChip: {
-    minHeight: 38,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: RADIUS.xs,
-    borderWidth: 1,
-    justifyContent: 'center',
-  },
-  vinChipText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-  },
   dateInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1278,14 +1150,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     marginTop: 4,
     backgroundColor: theme.mist,
   },
-  inlineErrorBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: SPACING.md,
-    borderRadius: RADIUS.sm,
-    borderWidth: 1,
-  },
   inlineErrorText: {
     flex: 1,
     fontFamily: FONTS.semibold,
@@ -1296,14 +1160,6 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.md,
     borderTopWidth: 1,
-  },
-  modalSubmitBtn: {
-    minHeight: 48,
-    borderRadius: RADIUS.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
   },
   rejectBackdrop: {
     flex: 1,

@@ -716,3 +716,36 @@ test('advisorRecentVins tracks real looked-up VINs newest-first, caps at 5, expi
   assert.equal(reloaded.formatShortVehicleModel('Toyota Corolla Cross 1.8HEV'), 'Corolla Cross 1…');
   assert.equal(reloaded.formatShortVehicleModel('   '), 'Xe dịch vụ');
 });
+
+test('StaffPrimitives enforces >= 44px touch targets across all button sizes and unified Operate radii', () => {
+  const tokens = load('theme/tokens.ts', (name) => {
+    if (name === 'react-native') return { Platform: { select: (m) => m.default ?? {} } };
+    return {};
+  });
+  const primitives = load('components/ui/StaffPrimitives.tsx', (name) => {
+    if (name === 'react') return {};
+    if (name === 'react/jsx-runtime') return { jsx: () => null, jsxs: () => null, Fragment: 'Fragment' };
+    if (name === 'react-native') return { StyleSheet: { create: (s) => s } };
+    if (name === '@expo/vector-icons/Ionicons') return () => null;
+    if (name === '../../theme/tokens') return tokens;
+    if (name === '../../theme/RoleThemeContext') return { useRoleTheme: () => ({}), useThemedColors: () => ({}) };
+    if (name === '../../utils/haptics') return { hapticSelection: () => {} };
+    if (name === '../MotionPrimitives') return { MotionPressable: () => null };
+    return {};
+  });
+
+  const m = primitives.STAFF_PRIMITIVE_METRICS;
+  assert.ok(m.buttonHeight.lg >= tokens.MOTION.touchMinSize);
+  assert.ok(m.buttonHeight.md >= tokens.MOTION.touchMinSize);
+  assert.ok(m.buttonHeight.sm >= tokens.MOTION.touchMinSize);
+  assert.equal(m.buttonRadius.lg, 12);
+  assert.equal(m.buttonRadius.md, tokens.RADIUS.sm);
+  assert.equal(m.buttonRadius.sm, tokens.RADIUS.sm);
+  assert.equal(m.chipRadius, tokens.RADIUS.xs);
+  assert.equal(m.noticeRadius, tokens.RADIUS.sm);
+  assert.equal(m.dotSize, 6);
+  assert.equal(typeof primitives.StaffButton, 'function');
+  assert.equal(typeof primitives.FilterChip, 'function');
+  assert.equal(typeof primitives.StatusDotLabel, 'function');
+  assert.equal(typeof primitives.InlineNotice, 'function');
+});
