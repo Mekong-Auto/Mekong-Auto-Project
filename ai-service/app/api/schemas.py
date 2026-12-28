@@ -160,3 +160,15 @@ class LeadScoreResponse(BaseModel):
     @property
     def segment(self) -> str:
         return self.level.title()
+
+
+class FeatureFactor(BaseModel):
+    feature: str
+    direction: Literal["positive", "negative", "neutral"]
+    impact: float
+    reason: str
+
+
+class LeadScoreExplainResponse(LeadScoreResponse):
+    base_probability: float
+    top_factors: list[FeatureFactor]
