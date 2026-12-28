@@ -119,6 +119,13 @@ export const NAV: NavGroup[] = [
         icon: FileCheck2,
         roles: ['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER', 'FINANCE_CASHIER'],
       },
+      {
+        id: 'sales-vehicle-handovers',
+        label: 'Bàn giao xe',
+        path: '/staff/sales/vehicle-handovers',
+        icon: Handshake,
+        roles: ['CAR_SALES_STAFF', 'SALES_MANAGER'],
+      },
     ],
   },
   {

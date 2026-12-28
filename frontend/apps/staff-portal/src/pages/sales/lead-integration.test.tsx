@@ -442,7 +442,7 @@ describe('Lead UI integration with Sales APIs', () => {
     await screen.findAllByText('Scored Lead');
     expect(screen.getByText('Điểm 84.5 · rf-v1')).toBeTruthy();
     expect(screen.getByText(/Model rf-v1/)).toBeTruthy();
-    expect(screen.getByText(/snapshot lúc tạo Lead/i)).toBeTruthy();
+    expect(screen.getByText(/kết quả hợp lệ gần nhất\. Hệ thống tự chấm lại khi ghi nhận hoạt động chăm sóc, thay đổi ngân sách/i)).toBeTruthy();
     expect(screen.getByText('Chưa chấm AI')).toBeTruthy();
     expect(screen.getByText('AI không khả dụng')).toBeTruthy();
     expect(screen.getByText('Chưa xác minh / chưa chấm')).toBeTruthy();

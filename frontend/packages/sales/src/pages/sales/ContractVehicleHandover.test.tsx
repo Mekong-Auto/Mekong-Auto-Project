@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ContractVehicleHandover } from './ContractVehicleHandover';
 import type { SalesContract } from '../../features/sales/services/contracts';
@@ -144,7 +144,7 @@ describe('ContractVehicleHandover', () => {
 
     renderHandover();
 
-    expect(await screen.findByText('Không có yêu cầu phụ kiện ghi nhận')).toBeDefined();
+    expect(await screen.findByText('Không có yêu cầu phụ kiện')).toBeDefined();
     fireEvent.click(await screen.findByRole('button', { name: /Tạo biên bản bàn giao/i }));
 
     // Checklist mặc định không tự đánh dấu đạt
@@ -157,7 +157,10 @@ describe('ContractVehicleHandover', () => {
     fireEvent.change(screen.getByLabelText('Số km Odometer'), {
       target: { value: '15' },
     });
-    fireEvent.change(screen.getByLabelText('URL chữ ký khách hàng'), {
+    const signatureInput = screen.getByLabelText('URL chữ ký khách hàng');
+    const signatureHelp = screen.getByText(/ảnh hoặc PDF của biên bản giao xe đã ký/);
+    expect(signatureInput.getAttribute('aria-describedby')).toBe(signatureHelp.id);
+    fireEvent.change(signatureInput, {
       target: { value: 'https://cdn.example.com/sig.png' },
     });
     fireEvent.click(checkboxes[0]!);
@@ -178,6 +181,70 @@ describe('ContractVehicleHandover', () => {
 
     expect(await screen.findByText('Đã cập nhật bản nháp biên bản bàn giao.')).toBeDefined();
     expect(updatedPayload).toEqual({ odometerReading: 20 });
+  });
+
+  it('khóa hoàn tất khi đã thanh toán đủ nhưng chưa xác minh chữ ký và hiển thị đủ bốn điều kiện', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/accessory-installations')) return Response.json({ data: [] });
+      return Response.json({ data: [makeHandover()], meta: { page: 1, pageSize: 1, total: 1, totalPages: 1 } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const unsigned = makeContract({ signedAt: null, pdiPassedSnapshot: false });
+    const { rerender, queryClient } = renderHandover(unsigned);
+    const table = within(screen.getByRole('table', { name: 'Điều kiện bàn giao' }));
+    expect(table.getAllByRole('row')).toHaveLength(4);
+    const signed = within(table.getByRole('row', { name: /Hợp đồng đã ký & xác minh/i }));
+    const paid = within(table.getByRole('row', { name: /Thanh toán đủ 100%/i }));
+    const accessories = within(table.getByRole('row', { name: /Phụ kiện trước bàn giao/i }));
+    const pdi = within(table.getByRole('row', { name: /Kiểm tra PDI xe/i }));
+    expect(signed.getByText('Chưa đạt')).toBeDefined();
+    const reason = signed.getByText('Hợp đồng chưa được ký và xác minh bản scan (VERIFIED).');
+    expect(paid.getByText('Đạt')).toBeDefined();
+    expect(paid.getByText('Đã thanh toán đủ (FULLY_PAID)')).toBeDefined();
+    expect(await accessories.findByText('Không có yêu cầu phụ kiện')).toBeDefined();
+    expect(pdi.getByText('Kiểm tra đạt PDI từ Vehicle khi bấm hoàn tất')).toBeDefined();
+
+    const complete = await screen.findByRole<HTMLButtonElement>('button', { name: 'Hoàn tất bàn giao' });
+    expect(complete.disabled).toBe(true);
+    expect(complete.getAttribute('aria-describedby')).toBe(reason.id);
+    fireEvent.click(complete);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ContractVehicleHandover contract={makeContract({ pdiPassedSnapshot: false })} accessToken="valid.jwt.token" />
+      </QueryClientProvider>,
+    );
+    expect(complete.disabled).toBe(false);
+    fireEvent.click(complete);
+    expect(screen.getByRole('dialog')).toBeDefined();
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ContractVehicleHandover contract={unsigned} accessToken="valid.jwt.token" />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(complete.disabled).toBe(true);
+    expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith('/complete') && init?.method === 'POST')).toBe(false);
+  });
+
+  it('hiển thị cần kiểm tra khi hợp đồng có phụ kiện nhưng chưa có yêu cầu Workshop hiệu lực', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      if (String(input).includes('/accessory-installations')) return Response.json({ data: [] });
+      return Response.json({ data: [makeHandover()], meta: { page: 1, pageSize: 1, total: 1, totalPages: 1 } });
+    }));
+    renderHandover(makeContract({ items: [{
+      id: 'accessory-line', itemType: 'ACCESSORY', itemName: 'Phụ kiện theo hợp đồng',
+      quantity: 1, unitPrice: 1000000, discountAmount: 0, lineTotal: 1000000, promotionId: null,
+    }] }));
+
+    const table = within(screen.getByRole('table', { name: 'Điều kiện bàn giao' }));
+    const row = within(await table.findByRole('row', { name: /Phụ kiện trước bàn giao.*Cần kiểm tra/i }));
+    expect(row.getByText('Hợp đồng có phụ kiện nhưng chưa có yêu cầu hiệu lực.')).toBeDefined();
+    expect(row.queryByText('Không có yêu cầu phụ kiện')).toBeNull();
   });
 
   it('hoàn tất thành công kể cả khi pdiPassedSnapshot=false và chuyển sang COMPLETED chỉ đọc, chống double-click', async () => {
@@ -205,7 +272,7 @@ describe('ContractVehicleHandover', () => {
     renderHandover(makeContract({ pdiPassedSnapshot: false }));
 
     expect(
-      await screen.findByText('Chưa có snapshot (BE kiểm tra Vehicle khi hoàn tất)'),
+      await screen.findByText('Kiểm tra đạt PDI từ Vehicle khi bấm hoàn tất'),
     ).toBeDefined();
 
     fireEvent.click(await screen.findByRole('button', { name: /Hoàn tất bàn giao/i }));
@@ -223,6 +290,7 @@ describe('ContractVehicleHandover', () => {
 
     expect(await screen.findByText('Đã hoàn tất bàn giao xe thành công.')).toBeDefined();
     expect(await screen.findByText('Đã hoàn tất bàn giao')).toBeDefined();
+    expect(screen.getByText('PDI đã được xác nhận khi hoàn tất biên bản.')).toBeDefined();
     expect(screen.queryByRole('button', { name: /Sửa nháp/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /Hoàn tất bàn giao/i })).toBeNull();
   });
@@ -281,34 +349,26 @@ describe('ContractVehicleHandover', () => {
     ).toBe(true);
   });
 
-  it('GENERAL_MANAGER và CAR_SALES_STAFF không sở hữu hợp đồng chỉ được đọc', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>().mockImplementation(async (input) => {
-        const url = String(input);
-        if (url.includes('/accessory-installations')) return Response.json({ data: [] });
-        return Response.json({
-          data: [makeHandover({ status: 'DRAFT' })],
-          meta: { page: 1, pageSize: 1, total: 1, totalPages: 1 },
-        });
-      }),
-    );
-
-    // GM chỉ đọc
-    authState.user = { id: 'gm-1', roles: ['GENERAL_MANAGER'] };
+  it.each([
+    ['GENERAL_MANAGER', true],
+    ['FINANCE_CASHIER', false],
+    ['CAR_SALES_STAFF', true],
+  ])('%s không có quyền ghi chỉ có thể tải lại biên bản', async (role, hasDraft) => {
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      if (String(input).includes('/accessory-installations')) return Response.json({ data: [] });
+      return Response.json({ data: hasDraft ? [makeHandover()] : [], meta: { page: 1, pageSize: 1, total: Number(hasDraft), totalPages: 1 } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    authState.user = { id: 'staff-not-owner', roles: [role] };
     renderHandover();
-    expect(await screen.findByText('Chế độ chỉ đọc đối với biên bản bàn giao.')).toBeDefined();
-    expect(screen.queryByRole('button', { name: /Sửa nháp/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Hoàn tất bàn giao/i })).toBeNull();
+    expect(await screen.findByText(/Chế độ chỉ đọc/i)).toBeDefined();
+    expect(await screen.findByText(hasDraft ? 'Bản nháp' : 'Chưa có biên bản bàn giao cho hợp đồng này.')).toBeDefined();
+    const reload = screen.getByRole<HTMLButtonElement>('button', { name: 'Tải lại biên bản' });
+    expect(screen.getAllByRole('button')).toEqual([reload]);
 
-    // Staff khác không sở hữu hợp đồng -> chỉ đọc
-    cleanup();
-    authState.user = { id: 'other-staff-2', roles: ['CAR_SALES_STAFF'] };
-    renderHandover(makeContract({ salesStaffId: 'staff-owner-1' }));
-    expect(
-      await screen.findByText(/chỉ nhân viên phụ trách hợp đồng hoặc Quản lý bán hàng/i),
-    ).toBeDefined();
-    expect(screen.queryByRole('button', { name: /Hoàn tất bàn giao/i })).toBeNull();
+    fireEvent.click(reload);
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/vehicle-handovers'))).toHaveLength(2));
+    expect(fetchMock.mock.calls.every(([, init]) => (init?.method ?? 'GET') === 'GET')).toBe(true);
   });
 
   it('xử lý timeout khi hoàn tất bằng cách đọc lại trạng thái thực tế và không lẫn dữ liệu khi đổi hợp đồng', async () => {
@@ -581,7 +641,7 @@ describe('ContractVehicleHandover', () => {
 
     // 1. API phụ kiện lỗi -> không hiển thị danh sách rỗng, có nút Thử tải lại phụ kiện và khóa Hoàn tất
     expect(await screen.findByText('Không tải được dữ liệu phụ kiện')).toBeDefined();
-    expect(screen.queryByText('Không có yêu cầu phụ kiện ghi nhận')).toBeNull();
+    expect(screen.queryByText('Không có yêu cầu phụ kiện')).toBeNull();
     expect(
       (screen.getByRole('button', { name: /Hoàn tất bàn giao/i }) as HTMLButtonElement).disabled,
     ).toBe(true);
@@ -679,7 +739,7 @@ describe('ContractVehicleHandover', () => {
     ).toBeDefined();
     expect(patchCalls).toBe(1);
 
-    // 3. Mất quyền khi form sửa đang mở -> chặn lưu
+    // 3. Mất quyền khi form sửa đang mở -> chuyển sang chỉ đọc, không gửi PATCH
     patchShouldTimeout = false;
     fireEvent.click(screen.getByRole('button', { name: /Sửa nháp/i }));
     fireEvent.change(screen.getByLabelText('Số km Odometer'), { target: { value: '50' } });
@@ -689,12 +749,18 @@ describe('ContractVehicleHandover', () => {
         <ContractVehicleHandover contract={makeContract()} accessToken="valid.jwt.token" />
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
-    expect(await screen.findByText(/không có quyền thao tác biên bản/i)).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Lưu bản nháp' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sửa nháp' })).toBeNull();
     expect(patchCalls).toBe(1);
 
     // 4. Hợp đồng không còn FULLY_PAID khi form đang mở -> chặn lưu
     authState.user = { id: 'staff-owner-1', roles: ['CAR_SALES_STAFF'] };
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ContractVehicleHandover contract={makeContract()} accessToken="valid.jwt.token" />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa nháp' }));
     rerender(
       <QueryClientProvider client={queryClient}>
         <ContractVehicleHandover
@@ -707,7 +773,7 @@ describe('ContractVehicleHandover', () => {
     expect(await screen.findByText(/FULLY_PAID và thanh toán đủ 100%/i)).toBeDefined();
     expect(patchCalls).toBe(1);
 
-    // 5. Biên bản chuyển COMPLETED trong lúc đang sửa -> bấm Lưu bản nháp bị chặn, đóng form & 0 PATCH thêm
+    // 5. Biên bản chuyển COMPLETED trong lúc đang sửa -> đóng form & 0 PATCH thêm
     getMode = 'completed';
     await queryClient.invalidateQueries({ queryKey: ['sales', 'vehicle-handovers'] });
     rerender(
@@ -715,13 +781,9 @@ describe('ContractVehicleHandover', () => {
         <ContractVehicleHandover contract={makeContract()} accessToken="valid.jwt.token" />
       </QueryClientProvider>,
     );
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Lưu bản nháp' })).not.toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
-    expect(
-      await screen.findByText(/Biên bản không còn ở trạng thái Bản nháp \(DRAFT\)/i),
-    ).toBeDefined();
-    expect(patchCalls).toBe(1);
     expect(await screen.findByText('Đã hoàn tất bàn giao')).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Lưu bản nháp' })).toBeNull();
+    expect(patchCalls).toBe(1);
 
     // 6. GET biên bản lỗi khi cache vẫn còn DRAFT -> ẩn nút Sửa nháp & Hoàn tất bàn giao
     cleanup();

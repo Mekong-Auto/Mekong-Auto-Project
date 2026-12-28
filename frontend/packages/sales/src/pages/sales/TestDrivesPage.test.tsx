@@ -219,28 +219,133 @@ describe('TestDrivesPage — Phân công lại lịch lái thử', () => {
   });
 });
 
-describe('Customer test drive intake', () => {
+function makeQueueRequest(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'req-queue-1',
+    requestCode: 'TDR-20261227-001',
+    customerUserId: 'cust-user-1',
+    customerId: 'cust-1',
+    contactFullName: 'Trần Minh Khách',
+    contactPhone: '0912345678',
+    contactEmail: 'khach@example.com',
+    modelCode: 'CAMRY',
+    trimId: '13',
+    trimName: 'Camry HEV',
+    preferredStartAt: FUTURE_START,
+    preferredEndAt: FUTURE_END,
+    location: 'Showroom Quận 1',
+    note: null,
+    status: 'PENDING',
+    assignedSalesStaffId: null,
+    assignedBy: null,
+    assignedAt: null,
+    handledBy: null,
+    handledAt: null,
+    rejectionReason: null,
+    cancellationReason: null,
+    appointmentId: null,
+    appointmentStatus: null,
+    appointmentDate: null,
+    appointmentVin: null,
+    appointmentSalesStaffId: null,
+    version: 0,
+    createdAt: '2026-12-27T01:00:00Z',
+    updatedAt: '2026-12-27T01:00:00Z',
+    ...overrides,
+  };
+}
+
+describe('TestDrivesPage — Hàng chờ yêu cầu từ khách hàng', () => {
   it('uses the manager-only assignment route and preserves a conflict on screen', async () => {
-    const row = { id: 'req-1', requestCode: 'TD-X01', contactFullName: 'Anh An', status: 'PENDING',
-      preferredStartAt: FUTURE_START, preferredEndAt: FUTURE_END, assignedSalesStaffId: null };
     const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
       const url = String(input);
       if (url.includes('/leads/assignees')) return Response.json({ data: [STAFF_1] });
-      if (url.endsWith('/test-drive-requests/req-1/assignment')) {
+      if (url.endsWith('/test-drive-requests/req-queue-1/assignment')) {
         expect(init?.method).toBe('PATCH');
         expect(JSON.parse(String(init?.body))).toEqual({ salesStaffId: STAFF_1.id });
         return Response.json({ code: 'TEST_DRIVE_CONCURRENT_CHANGE' }, { status: 409 });
       }
-      if (url.endsWith('/test-drive-requests/req-1')) return Response.json({ data: row });
-      if (url.includes('/test-drive-requests?')) return Response.json({ data: [row] });
-      return Response.json({ data: [] });
+      if (url.includes('/test-drive-requests?')) {
+        return Response.json({
+          data: [makeQueueRequest()],
+          meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+        });
+      }
+      return Response.json({ data: [], meta: { page: 1, pageSize: 100, total: 0, totalPages: 0 } });
     });
     vi.stubGlobal('fetch', fetchMock);
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Xem yêu cầu' }));
-    fireEvent.change(await screen.findByLabelText('Phân công yêu cầu'), { target: { value: STAFF_1.id } });
-    fireEvent.click(screen.getByRole('button', { name: 'Phân công yêu cầu' }));
-    expect(await screen.findByText(/Dữ liệu vừa thay đổi/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Xác nhận lịch' })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Yêu cầu từ khách hàng' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Phân công' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Nhân viên phụ trách yêu cầu'), {
+      target: { value: STAFF_1.id },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu phân công' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('HTTP 409');
+    expect(within(dialog).getByRole('button', { name: 'Lưu phân công' })).toBeTruthy();
+  });
+
+  it('hiển thị nút Phân công cho SALES_MANAGER, ẩn với CAR_SALES_STAFF, và báo lỗi 409 khi xác nhận trùng', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/leads/assignees')) return Response.json({ data: [STAFF_1, STAFF_2] });
+      if (url.includes('/leads?')) return Response.json({ data: [], meta: { page: 1, pageSize: 100, total: 0, totalPages: 1 } });
+      if (url.includes('/vin-reservations/inventory')) return Response.json({ data: [] });
+      if (url.includes('/test-drive-requests/req-queue-1/confirm') && init?.method === 'POST') {
+        return Response.json(
+          { code: 'REQUEST_ALREADY_CONFIRMED', message: 'Already confirmed' },
+          { status: 409 },
+        );
+      }
+      if (url.includes('/test-drive-requests')) {
+        return Response.json({
+          data: [makeQueueRequest()],
+          meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+        });
+      }
+      return Response.json({
+        data: [makeAppointment()],
+        meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // 1. SALES_MANAGER sees Yêu cầu từ khách hàng tab + Phân công + Xác nhận + Từ chối
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Yêu cầu từ khách hàng' }));
+    expect(await screen.findByText('TDR-20261227-001')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Phân công' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Xác nhận' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Từ chối' })).toBeDefined();
+
+    // Test 409 conflict on confirm (existing appointment mode)
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Liên kết lịch đã có' }));
+    fireEvent.change(within(dialog).getByLabelText('Lịch lái thử đã có'), {
+      target: { value: 'td-0001-aaaa-bbbb' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận lịch' }));
+    const alertEl = await within(dialog).findByRole('alert');
+    expect(alertEl.textContent).toContain('409');
+
+    // 2. CAR_SALES_STAFF sees Xác nhận / Từ chối, does NOT see Phân công
+    cleanup();
+    authState.roles = ['CAR_SALES_STAFF'];
+    authState.userId = STAFF_1.id;
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Yêu cầu từ khách hàng' }));
+    expect(await screen.findByText('TDR-20261227-001')).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Phân công' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Xác nhận' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Từ chối' })).toBeDefined();
+
+    // 3. GENERAL_MANAGER does NOT see Yêu cầu từ khách hàng tab
+    cleanup();
+    authState.roles = ['GENERAL_MANAGER'];
+    renderPage();
+    await screen.findByText(/Quản lý lịch lái thử/i);
+    expect(screen.queryByRole('button', { name: 'Yêu cầu từ khách hàng' })).toBeNull();
   });
 });
