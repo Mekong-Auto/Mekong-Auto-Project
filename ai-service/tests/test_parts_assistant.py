@@ -217,6 +217,7 @@ def test_settings_blank_env_values_fall_back_to_defaults(monkeypatch: pytest.Mon
     assert settings.parts_api_timeout_seconds == 10.0
     assert settings.openai_api_key is None
     assert settings.openai_model is None
+    assert DEFAULT_OPENAI_BASE_URL == "https://api.groq.com/openai/v1"
     assert settings.openai_base_url == DEFAULT_OPENAI_BASE_URL
     assert settings.openai_timeout_seconds == DEFAULT_OPENAI_TIMEOUT_SECONDS
     assert settings.max_tool_iterations == DEFAULT_MAX_TOOL_ITERATIONS

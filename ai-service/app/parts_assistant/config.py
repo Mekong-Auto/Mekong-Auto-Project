@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, Field, field_validator
 
 DEFAULT_PARTS_SERVICE_URL = "http://localhost:8085"
-DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+DEFAULT_OPENAI_BASE_URL = "https://api.groq.com/openai/v1"
 DEFAULT_OPENAI_TIMEOUT_SECONDS = 30.0
 DEFAULT_MAX_TOOL_ITERATIONS = 5
 DEFAULT_RATE_LIMIT_PER_MINUTE = 20
