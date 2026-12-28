@@ -217,6 +217,8 @@ if [[ -n "$BASE_DOMAIN" ]]; then
   fi
 
   echo "=== [3/5] Checking real JWT Auth flow over HTTPS ==="
+  ANALYTICS_FROM=$(date -u -d '30 days ago' '+%Y-%m-%dT00:00:00Z' 2>/dev/null || date -u '+%Y-%m-01T00:00:00Z')
+  ANALYTICS_TO=$(date -u '+%Y-%m-%dT23:59:59Z')
   HTTPS_TOKEN=$(login_get_token \
     "https://staff.${BASE_DOMAIN}/api/v1/auth/internal/login" \
     '{"identifier":"sales.staff01","password":"MekongAuto@2026","rememberMe":false}' \
@@ -228,7 +230,7 @@ if [[ -n "$BASE_DOMAIN" ]]; then
     check_status "HTTPS Staff Same-Origin Parts /parts with JWT" "https://staff.${BASE_DOMAIN}/api/v1/parts?page=0&size=1" "200" "Authorization: Bearer $HTTPS_TOKEN"
     check_status "HTTPS Staff Same-Origin Vehicle catalog via Gateway" "https://staff.${BASE_DOMAIN}/api/v1/vehicles/catalog/models" "200" "Authorization: Bearer $HTTPS_TOKEN"
     check_status "HTTPS Staff Same-Origin Sales -> Vehicle HTTP catalog" "https://staff.${BASE_DOMAIN}/api/v1/sales/vehicle-catalog/models" "200" "Authorization: Bearer $HTTPS_TOKEN"
-    check_status "HTTPS Staff blocked on Sales Analytics (403)" "https://staff.${BASE_DOMAIN}/api/v1/sales/analytics/lead-classification?from=2026-12-01T00:00:00Z&to=2026-12-19T00:00:00Z" "403" "Authorization: Bearer $HTTPS_TOKEN"
+    check_status "HTTPS Staff blocked on Sales Analytics (403)" "https://staff.${BASE_DOMAIN}/api/v1/sales/analytics/lead-classification?from=${ANALYTICS_FROM}&to=${ANALYTICS_TO}" "403" "Authorization: Bearer $HTTPS_TOKEN"
   else
     echo "  [FAIL] HTTPS Same-Origin Staff JWT login sales.staff01 failed"
     FAIL=$((FAIL + 1))
@@ -242,8 +244,8 @@ if [[ -n "$BASE_DOMAIN" ]]; then
     echo "  [PASS] HTTPS Same-Origin GM JWT login gm.director -> token issued"
     PASS=$((PASS + 1))
     check_status "HTTPS GM Vehicle inventory summary" "https://admin.${BASE_DOMAIN}/api/v1/vehicles/inventory/summary" "200" "Authorization: Bearer $GM_TOKEN"
-    check_status "HTTPS GM Finance collections report" "https://admin.${BASE_DOMAIN}/api/v1/finance/reports/collections?from=2026-12-01T00:00:00Z&to=2026-12-19T00:00:00Z" "200" "Authorization: Bearer $GM_TOKEN"
-    check_status "HTTPS GM Sales Analytics lead classification" "https://admin.${BASE_DOMAIN}/api/v1/sales/analytics/lead-classification?from=2026-12-01T00:00:00Z&to=2026-12-19T00:00:00Z" "200" "Authorization: Bearer $GM_TOKEN"
+    check_status "HTTPS GM Finance collections report" "https://admin.${BASE_DOMAIN}/api/v1/finance/reports/collections?from=${ANALYTICS_FROM}&to=${ANALYTICS_TO}" "200" "Authorization: Bearer $GM_TOKEN"
+    check_status "HTTPS GM Sales Analytics lead classification" "https://admin.${BASE_DOMAIN}/api/v1/sales/analytics/lead-classification?from=${ANALYTICS_FROM}&to=${ANALYTICS_TO}" "200" "Authorization: Bearer $GM_TOKEN"
   else
     echo "  [FAIL] HTTPS Same-Origin GM JWT login gm.director failed"
     FAIL=$((FAIL + 1))

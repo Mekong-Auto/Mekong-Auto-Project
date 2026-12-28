@@ -10,5 +10,9 @@ public interface PreDeliveryAccessoryItemRepository extends JpaRepository<PreDel
     List<PreDeliveryAccessoryItem> findBySalesRequestIdAndRequestVersionOrderBySalesItemId(
             UUID salesRequestId, Integer requestVersion);
 
+    List<PreDeliveryAccessoryItem> findBySalesItemId(UUID salesItemId);
+
+    boolean existsBySalesItemId(UUID salesItemId);
+
     void deleteBySalesRequestIdAndRequestVersion(UUID salesRequestId, Integer requestVersion);
 }

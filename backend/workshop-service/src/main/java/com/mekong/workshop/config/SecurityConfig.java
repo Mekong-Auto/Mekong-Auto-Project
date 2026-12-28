@@ -98,6 +98,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/services/admin/**")
                                 .hasAnyRole("ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER", "WARRANTY_SPECIALIST")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/public/recalls/check/**").permitAll()
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/v1/services/maintenance-packages",
+                                "/api/v1/services/service-operations").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/recalls/campaigns/sync-oem")
                                 .hasAnyRole("SERVICE_ADVISOR", "WARRANTY_SPECIALIST", "SERVICE_MANAGER",
                                         "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM")
@@ -188,11 +191,6 @@ public class SecurityConfig {
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN",
                                         "MANAGER", "GM", "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER",
                                         "SERVICE_MANAGER")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/services/maintenance-packages",
-                                "/api/v1/services/service-operations")
-                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN",
-                                        "WARRANTY_SPECIALIST", "MANAGER", "GM", "ADMIN", "SYSTEM_ADMIN",
-                                        "GENERAL_MANAGER", "SERVICE_MANAGER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/inspection-packages",
                                 "/api/v1/services/inspection-groups")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN",

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -18,11 +18,13 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
 
 import {
+  WorkshopHttpError,
   workshopIntakeService,
   type WorkshopJobCard,
   type WorkshopReceptionDetail,
 } from '../services/workshopIntakeService';
-import { FUEL_LEVELS, fuelLabel, receptionStatusLabel } from '../utils/workshopDisplay';
+import { FUEL_LEVELS, fuelLabel, receptionItemTypeLabel, receptionStatusLabel } from '../utils/workshopDisplay';
+import { MotionPressable } from './MotionPrimitives';
 import { AUTOMOTIVE, COLORS, FONTS, RADIUS, SPACING, TYPOGRAPHY } from '../theme/tokens';
 
 const EXTERIOR_ZONES = ['Cản trước', 'Cản sau', 'Sườn trái', 'Sườn phải', 'Mâm & Lốp', 'Kính & Đèn'];
@@ -31,6 +33,7 @@ export function WorkshopReceptionModal({
   receptionId,
   defaultCustomerName,
   defaultOdometer,
+  minOdometer,
   onClose,
   onUpdated,
   onJobCardCreated,
@@ -38,10 +41,15 @@ export function WorkshopReceptionModal({
   receptionId: string;
   defaultCustomerName?: string;
   defaultOdometer?: number;
+  minOdometer?: number;
   onClose: () => void;
   onUpdated: (detail: WorkshopReceptionDetail) => void;
   onJobCardCreated: (card: WorkshopJobCard, receptionCode: string) => void;
 }) {
+  const effectiveMinOdometer =
+    minOdometer != null || defaultOdometer != null
+      ? Math.max(minOdometer ?? 0, defaultOdometer ?? 0)
+      : undefined;
   const [detail, setDetail] = useState<WorkshopReceptionDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [reloadCount, setReloadCount] = useState(0);
@@ -51,17 +59,36 @@ export function WorkshopReceptionModal({
   const [newItemName, setNewItemName] = useState('');
   const [handedOverBy, setHandedOverBy] = useState(defaultCustomerName ?? '');
   const [odometerInput, setOdometerInput] = useState(
-    defaultOdometer != null ? String(defaultOdometer) : '',
+    effectiveMinOdometer != null ? String(effectiveMinOdometer) : '',
   );
   const [fuelValue, setFuelValue] = useState('HALF');
   const [checklist, setChecklist] = useState<string[]>(['Cản trước']);
   const [interiorNote, setInteriorNote] = useState('');
   const [damageNote, setDamageNote] = useState('');
+  const [preliminarySymptoms, setPreliminarySymptoms] = useState('');
   const [safetyWarning, setSafetyWarning] = useState(false);
   const [safetyNote, setSafetyNote] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [showCancelForm, setShowCancelForm] = useState(false);
+  const [modalVisible, setModalVisible] = useState(true);
+  const pendingCreatedRef = useRef<{ card: WorkshopJobCard; receptionCode: string } | null>(null);
+  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flushPendingCreated = useCallback(() => {
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
+    const pending = pendingCreatedRef.current;
+    if (!pending) return;
+    pendingCreatedRef.current = null;
+    onJobCardCreated(pending.card, pending.receptionCode);
+  }, [onJobCardCreated]);
+
+  useEffect(() => () => {
+    if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
+  }, []);
 
   const reloadDetail = useCallback(() => {
     setLoading(true);
@@ -82,6 +109,16 @@ export function WorkshopReceptionModal({
         if (loaded.exteriorChecklist?.length) setChecklist(loaded.exteriorChecklist);
         if (loaded.interiorNote) setInteriorNote(loaded.interiorNote);
         if (loaded.additionalDamageNote) setDamageNote(loaded.additionalDamageNote);
+        if (loaded.preliminarySymptoms) {
+          setPreliminarySymptoms(loaded.preliminarySymptoms);
+        } else {
+          const itemSummary = (loaded.items ?? [])
+            .filter((item) => item.approvalStatus !== 'CANCELLED')
+            .map((item) => item.description?.trim() || item.name?.trim())
+            .filter(Boolean)
+            .join('; ');
+          if (itemSummary) setPreliminarySymptoms(itemSummary);
+        }
         if (loaded.safetyWarningFlag) setSafetyWarning(true);
         if (loaded.safetyNote) setSafetyNote(loaded.safetyNote);
         if (loaded.customerAcknowledged) setAcknowledged(true);
@@ -127,7 +164,7 @@ export function WorkshopReceptionModal({
         return;
       }
       const result = camera
-        ? await ImagePicker.launchCameraAsync({ quality: 0.5, allowsEditing: true })
+        ? await ImagePicker.launchCameraAsync({ quality: 0.5, allowsEditing: false })
         : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.5 });
       if (result.canceled || !result.assets[0]) return;
       const uploaded = await workshopIntakeService.uploadReceptionPhoto(detail.id, result.assets[0]);
@@ -146,8 +183,31 @@ export function WorkshopReceptionModal({
       setError('Vui lòng nhập số ODO tiếp nhận là số nguyên không âm.');
       return;
     }
-    await runAction('receive', () =>
-      workshopIntakeService.finalizeReception(detail.id, {
+    if (effectiveMinOdometer != null && odometer < effectiveMinOdometer) {
+      setError(
+        `Số km tiếp nhận (${odometer.toLocaleString('vi-VN')} km) không được nhỏ hơn số km tối thiểu hợp lệ ${effectiveMinOdometer.toLocaleString('vi-VN')} km.`,
+      );
+      return;
+    }
+    await runAction('receive', async () => {
+      const symptomText = preliminarySymptoms.trim()
+        || (detail.items ?? [])
+          .filter((item) => item.approvalStatus !== 'CANCELLED')
+          .map((item) => item.description?.trim() || item.name?.trim())
+          .filter(Boolean)
+          .join('; ')
+        || 'Kiểm tra tổng quát theo yêu cầu khách hàng';
+      try {
+        await workshopIntakeService.updateReceptionPreliminaryDiagnosis(detail.id, {
+          symptoms: symptomText,
+          ...(damageNote.trim() ? { findings: damageNote.trim() } : {}),
+        });
+      } catch (reason) {
+        if (!(reason instanceof WorkshopHttpError && reason.status === 404)) {
+          throw reason;
+        }
+      }
+      return workshopIntakeService.finalizeReception(detail.id, {
         handedOverBy,
         odometerAtReception: odometer,
         fuelLevel: fuelValue,
@@ -157,8 +217,8 @@ export function WorkshopReceptionModal({
         safetyWarningFlag: safetyWarning,
         safetyNote,
         customerAcknowledged: acknowledged,
-      }),
-    );
+      });
+    });
   };
 
   const handleCreateJobCard = async () => {
@@ -167,6 +227,12 @@ export function WorkshopReceptionModal({
     setError('');
     try {
       const card = await workshopIntakeService.createJobCardFromReception(detail.id);
+      if (Platform.OS === 'ios') {
+        pendingCreatedRef.current = { card, receptionCode: detail.receptionCode };
+        setModalVisible(false);
+        dismissTimerRef.current = setTimeout(flushPendingCreated, 700);
+        return;
+      }
       onJobCardCreated(card, detail.receptionCode);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Chưa lập được Lệnh sửa chữa từ phiếu này.');
@@ -183,7 +249,12 @@ export function WorkshopReceptionModal({
   const photos = detail?.photos ?? [];
 
   return (
-    <Modal visible animationType="slide" onRequestClose={busyAction ? undefined : onClose}>
+    <Modal
+      visible={modalVisible}
+      animationType="slide"
+      onDismiss={Platform.OS === 'ios' ? flushPendingCreated : undefined}
+      onRequestClose={busyAction ? undefined : onClose}
+    >
       <SafeAreaView style={styles.screen} accessibilityViewIsModal>
         <View style={styles.header}>
           <Pressable
@@ -240,20 +311,22 @@ export function WorkshopReceptionModal({
                     <Text style={styles.helper}>
                       Bắt đầu kiểm tra xe khi có khoang trống để ghi nhận hiện trạng và chốt bàn giao.
                     </Text>
-                    <TouchableOpacity
-                      style={styles.primaryBtn}
+                    <MotionPressable
+                      haptic="medium"
+                      contentStyle={styles.primaryBtn}
                       disabled={busyAction !== null}
+                      accessibilityRole="button"
                       onPress={() => void runAction('checking', () => workshopIntakeService.startReceptionChecking(detail.id))}
                     >
                       {busyAction === 'checking' ? (
                         <ActivityIndicator color={COLORS.white} />
                       ) : (
                         <>
-                          <Ionicons name="play-outline" size={16} color={COLORS.white} />
-                          <Text style={styles.primaryBtnText}>Bắt đầu kiểm tra (CHECKING)</Text>
+                          <Ionicons name="play-outline" size={16} color={COLORS.white} accessible={false} />
+                          <Text style={styles.primaryBtnText}>Bắt đầu kiểm tra xe</Text>
                         </>
                       )}
-                    </TouchableOpacity>
+                    </MotionPressable>
                   </View>
                 )}
 
@@ -267,7 +340,7 @@ export function WorkshopReceptionModal({
                     activeItems.map((item) => (
                       <View key={item.id} style={styles.listRow}>
                         <Text style={styles.itemTitle}>{item.name}</Text>
-                        <Text style={styles.helper}>{item.itemType}</Text>
+                        <Text style={styles.helper}>{receptionItemTypeLabel(item.itemType)}</Text>
                       </View>
                     ))
                   )}
@@ -336,7 +409,7 @@ export function WorkshopReceptionModal({
 
                 {isChecking && (
                   <View style={styles.panel}>
-                    <Text style={styles.sectionTitle}>Chốt bàn giao xe (RECEIVED)</Text>
+                    <Text style={styles.sectionTitle}>Chốt biên bản bàn giao xe</Text>
 
                     <Text style={styles.label}>Người bàn giao xe *</Text>
                     <TextInput
@@ -354,12 +427,17 @@ export function WorkshopReceptionModal({
                       style={styles.input}
                       accessibilityLabel="Số ODO tiếp nhận"
                       keyboardType="numeric"
-                      placeholder="VD: 15000"
+                      placeholder={effectiveMinOdometer != null ? `VD: ${effectiveMinOdometer}` : 'VD: 15000'}
                       placeholderTextColor={COLORS.placeholder}
                       value={odometerInput}
-                      onChangeText={setOdometerInput}
+                      onChangeText={(text) => setOdometerInput(text.replace(/[^\d]/g, ''))}
                       editable={busyAction === null}
                     />
+                    {effectiveMinOdometer != null && (
+                      <Text style={styles.helper}>
+                        Tối thiểu {effectiveMinOdometer.toLocaleString('vi-VN')} km (theo lịch sử xe / mốc lịch hẹn).
+                      </Text>
+                    )}
 
                     <Text style={styles.label}>Mức nhiên liệu *</Text>
                     <View style={styles.chipWrap}>
@@ -400,6 +478,17 @@ export function WorkshopReceptionModal({
                         );
                       })}
                     </View>
+
+                    <Text style={styles.label}>Triệu chứng / Chẩn đoán sơ bộ *</Text>
+                    <TextInput
+                      style={styles.input}
+                      accessibilityLabel="Triệu chứng hoặc chẩn đoán sơ bộ"
+                      placeholder="VD: Kiểm tra phanh trước, thay dầu định kỳ..."
+                      placeholderTextColor={COLORS.placeholder}
+                      value={preliminarySymptoms}
+                      onChangeText={setPreliminarySymptoms}
+                      editable={busyAction === null}
+                    />
 
                     <Text style={styles.label}>Ghi chú nội thất / vết trầy thêm</Text>
                     <TextInput
@@ -461,27 +550,30 @@ export function WorkshopReceptionModal({
                       </Text>
                     </TouchableOpacity>
 
-                    <TouchableOpacity
-                      style={styles.primaryBtn}
+                    <MotionPressable
+                      haptic="medium"
+                      contentStyle={styles.primaryBtn}
                       disabled={busyAction !== null}
+                      accessibilityRole="button"
                       onPress={() => void handleFinalize()}
                     >
                       {busyAction === 'receive' ? (
                         <ActivityIndicator color={COLORS.white} />
                       ) : (
                         <>
-                          <Ionicons name="checkmark-done-outline" size={17} color={COLORS.white} />
-                          <Text style={styles.primaryBtnText}>Chốt bàn giao xe (RECEIVED)</Text>
+                          <Ionicons name="checkmark-done-outline" size={17} color={COLORS.white} accessible={false} />
+                          <Text style={styles.primaryBtnText}>Chốt bàn giao xe</Text>
                         </>
                       )}
-                    </TouchableOpacity>
+                    </MotionPressable>
 
                     <TouchableOpacity
                       style={styles.secondaryBtn}
                       disabled={busyAction !== null}
+                      accessibilityRole="button"
                       onPress={() => void runAction('waiting', () => workshopIntakeService.returnReceptionToWaiting(detail.id))}
                     >
-                      <Text style={styles.secondaryBtnText}>Đưa về chờ khoang (WAITING)</Text>
+                      <Text style={styles.secondaryBtnText}>Đưa về hàng chờ khoang</Text>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -496,20 +588,22 @@ export function WorkshopReceptionModal({
                     {!!detail.exteriorChecklist?.length && (
                       <Text style={styles.helper}>Checklist: {detail.exteriorChecklist.join(', ')}</Text>
                     )}
-                    <TouchableOpacity
-                      style={styles.primaryBtn}
+                    <MotionPressable
+                      haptic="medium"
+                      contentStyle={styles.primaryBtn}
                       disabled={busyAction !== null}
+                      accessibilityRole="button"
                       onPress={() => void handleCreateJobCard()}
                     >
                       {busyAction === 'jobcard' ? (
                         <ActivityIndicator color={COLORS.white} />
                       ) : (
                         <>
-                          <Ionicons name="document-text-outline" size={17} color={COLORS.white} />
-                          <Text style={styles.primaryBtnText}>Lập Lệnh sửa chữa (Job Card)</Text>
+                          <Ionicons name="document-text-outline" size={17} color={COLORS.white} accessible={false} />
+                          <Text style={styles.primaryBtnText}>Lập Lệnh sửa chữa</Text>
                         </>
                       )}
-                    </TouchableOpacity>
+                    </MotionPressable>
                   </View>
                 )}
 

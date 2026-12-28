@@ -119,10 +119,9 @@ class LeadScoringService:
             numeric = self.MODEL_ID_ALIASES.get(normalized)
             if numeric is not None:
                 return numeric
-            try:
+            if raw_value.isascii() and raw_value.isdigit():
                 return int(raw_value)
-            except ValueError:
-                return raw_value
+            return raw_value
 
         return normalized
 
@@ -145,10 +144,11 @@ class LeadScoringService:
         if model_raw is None or str(model_raw).strip() == "":
             raise ValueError("interested_model_id is required")
         normalized_model = self._normalize_category("interested_model_id", model_raw)
-        try:
-            numeric_model_id = int(normalized_model)
-        except (TypeError, ValueError):
-            numeric_model_id = None
+        numeric_model_id = (
+            normalized_model
+            if isinstance(normalized_model, int) and not isinstance(normalized_model, bool)
+            else None
+        )
         if numeric_model_id not in self.SUPPORTED_MODEL_IDS:
             raise ValueError(
                 f"Unknown category '{model_raw}' for interested_model_id. Allowed: 1, 2, 3, 4, 5, 6, 7, 8"
@@ -252,11 +252,11 @@ class LeadScoringService:
         source, model_id = self._validate_payload(payload)
         row = self._build_feature_row(payload, source, model_id)
         df = pd.DataFrame([row])
-        probability = float(self.model.predict_proba(df)[0, 1])
+        probability = round(float(self.model.predict_proba(df)[0, 1]), 4)
         level = level_from_probability(probability)
         return LeadScoreResponse(
             lead_id=payload.lead_id,
-            probability=round(probability, 4),
+            probability=probability,
             level=level,
             model_version=MODEL_VERSION,
         )

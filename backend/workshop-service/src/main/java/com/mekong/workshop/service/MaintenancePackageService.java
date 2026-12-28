@@ -93,7 +93,7 @@ public class MaintenancePackageService {
                 throw new IllegalStateException(
                         "Maintenance package operation references a missing service operation");
             }
-            if (!isApplicableToModel(operation, normalizedModel)) {
+            if (!operation.isActive() || !isApplicableToModel(operation, normalizedModel)) {
                 continue;
             }
             operationsByPackage.computeIfAbsent(link.getMaintenancePackageId(), ignored -> new ArrayList<>())

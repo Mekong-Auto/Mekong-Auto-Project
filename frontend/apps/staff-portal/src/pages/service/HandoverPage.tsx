@@ -12,19 +12,16 @@ import {
   listStaffJobTasks,
   listStaffQuotations,
   updateStaffJobCardStatus,
-  type StaffInvoice,
   type StaffJobCard,
   type StaffJobTask,
 } from '@mekong/api-client';
-import { Badge, Button, Card, CardHead, PageHeader, Segmented } from '@mekong/ui';
+import { Badge, Button, Card, CardHead, PageHeader } from '@mekong/ui';
 import { formatDateTime, formatVND } from '@mekong/ui';
 import { statusOf } from '../../shared/lib/status';
 import { VERIFY_BRANCH_LABEL } from '../../features/service/workflow/warranty-recall';
 import { parseFlowMeta } from '../../features/service/workflow/reception-flow';
 import { PaginationBar, type PageSize } from '../../shared/components/pagination';
 import { cn } from '@mekong/ui';
-
-type PaymentState = 'PENDING' | 'CONFIRMED';
 
 const CHECKLIST = [
   'Đã thu đủ tiền theo hóa đơn quyết toán',
@@ -66,7 +63,7 @@ export function isPolicyOnlyJob(job: StaffJobCard, tasks: StaffJobTask[]): boole
 }
 
 function VehicleLabel({ job }: { job: StaffJobCard }) {
-  return <>{job.vehicleModel ?? 'Xe'}</>;
+  return <>{job.vehicleModel?.trim() || job.licensePlate?.trim() || job.jobCardNumber}</>;
 }
 
 export function HandoverPage() {
@@ -74,9 +71,6 @@ export function HandoverPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryJobId = searchParams.get('jobCardId');
   const [selectedId, setSelectedId] = useState<string | null>(queryJobId);
-  // Finance chưa có API xác nhận thu tiền — trạng thái này chỉ mô phỏng trong phiên, không phải giao dịch thật.
-  const [payments, setPayments] = useState<Record<string, PaymentState>>({});
-  const [invoices, setInvoices] = useState<Record<string, StaffInvoice>>({});
   const [checks, setChecks] = useState<Record<string, string[]>>({});
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -137,25 +131,19 @@ export function HandoverPage() {
   }, [quotationsQuery.data]);
 
   const policyBilling = selected ? isPolicyOnlyJob(selected, tasksQuery.data ?? []) : false;
-  const storedInvoice = selected ? invoices[selected.id] : undefined;
   const invoiceQuery = useQuery({
     queryKey: ['staff-job-card-invoice', effectiveId],
     queryFn: () => getStaffJobCardInvoice(effectiveId),
     enabled:
       Boolean(effectiveId) &&
-      !storedInvoice &&
-      Boolean(selected && ['PAYMENT_PENDING', 'COMPLETED', 'CLOSED'].includes(selected.status)),
+      Boolean(selected && ['PAYMENT_PENDING', 'COMPLETED', 'INSPECTION_COMPLETED'].includes(selected.status)),
     retry: false,
   });
-  const invoice = storedInvoice ?? invoiceQuery.data;
+  const invoice = invoiceQuery.data;
   const zeroInvoice = policyBilling || invoice?.totalAmount === 0;
   const checked = selected ? (checks[selected.id] ?? []) : [];
-  const payment = selected ? (payments[selected.id] ?? (zeroInvoice ? 'CONFIRMED' : 'PENDING')) : 'PENDING';
   const canHandover = Boolean(
-    selected &&
-      selected.status === 'PAYMENT_PENDING' &&
-      payment === 'CONFIRMED' &&
-      checked.length === CHECKLIST.length,
+    selected && selected.status === 'PAYMENT_PENDING' && checked.length === CHECKLIST.length,
   );
 
   const notify = (message: string) => {
@@ -169,7 +157,6 @@ export function HandoverPage() {
     void queryClient.invalidateQueries({ queryKey: ['staff-job-card', jobCardId] });
     void queryClient.invalidateQueries({ queryKey: ['staff-job-tasks', jobCardId] });
     void queryClient.invalidateQueries({ queryKey: ['staff-quotations', jobCardId] });
-    void queryClient.invalidateQueries({ queryKey: ['staff-job-card-invoice', jobCardId] });
     void queryClient.invalidateQueries({ queryKey: ['staff-service-bays', jobCardId] });
     void queryClient.invalidateQueries({ queryKey: ['staff-technicians', jobCardId] });
     if (vin) {
@@ -181,7 +168,7 @@ export function HandoverPage() {
   const checkoutMutation = useMutation({
     mutationFn: (jobCardId: string) => checkoutStaffJobCard(jobCardId),
     onSuccess: (result, jobCardId) => {
-      setInvoices((current) => ({ ...current, [jobCardId]: result }));
+      queryClient.setQueryData(['staff-job-card-invoice', jobCardId], result);
       queryClient.setQueryData<StaffJobCard>(['staff-job-card', jobCardId], (current) =>
         current ? { ...current, status: 'PAYMENT_PENDING' } : current,
       );
@@ -220,7 +207,7 @@ export function HandoverPage() {
       setError(
         describeWorkshopError(
           mutationError,
-          'Không bàn giao được. Job Card phải ở PAYMENT_PENDING; hóa đơn có tiền cần Finance xác nhận thanh toán.',
+          'Không bàn giao được. Job Card phải ở PAYMENT_PENDING, đủ checklist; hóa đơn > 0đ phải được Finance xác nhận thanh toán.',
         ),
       );
       setFlash(null);
@@ -250,11 +237,6 @@ export function HandoverPage() {
       return { ...current, [id]: list.includes(item) ? list.filter((entry) => entry !== item) : [...list, item] };
     });
 
-  const confirmPayment = (jobId: string) => {
-    setPayments((current) => ({ ...current, [jobId]: 'CONFIRMED' }));
-    notify('Đã ghi nhận đủ tiền (mô phỏng trong phiên — không phải giao dịch Finance thật) — có thể bàn giao xe.');
-  };
-
   const selectJob = (jobId: string) => {
     setSelectedId(jobId);
     const next = new URLSearchParams(searchParams);
@@ -267,7 +249,7 @@ export function HandoverPage() {
       <PageHeader
         eyebrow="Xưởng dịch vụ · Cố vấn dịch vụ"
         title="Quyết toán & giao xe"
-        sub="QC đạt → lập hóa đơn (checkout) → thu tiền → bàn giao → đóng hồ sơ. Checkout và bàn giao ghi xuống workshop-service."
+        sub="QC đạt → lập hóa đơn (checkout) → bàn giao → đóng hồ sơ. Checkout và bàn giao ghi xuống workshop-service; hóa đơn > 0đ được xác minh thanh toán với Finance khi bàn giao."
         actions={
           <>
             <Badge tone="danger" className="px-3 py-1.5 text-[11px]">
@@ -295,29 +277,49 @@ export function HandoverPage() {
             sub={`${listTotal} lệnh · trạng thái thật từ workshop-service`}
           />
           <div className="border-b border-line px-3 py-2.5">
-            <Segmented
-              value={statusFilter}
-              onChange={(value) => {
-                setStatusFilter(value);
-                setPage(1);
-              }}
-              items={VISIBLE_STATUSES.map((status) => ({
-                id: status,
-                label: statusOf(status).label,
-              }))}
-            />
+            <div
+              role="group"
+              aria-label="Lọc trạng thái"
+              className="grid grid-cols-2 gap-1 rounded-2xl bg-mist p-1"
+            >
+              {VISIBLE_STATUSES.map((status) => {
+                const active = statusFilter === status;
+                return (
+                  <button
+                    key={status}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setStatusFilter(status);
+                      setPage(1);
+                      setSelectedId(null);
+                      if (searchParams.has('jobCardId')) {
+                        const next = new URLSearchParams(searchParams);
+                        next.delete('jobCardId');
+                        setSearchParams(next, { replace: true });
+                      }
+                    }}
+                    className={cn(
+                      'h-8 rounded-xl px-2 text-[11.5px] font-bold whitespace-nowrap transition-colors',
+                      active ? 'bg-white text-ink shadow-sm' : 'text-muted hover:text-ink',
+                    )}
+                  >
+                    {statusOf(status).label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
           <div className="flex max-h-[560px] flex-col gap-1.5 overflow-y-auto p-2">
             {jobsQuery.isPending && !selected ? (
               <p className="px-3 py-8 text-center text-[11.5px] text-muted">Đang tải…</p>
             ) : jobs.length === 0 ? (
               <p className="px-3 py-8 text-center text-[11.5px] text-muted">
-                Chưa có Job Card nào QC đạt. Hoàn tất QC trước khi quyết toán.
+                Chưa có Job Card nào ở trạng thái {statusOf(statusFilter).label.toLowerCase()}.
               </p>
             ) : (
               jobs.map((job) => {
                 const jobPolicyBilling = policyBillingByMode(job);
-                const pay = payments[job.id] ?? (jobPolicyBilling ? 'CONFIRMED' : 'PENDING');
                 return (
                   <button
                     key={job.id}
@@ -340,14 +342,10 @@ export function HandoverPage() {
                       <p
                         className={cn(
                           'mt-1.5 text-[10.5px] font-bold',
-                          jobPolicyBilling || pay === 'CONFIRMED' ? 'text-emerald-700' : 'text-red-600',
+                          jobPolicyBilling ? 'text-emerald-700' : 'text-amber-700',
                         )}
                       >
-                        {jobPolicyBilling
-                          ? 'Chính sách chi trả'
-                          : pay === 'CONFIRMED'
-                            ? 'Đã thu tiền (mô phỏng)'
-                            : 'Chờ thu tiền'}
+                        {jobPolicyBilling ? 'Chính sách chi trả' : 'Finance xác minh khi bàn giao'}
                       </p>
                     ) : null}
                   </button>
@@ -367,6 +365,7 @@ export function HandoverPage() {
               setPage(1);
             }}
             itemLabel="lệnh"
+            compact
           />
         </Card>
 
@@ -402,7 +401,7 @@ export function HandoverPage() {
                     </>
                   ) : invoiceQuery.isPending &&
                     selected &&
-                    ['PAYMENT_PENDING', 'COMPLETED', 'CLOSED'].includes(selected.status) ? (
+                    ['PAYMENT_PENDING', 'COMPLETED', 'INSPECTION_COMPLETED'].includes(selected.status) ? (
                     <p className="text-[11.5px] text-muted">Đang tải hóa đơn đã lập…</p>
                   ) : currentQuotation ? (
                     <>
@@ -433,6 +432,10 @@ export function HandoverPage() {
                     </>
                   ) : quotationsQuery.isPending || tasksQuery.isPending ? (
                     <p className="text-[11.5px] text-muted">Đang tải báo giá…</p>
+                  ) : selected.status === 'CLOSED' ? (
+                    <p className="text-[11.5px] font-semibold text-ink-3">
+                      Hồ sơ đã quyết toán và đóng (CLOSED).
+                    </p>
                   ) : policyBilling && selected.status !== 'QC_PASSED' ? (
                     <p className="text-[11.5px] font-semibold text-emerald-700">
                       Chính sách chi trả — hóa đơn 0đ do BE phát hành khi checkout.
@@ -476,11 +479,11 @@ export function HandoverPage() {
                   sub={
                     zeroInvoice
                       ? 'Hóa đơn 0đ / chính sách chi trả: không thu tiền khách — bỏ qua bước xác nhận thanh toán.'
-                      : 'Mô phỏng ghi nhận đủ tiền trong phiên (chưa gọi Finance). Bàn giao thật với hóa đơn > 0đ cần Finance xác nhận thanh toán; nếu chưa kết nối BE trả 503.'
+                      : 'Hóa đơn > 0đ: FE không tự ghi nhận thanh toán. Khi bấm “Xác nhận bàn giao”, workshop-service kiểm tra trạng thái thanh toán với Finance; chưa xác nhận thì Job Card vẫn ở PAYMENT_PENDING.'
                   }
                   action={
-                    <Badge tone={zeroInvoice || payment === 'CONFIRMED' ? 'success' : 'danger'}>
-                      {zeroInvoice ? 'Không thu khách' : payment === 'CONFIRMED' ? 'Đã thu (mô phỏng)' : 'Chờ thu tiền'}
+                    <Badge tone={zeroInvoice ? 'success' : 'warn'}>
+                      {zeroInvoice ? 'Không thu khách' : 'Finance xác minh khi bàn giao'}
                     </Badge>
                   }
                 />
@@ -490,22 +493,11 @@ export function HandoverPage() {
                       Không thu tiền khách — đủ điều kiện bàn giao theo chính sách / hóa đơn 0đ.
                     </span>
                   ) : (
-                    <>
-                      <Button
-                        variant="outline"
-                        disabled={
-                          payment === 'CONFIRMED' || selected.status === 'COMPLETED' || selected.status === 'CLOSED'
-                        }
-                        onClick={() => confirmPayment(selected.id)}
-                      >
-                        <CircleDollarSign size={14} /> Ghi nhận đã thu tiền (mô phỏng)
-                      </Button>
-                      {payment === 'CONFIRMED' ? (
-                        <span className="text-[10.5px] font-semibold text-emerald-700">
-                          Đủ điều kiện bàn giao (mô phỏng)
-                        </span>
-                      ) : null}
-                    </>
+                    <p className="flex items-start gap-2 text-[11px] leading-relaxed text-ink-3">
+                      <CircleDollarSign size={14} className="mt-0.5 shrink-0 text-amber-600" />
+                      Hoàn tất checklist rồi bấm “Xác nhận bàn giao”. Nếu Finance chưa xác nhận thanh toán hoặc chưa kết
+                      nối, hệ thống báo lỗi và chưa bàn giao.
+                    </p>
                   )}
                 </div>
               </Card>
@@ -543,8 +535,8 @@ export function HandoverPage() {
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3">
                   <p className="flex items-center gap-1.5 text-[10.5px] text-muted">
-                    <ShieldCheck size={12} /> Bàn giao chỉ mở khi Job Card PAYMENT_PENDING, đủ checklist và đủ điều kiện
-                    thanh toán (hoặc hóa đơn 0đ).
+                    <ShieldCheck size={12} /> Bàn giao chỉ mở khi Job Card PAYMENT_PENDING và đủ checklist. Với hóa đơn
+                    &gt; 0đ, workshop-service xác minh thanh toán với Finance khi bấm bàn giao.
                   </p>
                   <Button
                     disabled={!canHandover || handoverMutation.isPending}
