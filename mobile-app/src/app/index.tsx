@@ -323,10 +323,18 @@ function LiquidGlassRoleTray({
             pointerEvents="none"
             style={[styles.roleLensAnchor, styles.roleLensElevation, lensTransformStyle]}
           >
+            {/* Base tint underlay guarantees immediate role color on first tap & across iOS 26 GlassView remounts */}
+            {activeTheme && (
+              <View
+                pointerEvents="none"
+                style={[styles.roleLensTintUnderlay, { backgroundColor: activeTheme.soft }]}
+              />
+            )}
             <GlassView
+              key={selectedRole ?? 'none'}
               isInteractive
               colorScheme="light"
-              glassEffectStyle={{ style: 'regular', animate: !reducedMotion, animationDuration: 0.24 }}
+              glassEffectStyle="regular"
               tintColor={activeTheme ? activeTheme.soft : 'rgba(255, 255, 255, 0.38)'}
               style={[
                 styles.roleLensNativeGlass,
@@ -359,25 +367,25 @@ function LiquidGlassRoleTray({
                 <Svg width="100%" height="100%" viewBox="0 0 320 52" preserveAspectRatio="none">
                   <Defs>
                     <LinearGradient id="lgTrayBody" x1="0%" y1="0%" x2="0%" y2="100%">
-                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
-                      <Stop offset="26%" stopColor="#FFFFFF" stopOpacity="0.62" />
-                      <Stop offset="58%" stopColor="#FFFFFF" stopOpacity="0.34" />
-                      <Stop offset="84%" stopColor="#FFFFFF" stopOpacity="0.56" />
-                      <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.94" />
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.58' : '0.96'} />
+                      <Stop offset="28%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.24' : '0.62'} />
+                      <Stop offset="58%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.06' : '0.34'} />
+                      <Stop offset="84%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.18' : '0.56'} />
+                      <Stop offset="100%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.46' : '0.94'} />
                     </LinearGradient>
                     <LinearGradient id="lgTrayMeniscus" x1="0%" y1="0%" x2="0%" y2="100%">
-                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
-                      <Stop offset="55%" stopColor="#FFFFFF" stopOpacity="0.28" />
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.62' : '0.96'} />
+                      <Stop offset="55%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.16' : '0.28'} />
                       <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
                     </LinearGradient>
                     <RadialGradient id="lgTrayCausticL" cx="15%" cy="10%" rx="38%" ry="70%">
-                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
-                      <Stop offset="65%" stopColor="#FFFFFF" stopOpacity="0.22" />
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.52' : '0.95'} />
+                      <Stop offset="65%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.12' : '0.22'} />
                       <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
                     </RadialGradient>
                     <RadialGradient id="lgTrayCausticR" cx="86%" cy="92%" rx="38%" ry="68%">
-                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.92" />
-                      <Stop offset="60%" stopColor="#F5F5F7" stopOpacity="0.24" />
+                      <Stop offset="0%" stopColor="#FFFFFF" stopOpacity={activeTheme ? '0.48' : '0.92'} />
+                      <Stop offset="60%" stopColor="#F5F5F7" stopOpacity={activeTheme ? '0.14' : '0.24'} />
                       <Stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
                     </RadialGradient>
                   </Defs>
@@ -2344,6 +2352,16 @@ const styles = StyleSheet.create({
   },
   roleLensElevation: {
     boxShadow: '0 8px 20px rgba(11, 42, 47, 0.12), 0 2px 5px rgba(11, 42, 47, 0.06)',
+  },
+  roleLensTintUnderlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 21,
+    borderCurve: 'continuous',
+    opacity: 0.84,
   },
   roleLensNativeGlass: {
     ...StyleSheet.absoluteFill,
