@@ -162,9 +162,8 @@ public class ContractService {
         now = databaseTime();
         requireActiveReservation(reservation, now);
         requireUnexpiredQuotation(quotation, now);
-        SalesContract draft = new SalesContract(number.value(), reservation, lead.getCustomerId(), request.getPaymentMethodExpected(), total);
-        draft.setPrintSupplement(request.getPrintSupplement());
-        SalesContract contract = contracts.saveAndFlush(draft);
+        SalesContract contract = contracts.saveAndFlush(new SalesContract(number.value(), reservation,
+                lead.getCustomerId(), request.getPaymentMethodExpected(), total));
         List<SalesContractItem> snapshot = ContractItemSnapshotPolicy.createSnapshot(
                 contract.getId(), quotation, contract.getTotalPrice());
         items.saveAllAndFlush(snapshot);
@@ -222,20 +221,16 @@ public class ContractService {
             throw new ContractException(422, "CONTRACT_NOT_EDITABLE");
         }
         var method = request.getPaymentMethodExpected();
-        boolean methodChanged = method != null && method != contract.getPaymentMethodExpected();
-        boolean supplementChanged = request.getPrintSupplement() != null
-                && !Objects.equals(request.getPrintSupplement(), contract.getPrintSupplement());
-        if (methodChanged || supplementChanged) {
+        if (method != null && method != contract.getPaymentMethodExpected()) {
             if (contract.getSignedAt() != null) {
                 throw new ContractException(422, "CONTRACT_ALREADY_SIGNED");
             }
-            if (methodChanged && contract.getPaymentMethodExpected() == ContractPaymentMethod.FINANCING
+            if (contract.getPaymentMethodExpected() == ContractPaymentMethod.FINANCING
                     && bankLoanDossiers.existsByContractIdAndStatusNotIn(id,
                             List.of(BankLoanDossierStatus.REJECTED, BankLoanDossierStatus.CANCELLED))) {
                 throw new ContractException(422, "LOAN_DOSSIER_EXISTS");
             }
-            if (methodChanged) contract.changePaymentMethodExpected(method);
-            if (supplementChanged) contract.setPrintSupplement(request.getPrintSupplement());
+            contract.changePaymentMethodExpected(method);
             contracts.flush();
             entityManager.refresh(contract);
         }

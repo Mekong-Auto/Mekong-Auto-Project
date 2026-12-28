@@ -26,9 +26,7 @@ import {
 } from '../../features/sales/hooks/use-lead-workflows';
 import { useLead, useLeads } from '../../features/sales/hooks/use-leads';
 import { getVehicleModels, getVehicleVariants } from '../../features/sales/services/vehicle-models';
-import { getQuotation, setQuotationPromotion, updateDraftQuotation, type PatchQuotationRequest } from '../../features/sales/services/quotations';
-import { estimatedPromotionDiscount, listActivePromotions } from '../../features/sales/services/promotions';
-import { quotationDiscountBreakdown } from '../../features/sales/services/contracts';
+import { getQuotation, updateDraftQuotation, type PatchQuotationRequest } from '../../features/sales/services/quotations';
 import { SalesApiError } from '../../features/sales/services/sales-api';
 import { fetchParts } from '@mekong/api-client';
 import type {
@@ -76,9 +74,6 @@ function apiError(error: unknown): string {
     if (error.code === 'QUOTATION_NOT_EDITABLE') return 'Báo giá đã đổi trạng thái và không còn chỉnh sửa được.';
     if (error.code === 'QUOTATION_EXPIRED') return 'Báo giá đã hết hiệu lực. Hãy cập nhật ngày hết hiệu lực.';
     if (error.code === 'QUOTATION_PROMOTION_LOCKED') return 'Báo giá đã áp dụng khuyến mại. Phiên bản, giá xe và chiết khấu đang được khóa.';
-    if (error.code === 'MANUAL_DISCOUNT_PRESENT') return 'Đưa chiết khấu nhập tay về 0 trước khi áp dụng khuyến mãi.';
-    if (error.code === 'PROMOTION_NOT_ACTIVE') return 'Chương trình khuyến mãi đã hết hiệu lực. Chọn chương trình khác hoặc gỡ khuyến mãi.';
-    if (error.code === 'PROMOTION_NOT_ELIGIBLE') return 'Phiên bản xe này không thuộc chương trình khuyến mãi.';
   }
   return error instanceof Error ? error.message : 'Không thể lưu báo giá. Vui lòng thử lại.';
 }
@@ -161,7 +156,6 @@ function QuotePreview({
   variantName,
   basePrice,
   discountAmount,
-  promotionDiscount,
   accessoriesAmount,
   insuranceEstimated,
   registrationFeeEstimated,
@@ -174,7 +168,6 @@ function QuotePreview({
   variantName: string;
   basePrice: number;
   discountAmount: number;
-  promotionDiscount: number;
   accessoriesAmount: number;
   insuranceEstimated: number;
   registrationFeeEstimated: number;
@@ -231,7 +224,6 @@ function QuotePreview({
             {[
               ['Giá niêm yết', basePrice],
               ['Chiết khấu', -discountAmount],
-              ['Khuyến mãi', -promotionDiscount],
               ['Phụ kiện', accessoriesAmount],
               ['Bảo hiểm dự kiến', insuranceEstimated],
               ['Lệ phí đăng ký dự kiến', registrationFeeEstimated],
@@ -323,10 +315,7 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
   const [modelSelection, setSelectedModelId] = useState<string | null>(null);
   const [variantId, setVariantId] = useState(sourceQuote ? String(sourceQuote.variantId) : '');
   const [basePrice, setBasePrice] = useState(sourceQuote ? String(sourceQuote.basePrice) : '');
-  const [discountAmount, setDiscountAmount] = useState(sourceQuote ? String(quotationDiscountBreakdown(sourceQuote).approvedDiscount) : '0');
-  const [promotionId, setPromotionId] = useState(editing ? sourceQuote?.promotionId ?? '' : '');
-  const [persistedDraft, setPersistedDraft] = useState(editing ? sourceQuote : undefined);
-  const saving = useRef(false);
+  const [discountAmount, setDiscountAmount] = useState(sourceQuote ? String(sourceQuote.discountAmount) : '0');
   const [registrationFeeEstimated, setRegistrationFeeEstimated] = useState(sourceQuote ? String(sourceQuote.registrationFeeEstimated) : '0');
   const [insuranceEstimated, setInsuranceEstimated] = useState(sourceQuote ? String(sourceQuote.insuranceEstimated) : '0');
   const [savedAccessoriesAmount, setSavedAccessoriesAmount] = useState(sourceQuote ? String(sourceQuote.accessoriesAmount) : '0');
@@ -378,17 +367,7 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
   const selectedVariant = vehicleVariants.find((variant) => String(variant.id) === variantId);
   const modelName = vehicleModels.find((model) => String(model.id) === selectedModelId)?.modelName ?? '';
   const preservingVariant = Boolean(sourceQuote && variantId === String(sourceQuote.variantId) && modelSelection === null);
-  const usingAppliedPromotion = Boolean(persistedDraft?.promotionCodeSnapshot && promotionId && promotionId === persistedDraft.promotionId);
-  const promotionsQuery = useQuery({
-    queryKey: ['sales', 'active-promotions', user?.id],
-    queryFn: ({ signal }) => listActivePromotions(session?.accessToken ?? '', signal),
-    enabled: apiReady && Boolean(variantId),
-    staleTime: 30_000,
-  });
-  const eligiblePromotions = (promotionsQuery.data ?? []).filter(({ terms }) =>
-    Array.isArray(terms.applicable_variants) && terms.applicable_variants.includes(Number(variantId))
-    && (!terms.applicable_models || terms.applicable_models.includes(selectedModelIdNumber)));
-  const selectedPromotion = eligiblePromotions.find((promotion) => promotion.id === promotionId);
+  const promotionLocked = Boolean(editing && sourceQuote?.promotionCodeSnapshot);
   const selectableLeads = useMemo(
     () => leads.filter(isSelectableLead),
     [leads],
@@ -423,18 +402,13 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
   const createMutation = useCreateLeadQuotation(selectedLead?.id ?? null);
   const quoteLeadId = editing ? sourceQuote?.leadId : selectedLead?.id;
   const submitMutation = useSubmitLeadQuotation(quoteLeadId ?? null);
-  const refreshQuoteLists = (quote: QuotationResponse) => Promise.all([
+  const editMutation = useMutation({
+    mutationFn: (request: PatchQuotationRequest) => updateDraftQuotation(sourceQuote!.id, request, session?.accessToken ?? ''),
+    onSuccess: (quote) => Promise.all([
       queryClient.invalidateQueries({ queryKey: ['sales', 'quotations', user?.id] }),
       queryClient.invalidateQueries({ queryKey: ['sales', 'lead-quotations', user?.id, quote.leadId] }),
       queryClient.invalidateQueries({ queryKey: ['sales', 'vin-hold-approved-quotes', user?.id] }),
-  ]);
-  const editMutation = useMutation({
-    mutationFn: ({ id, fields }: { id: string; fields: PatchQuotationRequest }) => updateDraftQuotation(id, fields, session?.accessToken ?? ''),
-    onSuccess: refreshQuoteLists,
-  });
-  const promotionMutation = useMutation({
-    mutationFn: ({ id, selected }: { id: string; selected: string | null }) => setQuotationPromotion(id, selected, session?.accessToken ?? ''),
-    onSuccess: refreshQuoteLists,
+    ]),
   });
   const accessoriesAmount = Number(
     accessories
@@ -443,9 +417,6 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
   );
   const price = currency(basePrice);
   const discount = currency(discountAmount);
-  const promotionDiscount = usingAppliedPromotion && persistedDraft
-    ? quotationDiscountBreakdown(persistedDraft).promotionDiscount
-    : selectedPromotion ? estimatedPromotionDiscount(selectedPromotion, price) : 0;
   const registration = currency(registrationFeeEstimated);
   const insurance = currency(insuranceEstimated);
   const amountValues = [
@@ -464,20 +435,19 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
       amount <= MAX_AMOUNT
     );
   });
-  const vehicleAfterDiscount = Math.max(0, price - discount - promotionDiscount);
+  const vehicleAfterDiscount = Math.max(0, price - discount);
   const total = vehicleAfterDiscount + accessoriesAmount + registration + insurance;
   const accessoryLinesValid = accessories.every(
     (line) => Number.isInteger(Number(line.quantity)) && Number(line.quantity) > 0,
   );
-  const isPending = createMutation.isPending || editMutation.isPending || promotionMutation.isPending || submitMutation.isPending;
+  const isPending = createMutation.isPending || editMutation.isPending || submitMutation.isPending;
   const canSave =
     Boolean(quoteLeadId) &&
     Number.isInteger(Number(variantId)) &&
     Number(variantId) > 0 &&
     Number(variantId) <= MAX_VARIANT_ID &&
     price > 0 &&
-    discount + promotionDiscount <= price &&
-    (!promotionId || (discount === 0 && (usingAppliedPromotion || Boolean(selectedPromotion)))) &&
+    discount <= price &&
     amountInputsValid &&
     accessoryLinesValid &&
     [price, discount, registration, insurance, accessoriesAmount].every(
@@ -498,11 +468,8 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
     ) {
       throw new Error('Vui lòng nhập mã phiên bản xe hợp lệ.');
     }
-    if (price <= 0 || discount + promotionDiscount > price) {
+    if (price <= 0 || discount > price) {
       throw new Error('Giá xe phải lớn hơn 0 và chiết khấu không được vượt giá xe.');
-    }
-    if (promotionId && (discount > 0 || (!usingAppliedPromotion && !selectedPromotion))) {
-      throw new Error('Chọn khuyến mãi phù hợp hoặc sử dụng chiết khấu nhập tay.');
     }
     if (!amountInputsValid) {
       throw new Error('Các khoản tiền phải là số hợp lệ, không âm và nằm trong giới hạn cho phép.');
@@ -533,7 +500,7 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
   };
 
   const saveQuote = async (sendForApproval: boolean) => {
-    if (saving.current || isPending || completedQuote) return;
+    if (isPending || completedQuote) return;
     setError('');
     setSubmitError('');
     let request: CreateQuotationRequest;
@@ -543,35 +510,18 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
       setError(apiError(cause));
       return;
     }
-    let saved = persistedDraft;
-    saving.current = true;
     try {
-      if (saved && saved.leadId !== request.leadId) throw new Error('Lead đã được cố định khi lưu nháp. Mở báo giá mới để chọn Lead khác.');
-      if (saved?.promotionCodeSnapshot && !usingAppliedPromotion) {
-        if (saved.validUntil && Date.parse(saved.validUntil) <= Date.now()) {
-          saved = await editMutation.mutateAsync({ id: saved.id, fields: { validUntil: request.validUntil ?? null } });
-          setPersistedDraft(saved);
-        }
-        saved = await promotionMutation.mutateAsync({ id: saved.id, selected: null });
-        setPersistedDraft(saved);
-      }
-      saved = saved ? await editMutation.mutateAsync({ id: saved.id, fields: {
-        variantId: request.variantId, basePrice: request.basePrice,
-        discountAmount: usingAppliedPromotion ? Number(saved.discountAmount) : request.discountAmount,
-        accessoriesAmount: request.accessoriesAmount, registrationFeeEstimated: request.registrationFeeEstimated,
-        insuranceEstimated: request.insuranceEstimated, validUntil: request.validUntil ?? null,
-      } }) : await createMutation.mutateAsync(request);
-      setPersistedDraft(saved);
-      if (promotionId && promotionId !== saved.promotionId) {
-        saved = await promotionMutation.mutateAsync({ id: saved.id, selected: promotionId });
-        setPersistedDraft(saved);
-      }
-      setCompletedQuote(saved);
-      if (sendForApproval) await submitSavedDraft(saved);
+      const created = editing
+        ? await editMutation.mutateAsync({
+          variantId: request.variantId, basePrice: request.basePrice, discountAmount: request.discountAmount,
+          accessoriesAmount: request.accessoriesAmount, registrationFeeEstimated: request.registrationFeeEstimated,
+          insuranceEstimated: request.insuranceEstimated, validUntil: request.validUntil ?? null,
+        })
+        : await createMutation.mutateAsync(request);
+      setCompletedQuote(created);
+      if (sendForApproval) await submitSavedDraft(created);
     } catch (cause) {
-      setError(!editing && saved ? `Đã lưu bản nháp ${saved.quotationCode}. ${apiError(cause)}` : apiError(cause));
-    } finally {
-      saving.current = false;
+      setError(apiError(cause));
     }
   };
 
@@ -627,8 +577,6 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
     setPartSearch('');
     setAccessories([]);
     setSavedAccessoriesAmount('0');
-    setPromotionId('');
-    setPersistedDraft(undefined);
     setValidUntil(defaultExpiry());
     setPreviewOpen(false);
   };
@@ -659,9 +607,6 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
         <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
           Tạo bản mới từ báo giá {sourceQuote.quotationCode}. Lý do từ chối: {sourceQuote.rejectionReason || 'Chưa có ghi chú.'}
         </p>
-      )}
-      {editing && sourceQuote?.revisionNote && (
-        <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">Quản lý yêu cầu điều chỉnh: {sourceQuote.revisionNote}</p>
       )}
 
       {completedQuote ? (
@@ -729,7 +674,7 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
                     ) : null}
                   </div>
                 </div>
-                {!persistedDraft && <button
+                {!editing && <button
                   type="button"
                   onClick={() => {
                     setSelectedLead(null);
@@ -822,12 +767,11 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
                   <select
                   required={!preservingVariant}
                   value={selectedModelId}
-                  disabled={usingAppliedPromotion || !apiReady || vehicleModelsQuery.isPending || vehicleModels.length === 0}
+                  disabled={promotionLocked || !apiReady || vehicleModelsQuery.isPending || vehicleModels.length === 0}
                   onChange={(event) => {
                     setSelectedModelId(event.target.value);
                     setVariantId('');
                     setBasePrice('');
-                    setPromotionId('');
                   }}
                   className={`${fieldClass} appearance-none pr-10`}
                   >
@@ -853,7 +797,7 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
                   required
                   value={variantId}
                   disabled={
-                    usingAppliedPromotion || !selectedModelId ||
+                    promotionLocked || !selectedModelId ||
                     vehicleVariantsQuery.isPending ||
                     vehicleVariants.length === 0
                   }
@@ -863,7 +807,6 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
                     );
                     setVariantId(event.target.value);
                     setBasePrice(variant ? String(variant.price) : '');
-                    setPromotionId('');
                   }}
                   className={`${fieldClass} appearance-none pr-10`}
                   >
@@ -945,29 +888,9 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
                 label="Chiết khấu"
                 value={discountAmount}
                 onChange={setDiscountAmount}
-                readOnly={Boolean(promotionId)}
+                readOnly={promotionLocked}
                 hint="Backend xác định hạn mức và yêu cầu duyệt."
               />
-            </div>
-            <div className="mt-3 space-y-1">
-              <label className="block text-[11.5px] font-bold text-ink">
-                Khuyến mãi
-                <select className={fieldClass} value={promotionId} disabled={!variantId || isPending || discount > 0}
-                  onChange={(event) => setPromotionId(event.target.value)}>
-                  <option value="">Không áp dụng</option>
-                  {usingAppliedPromotion && !selectedPromotion && (
-                    <option value={promotionId}>{persistedDraft?.promotionCodeSnapshot} (đã áp dụng)</option>
-                  )}
-                  {eligiblePromotions.map((promotion) => (
-                    <option key={promotion.id} value={promotion.id}>{promotion.promotionCode} · {promotion.promotionName}</option>
-                  ))}
-                </select>
-              </label>
-              {discount > 0 && <p className="text-xs text-muted">Đưa chiết khấu về 0 để chọn khuyến mãi.</p>}
-              {promotionsQuery.isLoading && <p className="text-xs text-muted">Đang tải khuyến mãi…</p>}
-              {promotionsQuery.isError && <p role="alert" className="text-xs text-red-800">{apiError(promotionsQuery.error)}{' '}
-                <button type="button" className="underline" onClick={() => void promotionsQuery.refetch()}>Tải lại khuyến mãi</button></p>}
-              {promotionId && <p className="text-xs text-muted">{usingAppliedPromotion ? 'Đã áp dụng' : 'Mức giảm dự kiến'}: {formatVND(promotionDiscount)}</p>}
             </div>
             <div className="my-4 rounded-xl bg-slate-50 p-3.5">
               <div className="flex items-center justify-between gap-3 text-[11px]">
@@ -1223,7 +1146,6 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
           variantName={selectedVariant?.name ?? ''}
           basePrice={price}
           discountAmount={discount}
-          promotionDiscount={promotionDiscount}
           accessoriesAmount={accessoriesAmount}
           insuranceEstimated={insurance}
           registrationFeeEstimated={registration}

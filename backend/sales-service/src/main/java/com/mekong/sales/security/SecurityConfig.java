@@ -152,8 +152,7 @@ public class SecurityConfig {
                                 "/api/v1/sales/vehicle-catalog/**")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER", "GENERAL_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
-                                "/api/v1/sales/quotations/*/approve", "/api/v1/sales/quotations/*/reject",
-                                "/api/v1/sales/quotations/*/request-changes")
+                                "/api/v1/sales/quotations/*/approve", "/api/v1/sales/quotations/*/reject")
                         .hasRole("SALES_MANAGER")
                         .requestMatchers(request -> "GET".equals(request.getMethod())
                                 && (request.getContextPath() + "/api/v1/sales/quotations").equals(request.getRequestURI())

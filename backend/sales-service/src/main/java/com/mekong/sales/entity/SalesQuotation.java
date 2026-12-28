@@ -56,9 +56,6 @@ public class SalesQuotation {
     private OffsetDateTime approvedAt;
     @Column(name = "rejection_reason", length = 500)
     private String rejectionReason;
-
-    @Column(name = "revision_note", length = 500)
-    private String revisionNote;
     @JdbcTypeCode(SqlTypes.TIMESTAMP_WITH_TIMEZONE)
     @Column(name = "valid_until")
     private OffsetDateTime validUntil;
@@ -109,8 +106,6 @@ public class SalesQuotation {
     public void setApprovedAt(OffsetDateTime value) { approvedAt = value; }
     public String getRejectionReason() { return rejectionReason; }
     public void setRejectionReason(String value) { rejectionReason = value; }
-    public String getRevisionNote() { return revisionNote; }
-    public void setRevisionNote(String value) { revisionNote = value; }
     public OffsetDateTime getValidUntil() { return validUntil; }
     public void setValidUntil(OffsetDateTime value) { validUntil = value; }
     public UUID getPromotionId() { return promotionId; }

@@ -12,7 +12,6 @@ public record QuotationResponse(UUID id, UUID leadId, UUID salesStaffId, Integer
         OffsetDateTime createdAt, OffsetDateTime updatedAt, String quotationCode, int versionNo,
         BigDecimal accessoriesAmount, OffsetDateTime validUntil, UUID approvedByManagerId,
         OffsetDateTime approvedAt, String rejectionReason, UUID promotionId, String promotionCodeSnapshot,
-        BigDecimal promotionDiscountAmount, OffsetDateTime promotionAppliedAt, JsonNode promotionSnapshot,
-        String revisionNote) {
+        BigDecimal promotionDiscountAmount, OffsetDateTime promotionAppliedAt, JsonNode promotionSnapshot) {
     @Override public String toString() { return "QuotationResponse"; }
 }

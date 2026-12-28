@@ -36,11 +36,6 @@ public class QuotationController {
     public ApiResponse<QuotationResponse> approve(@PathVariable("id") String id, @Valid @RequestBody(required=false) ApproveQuotationRequest body) { return ApiResponse.of(service.approve(id(id))); }
     @PostMapping("/{id}/reject") @PreAuthorize("hasRole('SALES_MANAGER')")
     public ApiResponse<QuotationResponse> reject(@PathVariable("id") String id, @Valid @RequestBody RejectQuotationRequest body) { return ApiResponse.of(service.reject(id(id), body.getReason())); }
-    @PostMapping("/{id}/request-changes") @PreAuthorize("hasRole('SALES_MANAGER')")
-    public ApiResponse<QuotationResponse> requestChanges(@PathVariable("id") String id,
-            @Valid @RequestBody RejectQuotationRequest body) {
-        return ApiResponse.of(service.requestChanges(id(id), body.getReason()));
-    }
     private static UUID id(String value) {
         try { return CurrentActor.parseUserId(value); }
         catch (IllegalArgumentException exception) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST); }
