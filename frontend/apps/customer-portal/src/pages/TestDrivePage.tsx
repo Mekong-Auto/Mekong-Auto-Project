@@ -1,13 +1,23 @@
-import { useEffect, useMemo } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { useMutation } from '@tanstack/react-query';
+import { useAuth } from '@mekong/auth';
 import { z } from 'zod';
 import { format } from 'date-fns';
 import { ArrowRight, CalendarDays, Check, Clock, MapPin, Phone, ShieldCheck } from 'lucide-react';
 import { vehicleModels } from '../data/catalog';
 import { dealer } from '../data/content';
-import { createTestDrive } from '../services/bookings';
+import { useCreateCustomerTestDriveRequest } from '../hooks/use-customer-test-drive-requests';
+import {
+  describeSalesTestDriveError,
+  formatHcmDate,
+  formatHcmDateTime,
+  formatHcmTime,
+  SalesCustomerRequestError,
+  type CreateCustomerTestDriveRequestPayload,
+  type CustomerTestDriveRequest,
+  type CustomerTestDriveRequestStatus,
+} from '../services/sales-test-drive-requests';
 import { formatDate, formatVND } from '../lib/format';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
@@ -52,9 +62,138 @@ function vividScore(hex: string) {
   return saturation - Math.abs(lightness - 0.5) * 0.5;
 }
 
+interface PendingSubmitAttempt {
+  userId: string;
+  idempotencyKey: string;
+  createdAt: number;
+  payload: CreateCustomerTestDriveRequestPayload;
+}
+
+const PENDING_STORAGE_PREFIX = 'mekong.td.pending.v1:';
+const PENDING_TTL_MS = 30 * 60 * 1000;
+
+function pendingStorageKey(userId: string): string {
+  return `${PENDING_STORAGE_PREFIX}${userId}`;
+}
+
+function isValidPendingPayload(value: unknown): value is CreateCustomerTestDriveRequestPayload {
+  if (!value || typeof value !== 'object') return false;
+  const p = value as Record<string, unknown>;
+  return (
+    typeof p.fullName === 'string' &&
+    p.fullName.trim().length > 0 &&
+    typeof p.phone === 'string' &&
+    p.phone.trim().length > 0 &&
+    typeof p.modelCode === 'string' &&
+    p.modelCode.trim().length > 0 &&
+    typeof p.date === 'string' &&
+    p.date.trim().length > 0 &&
+    typeof p.timeSlot === 'string' &&
+    p.timeSlot.trim().length > 0 &&
+    typeof p.location === 'string' &&
+    p.location.trim().length > 0
+  );
+}
+
+function loadPendingAttempt(userId: string): PendingSubmitAttempt | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(pendingStorageKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingSubmitAttempt> | null;
+    if (
+      !parsed ||
+      parsed.userId !== userId ||
+      typeof parsed.idempotencyKey !== 'string' ||
+      !parsed.idempotencyKey.trim() ||
+      typeof parsed.createdAt !== 'number' ||
+      !Number.isFinite(parsed.createdAt) ||
+      Date.now() - parsed.createdAt > PENDING_TTL_MS ||
+      !isValidPendingPayload(parsed.payload)
+    ) {
+      window.sessionStorage.removeItem(pendingStorageKey(userId));
+      return null;
+    }
+    return parsed as PendingSubmitAttempt;
+  } catch {
+    try {
+      window.sessionStorage.removeItem(pendingStorageKey(userId));
+    } catch {
+      // ignore storage failure
+    }
+    return null;
+  }
+}
+
+function savePendingAttempt(userId: string, attempt: PendingSubmitAttempt): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(pendingStorageKey(userId), JSON.stringify(attempt));
+  } catch {
+    // ignore storage quota/security error
+  }
+}
+
+function clearPendingAttempt(userId?: string | null): void {
+  if (typeof window === 'undefined' || !userId) return;
+  try {
+    window.sessionStorage.removeItem(pendingStorageKey(userId));
+  } catch {
+    // ignore storage error
+  }
+}
+
+const REQUEST_STATUS_DISPLAY: Record<
+  CustomerTestDriveRequestStatus,
+  { title: string; badge: string; tone: 'warning' | 'success' | 'danger' | 'neutral' }
+> = {
+  PENDING: {
+    title: 'Đã gửi yêu cầu lái thử',
+    badge: 'Chờ đại lý xác nhận',
+    tone: 'warning',
+  },
+  CONFIRMED: {
+    title: 'Yêu cầu lái thử đã được xác nhận',
+    badge: 'Đã xác nhận lịch hẹn',
+    tone: 'success',
+  },
+  REJECTED: {
+    title: 'Yêu cầu lái thử đã bị từ chối',
+    badge: 'Đã từ chối',
+    tone: 'danger',
+  },
+  CANCELLED: {
+    title: 'Yêu cầu lái thử đã hủy',
+    badge: 'Đã hủy',
+    tone: 'neutral',
+  },
+};
+
 export function TestDrivePage() {
   const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { user, session, isAuthenticated, isInitializing } = useAuth();
   const preselected = params.get('model') ?? vehicleModels[0].modelCode;
+  const preselectedModel =
+    vehicleModels.find((model) => model.modelCode === preselected) ?? vehicleModels[0];
+  const preselectedTrimParam = params.get('trim');
+  const initialTrimId = preselectedModel.trims.some((t) => t.id === preselectedTrimParam)
+    ? (preselectedTrimParam as string)
+    : preselectedModel.trims[0].id;
+
+  const [pendingAttempt, setPendingAttempt] = useState<PendingSubmitAttempt | null>(null);
+  const [completedResult, setCompletedResult] = useState<{
+    userId: string;
+    data: CustomerTestDriveRequest;
+  } | null>(null);
+  const [submitError, setSubmitError] = useState<{ userId: string; error: unknown } | null>(null);
+  const [inFlightState, setInFlightState] = useState<{ userId: string; epoch: number } | null>(null);
+  const inFlightRef = useRef<string | null>(null);
+  const requestEpochRef = useRef(0);
+  const activeUserIdRef = useRef<string | undefined>(user?.id);
+  const prevUserIdRef = useRef<string | undefined>(user?.id);
+  activeUserIdRef.current = user?.id;
 
   const {
     register,
@@ -62,17 +201,15 @@ export function TestDrivePage() {
     watch,
     setValue,
     setError,
+    reset,
     formState: { errors },
   } = useForm<FormValues>({
     defaultValues: {
       fullName: '',
       phone: '',
       email: '',
-      modelCode: vehicleModels.some((model) => model.modelCode === preselected)
-        ? preselected
-        : vehicleModels[0].modelCode,
-      trimId: (vehicleModels.find((model) => model.modelCode === preselected) ?? vehicleModels[0])
-        .trims[0].id,
+      modelCode: preselectedModel.modelCode,
+      trimId: initialTrimId,
       date: '',
       timeSlot: '',
       location: locations[0],
@@ -102,15 +239,127 @@ export function TestDrivePage() {
     }
   }, [selectedModel, selectedTrimId, setValue]);
 
-  const mutation = useMutation({
-    mutationFn: createTestDrive,
-  });
+  const mutation = useCreateCustomerTestDriveRequest();
+  const activePending = pendingAttempt && pendingAttempt.userId === user?.id ? pendingAttempt : null;
+  const activeResult = completedResult && completedResult.userId === user?.id ? completedResult.data : null;
+  const activeError = submitError && submitError.userId === user?.id ? submitError.error : null;
+  const isSubmittingForCurrentUser = Boolean(
+    inFlightState &&
+      inFlightState.userId === user?.id &&
+      inFlightState.epoch === requestEpochRef.current,
+  );
 
   useEffect(() => {
-    if (mutation.isSuccess) window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [mutation.isSuccess]);
+    const previousUserId = prevUserIdRef.current;
+    const accountChanged = previousUserId !== user?.id;
+
+    if (accountChanged || !isAuthenticated) {
+      requestEpochRef.current += 1;
+      inFlightRef.current = null;
+      setInFlightState(null);
+      setCompletedResult(null);
+      setSubmitError(null);
+    }
+
+    if (previousUserId && accountChanged) {
+      reset({
+        fullName: '',
+        phone: '',
+        email: '',
+        modelCode: preselectedModel.modelCode,
+        trimId: initialTrimId,
+        date: '',
+        timeSlot: '',
+        location: locations[0],
+        note: '',
+        consent: false,
+      });
+    }
+
+    prevUserIdRef.current = user?.id;
+
+    if (!isInitializing && isAuthenticated && user?.id && user.roles.includes('CUSTOMER')) {
+      setPendingAttempt(loadPendingAttempt(user.id));
+    } else if (!isInitializing) {
+      setPendingAttempt(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, isAuthenticated, isInitializing]);
+
+  useEffect(() => {
+    if (activeResult) window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [activeResult]);
+
+  const sendAttempt = (attempt: PendingSubmitAttempt) => {
+    const currentEpoch = requestEpochRef.current;
+    const attemptToken = `${attempt.userId}:${currentEpoch}`;
+    if (isInitializing || inFlightRef.current === attemptToken || isSubmittingForCurrentUser) {
+      return;
+    }
+    savePendingAttempt(attempt.userId, attempt);
+    setPendingAttempt(attempt);
+    setSubmitError(null);
+    inFlightRef.current = attemptToken;
+    setInFlightState({ userId: attempt.userId, epoch: currentEpoch });
+
+    mutation.mutate(
+      {
+        payload: attempt.payload,
+        idempotencyKey: attempt.idempotencyKey,
+        userId: attempt.userId,
+      },
+      {
+        onSuccess: (data) => {
+          clearPendingAttempt(attempt.userId);
+          if (activeUserIdRef.current === attempt.userId && requestEpochRef.current === currentEpoch) {
+            setPendingAttempt(null);
+            setSubmitError(null);
+            setCompletedResult({ userId: attempt.userId, data });
+          }
+        },
+        onError: (err) => {
+          const definitiveClientRejection =
+            err instanceof SalesCustomerRequestError &&
+            [400, 401, 403, 409, 422].includes(err.status);
+          if (definitiveClientRejection) {
+            clearPendingAttempt(attempt.userId);
+          } else {
+            savePendingAttempt(attempt.userId, attempt);
+          }
+          if (activeUserIdRef.current === attempt.userId && requestEpochRef.current === currentEpoch) {
+            setPendingAttempt(definitiveClientRejection ? null : attempt);
+            setSubmitError({ userId: attempt.userId, error: err });
+          }
+        },
+        onSettled: () => {
+          if (inFlightRef.current === attemptToken) {
+            inFlightRef.current = null;
+          }
+          setInFlightState((prev) =>
+            prev && prev.userId === attempt.userId && prev.epoch === currentEpoch ? null : prev,
+          );
+        },
+      },
+    );
+  };
+
+  const retryPendingAttempt = () => {
+    if (!activePending || !isAuthenticated || !user?.id || !user.roles.includes('CUSTOMER')) {
+      return;
+    }
+    sendAttempt(activePending);
+  };
 
   const onSubmit = (values: FormValues) => {
+    if (isInitializing || isSubmittingForCurrentUser) {
+      return;
+    }
+
+    if (activePending && isAuthenticated && user?.id && user.roles.includes('CUSTOMER')) {
+      sendAttempt(activePending);
+      return;
+    }
+
     const parsed = schema.safeParse(values);
     if (!parsed.success) {
       parsed.error.issues.forEach((issue) => {
@@ -119,7 +368,25 @@ export function TestDrivePage() {
       });
       return;
     }
-    mutation.mutate({
+
+    const isCustomerSession = Boolean(
+      isAuthenticated &&
+        user?.id &&
+        session?.accessToken &&
+        !session.accessToken.startsWith('demo.') &&
+        user.roles.includes('CUSTOMER'),
+    );
+
+    if (!isCustomerSession) {
+      const nextParams = new URLSearchParams(location.search);
+      nextParams.set('model', parsed.data.modelCode);
+      nextParams.set('trim', parsed.data.trimId);
+      const returnTo = `${location.pathname}?${nextParams.toString()}`;
+      navigate('/login', { state: { from: returnTo } });
+      return;
+    }
+
+    const payload: CreateCustomerTestDriveRequestPayload = {
       fullName: parsed.data.fullName,
       phone: parsed.data.phone,
       email: parsed.data.email || undefined,
@@ -130,7 +397,15 @@ export function TestDrivePage() {
       timeSlot: parsed.data.timeSlot,
       location: parsed.data.location,
       note: parsed.data.note,
-    });
+    };
+
+    const attempt: PendingSubmitAttempt = {
+      userId: user!.id,
+      idempotencyKey: globalThis.crypto.randomUUID(),
+      createdAt: Date.now(),
+      payload,
+    };
+    sendAttempt(attempt);
   };
 
   const today = format(new Date(), 'yyyy-MM-dd');
@@ -153,51 +428,100 @@ export function TestDrivePage() {
 
         <div className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
           <div className="rounded-4xl border border-line bg-white p-6 sm:p-8">
-            {mutation.isSuccess ? (
-              <div className="py-6 text-center">
-                <span className="mx-auto inline-flex size-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-                  <Check size={26} strokeWidth={2.5} />
-                </span>
-                <h2 className="mt-5 text-2xl font-extrabold tracking-tight text-ink">
-                  Đã ghi nhận lịch lái thử
-                </h2>
-                <p className="mx-auto mt-2 max-w-sm text-[14px] leading-relaxed text-muted">
-                  Mã đặt lịch <span className="font-bold text-ink">{mutation.data.code}</span>. Chúng tôi sẽ
-                  gọi xác nhận trước giờ hẹn ít nhất 2 giờ.
-                </p>
+            {activeResult ? (
+              (() => {
+                const res = activeResult;
+                const statusInfo = REQUEST_STATUS_DISPLAY[res.status] ?? REQUEST_STATUS_DISPLAY.PENDING;
+                const responseModelName =
+                  vehicleModels.find((m) => m.modelCode === res.modelCode)?.name ?? res.modelCode;
+                const preferredWindow = res.preferredStartAt
+                  ? `${formatHcmTime(res.preferredStartAt)}${
+                      res.preferredEndAt ? ` – ${formatHcmTime(res.preferredEndAt)}` : ''
+                    } · ${formatHcmDate(res.preferredStartAt)}`
+                  : '—';
+                return (
+                  <div className="py-6 text-center">
+                    <span className="mx-auto inline-flex size-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                      <Check size={26} strokeWidth={2.5} />
+                    </span>
+                    <h2 className="mt-5 text-2xl font-extrabold tracking-tight text-ink">
+                      {statusInfo.title}
+                    </h2>
+                    <p className="mx-auto mt-2 max-w-sm text-[14px] leading-relaxed text-muted">
+                      Mã yêu cầu <span className="font-bold text-ink">{res.requestCode}</span> · Trạng
+                      thái:{' '}
+                      <Badge tone={statusInfo.tone} className="ml-1">
+                        {statusInfo.badge}
+                      </Badge>
+                    </p>
+                    {res.status === 'PENDING' ? (
+                      <p className="mx-auto mt-2 max-w-md text-[12.5px] leading-relaxed text-muted">
+                        Yêu cầu của bạn đang chờ đại lý xác nhận. Lịch hẹn chính thức và khung giờ chưa được
+                        giữ chỗ cho đến khi nhân viên tư vấn xác nhận.
+                      </p>
+                    ) : null}
+                    {res.status === 'CONFIRMED' && res.confirmedAppointment ? (
+                      <div className="mx-auto mt-4 max-w-sm rounded-2xl border border-brand-200 bg-brand-50/70 p-3 text-left text-[13px] text-ink">
+                        <p className="font-bold text-brand-700">Lịch hẹn chính thức từ đại lý</p>
+                        <p className="mt-1">
+                          Thời gian hẹn:{' '}
+                          <strong>
+                            {res.confirmedAppointment.appointmentDate
+                              ? formatHcmDateTime(res.confirmedAppointment.appointmentDate)
+                              : '—'}
+                          </strong>
+                        </p>
+                        <p className="mt-0.5">
+                          VIN: <strong className="font-mono">{res.confirmedAppointment.vin ?? '—'}</strong> ·{' '}
+                          Trạng thái: <strong>{res.confirmedAppointment.status}</strong>
+                        </p>
+                      </div>
+                    ) : null}
+                    {res.status === 'REJECTED' ? (
+                      <p className="mx-auto mt-3 max-w-sm rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-800">
+                        Lý do từ chối: <strong>{res.rejectionReason || 'Không có ghi chú lý do.'}</strong>
+                      </p>
+                    ) : null}
+                    {res.status === 'CANCELLED' ? (
+                      <p className="mx-auto mt-3 max-w-sm rounded-2xl border border-line bg-mist px-3 py-2 text-[12.5px] text-muted">
+                        Yêu cầu đã hủy
+                        {res.cancellationReason ? ` · Lý do: ${res.cancellationReason}` : ''}
+                      </p>
+                    ) : null}
 
-                <dl className="mx-auto mt-6 max-w-sm space-y-2 rounded-2xl bg-mist p-4 text-left text-[13px]">
-                  <div className="flex justify-between gap-4">
-                    <dt className="text-muted">Dòng xe</dt>
-                    <dd className="font-semibold text-ink">{selectedModel.name}</dd>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <dt className="text-muted">Phiên bản</dt>
-                    <dd className="font-semibold text-ink">
-                      {selectedTrim.name} · {selectedTrim.year}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <dt className="text-muted">Thời gian</dt>
-                    <dd className="font-semibold text-ink">
-                      {watch('timeSlot')} · {formatDate(watch('date'))}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <dt className="text-muted">Địa điểm</dt>
-                    <dd className="text-right font-semibold text-ink">Mekong Auto Biên Hòa</dd>
-                  </div>
-                </dl>
+                    <dl className="mx-auto mt-6 max-w-sm space-y-2 rounded-2xl bg-mist p-4 text-left text-[13px]">
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-muted">Dòng xe</dt>
+                        <dd className="font-semibold text-ink">{responseModelName}</dd>
+                      </div>
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-muted">Phiên bản</dt>
+                        <dd className="font-semibold text-ink">{res.trimName ?? res.trimId ?? '—'}</dd>
+                      </div>
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-muted">Thời gian mong muốn</dt>
+                        <dd className="font-semibold text-ink">{preferredWindow}</dd>
+                      </div>
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-muted">Địa điểm</dt>
+                        <dd className="text-right font-semibold text-ink">{res.location}</dd>
+                      </div>
+                    </dl>
 
-                <div className="mt-7 flex flex-wrap justify-center gap-3">
-                  <Link to="/customer/vehicles" className={buttonStyles({ variant: 'primary' })}>
-                    Tiếp tục xem xe
-                  </Link>
-                  <Link to="/customer" className={buttonStyles({ variant: 'outline' })}>
-                    Về trang chủ
-                  </Link>
-                </div>
-              </div>
+                    <div className="mt-7 flex flex-wrap justify-center gap-3">
+                      <Link
+                        to="/customer/appointments?tab=test-drive"
+                        className={buttonStyles({ variant: 'primary' })}
+                      >
+                        Theo dõi lịch lái thử
+                      </Link>
+                      <Link to="/customer/vehicles" className={buttonStyles({ variant: 'outline' })}>
+                        Tiếp tục xem xe
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })()
             ) : (
               <form onSubmit={handleSubmit(onSubmit)} className="space-y-7" noValidate>
                 <div>
@@ -301,14 +625,62 @@ export function TestDrivePage() {
                   ) : null}
                 </div>
 
-                <Button type="submit" size="lg" full disabled={mutation.isPending}>
-                  {mutation.isPending ? 'Đang gửi…' : 'Xác nhận đặt lịch'}
-                  {!mutation.isPending ? <ArrowRight size={17} /> : null}
-                </Button>
+                {activePending ? (
+                  <div
+                    role="status"
+                    className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12.5px] text-amber-900"
+                  >
+                    <p className="font-bold">
+                      Có yêu cầu lái thử chưa xác định kết quả ({activePending.payload.modelCode} ·{' '}
+                      {activePending.payload.date} {activePending.payload.timeSlot})
+                    </p>
+                    <p className="mt-1">
+                      Bấm &ldquo;Kiểm tra lại yêu cầu&rdquo; để đối soát bằng đúng mã giao dịch cũ mà không
+                      cần nhập lại biểu mẫu.
+                    </p>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-3">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={isInitializing || isSubmittingForCurrentUser}
+                        onClick={retryPendingAttempt}
+                      >
+                        {isInitializing
+                          ? 'Đang kiểm tra phiên…'
+                          : isSubmittingForCurrentUser
+                            ? 'Đang gửi…'
+                            : 'Kiểm tra lại yêu cầu'}
+                      </Button>
+                      <button
+                        type="button"
+                        disabled={isSubmittingForCurrentUser}
+                        onClick={() => {
+                          clearPendingAttempt(user?.id);
+                          setPendingAttempt(null);
+                        }}
+                        className="font-bold underline"
+                      >
+                        Hủy giữ khóa cũ để nhập yêu cầu mới
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <Button type="submit" size="lg" full disabled={isInitializing || isSubmittingForCurrentUser}>
+                    {isInitializing
+                      ? 'Đang kiểm tra phiên…'
+                      : isSubmittingForCurrentUser
+                        ? 'Đang gửi…'
+                        : 'Gửi yêu cầu lái thử'}
+                    {!isInitializing && !isSubmittingForCurrentUser ? <ArrowRight size={17} /> : null}
+                  </Button>
+                )}
 
-                {mutation.isError ? (
-                  <p className="text-center text-[12px] font-medium text-red-600">
-                    Có lỗi khi gửi yêu cầu. Vui lòng thử lại hoặc gọi 1900 6868.
+                {activeError ? (
+                  <p role="alert" className="text-center text-[12px] font-medium text-red-600">
+                    {describeSalesTestDriveError(
+                      activeError,
+                      'Có lỗi khi gửi yêu cầu. Vui lòng thử lại hoặc gọi 1900 6868.',
+                    )}
                   </p>
                 ) : null}
               </form>

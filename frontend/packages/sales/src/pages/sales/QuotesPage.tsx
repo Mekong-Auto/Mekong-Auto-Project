@@ -1,12 +1,14 @@
 import { useSalesBasePath } from './sales-navigation';
+import { isCurrentApprovedQuotation, isLockedReservation, newContractPath } from './sales-contract-links';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useAuth } from '@mekong/auth';
-import { Badge, Button, Card, DataTable, PageHeader, SearchInput, Segmented, formatDate, formatVND } from '@mekong/ui';
+import { normalizeRole, useAuth } from '@mekong/auth';
+import { Badge, Button, Card, DataTable, PageHeader, SearchInput, Segmented, buttonClass, formatDate, formatVND } from '@mekong/ui';
 import { Ban, Check, Eye, FilePlus2, Send, TrendingUp, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { listAllLeads, listLeadAssignees } from '../../features/sales/services/leads';
 import { listAllSalesContracts } from '../../features/sales/services/customer-sales';
+import { listVinReservations, type VinReservationResponse } from '../../features/sales/services/vin-reservations';
 import {
   approveQuotation,
   listQuotations,
@@ -553,7 +555,7 @@ export function QuotesPage() {
   const queryClient = useQueryClient();
   const accessToken = session?.accessToken ?? '';
   const apiReady = Boolean(accessToken && !accessToken.startsWith('demo.'));
-  const roles = user?.roles ?? [];
+  const roles = (user?.roles ?? []).map(normalizeRole);
   const canViewTeam = roles.some((role) => role === 'SALES_MANAGER' || role === 'GENERAL_MANAGER');
   const canApprove = roles.includes('SALES_MANAGER');
   const canCreate = roles.some((role) => role === 'CAR_SALES_STAFF' || role === 'SALES_MANAGER');
@@ -573,6 +575,7 @@ export function QuotesPage() {
     enabled: apiReady,
   });
   const quotations = useMemo(() => quotationsQuery.data?.items ?? [], [quotationsQuery.data]);
+  const hasApprovedQuotes = quotations.some((quote) => quote.approvalStatus === 'APPROVED');
   const selectedQuote = quotations.find((quotation) => quotation.id === selectedQuoteId) ?? null;
   const rejectingQuote = quotations.find((quotation) => quotation.id === rejectingQuoteId) ?? null;
   const staffQuery = useQuery({
@@ -582,10 +585,16 @@ export function QuotesPage() {
     staleTime: 5 * 60 * 1000,
   });
   const contractsQuery = useQuery({
-    queryKey: ['sales', 'quotation-contracts', user?.id],
+    queryKey: ['sales', 'contracts', 'quotation-links', user?.id],
     queryFn: () => listAllSalesContracts(accessToken),
-    enabled: apiReady && canViewTeam,
-    staleTime: 60_000,
+    enabled: apiReady && (canViewTeam || (canCreate && hasApprovedQuotes)),
+    staleTime: 20_000,
+  });
+  const reservationsQuery = useQuery({
+    queryKey: ['sales', 'vin-reservations', user?.id, ''],
+    queryFn: ({ signal }) => listVinReservations(accessToken, undefined, signal),
+    enabled: apiReady && canCreate && hasApprovedQuotes,
+    staleTime: 20_000,
   });
   const leadsQuery = useQuery({
     queryKey: ['sales', 'quotation-leads', user?.id],
@@ -629,6 +638,47 @@ export function QuotesPage() {
       : quotations),
     [canViewTeam, quotations, selectedStaffId],
   );
+
+  const contractsByQuotation = new Map<string, string>();
+  for (const contract of contractsQuery.data?.items ?? []) {
+    if (contract.quotationId && !contractsByQuotation.has(contract.quotationId)) {
+      contractsByQuotation.set(contract.quotationId, contract.id);
+    }
+  }
+  const now = Date.now();
+  const lockedByQuotation = new Map<string, VinReservationResponse>();
+  const reservationStatusByQuotation = new Map<string, VinReservationResponse['status']>();
+  for (const hold of reservationsQuery.data?.items ?? []) {
+    if (!hold.quotationId) continue;
+    if (isLockedReservation(hold, now) && !lockedByQuotation.has(hold.quotationId)) {
+      lockedByQuotation.set(hold.quotationId, hold);
+    }
+    if (hold.status === 'LOCKED' || hold.status === 'CONVERTED_CONTRACT') {
+      reservationStatusByQuotation.set(hold.quotationId, hold.status);
+    } else if (hold.status === 'PENDING_DEPOSIT' && Date.parse(hold.expiresAt) > now
+      && !reservationStatusByQuotation.has(hold.quotationId)) {
+      reservationStatusByQuotation.set(hold.quotationId, hold.status);
+    }
+  }
+
+  function nextQuotationStep(quote: QuotationResponse) {
+    if (quote.approvalStatus !== 'APPROVED') return null;
+    const contractId = contractsByQuotation.get(quote.id);
+    if (contractId) return { label: 'Xem hợp đồng', to: `${salesBasePath}/contracts/${encodeURIComponent(contractId)}` };
+    if (!canCreate || (!canApprove && quote.salesStaffId !== user?.id)
+      || !contractsQuery.isSuccess || !reservationsQuery.isSuccess
+      || contractsQuery.isFetching || reservationsQuery.isFetching) return null;
+
+    const hold = lockedByQuotation.get(quote.id);
+    const quoteIsCurrent = isCurrentApprovedQuotation(quote, now);
+    if (hold && quoteIsCurrent) return { label: 'Tạo hợp đồng', to: newContractPath(salesBasePath, hold) };
+    const reservationStatus = reservationStatusByQuotation.get(quote.id);
+    if (!quoteIsCurrent && !reservationStatus) return null;
+    return {
+      label: quoteIsCurrent && (!reservationStatus || reservationStatus === 'PENDING_DEPOSIT') ? 'Giữ VIN' : 'Xem giữ VIN',
+      to: `${salesBasePath}/vin-holds?${new URLSearchParams({ quotationId: quote.id })}`,
+    };
+  }
 
   const submitMutation = useMutation({
     mutationFn: (quotationId: string) => {
@@ -836,11 +886,15 @@ export function QuotesPage() {
               Không tải được tên phiên bản; danh sách đang hiển thị mã phiên bản.
             </p>
           ) : null}
-          {contractsQuery.isError && canViewTeam ? (
-            <p role="alert" className="border-b border-amber-100 bg-amber-50 px-4 py-2.5 text-[11px] text-amber-900">
-              Không tải được dữ liệu hợp đồng; thống kê chuyển đổi đang để trống.
-            </p>
-          ) : null}
+          {(contractsQuery.isError || reservationsQuery.isError) && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-100 bg-amber-50 px-4 py-2.5 text-[11px] text-amber-900">
+              <p>Chưa đối chiếu được hợp đồng hoặc lượt giữ VIN.</p>
+              <Button size="sm" variant="outline" onClick={() => {
+                if (contractsQuery.isError) void contractsQuery.refetch();
+                if (reservationsQuery.isError) void reservationsQuery.refetch();
+              }}>Thử lại</Button>
+            </div>
+          )}
           <DataTable
             rows={filtered}
             rowKey={(row) => row.id}
@@ -937,8 +991,9 @@ export function QuotesPage() {
                   const canSubmit = row.approvalStatus === 'DRAFT' &&
                     row.salesStaffId === user?.id &&
                     canCreate;
+                  const nextStep = nextQuotationStep(row);
                   return (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <Button
                         size="sm"
                         variant="outline"
@@ -950,6 +1005,7 @@ export function QuotesPage() {
                       >
                         <Eye size={14} /> Xem
                       </Button>
+                      {nextStep && <Link className={buttonClass('outline', 'sm')} to={nextStep.to}>{nextStep.label}</Link>}
                       {canSubmit ? (
                         <Button
                           size="sm"

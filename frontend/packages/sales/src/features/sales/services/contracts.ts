@@ -120,12 +120,16 @@ export interface ContractCandidate {
 }
 
 export function contractAmountFromQuotation(quotation: QuotationResponse): number {
-  return (
-    Number(quotation.basePrice) -
-    Number(quotation.discountAmount) +
-    Number(quotation.accessoriesAmount) +
-    Number(quotation.insuranceEstimated)
-  );
+  return (toMinorUnits(quotation.basePrice) - toMinorUnits(quotation.discountAmount)
+    + toMinorUnits(quotation.accessoriesAmount) + toMinorUnits(quotation.insuranceEstimated)) / 100;
+}
+
+function toMinorUnits(value: number | string) {
+  return Math.round(Number(value) * 100);
+}
+
+export function contractBalance(contract: Pick<SalesContract, 'totalPrice' | 'paidAmount'>): number {
+  return Math.max(0, toMinorUnits(contract.totalPrice) - toMinorUnits(contract.paidAmount)) / 100;
 }
 
 export function quotationDiscountBreakdown(quotation: QuotationResponse): {

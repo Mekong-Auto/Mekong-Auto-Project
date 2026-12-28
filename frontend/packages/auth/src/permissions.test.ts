@@ -4,7 +4,7 @@ import { permissionsForRoles } from './permissions';
 describe('RBAC theo mô hình vận hành', () => {
   it('Giám đốc xem được nhưng không thao tác nghiệp vụ', () => {
     const permissions = permissionsForRoles(['GENERAL_MANAGER']);
-    expect(permissions).toContain('QUOTE_APPROVE');
+    expect(permissions).not.toContain('QUOTE_APPROVE');
     expect(permissions).toContain('LEAD_VIEW');
     expect(permissions).not.toContain('QUOTE_CREATE');
     expect(permissions).toContain('JOB_CARD_VIEW');
@@ -35,7 +35,11 @@ describe('RBAC theo mô hình vận hành', () => {
     const permissions = permissionsForRoles(['TECHNICIAN', 'SALES_MANAGER']);
     expect(permissions).toContain('JOB_CARD_UPDATE');
     expect(permissions).toContain('QUOTE_CREATE');
+    expect(permissions).toContain('QUOTE_APPROVE');
     expect(permissions).not.toContain('QC_APPROVE');
+
+    const dualManager = permissionsForRoles(['GENERAL_MANAGER', 'SALES_MANAGER']);
+    expect(dualManager).toContain('QUOTE_APPROVE');
   });
 
   it('Cố vấn dịch vụ có thể gửi báo giá sửa chữa nhưng không truy cập luồng báo giá kinh doanh', () => {

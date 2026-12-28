@@ -9,7 +9,13 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.mekong.sales.dto.request.AnalyticsRangeRequest;
+import com.mekong.sales.dto.request.StaffRevenueSourceRequest;
+import com.mekong.sales.entity.ContractPaymentMethod;
+import com.mekong.sales.entity.SalesContract;
+import com.mekong.sales.entity.VinHoldType;
+import com.mekong.sales.entity.VinReservation;
 import com.mekong.sales.repository.ContractRepository;
+import com.mekong.sales.repository.VinReservationRepository;
 import com.mekong.sales.security.CurrentActor;
 import com.mekong.sales.security.CurrentActorProvider;
 import com.mekong.sales.service.SalesReportService;
@@ -28,8 +34,9 @@ import org.springframework.security.access.AccessDeniedException;
 class SalesReportServiceTest {
 
     private final ContractRepository contracts = mock(ContractRepository.class);
+    private final VinReservationRepository reservations = mock(VinReservationRepository.class);
     private final CurrentActorProvider actors = mock(CurrentActorProvider.class);
-    private final SalesReportService service = new SalesReportService(contracts, actors);
+    private final SalesReportService service = new SalesReportService(contracts, reservations, actors);
 
     @ParameterizedTest
     @ValueSource(strings = {"SALES_MANAGER", "GENERAL_MANAGER", "SYSTEM_ADMIN"})
@@ -125,5 +132,84 @@ class SalesReportServiceTest {
         assertThat(jpql).contains("c.signedAt >= :from");
         assertThat(jpql).contains("c.signedAt < :to");
         assertThat(jpql).contains("c.contractStatus <> com.mekong.sales.entity.ContractStatus.CANCELLED");
+    }
+
+    @Test
+    void staffRevenueSourcesReturnsSignedContractsAndReferencedRecords() {
+        UUID staffId = UUID.randomUUID();
+        when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(), Set.of("GENERAL_MANAGER")));
+        OffsetDateTime from = OffsetDateTime.of(2026, 12, 1, 0, 0, 0, 0, ZoneOffset.ofHours(7));
+        OffsetDateTime to = OffsetDateTime.of(2026, 12, 25, 0, 0, 0, 0, ZoneOffset.ofHours(7));
+        OffsetDateTime fromUtc = from.withOffsetSameInstant(ZoneOffset.UTC);
+        OffsetDateTime toUtc = to.withOffsetSameInstant(ZoneOffset.UTC);
+
+        VinReservation res = new VinReservation(
+                "JTNAG4CK5S3016206", UUID.randomUUID(), UUID.randomUUID(), staffId,
+                VinHoldType.STOCK_HOLD, OffsetDateTime.now().plusDays(1));
+        SalesContract contract = new SalesContract(
+                "HD-2026-0001", res, UUID.randomUUID(),
+                ContractPaymentMethod.BANK_TRANSFER, new BigDecimal("800000000.00"));
+        UUID refResId = UUID.randomUUID();
+
+        when(contracts.findSignedContractsInRange(fromUtc, toUtc)).thenReturn(List.of(contract));
+        when(contracts.findAllById(Set.of())).thenReturn(List.of());
+        when(contracts.findByReservationIdIn(Set.of(refResId))).thenReturn(List.of());
+        when(reservations.findAllById(Set.of(refResId))).thenReturn(List.of(res));
+
+        var result = service.getStaffRevenueSources(
+                new StaffRevenueSourceRequest(from, to, Set.of(), Set.of(refResId)));
+
+        assertThat(result.from()).isEqualTo(fromUtc);
+        assertThat(result.to()).isEqualTo(toUtc);
+        assertThat(result.signedContractsInRange()).hasSize(1);
+        assertThat(result.signedContractsInRange().get(0).salesStaffId()).isEqualTo(staffId);
+        assertThat(result.signedContractsInRange().get(0).totalPrice()).isEqualByComparingTo("800000000.00");
+        assertThat(result.referencedReservations()).hasSize(1);
+        assertThat(result.referencedReservations().get(0).salesStaffId()).isEqualTo(staffId);
+    }
+
+    @Test
+    void staffRevenueSourcesFiltersByCallerOwnershipForCarSalesStaffAndRejectsForeignStaffId() {
+        UUID staffId = UUID.randomUUID();
+        UUID otherStaffId = UUID.randomUUID();
+        when(actors.current()).thenReturn(new CurrentActor(staffId, Set.of("CAR_SALES_STAFF")));
+
+        OffsetDateTime from = OffsetDateTime.of(2026, 12, 1, 0, 0, 0, 0, ZoneOffset.UTC);
+        OffsetDateTime to = OffsetDateTime.of(2026, 12, 25, 0, 0, 0, 0, ZoneOffset.UTC);
+
+        assertThatThrownBy(() -> service.getStaffRevenueSources(
+                new StaffRevenueSourceRequest(from, to, otherStaffId, Set.of(), Set.of())))
+                .isInstanceOf(AccessDeniedException.class);
+        verifyNoInteractions(contracts, reservations);
+
+        VinReservation ownRes = new VinReservation(
+                "JTNAG4CK5S3016206", UUID.randomUUID(), UUID.randomUUID(), staffId,
+                VinHoldType.STOCK_HOLD, OffsetDateTime.now().plusDays(1));
+        VinReservation otherRes = new VinReservation(
+                "JTNAG4CK5S3016207", UUID.randomUUID(), UUID.randomUUID(), otherStaffId,
+                VinHoldType.STOCK_HOLD, OffsetDateTime.now().plusDays(1));
+        SalesContract ownContract = new SalesContract(
+                "HD-2026-0001", ownRes, UUID.randomUUID(),
+                ContractPaymentMethod.BANK_TRANSFER, new BigDecimal("800000000.00"));
+        SalesContract otherContract = new SalesContract(
+                "HD-2026-0002", otherRes, UUID.randomUUID(),
+                ContractPaymentMethod.BANK_TRANSFER, new BigDecimal("900000000.00"));
+
+        UUID refContractId = UUID.randomUUID();
+        UUID refResId = UUID.randomUUID();
+        when(contracts.findSignedContractsInRange(from, to)).thenReturn(List.of(ownContract, otherContract));
+        when(contracts.findAllById(Set.of(refContractId))).thenReturn(List.of(ownContract, otherContract));
+        when(contracts.findByReservationIdIn(Set.of(refResId))).thenReturn(List.of());
+        when(reservations.findAllById(Set.of(refResId))).thenReturn(List.of(ownRes, otherRes));
+
+        var result = service.getStaffRevenueSources(
+                new StaffRevenueSourceRequest(from, to, null, Set.of(refContractId), Set.of(refResId)));
+
+        assertThat(result.signedContractsInRange()).hasSize(1);
+        assertThat(result.signedContractsInRange().get(0).salesStaffId()).isEqualTo(staffId);
+        assertThat(result.referencedContracts()).hasSize(1);
+        assertThat(result.referencedContracts().get(0).salesStaffId()).isEqualTo(staffId);
+        assertThat(result.referencedReservations()).hasSize(1);
+        assertThat(result.referencedReservations().get(0).salesStaffId()).isEqualTo(staffId);
     }
 }

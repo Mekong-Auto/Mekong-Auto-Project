@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
-import { getCustomer, listCustomers, patchCustomer } from '../services/customers';
-import type { CustomerListFilters, PatchCustomerRequest } from '../types';
+import { createCustomer, getCustomer, listCustomers, patchCustomer } from '../services/customers';
+import type { CreateCustomerRequest, CustomerListFilters, PatchCustomerRequest } from '../types';
 
 export function useCustomers(filters: CustomerListFilters, enabled = true) {
   const { session, user } = useAuth();
@@ -26,6 +26,23 @@ export function useCustomer(customerId: string, enabled = true) {
       if (!session?.accessToken) throw new Error('Phiên đăng nhập không có access token.');
       return getCustomer(customerId, session.accessToken);
     },
+  });
+}
+
+export function useCreateCustomer() {
+  const { session, user } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    retry: false,
+    mutationFn: (request: CreateCustomerRequest) => {
+      const token = session?.accessToken;
+      if (!token || token.startsWith('demo.')) {
+        throw new Error('Cần phiên đăng nhập Sales để tạo khách hàng.');
+      }
+      return createCustomer(request, token);
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['sales', 'customers', user?.id] }),
   });
 }
 

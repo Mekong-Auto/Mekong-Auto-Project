@@ -1,7 +1,14 @@
 import { useSalesBasePath } from './sales-navigation';
-import { useState } from 'react';
+import { ContractLegalPrintDialog } from './ContractLegalPrintDialog';
+import type { ContractLegalPrintData } from './ContractLegalPrintSheet';
+import { readStoredContractPrintDraft, saveStoredContractPrintDraft } from './contract-print-storage';
+import { useContractLegalPrint } from './use-contract-legal-print';
+import { ContractPreDeliveryAccessories } from './ContractPreDeliveryAccessories';
+import { ContractRegistrationExpense } from './ContractRegistrationExpense';
+import { ContractVehicleHandover } from './ContractVehicleHandover';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '@mekong/auth';
 import { Button, Card, PageHeader, buttonClass, formatVND } from '@mekong/ui';
 import {
@@ -12,14 +19,16 @@ import {
   CheckCircle2,
   Download,
   FileCheck2,
-  Mail,
   Printer,
   Upload,
   UserRound,
   Wallet,
 } from 'lucide-react';
 import { getCustomer } from '../../features/sales/services/customers';
+import { EMPTY_PRINT_DRAFT, contractPrintDraftKey, customerPrintFields, leadPrintFields } from '../../features/sales/lib/contract-print-draft';
+import { formatVietnameseMoney } from '../../features/sales/lib/vietnamese-money-words';
 import {
+  contractBalance,
   contractErrorMessage,
   getContract,
   getContractLead,
@@ -43,6 +52,20 @@ const paymentMethodLabels: Record<SalesContractPaymentMethod, string> = {
   FINANCING: 'Vay ngân hàng',
   OTHER: 'Khác',
 };
+
+const SIGNED_DOCUMENT_ACCEPT = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png';
+const MAX_SIGNED_DOCUMENT_BYTES = 10 * 1024 * 1024;
+
+function signedDocumentError(file: File): string | undefined {
+  if (file.size === 0) return 'File bản scan đang trống.';
+  if (file.size > MAX_SIGNED_DOCUMENT_BYTES) return 'Dung lượng file vượt quá 10 MB.';
+  if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type)) return 'Chỉ nhận file PDF, JPG hoặc PNG.';
+  return undefined;
+}
+
+const signingDateFormat = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+});
 
 function amount(value: number | string): number {
   const parsed = Number(value);
@@ -86,7 +109,7 @@ function paymentState(contract: SalesContract): { label: string; tone: string } 
   }
   const paid = amount(contract.paidAmount);
   const total = amount(contract.totalPrice);
-  if (paid <= 0) return { label: 'Chưa thanh toán', tone: 'bg-slate-100 text-slate-700' };
+  if (paid <= 0) return { label: 'Chưa ghi nhận thanh toán (theo Sales)', tone: 'bg-slate-100 text-slate-700' };
   if (paid >= total) return { label: 'Đã thanh toán đủ', tone: 'bg-emerald-50 text-emerald-700' };
   return { label: 'Đã thanh toán một phần', tone: 'bg-blue-50 text-blue-700' };
 }
@@ -107,12 +130,16 @@ function workflowActionLabel(action: ContractWorkflowAction): string {
 export function ContractDetailPage() {
   const salesBasePath = useSalesBasePath();
   const { contractId } = useParams();
+  const { hash } = useLocation();
   const { session, user } = useAuth();
   const queryClient = useQueryClient();
   const accessToken = session?.accessToken;
   const canWrite = user?.roles.some((role) => ['CAR_SALES_STAFF', 'SALES_MANAGER'].includes(role.replace(/^ROLE_/, ''))) ?? false;
+  const cashier = user?.roles.some((role) => role.replace(/^ROLE_/, '') === 'FINANCE_CASHIER') ?? false;
   const [paymentMethod, setPaymentMethod] = useState<SalesContractPaymentMethod | ''>('');
-  const [signedFile, setSignedFile] = useState<File | null>(null);
+  const [signedFileSelection, setSignedFileSelection] = useState<{ contractId: string; file: File }>();
+  const [editingLegalPrintFor, setEditingLegalPrintFor] = useState<string>();
+  const legalPrint = useContractLegalPrint();
 
   const contractQuery = useQuery({
     queryKey: ['sales', 'contract', contractId],
@@ -123,6 +150,14 @@ export function ContractDetailPage() {
     },
   });
   const contract = contractQuery.data;
+  const signedFile = signedFileSelection?.contractId === contract?.id ? signedFileSelection?.file : undefined;
+  const signedFileError = signedFile ? signedDocumentError(signedFile) : undefined;
+  const loadedContractId = contract?.id;
+  useEffect(() => {
+    if (hash === '#vehicle-handover' && loadedContractId) {
+      document.getElementById('vehicle-handover')?.scrollIntoView?.({ block: 'start' });
+    }
+  }, [hash, loadedContractId]);
   const workflowQuery = useQuery({
     queryKey: ['sales', 'contract-workflow', contract?.id],
     enabled: Boolean(accessToken && contract?.id),
@@ -131,6 +166,9 @@ export function ContractDetailPage() {
       return getContractWorkflow(contract.id, accessToken);
     },
   });
+  const workflowStatus = workflowQuery.data?.status;
+  const canUploadSignedDocument = Boolean(canWrite && contract && !contract.signedAt
+    && contract.contractStatus !== 'CANCELLED' && workflowStatus === 'APPROVED' && !workflowQuery.isError);
   const leadQuery = useQuery({
     queryKey: ['sales', 'contract-lead', contract?.leadId],
     enabled: Boolean(accessToken && contract?.leadId),
@@ -199,15 +237,13 @@ export function ContractDetailPage() {
   const uploadMutation = useMutation({
     mutationFn: () => {
       if (!accessToken || !contract || !signedFile) throw new Error('Chọn bản scan hợp đồng đã ký trước.');
-      if (signedFile.size > 10 * 1024 * 1024) throw new Error('Dung lượng file vượt quá 10 MB.');
-      if (!['application/pdf', 'image/jpeg', 'image/png'].includes(signedFile.type)) {
-        throw new Error('Chỉ nhận file PDF, JPG hoặc PNG.');
-      }
+      if (!canUploadSignedDocument) throw new Error('Chỉ nộp bản scan khi hợp đồng đã được duyệt và đang chờ ký.');
+      if (signedFileError) throw new Error(signedFileError);
       return uploadSignedContractDocument(contract.id, signedFile, accessToken);
     },
     onSuccess: async (workflow) => {
       queryClient.setQueryData(['sales', 'contract-workflow', workflow.contractId], workflow);
-      setSignedFile(null);
+      setSignedFileSelection((current) => current?.contractId === workflow.contractId ? undefined : current);
       await queryClient.invalidateQueries({ queryKey: ['sales', 'contracts'] });
     },
   });
@@ -244,12 +280,11 @@ export function ContractDetailPage() {
     );
   }
 
-  const workflowStatus = workflowQuery.data?.status;
   const signature = signatureState(contract, workflowStatus);
   const payment = paymentState(contract);
   const total = amount(contract.totalPrice);
   const paid = amount(contract.paidAmount);
-  const remaining = Math.max(0, total - paid);
+  const remaining = contractBalance(contract);
   const progress = total > 0 ? Math.min(100, Math.max(0, (paid / total) * 100)) : 0;
   const canEditPayment = canWrite
     && contract.contractStatus === 'DRAFT'
@@ -257,8 +292,8 @@ export function ContractDetailPage() {
     && !contract.signedAt;
   const lead = leadQuery.data;
   const customer = customerQuery.data;
-  const displayedCustomerName =
-    customer?.fullName ?? contract.customer?.fullName ?? lead?.customer?.fullName ?? lead?.contactFullName ?? 'Chưa có thông tin';
+  const customerName = customer?.fullName ?? contract.customer?.fullName ?? lead?.customer?.fullName ?? lead?.contactFullName;
+  const displayedCustomerName = customerName ?? 'Chưa có thông tin';
   const displayedPhone =
     customer?.phone ?? contract.customer?.phone ?? lead?.customer?.phone ?? lead?.contactPhone ?? '—';
   const quotationDiscount = quotationQuery.data
@@ -288,7 +323,41 @@ export function ContractDetailPage() {
     VERIFIED: 4,
   };
 
-  const printDocument = () => window.print();
+  const signedAt = Date.parse(contract.signedAt ?? '');
+  const draftKey = contractPrintDraftKey(user?.id, contract.id);
+  const savedPrintDraft = readStoredContractPrintDraft(draftKey);
+  const accessories = contract.items?.filter((item) => item.itemType === 'ACCESSORY').map((item) => (
+    [item.itemName, formatVietnameseMoney(item.lineTotal)].filter(Boolean).join(': ')
+  )) ?? [];
+  const printData: ContractLegalPrintData = {
+    ...EMPTY_PRINT_DRAFT,
+    ...leadPrintFields(lead),
+    ...customerPrintFields(customer),
+    buyerName: customerName ?? '',
+    make: vehicleVariantQuery.data?.model.manufacturer ?? '',
+    vehicleModel: vehicleVariantQuery.data?.model.modelName ?? '',
+    vehicleVariant: vehicleVariantQuery.data?.variant.name ?? '',
+    signingDate: Number.isNaN(signedAt) ? '' : signingDateFormat.format(signedAt),
+    accessoryDetails: accessories.join('\n'),
+    ...savedPrintDraft,
+    contractNumber: contract.contractNumber,
+    vin: contract.vin,
+    totalPrice: contract.totalPrice,
+    paymentMethod: paymentMethodLabels[contract.paymentMethodExpected] ?? '',
+  };
+  const waitingForPrintData = (savedPrintDraft.buyerName === undefined && (
+    (customerQuery.isFetching && !customer) || (leadQuery.isFetching && !lead)
+  )) || (savedPrintDraft.vehicleModel === undefined && Boolean(contract.quotationId) && (
+    (quotationQuery.isFetching && !quotationQuery.data) || vehicleVariantQuery.isFetching
+  ));
+  const canPrintOfficial = contract.contractStatus !== 'CANCELLED'
+    && (Boolean(contract.signedAt) || (workflowStatus === 'APPROVED' && !workflowQuery.isError));
+  const printBlockedReason = contract.contractStatus === 'CANCELLED' ? 'Hợp đồng đã hủy.'
+    : canPrintOfficial ? (waitingForPrintData ? 'Đang chuẩn bị dữ liệu bản in.' : '')
+    : workflowQuery.isPending ? 'Đang kiểm tra trạng thái duyệt.'
+    : workflowQuery.isError ? 'Chưa xác nhận được trạng thái duyệt. Vui lòng tải lại tiến độ.'
+    : workflowStatus === 'PENDING_SIGNATURE_VERIFICATION' ? 'Bản scan đang chờ quản lý xác minh.'
+    : 'Bản in chính thức mở sau khi quản lý duyệt hợp đồng.';
 
   return (
     <div className="flex flex-col gap-5">
@@ -306,14 +375,38 @@ export function ContractDetailPage() {
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
             <Link to={`${salesBasePath}/contracts`} className={buttonClass('outline', 'sm')}><ArrowLeft size={14} /> Danh sách</Link>
-            <Button variant="outline" size="sm" onClick={printDocument}><Printer size={14} /> In tóm tắt</Button>
-            <Button variant="outline" size="sm" onClick={printDocument}><Download size={14} /> Tải tóm tắt PDF</Button>
-            <Button variant="outline" size="sm" disabled title="Chưa có API gửi ký điện tử hoặc email khách hàng.">
-              <Mail size={14} /> Gửi khách ký
+            <Button variant="outline" size="sm" onClick={legalPrint.printSummary}><Printer size={14} /> In tóm tắt</Button>
+            <Button
+              variant={canPrintOfficial ? 'primary' : 'outline'}
+              size="sm"
+              onClick={() => legalPrint.print(printData)}
+              disabled={!canPrintOfficial || waitingForPrintData}
+              aria-describedby={printBlockedReason ? 'contract-print-availability' : undefined}
+            >
+              <Printer size={14} /> In hợp đồng (3 trang)
             </Button>
+            {canWrite && <Button variant="ghost" size="sm" onClick={() => setEditingLegalPrintFor(contract.id)}>Chỉnh bản in</Button>}
+            <Button variant="outline" size="sm" onClick={legalPrint.printSummary}><Download size={14} /> Tải tóm tắt PDF</Button>
           </div>
         }
       />
+      {printBlockedReason && <p id="contract-print-availability" className="text-xs text-muted print:hidden">{printBlockedReason}</p>}
+
+      {legalPrint.printError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{legalPrint.printError}</p>}
+      {editingLegalPrintFor === contract.id && (
+        <ContractLegalPrintDialog
+          key={`${user?.id ?? ''}:${contract.id}`}
+          loadingCustomer={customerQuery.isFetching && !customer}
+          usingCrmAddress={savedPrintDraft.permanentAddress === undefined && !customer?.permanentAddress?.trim() && Boolean(customer?.address?.trim())}
+          defaults={printData}
+          onClose={() => setEditingLegalPrintFor(undefined)}
+          onSave={(edits) => {
+            saveStoredContractPrintDraft(draftKey, { ...savedPrintDraft, ...edits });
+            setEditingLegalPrintFor(undefined);
+          }}
+        />
+      )}
+      {legalPrint.printSheet}
 
       <div className="flex flex-wrap items-center gap-2">
         <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10px] font-bold ${signature.tone}`}>
@@ -498,13 +591,22 @@ export function ContractDetailPage() {
                   <p className="mt-1 text-[14px] font-black tabular-nums text-ink">{formatVND(total)}</p>
                 </div>
                 <div className="rounded-xl bg-emerald-50 p-3">
-                  <p className="text-[10px] font-bold text-emerald-800">Đã thanh toán</p>
+                  <p className="text-[10px] font-bold text-emerald-800">Số dư ghi nhận tại Sales (paidAmount)</p>
                   <p className="mt-1 text-[14px] font-black tabular-nums text-emerald-800">{formatVND(paid)}</p>
                 </div>
                 <div className="rounded-xl bg-amber-50 p-3">
-                  <p className="text-[10px] font-bold text-amber-900">Còn phải thanh toán</p>
+                  <p className="text-[10px] font-bold text-amber-900">Còn lại (theo Sales)</p>
                   <p className="mt-1 text-[14px] font-black tabular-nums text-amber-900">{formatVND(remaining)}</p>
                 </div>
+              </div>
+              <div
+                data-testid="finance-reconciliation-note"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700"
+              >
+                <span className="font-bold">Trạng thái đối soát Finance: </span>
+                {paid > 0
+                  ? `Sales đã ghi nhận ${formatVND(paid)}; trạng thái đối soát từng phiếu thu (PENDING/APPLIED) được quản lý tại màn Thu ngân Finance (màn chỉ đọc này không tự gọi sync-balance).`
+                  : 'Chưa có số dư Finance đã đối soát trên màn hợp đồng. Số liệu trên đây là số dư ghi nhận tại Sales (paidAmount = 0 một mình chưa phản ánh trạng thái thu cọc tại quầy thu ngân).'}
               </div>
               <div>
                 <div className="mb-1.5 flex justify-between text-[10px] font-semibold text-muted">
@@ -541,17 +643,41 @@ export function ContractDetailPage() {
                   </div>
                 ) : null}
               </div>
-              <p className="text-[10.5px] leading-5 text-muted">
-                API hiện lưu tổng đã thanh toán; lịch từng đợt và chứng từ thanh toán chi tiết thuộc phân hệ tài chính, chưa được trả về trang hợp đồng.
-              </p>
+              {cashier && contract.reservationId && contract.contractStatus !== 'CANCELLED' && remaining > 0 && (
+                <Link to={`/staff/finance/sales?kind=payment&source=${encodeURIComponent(contract.id)}`}
+                  className={buttonClass('outline', 'sm')}>Ghi nhận khoản thu</Link>
+              )}
             </div>
           </Card>
+          {accessToken && <ContractRegistrationExpense key={contract.id} id={contract.id} token={accessToken}
+            canEdit={canWrite && contract.contractStatus !== 'CANCELLED'} />}
+          {accessToken && (
+            <ContractPreDeliveryAccessories
+              key={`acc-${contract.id}`}
+              contractId={contract.id}
+              contractNumber={contract.contractNumber}
+              accessToken={accessToken}
+              canWrite={canWrite}
+              contractCancelled={contract.contractStatus === 'CANCELLED'}
+            />
+          )}
+          {accessToken && (
+            <div id="vehicle-handover" className="scroll-mt-20">
+              <ContractVehicleHandover
+                key={`handover-${contract.id}`}
+                contract={contract}
+                accessToken={accessToken}
+              />
+            </div>
+          )}
         </div>
 
         <aside className="space-y-4 xl:sticky xl:top-4 xl:self-start print:hidden">
           <Card className="overflow-hidden">
-            <div className="border-b border-line px-4 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3.5">
               <h2 className="text-[13px] font-extrabold text-ink">Quy trình duyệt & ký</h2>
+              <Button variant="outline" size="sm" disabled={contractQuery.isFetching || workflowQuery.isFetching}
+                onClick={() => void Promise.all([contractQuery.refetch(), workflowQuery.refetch()])}>Tải lại tiến độ</Button>
             </div>
             <div className="space-y-3 p-4">
               <ol className="space-y-3 border-l border-line pl-3">
@@ -629,27 +755,41 @@ export function ContractDetailPage() {
                       Hợp đồng đã chuyển vào hàng chờ SALES_MANAGER. Chỉ in và ký với khách sau khi được duyệt.
                     </p>
                   ) : null}
-                  {workflowStatus === 'APPROVED' ? (
-                    <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-                      <label className="block text-[10px] font-bold text-emerald-900">
-                        Bản scan đã ký với khách (PDF/JPG/PNG, tối đa 10 MB)
+                  {canUploadSignedDocument ? (
+                    <section aria-labelledby="contract-signing-guide" className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                      <h3 id="contract-signing-guide" className="text-xs font-bold text-emerald-950">Ký và nộp bản scan</h3>
+                      <ol className="list-decimal space-y-1.5 pl-5 text-xs leading-relaxed text-emerald-950">
+                        <li>Bấm <strong>In hợp đồng (3 trang)</strong> để hai bên ký tươi.</li>
+                        <li>Scan hoặc chụp bản đã ký dưới dạng PDF, JPG hoặc PNG, tối đa 10 MB.</li>
+                        <li>Chọn file và bấm <strong>Tải lên &amp; gửi xác minh</strong>. Quản lý bán hàng sẽ kiểm tra và xác minh chữ ký để hợp đồng chuyển sang <strong>Đã xác minh bản ký</strong>.</li>
+                      </ol>
+                      <label className="block text-xs font-bold text-emerald-900">
+                        Bản scan đã ký với khách
                         <input
+                          key={contract.id}
                           type="file"
-                          accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                          onChange={(event) => setSignedFile(event.target.files?.[0] ?? null)}
+                          accept={SIGNED_DOCUMENT_ACCEPT}
+                          onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            setSignedFileSelection(file ? { contractId: contract.id, file } : undefined);
+                          }}
+                          disabled={uploadMutation.isPending}
+                          aria-invalid={Boolean(signedFileError)}
+                          aria-describedby={signedFileError ? 'signed-document-file-error' : undefined}
                           className="mt-2 block w-full text-[10px] font-normal text-ink file:mr-2 file:rounded-lg file:border-0 file:bg-white file:px-2.5 file:py-1.5 file:text-[10px] file:font-bold"
                         />
                       </label>
                       {signedFile ? <p className="break-all text-[9px] text-muted">{signedFile.name}</p> : null}
+                      {signedFileError && <p id="signed-document-file-error" role="alert" className="text-xs text-red-800">{signedFileError}</p>}
                       <Button
                         className="w-full"
-                        disabled={!signedFile || uploadMutation.isPending}
+                        disabled={!signedFile || Boolean(signedFileError) || uploadMutation.isPending}
                         onClick={() => uploadMutation.mutate()}
                       >
                         <Upload size={14} />
                         {uploadMutation.isPending ? 'Đang tải lên…' : 'Tải lên & gửi xác minh'}
                       </Button>
-                    </div>
+                    </section>
                   ) : null}
                   {workflowStatus === 'PENDING_SIGNATURE_VERIFICATION' ? (
                     <div className="space-y-2 rounded-xl bg-blue-50 p-3">
@@ -669,21 +809,17 @@ export function ContractDetailPage() {
                       ) : null}
                     </div>
                   ) : null}
-                  {workflowStatus === 'VERIFIED' ? (
-                    <p className="rounded-xl bg-emerald-50 p-3 text-[10px] leading-5 text-emerald-900">
-                      Người có thẩm quyền đã xác minh bản ký. Thời điểm ghi nhận: {dateTime(contract.signedAt)}.
-                    </p>
-                  ) : null}
-                  {workflowStatus === 'CHANGES_REQUESTED' ? (
-                    <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">
-                      Quản lý yêu cầu chỉnh sửa. Kiểm tra ghi chú lịch sử, cập nhật hồ sơ cần thiết rồi gửi lại để duyệt.
-                    </p>
-                  ) : null}
                 </>
               ) : null}
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">
-                Quy trình duyệt và lưu bản ký đã được hỗ trợ. Hệ thống chưa có API gửi email/e-sign hoặc mẫu pháp lý/pháp nhân bên bán đã cấu hình; chức năng in vẫn là bản tóm tắt.
-              </div>
+              {workflowStatus === 'VERIFIED' && (
+                <div className="space-y-2 rounded-xl bg-emerald-50 p-3 text-[10px] leading-5 text-emerald-900">
+                  <p>Quản lý đã xác minh bản ký. Thời điểm ghi nhận: {dateTime(contract.signedAt)}.</p>
+                  {workflowQuery.data?.latestSignedDocument && <Button variant="outline" size="sm"
+                    disabled={downloadMutation.isPending} onClick={() => downloadMutation.mutate()}>
+                    <Download size={13} /> Tải bản ký đã xác minh
+                  </Button>}
+                </div>
+              )}
             </div>
           </Card>
 
@@ -725,7 +861,7 @@ export function ContractDetailPage() {
           <div><p className="font-bold">Khách hàng</p><p className="mt-1">{displayedCustomerName}</p><p>{displayedPhone}</p></div>
           <div><p className="font-bold">Xe</p><p className="mt-1">VIN: {contract.vin}</p><p>Mã báo giá: {contract.quotationId ?? '—'}</p></div>
           <div><p className="font-bold">Tình trạng ký</p><p className="mt-1">{signature.label} · {dateTime(contract.signedAt)}</p></div>
-          <div><p className="font-bold">Thanh toán</p><p className="mt-1">{formatVND(paid)} / {formatVND(total)} · {paymentMethodLabels[contract.paymentMethodExpected]}</p></div>
+          <div><p className="font-bold">Số dư ghi nhận tại Sales (paidAmount)</p><p className="mt-1">{formatVND(paid)} / {formatVND(total)} · {paymentMethodLabels[contract.paymentMethodExpected]}</p><p className="text-[10px] text-muted">{paid > 0 ? 'Chi tiết đối soát phiếu thu xem tại Finance' : 'Chưa có số dư Finance đã đối soát'}</p></div>
         </div>
         {contract.items?.length ? (
           <table className="w-full border-collapse text-left text-[11px]">
@@ -733,10 +869,11 @@ export function ContractDetailPage() {
             <tbody>{contract.items.map((item) => <tr key={item.id} className="border-b border-slate-200"><td className="py-2">{item.itemName}</td><td className="py-2 text-right">{item.quantity}</td><td className="py-2 text-right">{formatVND(amount(item.unitPrice))}</td><td className="py-2 text-right">{formatVND(amount(item.lineTotal))}</td></tr>)}</tbody>
           </table>
         ) : null}
-        <div className="ml-auto mt-5 w-72 space-y-2 border-t border-slate-300 pt-3 text-[12px]">
+        <div className="ml-auto mt-5 w-80 space-y-2 border-t border-slate-300 pt-3 text-[12px]">
           <div className="flex justify-between"><span>Tổng giá trị</span><strong>{formatVND(total)}</strong></div>
-          <div className="flex justify-between"><span>Đã thanh toán</span><strong>{formatVND(paid)}</strong></div>
-          <div className="flex justify-between"><span>Còn phải thanh toán</span><strong>{formatVND(remaining)}</strong></div>
+          <div className="flex justify-between"><span>Số dư ghi nhận tại Sales (paidAmount)</span><strong>{formatVND(paid)}</strong></div>
+          <div className="flex justify-between"><span>Còn lại (theo Sales)</span><strong>{formatVND(remaining)}</strong></div>
+          <p className="pt-1 text-[10px] text-muted">{paid > 0 ? 'Trạng thái đối soát phiếu thu xem tại màn Thu ngân Finance.' : 'Chưa có số dư Finance đã đối soát.'}</p>
         </div>
         <p className="mt-8 border-t border-dashed border-slate-300 pt-3 text-[10px] text-muted">
           Tài liệu này là bản tóm tắt dữ liệu hệ thống để in/lưu PDF, không thay thế hợp đồng pháp lý đã được phê duyệt.

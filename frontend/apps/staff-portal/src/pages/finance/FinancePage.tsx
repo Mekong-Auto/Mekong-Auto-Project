@@ -1,12 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { CheckCircle2, Receipt, Wallet } from 'lucide-react';
 import { payments as seed } from '../../data/mock';
 import type { Payment } from '../../data/types';
-import { Badge, Button, Card, DataTable, PageHeader, Segmented, StatCard } from '@mekong/ui';
+import { Badge, Button, Card, DataTable, PageHeader, StatCard } from '@mekong/ui';
 import { formatDateTime, formatVND } from '@mekong/ui';
 
-
-type Tab = 'DEPOSIT' | 'SETTLEMENT';
 
 const PAYMENT_STATUS: Record<Payment['status'], { label: string; tone: 'warn' | 'success' }> = {
   PENDING: { label: 'Chờ xác nhận', tone: 'warn' },
@@ -14,17 +12,15 @@ const PAYMENT_STATUS: Record<Payment['status'], { label: string; tone: 'warn' | 
 };
 
 export function FinancePage() {
-  const [rows, setRows] = useState(seed);
-  const [tab, setTab] = useState<Tab>('DEPOSIT');
+  const [rows, setRows] = useState(() => seed.filter((row) => row.type === 'SETTLEMENT'));
   const [flash, setFlash] = useState<string | null>(null);
 
-  const visible = useMemo(() => rows.filter((row) => row.type === tab), [rows, tab]);
   const pending = rows.filter((row) => row.status === 'PENDING');
   const confirmedToday = rows.filter((row) => row.status === 'CONFIRMED');
 
   const confirm = (payment: Payment) => {
     setRows((current) => current.map((row) => (row.id === payment.id ? { ...row, status: 'CONFIRMED' } : row)));
-    setFlash(`Đã xác nhận ${payment.type === 'DEPOSIT' ? 'cọc' : 'quyết toán'} ${formatVND(payment.amount)} · ${payment.ref}`);
+    setFlash(`Đã xác nhận quyết toán ${formatVND(payment.amount)} · ${payment.ref}`);
     setTimeout(() => setFlash(null), 3000);
   };
 
@@ -32,8 +28,8 @@ export function FinancePage() {
     <div className="flex flex-col gap-5">
       <PageHeader
         eyebrow="Tài chính · Thu quỹ"
-        title="Thu quỹ & quyết toán"
-        sub="Xác nhận cọc để khoá VIN, xác nhận quyết toán để đóng Job Card."
+        title="Quyết toán dịch vụ"
+        sub="Dữ liệu minh họa cho luồng quyết toán Job Card."
         actions={<Badge tone="danger" className="px-3 py-1.5 text-[11px]">{pending.length} phiếu chờ</Badge>}
       />
 
@@ -60,18 +56,9 @@ export function FinancePage() {
         />
       </div>
 
-      <Segmented
-        value={tab}
-        onChange={setTab}
-        items={[
-          { id: 'DEPOSIT', label: 'Cọc xe', count: rows.filter((row) => row.type === 'DEPOSIT').length },
-          { id: 'SETTLEMENT', label: 'Quyết toán dịch vụ', count: rows.filter((row) => row.type === 'SETTLEMENT').length },
-        ]}
-      />
-
       <Card>
         <DataTable
-          rows={visible}
+          rows={rows}
           rowKey={(row) => row.id}
           columns={[
             { key: 'id', header: 'Mã phiếu', render: (row) => <span className="font-mono text-[11px] text-muted">{row.id}</span> },

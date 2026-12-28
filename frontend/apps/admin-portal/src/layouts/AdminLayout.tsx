@@ -1,17 +1,11 @@
 import type { ReactNode } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { BarChart3, BadgeCheck, KeyRound, LogOut, ShieldCheck, Users, Wrench } from 'lucide-react';
+import { KeyRound, LogOut, Users } from 'lucide-react';
 import { getRoleLabel, normalizeRole, useAuth } from '@mekong/auth';
 import { DIRECTOR_NAV } from '../pages/director/director-navigation';
 import { MANAGER_BASE_PATH, MANAGER_NAV } from '../pages/manager/manager-navigation';
 
 const ADMIN_NAV = [
-  {
-    to: '/admin/system',
-    label: 'Quản trị hệ thống',
-    icon: ShieldCheck,
-    roles: ['SYSTEM_ADMIN'],
-  },
   {
     to: '/admin/users',
     label: 'Quản lý tài khoản',
@@ -19,27 +13,9 @@ const ADMIN_NAV = [
     roles: ['SYSTEM_ADMIN'],
   },
   {
-    to: '/admin/executive',
-    label: 'Điều hành đại lý',
-    icon: BarChart3,
-    roles: ['GENERAL_MANAGER', 'SYSTEM_ADMIN'],
-  },
-  {
     to: MANAGER_BASE_PATH,
     label: 'Quản lý kinh doanh',
     icon: Users,
-    roles: ['SYSTEM_ADMIN'],
-  },
-  {
-    to: '/admin/warranty',
-    label: 'Bảo hành & Triệu hồi',
-    icon: BadgeCheck,
-    roles: ['SYSTEM_ADMIN'],
-  },
-  {
-    to: '/admin/workshop-catalog',
-    label: 'Danh mục xưởng (Admin)',
-    icon: Wrench,
     roles: ['SYSTEM_ADMIN'],
   },
 ];

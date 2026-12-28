@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { VinHoldsPage } from '@mekong/sales/pages/VinHoldsPage';
 import {
   createVinReservation,
@@ -40,7 +41,8 @@ const pageMocks = vi.hoisted(() => ({
   reservationCalls: 0,
 }));
 
-vi.mock('@mekong/auth', () => ({
+vi.mock('@mekong/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@mekong/auth')>(),
   useAuth: () => pageMocks.auth,
 }));
 vi.mock('@mekong/sales/features/services/leads', () => ({
@@ -89,7 +91,9 @@ function mountPage() {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <VinHoldsPage />
+      <MemoryRouter initialEntries={['/staff/sales/vin-holds']}>
+        <VinHoldsPage />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarCheck, CarFront, ChevronRight, ClipboardList, FileCheck2, LogOut, Package, ShieldCheck, Star, UserRound, Wrench } from 'lucide-react';
+import { CalendarCheck, CarFront, ChevronRight, ClipboardList, FileCheck2, FileText, LogOut, Package, ShieldCheck, Star, UserRound, Wrench } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { cn } from '../lib/cn';
 import { demoCustomer } from '../data/account';
@@ -18,6 +18,7 @@ import { buttonStyles } from '../components/ui/Button';
 import { Container } from '../components/ui/Section';
 
 const items = [
+  { to: '/customer/contracts', label: 'Hợp đồng của tôi', icon: FileText },
   { to: '/customer/garage', label: 'Xe của tôi', icon: CarFront },
   { to: '/customer/repair-tracking', label: 'Theo dõi sửa chữa', icon: ClipboardList },
   { to: '/customer/in-workshop', label: 'Xe trong xưởng', icon: Wrench },
@@ -35,6 +36,8 @@ export function CustomerLayout() {
   const { pathname, search } = useLocation();
   const displayName = user?.displayName ?? demoCustomer.fullName;
 
+  const queryEnabled = !isInitializing && isAuthenticated && Boolean(user?.id);
+
   const {
     data: myVehicles,
     isPending: vehiclesPending,
@@ -43,7 +46,7 @@ export function CustomerLayout() {
   } = useQuery({
     queryKey: ['my-vehicles'],
     queryFn: listMyVehicles,
-    enabled: isAuthenticated,
+    enabled: queryEnabled,
     retry: false,
     staleTime: 60_000,
   });
@@ -64,28 +67,28 @@ export function CustomerLayout() {
   const receptionsQuery = useQuery({
     queryKey: ['my-receptions'],
     queryFn: listMyReceptions,
-    enabled: isAuthenticated,
+    enabled: queryEnabled,
     retry: false,
     staleTime: 30_000,
   });
   const claimsQuery = useQuery({
     queryKey: ['warranty-claims', 'mine'],
     queryFn: listMyWarrantyClaims,
-    enabled: isAuthenticated,
+    enabled: queryEnabled,
     retry: false,
     staleTime: 60_000,
   });
   const appointmentsQuery = useQuery({
     queryKey: ['my-appointments'],
     queryFn: listMyAppointments,
-    enabled: isAuthenticated,
+    enabled: queryEnabled,
     retry: false,
     staleTime: 60_000,
   });
   const jobCardsQuery = useQuery({
     queryKey: ['job-card-summaries', primaryVehicle?.vin ?? 'none'],
     queryFn: () => listJobCardSummaries(primaryVehicle!.vin),
-    enabled: isAuthenticated && Boolean(primaryVehicle?.vin),
+    enabled: queryEnabled && Boolean(primaryVehicle?.vin),
     retry: false,
     staleTime: 30_000,
   });
@@ -155,8 +158,8 @@ export function CustomerLayout() {
       <div className="pt-24 pb-20 lg:pt-28 print:pt-0 print:pb-0">
         <Container>
           {isInitializing ? null : isAuthenticated ? (
-            <div className="customer-layout-grid grid gap-6 lg:grid-cols-[264px_minmax(0,1fr)] lg:gap-8">
-              <aside className="print-hide">
+            <div className="customer-layout-grid grid grid-cols-1 gap-6 lg:grid-cols-[264px_minmax(0,1fr)] lg:gap-8">
+              <aside className="min-w-0 max-w-full print-hide">
                 <div className="rounded-4xl border border-line bg-white p-5">
                   <div className="flex items-center gap-3">
                     <span className="inline-flex size-11 items-center justify-center rounded-full bg-ink text-[15px] font-bold text-white">
@@ -229,7 +232,7 @@ export function CustomerLayout() {
                 </div>
 
                 {/* Menu dính theo màn hình; profile/thẻ xe phía trên cuộn theo nội dung. */}
-                <nav className="mt-4 flex gap-2 overflow-x-auto rounded-3xl border border-line bg-white p-2 no-scrollbar lg:sticky lg:top-28 lg:flex-col lg:overflow-visible">
+                <nav className="mt-4 flex w-full max-w-full gap-2 overflow-x-auto rounded-3xl border border-line bg-white p-2 no-scrollbar lg:sticky lg:top-28 lg:flex-col lg:overflow-visible">
                   {items.map((item) => {
                     const Icon = item.icon;
                     const badge = navBadges[item.to];
@@ -279,12 +282,12 @@ export function CustomerLayout() {
                 </nav>
               </aside>
 
-              <div className="min-w-0">
+              <div className="min-w-0 max-w-full">
                 <Outlet />
               </div>
             </div>
           ) : (
-            <AuthGate />
+            <AuthGate from={`${pathname}${search}`} />
           )}
         </Container>
       </div>
@@ -293,7 +296,7 @@ export function CustomerLayout() {
   );
 }
 
-function AuthGate() {
+function AuthGate({ from }: { from: string }) {
   return (
     <div className="mx-auto max-w-2xl rounded-4xl border border-line bg-white p-8 sm:p-12">
       <span className="inline-flex size-12 items-center justify-center rounded-2xl bg-mist text-ink">
@@ -307,7 +310,7 @@ function AuthGate() {
         dùng tài khoản demo để trải nghiệm ngay.
       </p>
       <div className="mt-7 flex flex-wrap gap-3">
-        <Link to="/login" className={buttonStyles({ variant: 'primary' })}>
+        <Link to="/login" state={{ from }} className={buttonStyles({ variant: 'primary' })}>
           <UserRound size={16} /> Đăng nhập
         </Link>
         <Link to="/customer/vin-lookup" className={buttonStyles({ variant: 'outline' })}>

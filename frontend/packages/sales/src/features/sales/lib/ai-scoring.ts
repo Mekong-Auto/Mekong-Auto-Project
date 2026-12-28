@@ -1,7 +1,7 @@
 import type { LeadResponse, LeadTemperature } from '../types';
 
 export const AI_SCORING_SNAPSHOT_NOTE =
-  'Điểm AI là snapshot lúc tạo Lead, chưa tự chấm lại khi chăm sóc hoặc sửa ngân sách.';
+  'Điểm AI hiển thị là kết quả hợp lệ gần nhất. Hệ thống tự chấm lại khi ghi nhận hoạt động chăm sóc, thay đổi ngân sách, mẫu xe quan tâm hoặc nguồn Lead, hoàn tất lái thử hay tạo báo giá.';
 
 export interface LeadAiDisplay {
   isScored: boolean;
