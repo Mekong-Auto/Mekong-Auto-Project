@@ -26,6 +26,7 @@ export interface SlideToCompleteProps {
   label?: string;
   loading?: boolean;
   disabled?: boolean;
+  variant?: 'default' | 'hero';
   onComplete: () => void;
 }
 
@@ -38,9 +39,17 @@ export function SlideToComplete({
   label = 'Trượt để hoàn thành',
   loading = false,
   disabled = false,
+  variant = 'default',
   onComplete,
 }: SlideToCompleteProps) {
   const theme = useRoleTheme();
+  const isHero = variant === 'hero';
+  const trackBg = isHero ? 'rgba(255, 255, 255, 0.14)' : theme.successSoft;
+  const trackBorder = isHero ? 'rgba(255, 255, 255, 0.30)' : theme.successBg;
+  const fillBg = isHero ? '#22C58B' : theme.isDark ? theme.successBg : theme.successStrong;
+  const labelColor = isHero ? '#FFFFFF' : theme.success;
+  const knobBg = isHero ? '#FFFFFF' : theme.surface;
+  const knobIconColor = isHero ? '#0F5E46' : theme.success;
   const reduceMotion = useReducedMotion();
   const [trackWidth, setTrackWidth] = useState(0);
   const maxSlide = Math.max(0, trackWidth - KNOB_SIZE - TRACK_PAD * 2);
@@ -123,17 +132,34 @@ export function SlideToComplete({
         onPress={fireComplete}
         style={({ pressed }) => [
           styles.reducedBtn,
-          { backgroundColor: theme.isDark ? theme.successSoft : theme.successStrong, borderWidth: theme.isDark ? 1 : 0, borderColor: theme.successBg },
+          isHero
+            ? { backgroundColor: '#FFFFFF' }
+            : {
+                backgroundColor: theme.isDark ? theme.successSoft : theme.successStrong,
+                borderWidth: theme.isDark ? 1 : 0,
+                borderColor: theme.successBg,
+              },
           (disabled || loading) && styles.disabled,
           pressed && { opacity: 0.85 },
         ]}
       >
         {loading ? (
-          <ActivityIndicator size="small" color={theme.isDark ? theme.success : COLORS.white} />
+          <ActivityIndicator size="small" color={isHero ? '#0F5E46' : theme.isDark ? theme.success : COLORS.white} />
         ) : (
           <>
-            <Ionicons name="checkmark-done" size={18} color={theme.isDark ? theme.success : COLORS.white} accessible={false} />
-            <Text style={[styles.reducedBtnText, theme.isDark && { color: theme.success }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
+            <Ionicons
+              name="checkmark-done"
+              size={18}
+              color={isHero ? '#0F5E46' : theme.isDark ? theme.success : COLORS.white}
+              accessible={false}
+            />
+            <Text
+              style={[
+                styles.reducedBtnText,
+                isHero ? { color: '#0F5E46' } : theme.isDark && { color: theme.success },
+              ]}
+              maxFontSizeMultiplier={MOTION.maxFontScale}
+            >
               Hoàn thành hạng mục
             </Text>
           </>
@@ -146,7 +172,7 @@ export function SlideToComplete({
     <View
       style={[
         styles.track,
-        { backgroundColor: theme.successSoft, borderColor: theme.successBg },
+        { backgroundColor: trackBg, borderColor: trackBorder },
         (disabled || loading) && styles.disabled,
       ]}
       onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
@@ -165,20 +191,20 @@ export function SlideToComplete({
         pointerEvents="none"
         style={[
           styles.fill,
-          { backgroundColor: theme.isDark ? theme.successBg : theme.successStrong },
+          { backgroundColor: fillBg },
           fillStyle,
         ]}
       />
 
       <Animated.View pointerEvents="none" style={[styles.labelRow, labelStyle]}>
         {loading ? (
-          <ActivityIndicator size="small" color={theme.success} />
+          <ActivityIndicator size="small" color={labelColor} />
         ) : (
           <>
-            <Text style={[styles.labelText, { color: theme.success }]} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+            <Text style={[styles.labelText, { color: labelColor }]} numberOfLines={1} maxFontSizeMultiplier={1.15}>
               {label}
             </Text>
-            <Animated.Text style={[styles.chevrons, { color: theme.success }, chevStyle]} accessible={false}>
+            <Animated.Text style={[styles.chevrons, { color: labelColor }, chevStyle]} accessible={false}>
               ›››
             </Animated.Text>
           </>
@@ -186,11 +212,11 @@ export function SlideToComplete({
       </Animated.View>
 
       <GestureDetector gesture={panGesture}>
-        <Animated.View style={[styles.knob, { backgroundColor: theme.surface }, knobStyle]}>
+        <Animated.View style={[styles.knob, { backgroundColor: knobBg }, knobStyle]}>
           {loading ? (
-            <ActivityIndicator size="small" color={theme.success} />
+            <ActivityIndicator size="small" color={knobIconColor} />
           ) : (
-            <Ionicons name="checkmark-done" size={19} color={theme.success} accessible={false} />
+            <Ionicons name="checkmark-done" size={19} color={knobIconColor} accessible={false} />
           )}
         </Animated.View>
       </GestureDetector>
