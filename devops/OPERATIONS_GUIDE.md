@@ -1,7 +1,7 @@
 # SỔ TAY VẬN HÀNH, TRIỂN KHAI & KIẾN TRÚC DEVOPS — MEKONG AUTO 3S (ĐỀ TÀI 16)
 
 > **Người phụ trách:** Mai Xuân Hiển (SV10 — QA Automation & DevOps)  
-> **Cập nhật chuẩn hóa:** `26/12/2026` (đồng bộ `origin/develop @ 85fa9ec8`, đủ **24 container hoạt động** và **11 GitHub Actions workflows**).  
+> **Cập nhật chuẩn hóa:** `28/12/2026` (đồng bộ `origin/develop @ a5903c19`, bổ sung `FINANCE_SERVICE_BASE_URL` cho đồng bộ thu chi hộ đăng ký xe của `sales-service`, đủ **24 container hoạt động** và **11 GitHub Actions workflows**).  
 > **Phạm vi:** Hạ tầng Docker Staging & Azure Cloud, Smart CI/CD GitHub Actions, DevSecOps (Gitleaks, Trivy, ShellCheck), Observability 2.0 (Prometheus, Grafana, Blackbox Exporter), Disaster Recovery (Backup/Restore/Drill 1 chạm), Bảo trì tự động Azure VM, Phân phối Mobile APK 1 mã QR cố định và Kiểm thử tải k6 / Postman.  
 > **Ngân sách hạ tầng bổ sung:** `$0.00` (tối ưu trên Azure VM `Standard_B2ms` / `8 GiB RAM` + `2 GiB Swap`, đo thực tế ngày `26/12/2026`: RAM sử dụng `3.4 GiB / 7.7 GiB`, Disk `/` `15 GiB / 61 GiB` — `25%`).
 

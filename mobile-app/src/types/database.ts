@@ -46,6 +46,7 @@ export type JobCardStatus =
   | 'QUOTED'
   | 'CUSTOMER_APPROVED'
   | 'IN_PROGRESS'
+  | 'WAITING_PARTS'
   | 'QC_PENDING'
   | 'QC_PASSED'
   | 'INSPECTION_COMPLETED'

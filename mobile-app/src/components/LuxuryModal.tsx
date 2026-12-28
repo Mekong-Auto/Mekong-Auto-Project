@@ -194,21 +194,21 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
   const renderHeaderIcon = (type: LuxuryModalType) => {
     if (type === 'success') {
       return (
-        <View style={[styles.iconCircle, { backgroundColor: COLORS.successSoft }]}>
-          <Ionicons name="checkmark-sharp" size={28} color={COLORS.success} />
+        <View style={[styles.iconCircle, { backgroundColor: roleTheme.successSoft ?? COLORS.successSoft }]}>
+          <Ionicons name="checkmark-sharp" size={28} color={roleTheme.success ?? COLORS.success} />
         </View>
       );
     }
     if (type === 'error') {
       return (
-        <View style={[styles.iconCircle, { backgroundColor: COLORS.errorSoft }]}>
-          <Ionicons name="alert-outline" size={28} color={COLORS.error} />
+        <View style={[styles.iconCircle, { backgroundColor: roleTheme.errorSoft ?? COLORS.errorSoft }]}>
+          <Ionicons name="alert-outline" size={28} color={roleTheme.error ?? COLORS.error} />
         </View>
       );
     }
     return (
       <View style={[styles.iconCircle, { backgroundColor: roleTheme.soft }]}>
-        <Ionicons name="help-outline" size={24} color={roleTheme.primary} />
+        <Ionicons name="help-outline" size={24} color={roleTheme.interactiveAccent ?? roleTheme.primary} />
       </View>
     );
   };
@@ -237,7 +237,12 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
           if (modalOptions?.dismissable !== false) hideModal();
         }}
       >
-        <Animated.View style={[styles.backdrop, { opacity: fadeAnim }]}>
+        <Animated.View
+          style={[
+            styles.backdrop,
+            { backgroundColor: roleTheme.backdrop ?? COLORS.backdrop, opacity: fadeAnim },
+          ]}
+        >
           <Pressable
             accessible={false}
             importantForAccessibility="no"
@@ -254,6 +259,8 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                 styles.modalContainer,
                 SHADOWS.modal,
                 {
+                  backgroundColor: roleTheme.surface ?? COLORS.surface,
+                  borderColor: roleTheme.line ?? COLORS.line,
                   opacity: fadeAnim,
                   transform: [{ scale: scaleAnim }],
                 },
@@ -267,19 +274,34 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                 <View style={styles.headerWrap}>
                   <View style={styles.titleRow}>
                     {renderHeaderIcon(modalOptions.type)}
-                    <Text accessibilityRole="header" style={styles.titleText}>{modalOptions.title}</Text>
+                    <Text
+                      accessibilityRole="header"
+                      style={[styles.titleText, { color: roleTheme.ink ?? COLORS.ink }]}
+                    >
+                      {modalOptions.title}
+                    </Text>
                   </View>
                   {modalOptions.message ? (
-                    <Text style={styles.messageText}>{modalOptions.message}</Text>
+                    <Text style={[styles.messageText, { color: roleTheme.muted ?? COLORS.muted }]}>
+                      {modalOptions.message}
+                    </Text>
                   ) : null}
                 </View>
 
                 {modalOptions.receipt && (
-                  <View style={styles.receiptCard}>
+                  <View
+                    style={[
+                      styles.receiptCard,
+                      {
+                        backgroundColor: roleTheme.surfaceSubtle ?? COLORS.surfaceSubtle,
+                        borderColor: roleTheme.line ?? COLORS.line,
+                      },
+                    ]}
+                  >
                     <View style={styles.receiptHeader}>
                       <View style={styles.receiptHeaderText}>
-                        <Text style={styles.receiptCodeLabel}>Mã phiếu</Text>
-                        <Text style={styles.receiptCodeValue} selectable>
+                        <Text style={[styles.receiptCodeLabel, { color: roleTheme.muted ?? COLORS.muted }]}>Mã phiếu</Text>
+                        <Text style={[styles.receiptCodeValue, { color: roleTheme.ink ?? COLORS.ink }]} selectable>
                           {modalOptions.receipt.code}
                         </Text>
                       </View>
@@ -297,26 +319,27 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                       ) : null}
                     </View>
 
-                    <View style={styles.divider} />
+                    <View style={[styles.divider, { backgroundColor: roleTheme.line ?? COLORS.line }]} />
 
                     <View style={styles.primaryBox}>
-                      <Text style={styles.primaryLabel}>
+                      <Text style={[styles.primaryLabel, { color: roleTheme.muted ?? COLORS.muted }]}>
                         {modalOptions.receipt.primaryLabel}
                       </Text>
-                      <Text style={styles.primaryValue}>
+                      <Text style={[styles.primaryValue, { color: roleTheme.ink ?? COLORS.text }]}>
                         {modalOptions.receipt.primaryValue}
                       </Text>
                     </View>
 
-                    <View style={styles.divider} />
+                    <View style={[styles.divider, { backgroundColor: roleTheme.line ?? COLORS.line }]} />
 
                     <View style={styles.rowsContainer}>
                       {modalOptions.receipt.rows.map((row, index) => (
                         <View key={`${row.label}-${index}`} style={[styles.receiptRow, stackRows && styles.stackedRow]}>
-                          <Text style={[styles.rowLabel, !stackRows && styles.labelColumn]}>{row.label}</Text>
+                          <Text style={[styles.rowLabel, { color: roleTheme.muted ?? COLORS.muted }, !stackRows && styles.labelColumn]}>{row.label}</Text>
                           <Text
                             style={[
                               styles.rowValue,
+                              { color: roleTheme.ink ?? COLORS.text },
                               !stackRows && styles.valueColumn,
                               row.highlight && [styles.rowValueHighlight, { color: roleTheme.primaryDark }],
                             ]}
@@ -331,9 +354,9 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                       <Ionicons
                         name="time-outline"
                         size={13}
-                        color={COLORS.muted}
+                        color={roleTheme.muted ?? COLORS.muted}
                       />
-                      <Text style={styles.timestampText}>
+                      <Text style={[styles.timestampText, { color: roleTheme.muted ?? COLORS.muted }]}>
                         Thời gian ghi nhận:{' '}
                         {modalOptions.receipt.timestamp}
                       </Text>
@@ -357,7 +380,13 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                         isSecondary
                           ? [styles.actionBtnSecondary, { backgroundColor: roleTheme.mist, borderColor: roleTheme.line }]
                           : isDanger
-                          ? styles.actionBtnDanger
+                          ? [
+                              styles.actionBtnDanger,
+                              roleTheme.isDark && {
+                                backgroundColor: roleTheme.errorSoft,
+                                borderColor: roleTheme.errorBg,
+                              },
+                            ]
                           : [styles.actionBtnPrimary, { backgroundColor: roleTheme.primary, borderColor: roleTheme.primary }],
                       ]}
                       accessibilityRole="button"
@@ -368,7 +397,9 @@ export const LuxuryModalProvider: React.FC<{ children: React.ReactNode }> = ({
                           styles.actionBtnText,
                           isSecondary
                             ? [styles.actionBtnTextSecondary, { color: roleTheme.ink }]
-                            : styles.actionBtnTextPrimary,
+                            : isDanger && roleTheme.isDark
+                            ? { color: roleTheme.error }
+                            : [styles.actionBtnTextPrimary, { color: roleTheme.onPrimary ?? COLORS.white }],
                         ]}
                       >
                         {act.label}

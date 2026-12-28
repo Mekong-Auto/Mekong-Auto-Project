@@ -27,7 +27,7 @@ export interface SummaryMetric {
  * - Right Column: Hairline-divided compact telemetry rows with instant 44pt tap targets.
  */
 export function TodaySummaryBar({
-  heading = 'Tổng quan ca làm việc',
+  heading,
   metrics,
 }: {
   heading?: string;
@@ -37,28 +37,28 @@ export function TodaySummaryBar({
   if (metrics.length === 0) return null;
 
   const telemetryDot: Record<SummaryTone, string> = {
-    brand: theme.key === 'SERVICE_ADVISOR' ? COLORS.accent : theme.primary,
-    success: theme.accent,
-    warning: COLORS.warningBright,
-    danger: COLORS.error,
+    brand: theme.key === 'SERVICE_ADVISOR' && !theme.isDark ? COLORS.accent : theme.interactiveAccent,
+    success: theme.success,
+    warning: theme.warningBright,
+    danger: theme.error,
     neutral: theme.muted,
   };
 
   const [hero, ...secondary] = metrics;
   const heroTone = hero.tone ?? 'neutral';
   const heroDotColor = telemetryDot[heroTone];
-  const heroRailStart = heroTone === 'danger' ? COLORS.error : heroTone === 'warning' ? COLORS.warningBright : theme.primary;
-  const heroRailEnd = heroTone === 'danger' ? COLORS.errorBright : heroTone === 'warning' ? COLORS.accentLight : theme.accent;
+  const heroRailStart = heroTone === 'danger' ? theme.error : heroTone === 'warning' ? theme.warningBright : theme.interactiveAccent;
+  const heroRailEnd = heroTone === 'danger' ? theme.error : heroTone === 'warning' ? theme.warning : theme.accent;
 
   const heroBody = (
-    <View style={[styles.heroBlock, hero.active && styles.heroBlockActive]}>
+    <View style={[styles.heroBlock, hero.active && { backgroundColor: theme.softActive }]}>
       <View style={styles.heroTopMeta}>
         <View style={[styles.toneDot, { backgroundColor: heroDotColor }]} />
         <Text
           style={[
             styles.heroLabel,
             { color: theme.ink3 },
-            heroTone === 'danger' && { color: COLORS.error },
+            heroTone === 'danger' && { color: theme.error },
           ]}
           numberOfLines={1}
           maxFontSizeMultiplier={1.2}
@@ -85,9 +85,11 @@ export function TodaySummaryBar({
 
   return (
     <View style={styles.wrap} accessibilityRole="summary">
-      <Text style={[styles.heading, { color: theme.muted }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
-        {heading}
-      </Text>
+      {!!heading && (
+        <Text style={[styles.heading, { color: theme.muted }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
+          {heading}
+        </Text>
+      )}
 
       <View
         style={[
@@ -130,7 +132,7 @@ export function TodaySummaryBar({
                       style={[
                         styles.secondaryRow,
                         idx > 0 && [styles.secondaryRowDivider, { borderTopColor: theme.dividerHairline }],
-                        metric.active && styles.secondaryRowActive,
+                        metric.active && { backgroundColor: theme.softActive },
                       ]}
                     >
                       <View style={styles.secondaryLeft}>
@@ -139,7 +141,7 @@ export function TodaySummaryBar({
                           style={[
                             styles.secondaryLabel,
                             { color: theme.ink3 },
-                            metric.active && [styles.secondaryLabelActive, { color: theme.primary }],
+                            metric.active && [styles.secondaryLabelActive, { color: theme.interactiveAccent }],
                           ]}
                           numberOfLines={1}
                           maxFontSizeMultiplier={1.2}
@@ -159,7 +161,7 @@ export function TodaySummaryBar({
                           <Ionicons
                             name="chevron-forward"
                             size={13}
-                            color={metric.active ? theme.primary : theme.muted}
+                            color={metric.active ? theme.interactiveAccent : theme.muted}
                             accessible={false}
                           />
                         )}

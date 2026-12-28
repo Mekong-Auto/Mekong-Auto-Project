@@ -306,6 +306,18 @@ services:
       - HOT_THRESHOLD=${AI_HOT_THRESHOLD:-0.70}
       - WARM_THRESHOLD=${AI_WARM_THRESHOLD:-0.40}
       - LOG_LEVEL=${AI_LOG_LEVEL:-INFO}
+      - AI_INTERNAL_API_KEY=${AI_INTERNAL_API_KEY:-}
+      - PARTS_ASSISTANT_ENABLED=${PARTS_ASSISTANT_ENABLED:-false}
+      - PARTS_SERVICE_URL=${PARTS_SERVICE_URL:-http://parts-service:8085}
+      - PARTS_API_TIMEOUT_SECONDS=${PARTS_API_TIMEOUT_SECONDS:-10}
+      - CONVERSATION_TTL_SECONDS=${CONVERSATION_TTL_SECONDS:-1800}
+      - MAX_CONVERSATION_MESSAGES=${MAX_CONVERSATION_MESSAGES:-20}
+      - PARTS_ASSISTANT_MAX_TOOL_ITERATIONS=${PARTS_ASSISTANT_MAX_TOOL_ITERATIONS:-5}
+      - PARTS_ASSISTANT_RATE_LIMIT_PER_MINUTE=${PARTS_ASSISTANT_RATE_LIMIT_PER_MINUTE:-20}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-https://api.groq.com/openai/v1}
+      - OPENAI_TIMEOUT_SECONDS=${OPENAI_TIMEOUT_SECONDS:-30}
+      - OPENAI_MODEL=${OPENAI_MODEL:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
       interval: 15s
@@ -336,7 +348,6 @@ services:
       - SALES_DB_USERNAME=${POSTGRES_USER:-postgres}
       - SALES_DB_PASSWORD=${POSTGRES_PASSWORD:-MekongAuto2026!Secure}
       - IDENTITY_SERVICE_BASE_URL=http://identity-service:8081
-      - FINANCE_SERVICE_BASE_URL=${FINANCE_SERVICE_BASE_URL:-http://finance-service:8086}
       - SALES_CORS_ALLOWED_ORIGINS=${SALES_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://localhost:5175}
       - SALES_SECURITY_DEV_AUTH_ENABLED=false
       # Mặc định trỏ JWKS sang identity-service để xác thực JWT thật từ hệ thống đăng nhập
@@ -357,6 +368,10 @@ services:
       - WORKSHOP_SERVICE_BASE_URL=${WORKSHOP_SERVICE_BASE_URL:-http://workshop-service:8084}
       - SALES_WORKSHOP_CONNECT_TIMEOUT_MS=${SALES_WORKSHOP_CONNECT_TIMEOUT_MS:-2000}
       - SALES_WORKSHOP_READ_TIMEOUT_MS=${SALES_WORKSHOP_READ_TIMEOUT_MS:-10000}
+      # Tích hợp đồng bộ thu chi hộ đăng ký xe sang finance-service (PR #246)
+      - FINANCE_SERVICE_BASE_URL=${FINANCE_SERVICE_BASE_URL:-http://finance-service:8086}
+      - SALES_FINANCE_CONNECT_TIMEOUT_MS=${SALES_FINANCE_CONNECT_TIMEOUT_MS:-2000}
+      - SALES_FINANCE_READ_TIMEOUT_MS=${SALES_FINANCE_READ_TIMEOUT_MS:-5000}
       # Lưu trữ ảnh GPLX riêng tư (P21) — mặc định tắt cho tới khi cấu hình đủ credential riêng & HTTPS origin trong devops/docker/.env
       - SALES_LICENSE_IMAGE_STORAGE_ENABLED=${SALES_LICENSE_IMAGE_STORAGE_ENABLED:-false}
       - SALES_LICENSE_STORAGE_ENDPOINT=${SALES_LICENSE_STORAGE_ENDPOINT:-http://minio:9000}

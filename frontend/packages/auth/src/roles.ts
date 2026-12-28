@@ -41,7 +41,7 @@ export const ROLE_DEFAULT_ROUTE: Record<Role, string> = {
   FINANCE_CASHIER: '/staff/finance/queue',
   SALES_MANAGER: '/admin/sales-manager',
   GENERAL_MANAGER: '/admin/executive',
-  SYSTEM_ADMIN: '/admin/system',
+  SYSTEM_ADMIN: '/admin/users',
 };
 
 export const ROLE_PORTAL: Record<Role, PortalKind> = {

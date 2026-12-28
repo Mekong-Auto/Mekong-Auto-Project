@@ -46,8 +46,8 @@ describe('Quyền xem dữ liệu điều hành', () => {
     const links = within(screen.getByRole('navigation')).getAllByRole('link');
     const paths = links.map((link) => link.getAttribute('href'));
     expect(paths).toEqual(expect.arrayContaining([
-      '/admin/executive', '/admin/business', '/admin/system', '/admin/warranty',
-      '/admin/workshop-catalog', '/admin/sales-manager', '/admin/sales-manager/contracts',
+      '/admin/executive', '/admin/business', '/admin/users',
+      '/admin/sales-manager', '/admin/sales-manager/contracts',
     ]));
     expect(new Set(paths).size).toBe(paths.length);
   });

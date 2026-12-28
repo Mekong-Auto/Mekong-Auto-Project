@@ -129,7 +129,7 @@ export function PaginationBar({
 
   return (
     <View style={styles.outerWrap}>
-      <View style={[styles.pillBar, { borderColor: theme.border }]} accessibilityRole="tablist" accessibilityLabel="Phân trang">
+      <View style={[styles.pillBar, { backgroundColor: theme.surface, borderColor: theme.border }]} accessibilityRole="tablist" accessibilityLabel="Phân trang">
         <Pressable
           style={({ pressed }) => [
             styles.arrowBtn,
@@ -146,7 +146,7 @@ export function PaginationBar({
           <Ionicons
             name="chevron-back"
             size={18}
-            color={prevDisabled ? COLORS.placeholder : theme.ink}
+            color={prevDisabled ? theme.placeholder : theme.ink}
           />
         </Pressable>
 
@@ -189,7 +189,7 @@ export function PaginationBar({
                   <View style={[styles.activeHalo, { backgroundColor: theme.softActive }]}>
                     <View style={[styles.activeCircle, { backgroundColor: theme.primary }]}>
                       <Text
-                        style={styles.activeNumberText}
+                        style={[styles.activeNumberText, { color: theme.onPrimary }]}
                         numberOfLines={1}
                         maxFontSizeMultiplier={MOTION.maxFontScale}
                       >
@@ -227,7 +227,7 @@ export function PaginationBar({
           <Ionicons
             name="chevron-forward"
             size={18}
-            color={nextDisabled ? COLORS.placeholder : theme.ink}
+            color={nextDisabled ? theme.placeholder : theme.ink}
           />
         </Pressable>
       </View>
@@ -241,11 +241,11 @@ export function PaginationBar({
           onShow={() => inputRef.current?.focus()}
         >
           <KeyboardAvoidingView
-            style={styles.backdrop}
+            style={[styles.backdrop, { backgroundColor: theme.backdrop }]}
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           >
             <Pressable style={StyleSheet.absoluteFill} onPress={closeJump} accessibilityLabel="Đóng ô nhập số trang" />
-            <View style={styles.dialog} accessibilityViewIsModal>
+            <View style={[styles.dialog, { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border }]} accessibilityViewIsModal>
               <Text style={[styles.heading, { color: theme.ink }]} accessibilityRole="header">
                 Chuyển đến trang
               </Text>
@@ -268,7 +268,7 @@ export function PaginationBar({
                 onSubmitEditing={submitJump}
               />
               {invalidInput && (
-                <Text style={styles.error} accessibilityRole="alert">
+                <Text style={[styles.error, { color: theme.error }]} accessibilityRole="alert">
                   Số trang phải là số nguyên từ 1 đến {safeTotal}.
                 </Text>
               )}

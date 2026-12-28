@@ -1,6 +1,6 @@
 // src/components/SalesInventoryList.tsx
 import Ionicons from '@expo/vector-icons/Ionicons';
-import React, { useCallback, useState, type ReactElement } from 'react';
+import React, { useCallback, useMemo, useState, type ReactElement } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -12,9 +12,8 @@ import {
   View,
 } from 'react-native';
 import Animated, { type ScrollHandlerProcessed, type SharedValue } from 'react-native-reanimated';
+import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 import {
-  AUTOMOTIVE,
-  COLORS,
   FONTS,
   HIT_SLOP,
   MOTION,
@@ -23,16 +22,37 @@ import {
   SPACING,
   STAFF_CONTENT,
   TYPOGRAPHY,
+  type RoleThemePalette,
 } from '../theme/tokens';
 import type { Lead, VehicleInventoryItem, VehicleInventoryStatus, VinReservation } from '../types/database';
 import type { SalesQuotationRecord } from '../services/salesService';
 import { type DockScrollSlackBridge, useDockBottomInset } from './AutomotiveSurface';
 import { EmptyStateCard } from './EmptyStateCard';
-import { MotionPressable } from './MotionPrimitives';
+import { FilterChip, StaffButton, StatusDotLabel } from './ui/StaffPrimitives';
 import { useCanopyScrollSlack } from './StaffShell';
 import { VehicleThumbnail } from './VehicleThumbnail';
 import { SalesLeadPickerBar } from './SalesLeadPickerBar';
-import { useRoleTheme } from '../theme/RoleThemeContext';
+import { useRoleTheme, useThemedColors, useThemedStyles, type ThemedColors } from '../theme/RoleThemeContext';
+import { useToast } from './LiquidToast';
+import { RoleSkeletonCard } from './RoleSkeletonCard';
+import { copyOrShareStaffText } from '../utils/staffQuickActions';
+
+type InventoryQuickFilter = 'ALL' | 'READY' | 'DISPLAY' | 'HELD';
+
+function paintGradientStops(colorName?: string): { light: string; mid: string; dark: string } {
+  const norm = (colorName ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .toLowerCase();
+  if (norm.includes('do')) return { light: '#F29494', mid: '#B83B3B', dark: '#6E1616' };
+  if (norm.includes('trang')) return { light: '#FFFFFF', mid: '#ECF2F4', dark: '#C6D4D8' };
+  if (norm.includes('den')) return { light: '#5E6D75', mid: '#1F262A', dark: '#0B0E10' };
+  if (norm.includes('xanh')) return { light: '#6DA6C4', mid: '#1B5E7A', dark: '#0D3345' };
+  if (norm.includes('bac') || norm.includes('xam')) return { light: '#E6EEF0', mid: '#95A6AC', dark: '#54646A' };
+  return { light: '#B4C6CA', mid: '#637C80', dark: '#394D52' };
+}
 
 const formatInventoryStatusVi = (status: VehicleInventoryStatus): string => {
   switch (status) {
@@ -55,14 +75,17 @@ const formatInventoryStatusVi = (status: VehicleInventoryStatus): string => {
   }
 };
 
-const formatPdiStatusVi = (status: VehicleInventoryItem['pdi_status']): { label: string; color: string; bg: string } => {
+const formatPdiStatusVi = (
+  status: VehicleInventoryItem['pdi_status'],
+  COLORS: ThemedColors,
+): { label: string; color: string } => {
   switch (status) {
     case 'PASSED':
-      return { label: 'PDI đạt', color: COLORS.success, bg: COLORS.successSoft };
+      return { label: 'PDI đạt', color: COLORS.success };
     case 'FAILED':
-      return { label: 'PDI chưa đạt', color: COLORS.error, bg: COLORS.errorSoft };
+      return { label: 'PDI chưa đạt', color: COLORS.error };
     default:
-      return { label: 'Chờ PDI', color: COLORS.warning, bg: COLORS.warningSoft };
+      return { label: 'Chờ PDI', color: COLORS.warning };
   }
 };
 
@@ -83,20 +106,6 @@ const formatReservationStatusVi = (
     default:
       return { label: status, tone: 'muted' };
   }
-};
-
-const getColorSwatchHex = (colorName?: string): string => {
-  const norm = (colorName ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'd')
-    .toLowerCase();
-  if (norm.includes('do')) return '#B83B3B';
-  if (norm.includes('trang')) return '#F7FAFB';
-  if (norm.includes('den')) return '#1C2022';
-  if (norm.includes('xanh')) return '#1B5E7A';
-  return '#637C80';
 };
 
 export interface VinHoldSelection {
@@ -169,7 +178,67 @@ export function SalesInventoryList({
   onScroll,
 }: SalesInventoryListProps) {
   const theme = useRoleTheme();
+  const COLORS = useThemedColors();
+  const styles = useThemedStyles(createStyles);
+  const { showToast } = useToast();
   const [reservationsExpanded, setReservationsExpanded] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<InventoryQuickFilter>('ALL');
+
+  const isCarHeld = useCallback(
+    (car: VehicleInventoryItem) =>
+      car.status === 'HOLD' ||
+      Boolean(car.has_active_reservation) ||
+      car.sales_status === 'HELD' ||
+      Boolean(heldUntil[car.vin]),
+    [heldUntil],
+  );
+
+  const isCarContracted = useCallback(
+    (car: VehicleInventoryItem) =>
+      Boolean(car.has_contract) ||
+      car.status === 'DELIVERED' ||
+      car.status === 'SOLD' ||
+      car.sales_status === 'DELIVERED' ||
+      car.sales_status === 'SOLD' ||
+      car.sales_status === 'CONTRACTED',
+    [],
+  );
+
+  const filteredInventory = useMemo(() => {
+    if (statusFilter === 'ALL') return inventory;
+    return inventory.filter((car) => {
+      const contracted = isCarContracted(car);
+      const held = !contracted && isCarHeld(car);
+      if (statusFilter === 'HELD') return held;
+      if (statusFilter === 'DISPLAY') return !contracted && !held && car.status === 'DISPLAY';
+      return (
+        !contracted &&
+        !held &&
+        !unavailableVins.has(car.vin) &&
+        ['IN_WAREHOUSE', 'DISPLAY'].includes(car.status)
+      );
+    });
+  }, [inventory, isCarContracted, isCarHeld, statusFilter, unavailableVins]);
+
+  const filterCounts = useMemo(() => {
+    let ready = 0;
+    let display = 0;
+    let heldCount = 0;
+    for (const car of inventory) {
+      const contracted = isCarContracted(car);
+      const held = !contracted && isCarHeld(car);
+      if (held) heldCount += 1;
+      else if (!contracted && !unavailableVins.has(car.vin)) {
+        if (car.status === 'DISPLAY') {
+          display += 1;
+          ready += 1;
+        } else if (car.status === 'IN_WAREHOUSE') {
+          ready += 1;
+        }
+      }
+    }
+    return { all: inventory.length, ready, display, held: heldCount };
+  }, [inventory, isCarContracted, isCarHeld, unavailableVins]);
   const showDevConflictSimulator = Boolean(typeof __DEV__ !== 'undefined' && __DEV__ && useMockApi);
   const activeReservationCount = reservations.filter(
     (item) => item.status === 'PENDING_DEPOSIT' || item.status === 'LOCKED',
@@ -210,7 +279,8 @@ export function SalesInventoryList({
             : ['INCOMING', 'IN_WAREHOUSE', 'DISPLAY'].includes(car.status));
       const colorLabel = car.color || 'Tiêu chuẩn';
       const locationLabel = car.location || 'Kho đại lý';
-      const swatchColor = getColorSwatchHex(colorLabel);
+      const paintStops = paintGradientStops(colorLabel);
+      const swatchUid = car.vin.replace(/[^a-zA-Z0-9]/g, '').slice(-8) || 'car';
       const statusDotColor =
         isContracted || isHeld || isUnavailable
           ? COLORS.error
@@ -226,28 +296,29 @@ export function SalesInventoryList({
         : isContracted
         ? 'Đã ký hợp đồng'
         : formatInventoryStatusVi(isHeld ? 'HOLD' : car.status);
-      const pdiInfo = formatPdiStatusVi(car.pdi_status);
+      const pdiInfo = formatPdiStatusVi(car.pdi_status, COLORS);
       const hasListedPrice = typeof car.listed_price === 'number' && car.listed_price > 0;
 
       return (
         <View style={[styles.vinCard, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
           <View style={[styles.vinStage, { backgroundColor: theme.stage }]}>
             <View style={styles.stageTopRow}>
-              <View style={[styles.colorTag, { borderColor: theme.line }]}>
-                <View style={[styles.colorSwatchDot, { backgroundColor: swatchColor }]} />
+              <View style={styles.colorTag}>
+                <Svg width={15} height={15} viewBox="0 0 16 16" accessible={false}>
+                  <Defs>
+                    <RadialGradient id={`paint-${swatchUid}`} cx="32%" cy="30%" rx="68%" ry="68%">
+                      <Stop offset="0%" stopColor={paintStops.light} />
+                      <Stop offset="55%" stopColor={paintStops.mid} />
+                      <Stop offset="100%" stopColor={paintStops.dark} />
+                    </RadialGradient>
+                  </Defs>
+                  <Circle cx="8" cy="8" r="7" fill={`url(#paint-${swatchUid})`} stroke="rgba(11,42,47,0.18)" strokeWidth="0.8" />
+                </Svg>
                 <Text style={[styles.colorTagText, { color: theme.ink }]} maxFontSizeMultiplier={MOTION.maxFontScale} numberOfLines={1}>
                   {colorLabel}
                 </Text>
               </View>
-              <View style={[styles.statusPill, { borderColor: theme.line }]}>
-                <View style={[styles.statusDot, { backgroundColor: statusDotColor }]} />
-                <Text
-                  maxFontSizeMultiplier={MOTION.maxFontScale}
-                  style={[styles.statusPillText, { color: theme.ink }]}
-                >
-                  {statusLabel}
-                </Text>
-              </View>
+              <StatusDotLabel label={statusLabel} color={theme.ink} dotColor={statusDotColor} />
             </View>
 
             <View style={styles.stageCarWrap}>
@@ -265,11 +336,33 @@ export function SalesInventoryList({
             <Text selectable style={[styles.vinCode, { color: theme.ink }]} numberOfLines={1}>
               VIN · {car.vin}
             </Text>
-            <View style={styles.locationInline}>
-              <Ionicons name="location-outline" size={13} color={theme.muted} accessible={false} />
-              <Text style={[styles.locationText, { color: theme.muted }]} maxFontSizeMultiplier={MOTION.maxFontScale} numberOfLines={1}>
-                {locationLabel}
-              </Text>
+            <View style={styles.vinRightActions}>
+              <View style={styles.locationInline}>
+                <Ionicons name="location-outline" size={13} color={theme.muted} accessible={false} />
+                <Text style={[styles.locationText, { color: theme.muted }]} maxFontSizeMultiplier={MOTION.maxFontScale} numberOfLines={1}>
+                  {locationLabel}
+                </Text>
+              </View>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={`Sao chép số khung ${car.vin}`}
+                hitSlop={HIT_SLOP}
+                style={styles.copyVinAction}
+                onPress={async () => {
+                  const res = await copyOrShareStaffText(car.vin, 'Số khung VIN');
+                  if (res.ok) {
+                    showToast(
+                      res.mode === 'copied'
+                        ? `Đã sao chép VIN: ${car.vin}`
+                        : `Đã mở chia sẻ VIN: ${car.vin}`,
+                      'info',
+                    );
+                  }
+                }}
+              >
+                <Ionicons name="copy-outline" size={14} color={theme.primaryDark} accessible={false} />
+                <Text style={[styles.copyVinText, { color: theme.primaryDark }]}>Sao chép</Text>
+              </TouchableOpacity>
             </View>
           </View>
 
@@ -284,44 +377,33 @@ export function SalesInventoryList({
                   {hasListedPrice ? `${car.listed_price!.toLocaleString('vi-VN')} đ` : 'Xem tại Báo giá'}
                 </Text>
               </View>
-              <View style={[styles.pdiBadge, { backgroundColor: pdiInfo.bg }]}>
-                <View style={[styles.statusDot, { backgroundColor: pdiInfo.color }]} />
-                <Text style={[styles.pdiBadgeText, { color: pdiInfo.color }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                  {pdiInfo.label}
-                </Text>
-              </View>
+              <StatusDotLabel label={pdiInfo.label} color={pdiInfo.color} />
             </View>
 
             {canHold && (
               <View style={styles.holdBtnRow}>
-                <MotionPressable
-                  haptic="medium"
-                  style={styles.holdBtnFlex}
-                  contentStyle={[styles.holdBtn, { backgroundColor: theme.primary }]}
+                <StaffButton
+                  size="lg"
+                  icon="lock-closed"
+                  label={isIncoming ? 'Giữ xe đang về' : 'Khóa giữ VIN'}
                   disabled={workingVin}
+                  style={styles.holdBtnFlex}
                   accessibilityLabel={isIncoming ? `Giữ xe đang về ${car.model_name}` : `Khóa giữ VIN ${car.vin}`}
                   onPress={() => onHoldVin(car, false)}
-                >
-                  <Ionicons name="lock-closed" size={15} color={COLORS.white} accessible={false} />
-                  <Text style={styles.holdBtnText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                    {isIncoming ? 'Giữ xe đang về' : 'Khóa giữ VIN'}
-                  </Text>
-                </MotionPressable>
+                />
 
                 {showDevConflictSimulator && car.vin === 'VN1PICKUP2026RED1' && (
-                  <MotionPressable
+                  <StaffButton
+                    variant="danger"
+                    size="lg"
                     haptic="light"
-                    style={styles.holdBtnFlex}
-                    contentStyle={styles.conflictBtn}
+                    icon="flash-outline"
+                    label="Mô phỏng trùng VIN"
                     disabled={workingVin}
+                    style={styles.holdBtnFlex}
                     accessibilityLabel="Mô phỏng xung đột giữ VIN"
                     onPress={() => onHoldVin(car, true)}
-                  >
-                    <Ionicons name="flash-outline" size={15} color={COLORS.error} accessible={false} />
-                    <Text style={styles.conflictBtnText} maxFontSizeMultiplier={MOTION.maxFontScale}>
-                      Mô phỏng trùng VIN
-                    </Text>
-                  </MotionPressable>
+                  />
                 )}
               </View>
             )}
@@ -329,14 +411,13 @@ export function SalesInventoryList({
         </View>
       );
     },
-    [heldUntil, onHoldVin, showDevConflictSimulator, theme, unavailableVins, useMockApi, workingVin],
+    [COLORS, heldUntil, onHoldVin, showDevConflictSimulator, showToast, styles, theme, unavailableVins, useMockApi, workingVin],
   );
 
   const listHeader = (
     <View>
       {header}
       <View style={styles.inventoryHeader}>
-        <Text style={[styles.sectionTitle, { color: theme.ink }]}>Tồn kho theo số khung (VIN)</Text>
         <SalesLeadPickerBar
           leads={leads}
           selectedLead={selectedLead}
@@ -346,11 +427,7 @@ export function SalesInventoryList({
         />
 
         {workingVin && (
-          <ActivityIndicator
-            color={theme.primary}
-            style={{ marginBottom: SPACING.sm }}
-            accessibilityLabel="Đang xử lý yêu cầu giữ VIN"
-          />
+            <ActivityIndicator color={theme.interactiveAccent} style={{ marginBottom: SPACING.sm }} accessibilityLabel="Đang xử lý yêu cầu giữ VIN" />
         )}
 
         {vinHoldSelection && vinHoldSelection.lead.lead_id === selectedLead?.lead_id && (
@@ -377,14 +454,14 @@ export function SalesInventoryList({
                 <Ionicons name="chevron-forward" size={16} color={theme.muted} accessible={false} />
               </TouchableOpacity>
             ))}
-            <MotionPressable
-              haptic="light"
+            <StaffButton
+              variant="secondary"
+              size="md"
+              label="Hủy chọn báo giá"
               disabled={workingVin}
+              style={{ marginTop: 8, alignSelf: 'flex-start' }}
               onPress={onCancelVinHold}
-              contentStyle={[styles.resetFilterBtn, { backgroundColor: theme.soft, borderColor: theme.accent }]}
-            >
-              <Text style={[styles.resetFilterBtnText, { color: theme.primaryDark }]}>Hủy chọn báo giá</Text>
-            </MotionPressable>
+            />
           </View>
         )}
 
@@ -418,14 +495,6 @@ export function SalesInventoryList({
               <View style={styles.reservationList}>
                 {reservations.slice(0, 6).map((item) => {
                   const badge = formatReservationStatusVi(item.status);
-                  const badgeBg =
-                    badge.tone === 'warning'
-                      ? COLORS.warningSoft
-                      : badge.tone === 'success'
-                      ? COLORS.successSoft
-                      : badge.tone === 'brand'
-                      ? theme.soft
-                      : theme.mist;
                   const badgeColor =
                     badge.tone === 'warning'
                       ? COLORS.warning
@@ -448,14 +517,7 @@ export function SalesInventoryList({
                         <Text selectable style={[styles.reservationVin, { color: theme.ink }]} numberOfLines={1}>
                           {item.vin}
                         </Text>
-                        <View style={[styles.reservationBadge, { backgroundColor: badgeBg }]}>
-                          <Text
-                            style={[styles.reservationBadgeText, { color: badgeColor }]}
-                            maxFontSizeMultiplier={MOTION.maxFontScale}
-                          >
-                            {badge.label}
-                          </Text>
-                        </View>
+                        <StatusDotLabel label={badge.label} color={badgeColor} />
                       </View>
                       <Text style={[styles.reservationMeta, { color: theme.muted }]}>
                         {[
@@ -522,11 +584,31 @@ export function SalesInventoryList({
             </TouchableOpacity>
           )}
         </View>
+
+        {/* #10 1-Tap Quick Stock Status Filter */}
+        <View style={styles.quickFilterRow}>
+          {([
+            { key: 'ALL' as const, label: `Tất cả (${filterCounts.all})` },
+            { key: 'READY' as const, label: `Sẵn giao (${filterCounts.ready})` },
+            { key: 'DISPLAY' as const, label: `Trưng bày (${filterCounts.display})` },
+            { key: 'HELD' as const, label: `Đang giữ (${filterCounts.held})` },
+          ]).map((chip) => (
+            <FilterChip
+              key={chip.key}
+              label={chip.label}
+              tone="solid"
+              selected={statusFilter === chip.key}
+              onPress={() => setStatusFilter(chip.key)}
+            />
+          ))}
+        </View>
       </View>
     </View>
   );
 
-  const listEmpty = inventoryError ? (
+  const listEmpty = refreshing && inventory.length === 0 ? (
+    <RoleSkeletonCard variant="inventory" count={3} label="Đang tải danh sách kho xe" />
+  ) : inventoryError ? (
     <EmptyStateCard
       illustration="inventory"
       title="Chưa thể tải kho xe"
@@ -539,22 +621,37 @@ export function SalesInventoryList({
     <EmptyStateCard
       illustration="inventory"
       title={
-        searchQuery.trim()
+        statusFilter !== 'ALL'
+          ? 'Không có xe trong trạng thái này'
+          : searchQuery.trim()
           ? `Không tìm thấy xe khớp "${searchQuery.trim()}"`
           : 'Kho xe hiện chưa có phương tiện'
       }
-      description="Thử tìm theo dòng xe, màu sắc khác hoặc kéo xuống để đồng bộ lại tồn kho."
-      actionLabel={searchQuery.trim() ? 'Xóa bộ lọc tìm kiếm' : undefined}
-      actionIcon={searchQuery.trim() ? 'close-circle-outline' : undefined}
-      onAction={searchQuery.trim() ? onClearSearch : undefined}
+      description="Thử chọn bộ lọc khác, tìm theo dòng xe/màu sắc khác hoặc kéo xuống để đồng bộ lại tồn kho."
+      actionLabel={
+        statusFilter !== 'ALL'
+          ? 'Xem tất cả xe trong kho'
+          : searchQuery.trim()
+          ? 'Xóa bộ lọc tìm kiếm'
+          : undefined
+      }
+      actionIcon={statusFilter !== 'ALL' ? 'car-sport-outline' : searchQuery.trim() ? 'close-circle-outline' : undefined}
+      onAction={
+        statusFilter !== 'ALL'
+          ? () => setStatusFilter('ALL')
+          : searchQuery.trim()
+          ? onClearSearch
+          : undefined
+      }
     />
   );
 
   return (
     <Animated.FlatList
-      data={inventoryError ? [] : inventory}
+      data={inventoryError ? [] : filteredInventory}
       keyExtractor={(item) => item.vin}
       renderItem={renderItem}
+      extraData={theme.mode}
       ListHeaderComponent={listHeader}
       ListEmptyComponent={listEmpty}
       ListFooterComponent={spacerHeight > 0 ? <View style={{ height: spacerHeight }} /> : undefined}
@@ -574,9 +671,9 @@ export function SalesInventoryList({
         <RefreshControl
           refreshing={refreshing}
           onRefresh={onRefresh}
-          colors={[theme.primary]}
-          progressBackgroundColor={COLORS.white}
-          tintColor={theme.primary}
+          colors={[theme.interactiveAccent]}
+          progressBackgroundColor={theme.surface}
+          tintColor={theme.interactiveAccent}
           title="Đang đồng bộ danh sách kho VIN…"
           titleColor={theme.muted}
         />
@@ -585,7 +682,7 @@ export function SalesInventoryList({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleSheet.create({
   scrollContent: {
     ...STAFF_CONTENT,
     padding: SPACING.lg,
@@ -594,19 +691,34 @@ const styles = StyleSheet.create({
   inventoryHeader: {
     marginBottom: SPACING.xs,
   },
-  sectionTitle: {
-    ...TYPOGRAPHY.h2,
-    color: AUTOMOTIVE.midnight,
+  quickFilterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: SPACING.sm,
     marginBottom: SPACING.xs,
+  },
+  vinRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flexShrink: 1,
+  },
+  copyVinAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 36,
+    paddingHorizontal: 4,
+  },
+  copyVinText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
   },
   subHint: {
     ...TYPOGRAPHY.caption,
     color: COLORS.muted,
     marginBottom: SPACING.sm,
-  },
-  highlightLead: {
-    fontFamily: FONTS.bold,
-    color: COLORS.ink,
   },
   fieldLabel: {
     ...TYPOGRAPHY.bodyBold,
@@ -616,9 +728,9 @@ const styles = StyleSheet.create({
   searchBarWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: AUTOMOTIVE.glass,
+    backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: theme.border,
     borderRadius: RADIUS.md,
     paddingHorizontal: 14,
     minHeight: 50,
@@ -641,7 +753,7 @@ const styles = StyleSheet.create({
   },
   vinHoldCard: {
     padding: SPACING.lg,
-    borderRadius: AUTOMOTIVE.panelRadius,
+    borderRadius: RADIUS.card,
     borderWidth: 1.5,
     borderColor: COLORS.seaGlass,
     marginBottom: SPACING.md,
@@ -649,7 +761,7 @@ const styles = StyleSheet.create({
     ...SHADOWS.card,
   },
   vinCard: {
-    borderRadius: AUTOMOTIVE.panelRadius,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
     borderColor: COLORS.surfaceGlassBorder,
     marginBottom: SPACING.md,
@@ -658,7 +770,7 @@ const styles = StyleSheet.create({
     ...SHADOWS.card,
   },
   vinStage: {
-    backgroundColor: AUTOMOTIVE.stage,
+    backgroundColor: theme.stage,
     paddingHorizontal: SPACING.md,
     paddingTop: SPACING.md,
     paddingBottom: SPACING.sm,
@@ -674,39 +786,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.85)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
-    borderColor: COLORS.line,
     flexShrink: 1,
   },
   colorTagText: {
     flexShrink: 1,
     fontFamily: FONTS.bold,
-    fontSize: 12,
-    color: COLORS.ink,
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: COLORS.white,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  statusPillText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
+    fontSize: 12.5,
     color: COLORS.ink,
   },
   stageCarWrap: {
@@ -731,7 +816,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: SPACING.sm,
     paddingHorizontal: SPACING.lg,
-    paddingVertical: 10,
+    paddingVertical: 8,
     backgroundColor: COLORS.surfaceSubtle,
     borderTopWidth: 1,
     borderBottomWidth: 1,
@@ -775,13 +860,6 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
     marginTop: 2,
   },
-  colorSwatchDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.18)',
-  },
   carPriceRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
@@ -817,18 +895,6 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     color: COLORS.muted,
   },
-  pdiBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.pill,
-  },
-  pdiBadgeText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-  },
   holdBtnRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -839,50 +905,17 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 132,
   },
-  holdBtn: {
-    minHeight: 48,
-    paddingHorizontal: SPACING.md,
-    backgroundColor: COLORS.brand700,
-    borderRadius: RADIUS.md,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 6,
-  },
-  holdBtnText: {
-    fontFamily: FONTS.bold,
-    color: COLORS.white,
-    fontSize: 13,
-  },
-  conflictBtn: {
-    minHeight: 48,
-    paddingHorizontal: SPACING.sm,
-    backgroundColor: COLORS.errorSoft,
-    borderWidth: 1,
-    borderColor: COLORS.errorBright,
-    borderRadius: RADIUS.md,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 6,
-  },
-  conflictBtnText: {
-    textAlign: 'center',
-    fontFamily: FONTS.bold,
-    color: COLORS.error,
-    fontSize: 13,
-  },
   variantSelectBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     padding: 12,
     minHeight: 52,
-    borderRadius: RADIUS.lg,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
-    borderColor: AUTOMOTIVE.border,
+    borderColor: theme.border,
     marginBottom: 8,
-    backgroundColor: AUTOMOTIVE.canvas,
+    backgroundColor: theme.canvas,
   },
   variantSelectText: {
     fontFamily: FONTS.bold,
@@ -894,25 +927,8 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
     marginTop: 2,
   },
-  resetFilterBtn: {
-    marginTop: 8,
-    minHeight: MOTION.touchMinSize,
-    backgroundColor: COLORS.seaGlassSoft,
-    borderWidth: 1.25,
-    borderColor: COLORS.seaGlass,
-    paddingHorizontal: 16,
-    borderRadius: RADIUS.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    alignSelf: 'flex-start',
-  },
-  resetFilterBtnText: {
-    fontFamily: FONTS.bold,
-    color: COLORS.peacockDark,
-    fontSize: 12,
-  },
   reservationPanel: {
-    borderRadius: AUTOMOTIVE.panelRadius,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
     padding: SPACING.md,
     marginBottom: SPACING.md,
@@ -959,15 +975,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontVariant: ['tabular-nums'],
   },
-  reservationBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: RADIUS.pill,
-  },
-  reservationBadgeText: {
-    fontFamily: FONTS.bold,
-    fontSize: 12,
-  },
   reservationMeta: {
     fontFamily: FONTS.medium,
     fontSize: 12,
@@ -980,21 +987,19 @@ const styles = StyleSheet.create({
   },
   cancelReservationBtn: {
     marginTop: 6,
-    minHeight: 44,
+    minHeight: MOTION.touchMinSize,
     alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.sm,
     backgroundColor: COLORS.errorSoft,
-    borderWidth: 1,
-    borderColor: COLORS.errorBg,
   },
   cancelReservationText: {
     fontFamily: FONTS.bold,
-    fontSize: 12,
+    fontSize: 12.5,
     color: COLORS.error,
   },
 });

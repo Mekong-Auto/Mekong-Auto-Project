@@ -26,6 +26,7 @@ def test_lead_scoring_hot():
     assert data["lead_id"] == "LEAD-001"
     assert data["segment"] == "Hot"
     assert data["probability"] >= 0.7
+    assert data["model_version"] == "legacy-heuristic-v0"
 
 def test_lead_scoring_cold():
     payload = {
