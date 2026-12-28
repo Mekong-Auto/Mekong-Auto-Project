@@ -29,6 +29,7 @@ from app.config import (
     get_internal_api_key,
     level_from_probability,
 )
+from app.parts_assistant.api.router import router as parts_assistant_router
 from app.services.lead_scoring_service import LeadScoringService
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -50,6 +51,8 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+app.include_router(parts_assistant_router)
 
 
 @app.middleware("http")
