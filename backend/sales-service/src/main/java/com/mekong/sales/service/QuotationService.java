@@ -46,13 +46,24 @@ public class QuotationService {
     private final PromotionEligibilityPolicy promotionEligibility;
     private final PromotionPricingPolicy promotionPricing;
     private final ObjectMapper objectMapper;
+    private final ObjectProvider<LeadRescoringService> rescorer;
+
+    public QuotationService(QuotationRepository quotations, LeadRepository leads, CurrentActorProvider actors,
+            QuotationMapper mapper, QuotationPricingPolicy pricing, Clock clock, EntityManager entityManager,
+            ObjectProvider<VehicleClient> vehicles, QuotationCodeGenerator codes, PlatformTransactionManager transactions,
+            PromotionRepository promotions, PromotionEligibilityPolicy promotionEligibility,
+            PromotionPricingPolicy promotionPricing, ObjectMapper objectMapper) {
+        this(quotations, leads, actors, mapper, pricing, clock, entityManager, vehicles, codes, transactions,
+                promotions, promotionEligibility, promotionPricing, objectMapper, null);
+    }
 
     @Autowired
     public QuotationService(QuotationRepository quotations, LeadRepository leads, CurrentActorProvider actors,
             QuotationMapper mapper, QuotationPricingPolicy pricing, Clock clock, EntityManager entityManager,
             ObjectProvider<VehicleClient> vehicles, QuotationCodeGenerator codes, PlatformTransactionManager transactions,
             PromotionRepository promotions, PromotionEligibilityPolicy promotionEligibility,
-            PromotionPricingPolicy promotionPricing, ObjectMapper objectMapper) {
+            PromotionPricingPolicy promotionPricing, ObjectMapper objectMapper,
+            ObjectProvider<LeadRescoringService> rescorer) {
         this.quotations = quotations;
         this.leads = leads;
         this.actors = actors;
@@ -68,6 +79,7 @@ public class QuotationService {
         this.promotionEligibility = promotionEligibility;
         this.promotionPricing = promotionPricing;
         this.objectMapper = objectMapper;
+        this.rescorer = rescorer;
     }
 
     public QuotationResponse create(CreateQuotationRequest request) {
@@ -79,7 +91,7 @@ public class QuotationService {
         var amounts = pricing.calculate(request.getBasePrice(), request.getDiscountAmount(),
                 request.getRegistrationFeeEstimated(), request.getInsuranceEstimated(), request.getAccessoriesAmount());
         requireVariant(request.getVariantId());
-        return writes.execute(transaction -> {
+        QuotationResponse created = writes.execute(transaction -> {
             Lead lead = eligibleLead(restricted(actor) ? leads.lockByIdAndOwner(leadId, actor.userId()) : leads.lockById(leadId));
             var quotation = new SalesQuotation();
             quotation.setLeadId(lead.getLeadId());
@@ -92,6 +104,13 @@ public class QuotationService {
             apply(quotation, amounts);
             return save(quotation);
         });
+        if (rescorer != null) {
+            LeadRescoringService service = rescorer.getIfAvailable();
+            if (service != null) {
+                service.rescore(created.leadId());
+            }
+        }
+        return created;
     }
 
     private static Lead eligibleLead(Optional<Lead> result) {

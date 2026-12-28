@@ -4,14 +4,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { QuotesPage } from './QuotesPage';
+import { QuotesPage } from '@mekong/sales/pages/QuotesPage';
 
 const authMock = vi.hoisted(() => ({ roles: ['CAR_SALES_STAFF'] as string[] }));
 
 vi.mock('@mekong/api-client', () => ({
   apiEndpoints: { sales: 'http://localhost:8082' },
 }));
-vi.mock('@mekong/auth', () => ({
+vi.mock('@mekong/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@mekong/auth')>(),
   useAuth: () => ({
     session: { accessToken: 'test-token' },
     user: { id: 'staff-1', roles: authMock.roles },

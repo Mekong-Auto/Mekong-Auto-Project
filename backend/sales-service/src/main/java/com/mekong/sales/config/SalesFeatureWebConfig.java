@@ -10,9 +10,11 @@ import com.mekong.sales.controller.BankLoanDossierController;
 import com.mekong.sales.controller.VehicleHandoverController;
 import com.mekong.sales.controller.FinanceConfirmationController;
 import com.mekong.sales.controller.SalesAnalyticsController;
+import com.mekong.sales.controller.CustomerMyTestDriveRequestController;
 import com.mekong.sales.controller.CustomerProgressController;
 import com.mekong.sales.controller.PromotionController;
 import com.mekong.sales.controller.QuotationPromotionController;
+import com.mekong.sales.controller.SalesTestDriveRequestController;
 import com.mekong.sales.controller.TestDriveAppointmentLicenseImageController;
 import com.mekong.sales.controller.TestDriveLicenseImageController;
 import com.mekong.sales.exception.FeatureRealigningException;
@@ -31,6 +33,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class SalesFeatureWebConfig implements WebMvcConfigurer {
     private static final Map<Class<?>, String> REALIGNING = Map.ofEntries(
             Map.entry(TestDriveController.class, "8.5b"),
+            Map.entry(CustomerMyTestDriveRequestController.class, "8.5b"),
+            Map.entry(SalesTestDriveRequestController.class, "8.5b"),
             Map.entry(QuotationController.class, "8.5c"),
             Map.entry(VehicleCatalogController.class, "8.5c"),
             Map.entry(VinReservationController.class, "P9a"),
@@ -60,6 +64,8 @@ public class SalesFeatureWebConfig implements WebMvcConfigurer {
                 if (handler instanceof HandlerMethod method && !"OPTIONS".equals(request.getMethod())) {
                     String phase = REALIGNING.get(method.getBeanType());
                     boolean available = (method.getBeanType() == TestDriveController.class && properties.testDrivesEnabled())
+                            || (method.getBeanType() == CustomerMyTestDriveRequestController.class && properties.testDrivesEnabled())
+                            || (method.getBeanType() == SalesTestDriveRequestController.class && properties.testDrivesEnabled())
                             || (method.getBeanType() == QuotationController.class && properties.quotationsEnabled())
                             || (method.getBeanType() == VehicleCatalogController.class && properties.quotationsEnabled())
                             || (method.getBeanType() == VinReservationController.class && properties.vinReservationsEnabled())

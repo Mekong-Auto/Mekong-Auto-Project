@@ -15,6 +15,7 @@ import {
 import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../theme/tokens';
 import { hapticLight, hapticSelection } from '../utils/haptics';
 import { parseWorkshopTaskPage } from '../utils/workshopDisplay';
+import { useRoleTheme } from '../theme/RoleThemeContext';
 
 export type PaginationToken = number | 'ellipsis-left' | 'ellipsis-right';
 
@@ -74,6 +75,7 @@ export function PaginationBar({
   disabled = false,
   onChangePage,
 }: PaginationBarProps) {
+  const theme = useRoleTheme();
   const { width } = useWindowDimensions();
   const compact = width < 360 || totalPages >= 1000;
   const safeTotal = Math.max(1, Math.floor(totalPages));
@@ -127,7 +129,7 @@ export function PaginationBar({
 
   return (
     <View style={styles.outerWrap}>
-      <View style={styles.pillBar} accessibilityRole="tablist" accessibilityLabel="Phân trang">
+      <View style={[styles.pillBar, { borderColor: theme.border }]} accessibilityRole="tablist" accessibilityLabel="Phân trang">
         <Pressable
           style={({ pressed }) => [
             styles.arrowBtn,
@@ -144,7 +146,7 @@ export function PaginationBar({
           <Ionicons
             name="chevron-back"
             size={18}
-            color={prevDisabled ? COLORS.placeholder : COLORS.ink}
+            color={prevDisabled ? COLORS.placeholder : theme.ink}
           />
         </Pressable>
 
@@ -154,14 +156,14 @@ export function PaginationBar({
               return (
                 <Pressable
                   key={token}
-                  style={({ pressed }) => [styles.ellipsisBtn, pressed && styles.ellipsisBtnPressed]}
+                  style={({ pressed }) => [styles.ellipsisBtn, pressed && { backgroundColor: theme.mist2 }]}
                   disabled={disabled}
                   onPress={openJump}
                   accessibilityRole="button"
                   accessibilityLabel={`Nhập số trang từ 1 đến ${safeTotal}`}
                   hitSlop={4}
                 >
-                  <Text style={styles.ellipsisText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                  <Text style={[styles.ellipsisText, { color: theme.muted }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
                     ...
                   </Text>
                 </Pressable>
@@ -184,8 +186,8 @@ export function PaginationBar({
                 hitSlop={3}
               >
                 {active ? (
-                  <View style={styles.activeHalo}>
-                    <View style={styles.activeCircle}>
+                  <View style={[styles.activeHalo, { backgroundColor: theme.softActive }]}>
+                    <View style={[styles.activeCircle, { backgroundColor: theme.primary }]}>
                       <Text
                         style={styles.activeNumberText}
                         numberOfLines={1}
@@ -197,7 +199,7 @@ export function PaginationBar({
                   </View>
                 ) : (
                   <Text
-                    style={styles.numberText}
+                    style={[styles.numberText, { color: theme.ink }]}
                     numberOfLines={1}
                     maxFontSizeMultiplier={MOTION.maxFontScale}
                   >
@@ -225,7 +227,7 @@ export function PaginationBar({
           <Ionicons
             name="chevron-forward"
             size={18}
-            color={nextDisabled ? COLORS.placeholder : COLORS.ink}
+            color={nextDisabled ? COLORS.placeholder : theme.ink}
           />
         </Pressable>
       </View>
@@ -244,16 +246,16 @@ export function PaginationBar({
           >
             <Pressable style={StyleSheet.absoluteFill} onPress={closeJump} accessibilityLabel="Đóng ô nhập số trang" />
             <View style={styles.dialog} accessibilityViewIsModal>
-              <Text style={styles.heading} accessibilityRole="header">
+              <Text style={[styles.heading, { color: theme.ink }]} accessibilityRole="header">
                 Chuyển đến trang
               </Text>
-              <Text style={styles.hint}>Nhập số trang từ 1 đến {safeTotal}.</Text>
+              <Text style={[styles.hint, { color: theme.muted }]}>Nhập số trang từ 1 đến {safeTotal}.</Text>
               <TextInput
                 ref={inputRef}
-                style={[styles.input, invalidInput && styles.inputError]}
+                style={[styles.input, { borderColor: theme.border, backgroundColor: theme.mist, color: theme.ink }, invalidInput && styles.inputError]}
                 accessibilityLabel="Số trang"
                 placeholder={`1 – ${safeTotal}`}
-                placeholderTextColor={COLORS.placeholder}
+                placeholderTextColor={theme.muted}
                 value={pageInput}
                 onChangeText={(value) => {
                   setPageInput(value.replace(/[^\d]/g, ''));
@@ -272,14 +274,14 @@ export function PaginationBar({
               )}
               <View style={styles.actions}>
                 <Pressable
-                  style={({ pressed }) => [styles.cancelBtn, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.cancelBtn, { backgroundColor: theme.mist }, pressed && styles.pressed]}
                   accessibilityRole="button"
                   onPress={closeJump}
                 >
-                  <Text style={styles.cancelLabel}>Hủy</Text>
+                  <Text style={[styles.cancelLabel, { color: theme.ink }]}>Hủy</Text>
                 </Pressable>
                 <Pressable
-                  style={({ pressed }) => [styles.submitBtn, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.submitBtn, { backgroundColor: theme.primary }, pressed && styles.pressed]}
                   accessibilityRole="button"
                   onPress={submitJump}
                 >

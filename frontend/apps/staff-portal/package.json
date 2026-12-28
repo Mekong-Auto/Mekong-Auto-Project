@@ -10,6 +10,7 @@
   "dependencies": {
     "@mekong/api-client": "*",
     "@mekong/auth": "*",
+    "@mekong/sales": "*",
     "@mekong/types": "*",
     "@mekong/ui": "*"
   }

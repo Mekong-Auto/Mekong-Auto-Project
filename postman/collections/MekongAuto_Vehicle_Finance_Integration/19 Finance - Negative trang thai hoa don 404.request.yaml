@@ -1,0 +1,16 @@
+$kind: http-request
+name: '19 Finance - [NEGATIVE] Tra cuu trang thai hoa don nguon khong ton tai (404)'
+description: 'Kiểm tra cổng xác minh thanh toán liên dịch vụ Workshop -> Finance trả 404 sạch khi sourceId không tồn tại.'
+url: '{{gateway_base_url}}/api/v1/finance/invoices/by-source/payment-status?sourceType=SERVICE_REPAIR&sourceId=00000000-0000-0000-0000-000000000999'
+method: GET
+headers:
+  Accept: application/json
+  Authorization: 'Bearer {{jwt_finance_cashier}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-19 - Nguồn hóa đơn không tồn tại trả HTTP 404 hợp lệ', function () {
+          pm.response.to.have.status(404);
+      });
+    language: text/javascript
+order: 19000

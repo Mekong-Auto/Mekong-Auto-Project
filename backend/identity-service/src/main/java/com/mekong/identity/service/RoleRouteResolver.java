@@ -28,6 +28,22 @@ public final class RoleRouteResolver {
         return roleCode.startsWith("ROLE_") ? roleCode.substring(5) : roleCode;
     }
 
+    public static String resolvePortalForRole(String roleCode) {
+        String normalized = normalizeRoleCode(roleCode);
+        return switch (normalized) {
+            case "CUSTOMER" -> "CUSTOMER";
+            case "SYSTEM_ADMIN", "GENERAL_MANAGER", "SALES_MANAGER" -> "ADMIN";
+            default -> "STAFF";
+        };
+    }
+
+    public static String resolvePortal(List<String> roles) {
+        if (roles == null || roles.isEmpty()) {
+            return "CUSTOMER";
+        }
+        return resolvePortalForRole(roles.get(0));
+    }
+
     public static String resolveDefaultRoute(List<String> roles) {
         if (roles == null || roles.isEmpty()) {
             return "/login";

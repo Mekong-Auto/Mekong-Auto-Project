@@ -15,6 +15,7 @@ public interface QuotationRepository extends JpaRepository<SalesQuotation, UUID>
             """, nativeQuery = true)
     int maxCodeSuffix(@Param("pattern") String pattern);
     boolean existsByQuotationCode(String quotationCode);
+    boolean existsByLeadId(UUID leadId);
 
     Optional<SalesQuotation> findByIdAndSalesStaffId(UUID id, UUID salesStaffId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)

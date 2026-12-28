@@ -34,7 +34,7 @@ const BASE_URL = (__ENV.SALES_BASE_URL || 'http://host.docker.internal:8082').re
 const AUTH_BASE_URL = (__ENV.AUTH_BASE_URL || 'http://host.docker.internal:8080').replace(/\/$/, '');
 const STAFF_IDENTIFIER = __ENV.STAFF_IDENTIFIER || 'sales.staff01';
 const STAFF_PASSWORD = __ENV.STAFF_PASSWORD || 'MekongAuto@2026';
-const TARGET_VIN = __ENV.TARGET_VIN || 'RKLBB0BE7P0046258'; // Corolla Altis 1.8V CVT (Đỏ Ánh Kim) - IN_WAREHOUSE, PDI PASSED
+const TARGET_VIN = __ENV.TARGET_VIN || 'RKLBB0BE7P0046230'; // Corolla Altis 1.8V CVT (Đỏ Ánh Kim) - IN_WAREHOUSE, PDI PASSED
 const TARGET_VARIANT_ID = Number(__ENV.TARGET_VARIANT_ID || 6);
 const TARGET_MODEL_ID = Number(__ENV.TARGET_MODEL_ID || 2);
 const HOLD_PATH = '/api/v1/sales/vin-reservations';
@@ -66,9 +66,9 @@ function jsonHeaders(authHeader) {
   };
 }
 
-function releaseActiveHoldIfAny(authHeader) {
+function releaseActiveHoldIfAny(authHeader, vin) {
   const listRes = http.get(
-    `${BASE_URL}${HOLD_PATH}?vin=${TARGET_VIN}&status=PENDING_DEPOSIT&pageSize=10`,
+    `${BASE_URL}${HOLD_PATH}?vin=${vin}&status=PENDING_DEPOSIT&pageSize=10`,
     { headers: jsonHeaders(authHeader), timeout: '10s' }
   );
   if (listRes.status === 200) {
@@ -81,6 +81,26 @@ function releaseActiveHoldIfAny(authHeader) {
       );
     }
   }
+}
+
+function resolveTargetVehicle(authHeader) {
+  const invRes = http.get(`${AUTH_BASE_URL}/api/v1/vehicles/inventory`, {
+    headers: jsonHeaders(authHeader),
+    timeout: '10s',
+  });
+  if (invRes.status === 200) {
+    const list = (invRes.json() && invRes.json().data) || [];
+    const exact = list.find((v) => v.vin === TARGET_VIN && v.status === 'IN_WAREHOUSE');
+    if (exact) {
+      return { vin: exact.vin, modelId: Number(exact.modelId), variantId: Number(exact.variantId) };
+    }
+    const fallback = list.find((v) => v.status === 'IN_WAREHOUSE' && v.pdiStatus === 'PASSED')
+      || list.find((v) => v.status === 'IN_WAREHOUSE');
+    if (fallback) {
+      return { vin: fallback.vin, modelId: Number(fallback.modelId), variantId: Number(fallback.variantId) };
+    }
+  }
+  return { vin: TARGET_VIN, modelId: TARGET_MODEL_ID, variantId: TARGET_VARIANT_ID };
 }
 
 export const options = {
@@ -103,7 +123,8 @@ export const options = {
 
 export function setup() {
   const authHeader = resolveAuthHeader();
-  releaseActiveHoldIfAny(authHeader);
+  const vehicle = resolveTargetVehicle(authHeader);
+  releaseActiveHoldIfAny(authHeader, vehicle.vin);
 
   const randomPhone = '09' + String(Math.floor(10000000 + Math.random() * 89999999));
   const custRes = http.post(
@@ -128,7 +149,7 @@ export function setup() {
       `${BASE_URL}/api/v1/sales/leads`,
       JSON.stringify({
         customerId,
-        interestedModelId: TARGET_MODEL_ID,
+        interestedModelId: vehicle.modelId,
         source: 'SHOWROOM',
         budgetMin: 750000000,
         budgetMax: 850000000,
@@ -145,7 +166,7 @@ export function setup() {
       `${BASE_URL}/api/v1/sales/quotations`,
       JSON.stringify({
         leadId,
-        variantId: TARGET_VARIANT_ID,
+        variantId: vehicle.variantId,
         basePrice: 780000000,
         discountAmount: 0,
         registrationFeeEstimated: 78000000,
@@ -172,7 +193,7 @@ export function setup() {
     items.push({ leadId, quotationId });
   }
 
-  return { authHeader, items };
+  return { authHeader, items, targetVin: vehicle.vin };
 }
 
 export default function (data) {
@@ -180,7 +201,7 @@ export default function (data) {
   const payload = JSON.stringify({
     leadId: item.leadId,
     quotationId: item.quotationId,
-    vin: TARGET_VIN,
+    vin: data.targetVin,
     holdType: 'STOCK_HOLD',
   });
 
@@ -208,7 +229,7 @@ export default function (data) {
 
 export function teardown(data) {
   if (data && data.authHeader) {
-    releaseActiveHoldIfAny(data.authHeader);
+    releaseActiveHoldIfAny(data.authHeader, data.targetVin || TARGET_VIN);
     if (!__ENV.AUTH_HEADER && !__ENV.AUTH_TOKEN) {
       http.post(`${AUTH_BASE_URL}/api/v1/auth/internal/logout`, JSON.stringify({}), {
         headers: jsonHeaders(data.authHeader),

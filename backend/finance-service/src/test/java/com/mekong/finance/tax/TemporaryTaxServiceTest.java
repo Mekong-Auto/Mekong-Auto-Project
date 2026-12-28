@@ -99,8 +99,124 @@ class TemporaryTaxServiceTest {
 
     @Test
     void rejectsInvalidServerRateRatherThanAcceptingPercentInsteadOfFraction() {
-        for (String rate : new String[]{"10", "-0.10", "0.123"}) {
+        for (String rate : new String[]{"10", "-0.10", "0.08255"}) {
             assertThatThrownBy(() -> service(true, rate)).isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(service(true, "0.0000").preview(request("100", TemporaryTaxRequest.PriceBasis.BEFORE_VAT,
+                TemporaryTaxRequest.PaymentMethod.CASH, null)).vatAmount()).isEqualByComparingTo("0.00");
+        assertThat(service(true, "0.08250").preview(request("1000", TemporaryTaxRequest.PriceBasis.BEFORE_VAT,
+                TemporaryTaxRequest.PaymentMethod.CASH, null)).vatAmount()).isEqualByComparingTo("82.50");
+    }
+
+    @Test
+    void calculateVehicleVatHandlesBeforeVatAndIncludesVatWithDocumentRate() {
+        var beforeVat = service.calculateVehicleVat(
+                new BigDecimal("1401818182.00"),
+                TemporaryTaxService.ContractPriceBasis.BEFORE_VAT,
+                new BigDecimal("0.10"));
+        assertThat(beforeVat.priceBeforeVat()).isEqualByComparingTo("1401818182.00");
+        assertThat(beforeVat.vatAmount()).isEqualByComparingTo("140181818.20");
+        assertThat(beforeVat.priceIncludingVat()).isEqualByComparingTo("1542000000.20");
+        assertThat(beforeVat.vatRate()).isEqualByComparingTo("0.10");
+
+        var includesVat1 = service.calculateVehicleVat(
+                new BigDecimal("553000000.00"),
+                TemporaryTaxService.ContractPriceBasis.INCLUDES_VAT,
+                new BigDecimal("0.10"));
+        assertThat(includesVat1.priceBeforeVat()).isEqualByComparingTo("502727272.73");
+        assertThat(includesVat1.vatAmount()).isEqualByComparingTo("50272727.27");
+        assertThat(includesVat1.priceIncludingVat()).isEqualByComparingTo("553000000.00");
+        assertThat(includesVat1.priceBeforeVat().add(includesVat1.vatAmount()))
+                .isEqualByComparingTo(includesVat1.priceIncludingVat());
+
+        var includesVat2 = service.calculateVehicleVat(
+                new BigDecimal("873000000.00"),
+                TemporaryTaxService.ContractPriceBasis.INCLUDES_VAT,
+                new BigDecimal("0.10"));
+        assertThat(includesVat2.priceBeforeVat()).isEqualByComparingTo("793636363.64");
+        assertThat(includesVat2.vatAmount()).isEqualByComparingTo("79363636.36");
+        assertThat(includesVat2.priceIncludingVat()).isEqualByComparingTo("873000000.00");
+    }
+
+    @Test
+    void calculateVehicleVatSupportsZeroRateAndHalfUpRounding() {
+        var zeroBefore = service.calculateVehicleVat(
+                new BigDecimal("1000000000.00"),
+                TemporaryTaxService.ContractPriceBasis.BEFORE_VAT,
+                BigDecimal.ZERO);
+        assertThat(zeroBefore.priceBeforeVat()).isEqualByComparingTo("1000000000.00");
+        assertThat(zeroBefore.vatAmount()).isEqualByComparingTo("0.00");
+        assertThat(zeroBefore.priceIncludingVat()).isEqualByComparingTo("1000000000.00");
+
+        var zeroIncludes = service.calculateVehicleVat(
+                new BigDecimal("1000000000.00"),
+                TemporaryTaxService.ContractPriceBasis.INCLUDES_VAT,
+                new BigDecimal("0.00"));
+        assertThat(zeroIncludes.priceBeforeVat()).isEqualByComparingTo("1000000000.00");
+        assertThat(zeroIncludes.vatAmount()).isEqualByComparingTo("0.00");
+        assertThat(zeroIncludes.priceIncludingVat()).isEqualByComparingTo("1000000000.00");
+
+        var halfUpBefore = service.calculateVehicleVat(
+                new BigDecimal("100.05"),
+                TemporaryTaxService.ContractPriceBasis.BEFORE_VAT,
+                new BigDecimal("0.10"));
+        assertThat(halfUpBefore.vatAmount()).isEqualByComparingTo("10.01");
+        assertThat(halfUpBefore.priceIncludingVat()).isEqualByComparingTo("110.06");
+
+        var halfUpIncludes = service.calculateVehicleVat(
+                new BigDecimal("100.00"),
+                TemporaryTaxService.ContractPriceBasis.INCLUDES_VAT,
+                new BigDecimal("0.10"));
+        assertThat(halfUpIncludes.priceBeforeVat()).isEqualByComparingTo("90.91");
+        assertThat(halfUpIncludes.vatAmount()).isEqualByComparingTo("9.09");
+        assertThat(halfUpIncludes.priceBeforeVat().add(halfUpIncludes.vatAmount()))
+                .isEqualByComparingTo(halfUpIncludes.priceIncludingVat());
+
+        var includes8Pct = service.calculateVehicleVat(
+                new BigDecimal("100.00"),
+                TemporaryTaxService.ContractPriceBasis.INCLUDES_VAT,
+                new BigDecimal("0.08"));
+        assertThat(includes8Pct.priceBeforeVat()).isEqualByComparingTo("92.59");
+        assertThat(includes8Pct.vatAmount()).isEqualByComparingTo("7.41");
+        assertThat(includes8Pct.priceIncludingVat()).isEqualByComparingTo("100.00");
+
+        var rateOne = service.calculateVehicleVat(
+                new BigDecimal("100.00"),
+                TemporaryTaxService.ContractPriceBasis.BEFORE_VAT,
+                BigDecimal.ONE);
+        assertThat(rateOne.vatAmount()).isEqualByComparingTo("100.00");
+        assertThat(rateOne.priceIncludingVat()).isEqualByComparingTo("200.00");
+    }
+
+    @Test
+    void calculateVehicleVatRejectsInvalidInputs() {
+        assertThatThrownBy(() -> service.calculateVehicleVat(
+                new BigDecimal("100"), null, new BigDecimal("0.10")))
+                .isInstanceOfSatisfying(FinanceException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo("INVALID_TAX_PREVIEW"));
+
+        for (BigDecimal invalidRate : new BigDecimal[]{null, new BigDecimal("-0.01"), new BigDecimal("1.01"),
+                new BigDecimal("10"), new BigDecimal("0.08255")}) {
+            assertThatThrownBy(() -> service.calculateVehicleVat(
+                    new BigDecimal("100"), TemporaryTaxService.ContractPriceBasis.BEFORE_VAT, invalidRate))
+                    .isInstanceOfSatisfying(FinanceException.class, ex -> {
+                        assertThat(ex.getStatus().value()).isEqualTo(400);
+                        assertThat(ex.getCode()).isEqualTo("INVALID_VAT_RATE");
+                    });
+        }
+
+        assertThatThrownBy(() -> service.calculateVehicleVat(
+                new BigDecimal("9999999999999.99"), TemporaryTaxService.ContractPriceBasis.BEFORE_VAT, new BigDecimal("0.10")))
+                .isInstanceOfSatisfying(FinanceException.class, ex -> {
+                    assertThat(ex.getStatus().value()).isEqualTo(422);
+                    assertThat(ex.getCode()).isEqualTo("TAX_PREVIEW_AMOUNT_OUT_OF_RANGE");
+                });
+
+        for (BigDecimal invalidPrice : new BigDecimal[]{null, BigDecimal.ZERO, new BigDecimal("-1"),
+                new BigDecimal("1.001"), new BigDecimal("9999999999999.99")}) {
+            assertThatThrownBy(() -> service.calculateVehicleVat(
+                    invalidPrice, TemporaryTaxService.ContractPriceBasis.BEFORE_VAT, new BigDecimal("0.10")))
+                    .isInstanceOf(FinanceException.class);
         }
     }
 }

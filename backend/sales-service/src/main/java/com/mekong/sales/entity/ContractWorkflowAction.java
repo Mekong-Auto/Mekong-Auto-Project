@@ -1,0 +1,11 @@
+package com.mekong.sales.entity;
+
+public enum ContractWorkflowAction {
+    CONTRACT_CREATED,
+    SUBMITTED_FOR_REVIEW,
+    APPROVED,
+    CHANGES_REQUESTED,
+    SIGNED_DOCUMENT_UPLOADED,
+    DOCUMENT_RESUBMISSION_REQUESTED,
+    SIGNATURE_VERIFIED
+}

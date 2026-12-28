@@ -13,6 +13,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import GridSearchCV, train_test_split
 from sklearn.pipeline import Pipeline
 
+from src.evaluation.final_evaluation import build_preprocessor, compute_metrics
 from src.features.build_features import build_training_frame, get_model_feature_columns
 
 DATA_DIR = PROJECT_ROOT / "data" / "processed"
@@ -21,8 +22,6 @@ MODEL_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def build_pipeline(feature_columns: list[str]) -> Pipeline:
-    from src.evaluation.final_evaluation import build_preprocessor
-
     return Pipeline(
         steps=[
             ("preprocessor", build_preprocessor(feature_columns)),
@@ -37,39 +36,22 @@ def build_pipeline(feature_columns: list[str]) -> Pipeline:
     )
 
 
-def augment_model_coverage(leads_df: pd.DataFrame, ids: tuple[int, ...] = (4, 5, 6, 7, 8), clones_per_id: int = 300) -> pd.DataFrame:
-    """Add mock coverage for synchronized vehicle model IDs absent from the legacy dataset."""
-    frame = leads_df.copy()
-    existing_ids = set(pd.to_numeric(frame["interested_model_id"], errors="coerce").dropna().astype(int))
-    missing_ids = [model_id for model_id in ids if model_id not in existing_ids]
-
-    for model_id in missing_ids:
-        template = frame.head(clones_per_id).copy()
-        if template.empty:
-            raise ValueError("Cannot augment model coverage from an empty lead dataset")
-        template["interested_model_id"] = model_id
-        frame = pd.concat([frame, template], ignore_index=True)
-
-    return frame
-
-
 def main() -> None:
     leads_df = pd.read_csv(DATA_DIR / "mock_leads.csv")
     contracts_df = pd.read_csv(DATA_DIR / "mock_sales_contracts.csv")
-    leads_df = augment_model_coverage(leads_df)
     frame = build_training_frame(leads_df, contracts_df)
     feature_columns = get_model_feature_columns(frame)
 
     X = frame[feature_columns]
     y = frame["converted"]
-    X_train, _, y_train, _ = train_test_split(X, y, test_size=0.2, random_state=42, stratify=y)
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42, stratify=y)
 
     pipeline = build_pipeline(feature_columns)
     param_grid = {
-        "classifier__n_estimators": [200, 400],
-        "classifier__max_depth": [None, 8, 16],
+        "classifier__n_estimators": [200, 300],
+        "classifier__max_depth": [6, 10, None],
         "classifier__min_samples_split": [2, 5],
-        "classifier__min_samples_leaf": [1, 2],
+        "classifier__min_samples_leaf": [1, 2, 4],
     }
     search = GridSearchCV(
         pipeline,
@@ -81,11 +63,17 @@ def main() -> None:
     search.fit(X_train, y_train)
     best_pipeline = search.best_estimator_
 
+    y_prob = best_pipeline.predict_proba(X_test)[:, 1]
+    y_pred = best_pipeline.predict(X_test)
+    test_metrics = compute_metrics(y_test, y_pred, y_prob)
+
     output_path = MODEL_DIR / "lead_scoring_random_forest_pipeline.joblib"
     joblib.dump(best_pipeline, output_path)
     print(f"Saved trained model to: {output_path}")
-    print(f"Best validation ROC-AUC: {search.best_score_:.4f}")
+    print(f"Features ({len(feature_columns)}): {feature_columns}")
+    print(f"Best CV ROC-AUC: {search.best_score_:.4f}")
     print(f"Best params: {search.best_params_}")
+    print(f"Held-out test metrics: {test_metrics}")
 
 
 if __name__ == "__main__":

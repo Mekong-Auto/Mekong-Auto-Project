@@ -1,5 +1,7 @@
 package com.mekong.finance.tax;
 
+import com.mekong.common.tax.VatCalculator;
+import com.mekong.common.tax.VatCalculator.VatCalculationException;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.math.BigDecimal;
@@ -10,10 +12,11 @@ public record TemporaryTaxProperties(boolean enabled, String policyVersion, BigD
         if (policyVersion == null || policyVersion.isBlank()) {
             throw new IllegalArgumentException("Temporary tax policy version is required");
         }
-        if (vehicleVatRate == null || vehicleVatRate.signum() < 0
-                || vehicleVatRate.compareTo(BigDecimal.ONE) > 0
-                || vehicleVatRate.stripTrailingZeros().scale() > 2) {
-            throw new IllegalArgumentException("Temporary vehicle VAT must be a fraction between 0 and 1 with scale <= 2");
+        try {
+            VatCalculator.validateVatRate(vehicleVatRate);
+        } catch (VatCalculationException ex) {
+            throw new IllegalArgumentException(
+                    "Temporary vehicle VAT must be a fraction between 0 and 1 with scale <= 4", ex);
         }
     }
 }

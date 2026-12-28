@@ -18,6 +18,21 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+  mail:
+    host: ${SMTP_HOST:smtp.gmail.com}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${SMTP_AUTH:true}
+          starttls:
+            enable: ${SMTP_STARTTLS:true}
+            required: ${SMTP_STARTTLS:true}
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
 
 identity:
   jwt:
@@ -36,6 +51,10 @@ identity:
   cookie:
     secure: ${IDENTITY_COOKIE_SECURE:false}
     same-site: ${IDENTITY_COOKIE_SAME_SITE:Lax}
+  mail:
+    enabled: ${IDENTITY_MAIL_ENABLED:false}
+    from: ${IDENTITY_MAIL_FROM:no-reply@mekongauto.vn}
+    from-name: ${IDENTITY_MAIL_FROM_NAME:Mekong Auto 3S}
 
 logging:
   level:

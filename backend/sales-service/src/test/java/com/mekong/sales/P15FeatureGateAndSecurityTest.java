@@ -55,7 +55,7 @@ class P15FeatureGateAndSecurityTest {
             when(analytics.getLeadClassification(any())).thenReturn(new LeadClassificationAnalyticsResponse(
                     OffsetDateTime.of(2026, 10, 1, 0, 0, 0, 0, ZoneOffset.UTC),
                     OffsetDateTime.of(2026, 11, 1, 0, 0, 0, 0, ZoneOffset.UTC),
-                    0L, 0L, 0L, null,
+                    0L, 0L, 0L, 0L, null,
                     List.of(
                             new LeadClassificationBucketResponse(AiClassification.HOT, 0L, 0L, 0L, null),
                             new LeadClassificationBucketResponse(AiClassification.WARM, 0L, 0L, 0L, null),

@@ -20,10 +20,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import Reanimated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
+import Reanimated, { useSharedValue } from 'react-native-reanimated';
 import { Href, Redirect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { JobTaskStatus } from '../../types/database';
+import { USE_IDENTITY_WORKSHOP } from '../../services/axiosClient';
+import { biometricAuth } from '../../services/biometricAuth';
 import {
   workshopService,
   TechnicianJobTask,
@@ -39,6 +41,8 @@ import {
   USE_MOCK_SOCKET,
 } from '../../services/socketService';
 import { AUTOMOTIVE, COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING, STAFF_CONTENT } from '../../theme/tokens';
+import { RoleThemeProvider, useRoleTheme } from '../../theme/RoleThemeContext';
+import { useAppForeground } from '../../hooks/useAppForeground';
 import { StaffHeader, StaffOverview, useCanopyScrollSlack } from '../../components/StaffShell';
 import {
   AutomotiveBackdrop,
@@ -46,13 +50,14 @@ import {
   FloatingDock,
   LicensePlateBadge,
   SlidingSegmentControl,
+  useCollapsibleDockScroll,
   useDockBottomInset,
 } from '../../components/AutomotiveSurface';
 import { useLuxuryModal } from '../../components/LuxuryModal';
 import { ImageViewer } from '../../components/ImageViewer';
 import { WorkshopTaskPager } from '../../components/WorkshopTaskPager';
 import { TodaySummaryBar } from '../../components/TodaySummaryBar';
-import { DashboardSkeletonList, MotionPressable, StaggeredEntrance } from '../../components/MotionPrimitives';
+import { DashboardSkeletonList, MotionPressable } from '../../components/MotionPrimitives';
 import { EmptyStateCard } from '../../components/EmptyStateCard';
 import { hapticMedium, hapticSelection, hapticSuccess } from '../../utils/haptics';
 import { useRefresh } from '../../hooks/useRefresh';
@@ -85,7 +90,11 @@ export default function TechnicianDashboardScreen() {
   if (USE_WORKSHOP_TECH_API && !workshopTechnicianService.hasSession()) {
     return <Redirect href={{ pathname: '/', params: { step: 'login' } }} />;
   }
-  return <TechnicianWorkScreen />;
+  return (
+    <RoleThemeProvider role="TECHNICIAN">
+      <TechnicianWorkScreen />
+    </RoleThemeProvider>
+  );
 }
 
 function bayLabel(task: TechnicianJobTask): string {
@@ -102,6 +111,7 @@ function normalizeTechSearch(value: string): string {
 }
 
 function TechnicianWorkScreen() {
+  const theme = useRoleTheme();
   const router = useRouter();
   const { showModal } = useLuxuryModal();
   const [tasks, setTasks] = useState<TechnicianJobTask[]>([]);
@@ -120,17 +130,13 @@ function TechnicianWorkScreen() {
   const scrollView = useRef<FlatList<TechnicianJobTask>>(null);
   const scrollY = useSharedValue(0);
   const canopyHeight = useSharedValue(216);
+  const { dockHidden, dockSlackBridge, onScroll, resetDock } = useCollapsibleDockScroll(scrollY);
   const {
     spacerHeight,
     onScrollViewLayout,
     onContentSizeChange,
     onCanopyHeightMeasured,
-  } = useCanopyScrollSlack(canopyHeight);
-  const onScroll = useAnimatedScrollHandler({
-    onScroll: (event) => {
-      scrollY.set(event.contentOffset.y);
-    },
-  });
+  } = useCanopyScrollSlack(canopyHeight, dockSlackBridge);
   const latestTaskRequest = useRef(0);
   const statusUpdateLock = useRef(false);
 
@@ -144,7 +150,9 @@ function TechnicianWorkScreen() {
   const [viewerTitle, setViewerTitle] = useState<string>('');
   const [notesTask, setNotesTask] = useState<TechnicianJobTask | null>(null);
   const [notesDraft, setNotesDraft] = useState<string>('');
+  const [notesError, setNotesError] = useState<string>('');
   const [savingNotes, setSavingNotes] = useState<boolean>(false);
+  const [expandedTaskIds, setExpandedTaskIds] = useState<Record<string, boolean>>({});
 
   // State kết nối WebSocket & hiệu ứng Realtime
   const [socketState, setSocketState] =
@@ -165,12 +173,14 @@ function TechnicianWorkScreen() {
 
   const openNotesModal = (task: TechnicianJobTask) => {
     hapticSelection();
+    setNotesError('');
     setNotesTask(task);
     setNotesDraft(task.notes ?? '');
   };
 
   const closeNotesModal = () => {
     if (savingNotes) return;
+    setNotesError('');
     setNotesTask(null);
     setNotesDraft('');
   };
@@ -179,13 +189,10 @@ function TechnicianWorkScreen() {
     if (!notesTask || savingNotes) return;
     const cleanNotes = notesDraft.trim();
     if (cleanNotes.length > 4000) {
-      showModal({
-        type: 'error',
-        title: 'Ghi chú quá dài',
-        message: 'Ghi chú kỹ thuật tối đa 4.000 ký tự.',
-      });
+      setNotesError('Ghi chú kỹ thuật tối đa 4.000 ký tự.');
       return;
     }
+    setNotesError('');
     setSavingNotes(true);
     try {
       const updated = USE_WORKSHOP_TECH_API
@@ -208,11 +215,7 @@ function TechnicianWorkScreen() {
       setNotesTask(null);
       setNotesDraft('');
     } catch (error) {
-      showModal({
-        type: 'error',
-        title: 'Không lưu được ghi chú kỹ thuật',
-        message: error instanceof Error ? error.message : 'Vui lòng thử lại.',
-      });
+      setNotesError(error instanceof Error ? error.message : 'Không lưu được ghi chú kỹ thuật. Vui lòng thử lại.');
     } finally {
       setSavingNotes(false);
     }
@@ -362,6 +365,13 @@ function TechnicianWorkScreen() {
     await fetchTasks(false);
   });
 
+  useAppForeground(() => {
+    if (USE_WORKSHOP_TECH_API) {
+      socketService.reconnectNow();
+    }
+    void fetchTasks(false, false);
+  }, 10_000);
+
   const handleSimulateRealtimeDispatch = () => {
     socketService.simulateForemanDispatch();
   };
@@ -459,7 +469,41 @@ function TechnicianWorkScreen() {
     void executeStatusChange(task, nextStatus);
   };
 
-  const handleConfirmLogout = () => {
+  const handleConfirmLogout = async () => {
+    const enrolledProfile = USE_IDENTITY_WORKSHOP ? await biometricAuth.getEnrolledProfile() : null;
+    const hasQuickLock = Boolean(enrolledProfile && enrolledProfile.role === 'TECHNICIAN');
+    const biometricLabel = enrolledProfile?.label ?? 'Face ID';
+
+    if (hasQuickLock) {
+      showModal({
+        type: 'confirm',
+        title: 'Khóa ca hay đăng xuất hẳn?',
+        message: `Khóa nhanh sẽ quay về màn hình đăng nhập nhưng giữ ${biometricLabel} để mở lại ngay. Đăng xuất hẳn sẽ hủy phiên trên máy chủ và tắt ${biometricLabel} trên máy này.`,
+        actions: [
+          { label: 'Ở lại', variant: 'secondary' },
+          {
+            label: `Khóa nhanh (${biometricLabel})`,
+            variant: 'primary',
+            onPress: () => {
+              socketService.disconnect();
+              workshopTechnicianService.lockSession();
+              router.replace('/?step=login' as Href);
+            },
+          },
+          {
+            label: 'Đăng xuất hẳn',
+            variant: 'danger',
+            onPress: async () => {
+              socketService.disconnect();
+              await workshopTechnicianService.signOut();
+              router.replace('/?step=login' as Href);
+            },
+          },
+        ],
+      });
+      return;
+    }
+
     showModal({
       type: 'confirm',
       title: 'Đăng xuất ca Kỹ thuật viên?',
@@ -503,6 +547,8 @@ function TechnicianWorkScreen() {
           task.task_name,
           bayLabel(task),
           task.license_plate ?? '',
+          task.vehicle_model ?? '',
+          task.customer_name ?? '',
           task.vin ?? '',
           task.job_card_number ?? '',
           task.operation_code ?? '',
@@ -545,9 +591,15 @@ function TechnicianWorkScreen() {
     switch (status) {
       case 'IN_PROGRESS':
         return (
-          <View style={[styles.badge, styles.badgeInProgress]}>
-            <View style={[styles.badgeDot, { backgroundColor: COLORS.peacock }]} />
-            <Text style={[styles.badgeText, { color: COLORS.peacockDark }]}>
+          <View
+            style={[
+              styles.badge,
+              styles.badgeInProgress,
+              { backgroundColor: theme.soft, borderColor: theme.accent },
+            ]}
+          >
+            <View style={[styles.badgeDot, { backgroundColor: theme.primary }]} />
+            <Text style={[styles.badgeText, { color: theme.primaryDark }]}>
               Đang sửa chữa
             </Text>
           </View>
@@ -577,9 +629,9 @@ function TechnicianWorkScreen() {
         );
       default:
         return (
-          <View style={[styles.badge, { backgroundColor: COLORS.mist2, borderColor: COLORS.line }]}>
-            <View style={[styles.badgeDot, { backgroundColor: COLORS.muted }]} />
-            <Text style={[styles.badgeText, { color: COLORS.ink }]}>
+          <View style={[styles.badge, { backgroundColor: theme.mist2, borderColor: theme.line }]}>
+            <View style={[styles.badgeDot, { backgroundColor: theme.muted }]} />
+            <Text style={[styles.badgeText, { color: theme.ink }]}>
               Chờ nhận việc
             </Text>
           </View>
@@ -610,9 +662,14 @@ function TechnicianWorkScreen() {
 
   const displayedTasks = visibleTasks;
 
+  useEffect(() => {
+    resetDock();
+  }, [techTab, taskPage, resetDock]);
+
   const switchTechTab = (next: 'ACTIVE' | 'HISTORY') => {
     hapticSelection();
     scrollY.set(0);
+    resetDock();
     setTechTab(next);
     setTaskPage(0);
     if (next === 'HISTORY') changeFilter('FINISHED');
@@ -622,7 +679,7 @@ function TechnicianWorkScreen() {
 
   const showDevDispatchDemo = Boolean(typeof __DEV__ !== 'undefined' && __DEV__ && !USE_WORKSHOP_TECH_API);
 
-  const renderTaskCard = ({ item: task, index }: { item: TechnicianJobTask; index: number }) => {
+  const renderTaskCard = ({ item: task }: { item: TechnicianJobTask }) => {
     const isUpdating = updatingId === task.task_id;
     const isHighlighted = highlightedTaskId === task.task_id;
     const CardWrapper = isHighlighted ? Animated.View : View;
@@ -634,20 +691,20 @@ function TechnicianWorkScreen() {
       task.approval_status && task.approval_status !== 'NOT_REQUIRED';
 
     return (
-      <StaggeredEntrance delay={index < 5 ? index * 32 : 0}>
       <CardWrapper
         style={[
           styles.taskCard,
           SHADOWS.card,
-          task.status === 'IN_PROGRESS' && styles.taskCardActive,
-          isHighlighted && styles.taskCardHighlighted,
+          { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder },
+          task.status === 'IN_PROGRESS' && [styles.taskCardActive, { borderColor: theme.accent }],
+          isHighlighted && [styles.taskCardHighlighted, { borderColor: theme.primary }],
           isHighlighted && { transform: [{ scale: newCardAnim }] },
         ]}
       >
         <View style={styles.cardTopRow}>
           <View style={styles.bayIdentityGroup}>
-            <View style={styles.bayTag}>
-              <Text style={styles.bayTagText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+            <View style={[styles.bayTag, { backgroundColor: theme.soft, borderColor: theme.accent }]}>
+              <Text style={[styles.bayTagText, { color: theme.primaryDark }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
                 {bayLabel(task)}
               </Text>
             </View>
@@ -693,56 +750,50 @@ function TechnicianWorkScreen() {
         )}
 
         <View style={styles.vehicleRow}>
-          <Text accessibilityRole="header" style={styles.taskHeading}>{task.task_name}</Text>
-          {!task.license_plate && <Text style={styles.plateText}>Chưa cấp biển số</Text>}
+          <Text accessibilityRole="header" style={[styles.taskHeading, { color: theme.ink }]}>{task.task_name}</Text>
+          {(task.vehicle_model || task.customer_name) && (
+            <Text style={[styles.vehicleMetaLine, { color: theme.primaryDark }]} numberOfLines={1}>
+              {[task.vehicle_model, task.customer_name].filter(Boolean).join(' · ')}
+            </Text>
+          )}
+          {!task.license_plate && <Text style={[styles.plateText, { color: theme.muted }]}>Chưa cấp biển số</Text>}
         </View>
 
-        <View style={styles.workOrderGrid}>
+        <View style={[styles.workOrderGrid, { borderColor: theme.line }]}>
           <View style={styles.workOrderCell}>
-            <Text style={styles.workOrderLabel}>MÃ PHIẾU</Text>
-            <Text selectable style={styles.workOrderValue} numberOfLines={1}>
+            <Text style={[styles.workOrderLabel, { color: theme.muted }]}>MÃ PHIẾU</Text>
+            <Text selectable style={[styles.workOrderValue, { color: theme.ink }]} numberOfLines={1}>
               {task.job_card_number ?? task.job_card_id}
             </Text>
           </View>
-          <View style={styles.workOrderDivider} />
+          <View style={[styles.workOrderDivider, { backgroundColor: theme.line }]} />
           <View style={styles.workOrderCellCompact}>
-            <Text style={styles.workOrderLabel}>ĐỊNH MỨC</Text>
-            <Text style={styles.workOrderValue}>
+            <Text style={[styles.workOrderLabel, { color: theme.muted }]}>ĐỊNH MỨC</Text>
+            <Text style={[styles.workOrderValue, { color: theme.ink }]}>
               {task.standard_labor_hours?.toLocaleString('vi-VN') ?? '—'} giờ
             </Text>
           </View>
         </View>
 
-        <View style={styles.vinTelemetryBar}>
-          <Text selectable style={styles.vinTelemetryText} numberOfLines={1}>
-            VIN · {task.vin ?? 'Đang cập nhật'}
-          </Text>
-          {task.operation_code && (
-            <Text selectable style={styles.opCodeText} numberOfLines={1}>
-              {task.operation_code}
-            </Text>
-          )}
-        </View>
-
         {!USE_WORKSHOP_TECH_API && (task.status === 'IN_PROGRESS' || task.status === 'PAUSED') && (
-          <View style={styles.liveClockBox}>
+          <View style={[styles.liveClockBox, { backgroundColor: theme.soft, borderColor: theme.border }]}>
             <View style={styles.liveClockTop}>
               <View style={styles.liveClockLeft}>
                 <Ionicons
                   name="stopwatch-outline"
                   size={15}
-                  color={task.status === 'PAUSED' ? COLORS.warning : COLORS.peacock}
+                  color={task.status === 'PAUSED' ? COLORS.warning : theme.primary}
                   accessible={false}
                 />
-                <Text style={styles.liveClockTitle}>
+                <Text style={[styles.liveClockTitle, { color: theme.muted }]}>
                   {task.status === 'PAUSED' ? 'ĐÃ TẠM DỪNG' : 'ĐANG THỰC HIỆN'}
                 </Text>
               </View>
-              <Text style={[styles.liveClockValue, task.status === 'PAUSED' && { color: COLORS.warning }]}>
+              <Text style={[styles.liveClockValue, { color: theme.ink }, task.status === 'PAUSED' && { color: COLORS.warning }]}>
                 {formatDurationClock(elapsedSeconds)} / {task.standard_labor_hours}h
               </Text>
             </View>
-            <View style={styles.liveClockTrack}>
+            <View style={[styles.liveClockTrack, { backgroundColor: theme.mist2 }]}>
               {task.status === 'PAUSED' ? (
                 <View
                   style={[
@@ -758,8 +809,8 @@ function TechnicianWorkScreen() {
                   <Svg width="100%" height="100%" viewBox="0 0 200 6" preserveAspectRatio="none">
                     <Defs>
                       <LinearGradient id={`techProg-${task.task_id}`} x1="0%" y1="0%" x2="100%" y2="0%">
-                        <Stop offset="0%" stopColor={COLORS.peacock} />
-                        <Stop offset="100%" stopColor={COLORS.seaGlass} />
+                        <Stop offset="0%" stopColor={theme.primary} />
+                        <Stop offset="100%" stopColor={theme.accent} />
                       </LinearGradient>
                     </Defs>
                     <Rect x="0" y="0" width="200" height="6" fill={`url(#techProg-${task.task_id})`} />
@@ -770,102 +821,157 @@ function TechnicianWorkScreen() {
           </View>
         )}
 
-        {(task.mileage_at_intake !== undefined || task.fuel_level) && (
-          <View style={styles.intakeMetaRow}>
-            {task.mileage_at_intake !== undefined && (
-              <View style={styles.intakeMetaChip}>
-                <Ionicons name="speedometer-outline" size={14} color={COLORS.ink} accessible={false} />
-                <Text style={styles.intakeMetaText}>
-                  ODO: {task.mileage_at_intake.toLocaleString('vi-VN')} km
-                </Text>
-              </View>
-            )}
-            {task.fuel_level && (
-              <View style={styles.intakeMetaChip}>
-                <Ionicons name="water-outline" size={14} color={COLORS.ink} accessible={false} />
-                <Text style={styles.intakeMetaText}>
-                  Nhiên liệu · {fuelLabel(task.fuel_level)}
-                </Text>
-              </View>
-            )}
-          </View>
-        )}
-
-        {intakeImages.length > 0 && (
-          <View style={styles.intakeGalleryBox}>
-            <View style={styles.intakeGalleryHeader}>
-              <View style={styles.intakeGalleryLeft}>
-                <Ionicons name="images-outline" size={14} color={COLORS.ink} accessible={false} />
-                <Text style={styles.intakeGalleryTitle}>
-                  Ảnh tiếp nhận ({intakeImages.length})
-                </Text>
-              </View>
-              <Text style={styles.intakeGalleryHint}>Chạm để phóng to</Text>
-            </View>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.intakeThumbRow}
-            >
-              {intakeImages.map((uri, idx) => (
-                <TouchableOpacity
-                  key={`${task.task_id}-img-${idx}`}
-                  activeOpacity={0.85}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Xem ảnh tiếp nhận ${idx + 1} của ${intakeImages.length}`}
-                  style={styles.intakeThumbWrap}
-                  onPress={() => openIntakeImageViewer(intakeImages, idx, task)}
-                >
-                  <Image source={{ uri }} style={styles.intakeThumb} />
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          </View>
-        )}
-
         {(task.notes || canEditTaskNotes(task)) && (
-          <View style={styles.techNotesBox}>
+          <View style={[styles.techNotesBox, { backgroundColor: theme.soft, borderColor: theme.border }]}>
             <View style={styles.techNotesHeader}>
               <View style={styles.techNotesLabelRow}>
-                <Ionicons name="document-text-outline" size={14} color={COLORS.peacockDark} accessible={false} />
-                <Text style={styles.techNotesLabel}>Ghi chú kỹ thuật</Text>
+                <Ionicons name="document-text-outline" size={14} color={theme.primaryDark} accessible={false} />
+                <Text style={[styles.techNotesLabel, { color: theme.primaryDark }]}>Ghi chú kỹ thuật</Text>
               </View>
               {canEditTaskNotes(task) && (
                 <TouchableOpacity
-                  style={styles.techNotesBtn}
+                  style={[styles.techNotesBtn, { borderColor: theme.accent }]}
                   onPress={() => openNotesModal(task)}
                   accessibilityRole="button"
                   accessibilityLabel={task.notes ? 'Chỉnh sửa ghi chú kỹ thuật' : 'Thêm ghi chú kỹ thuật'}
                 >
-                  <Ionicons name="create-outline" size={14} color={COLORS.peacock} accessible={false} />
-                  <Text style={styles.techNotesBtnText}>
+                  <Ionicons name="create-outline" size={14} color={theme.primary} accessible={false} />
+                  <Text style={[styles.techNotesBtnText, { color: theme.primary }]}>
                     {task.notes ? 'Sửa ghi chú' : 'Ghi kết quả'}
                   </Text>
                 </TouchableOpacity>
               )}
             </View>
             {task.notes ? (
-              <Text style={styles.techNotesBody}>{task.notes}</Text>
+              <Text style={[styles.techNotesBody, { color: theme.ink }]}>{task.notes}</Text>
             ) : (
-              <Text style={styles.techNotesPlaceholder}>
+              <Text style={[styles.techNotesPlaceholder, { color: theme.muted }]}>
                 Chưa có kết quả kiểm tra hoặc ghi chú sửa chữa.
               </Text>
             )}
           </View>
         )}
 
-        <View style={styles.timeRow}>
-          <Text style={styles.timeText}>
-            Bắt đầu: <Text style={styles.timeBold}>{task.started_at || '--:--'}</Text>
-          </Text>
-          <Text style={styles.timeText}>
-            Kết thúc: <Text style={styles.timeBold}>{task.finished_at || '--:--'}</Text>
-          </Text>
-        </View>
+        {(() => {
+          const isDetailsExpanded = Boolean(expandedTaskIds[task.task_id]);
+          const detailSummaryParts = [
+            task.operation_code || null,
+            task.mileage_at_intake !== undefined ? `${task.mileage_at_intake.toLocaleString('vi-VN')} km` : null,
+            intakeImages.length > 0 ? `${intakeImages.length} ảnh` : null,
+          ].filter(Boolean);
+          return (
+            <View style={[styles.detailsDrawerWrap, { borderColor: theme.line }]}>
+              <TouchableOpacity
+                style={styles.detailsToggleBtn}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: isDetailsExpanded }}
+                onPress={() => {
+                  hapticSelection();
+                  setExpandedTaskIds((prev) => ({
+                    ...prev,
+                    [task.task_id]: !prev[task.task_id],
+                  }));
+                }}
+              >
+                <View style={styles.detailsToggleCopy}>
+                  <Ionicons name="information-circle-outline" size={15} color={theme.muted} accessible={false} />
+                  <Text style={[styles.detailsToggleText, { color: theme.muted }]} numberOfLines={1}>
+                    {isDetailsExpanded
+                      ? 'Thu gọn chi tiết xe & thời gian'
+                      : `Chi tiết xe${detailSummaryParts.length > 0 ? ` · ${detailSummaryParts.join(' · ')}` : ''}`}
+                  </Text>
+                </View>
+                <Ionicons
+                  name={isDetailsExpanded ? 'chevron-up' : 'chevron-down'}
+                  size={16}
+                  color={theme.muted}
+                  accessible={false}
+                />
+              </TouchableOpacity>
+
+              {isDetailsExpanded && (
+                <View style={[styles.detailsDrawerBody, { borderTopColor: theme.line }]}>
+                  <View style={[styles.vinTelemetryBar, { borderBottomColor: theme.line, marginTop: 0 }]}>
+                    <Text selectable style={[styles.vinTelemetryText, { color: theme.muted }]} numberOfLines={1}>
+                      VIN · {task.vin ?? 'Đang cập nhật'}
+                    </Text>
+                    {task.operation_code && (
+                      <Text selectable style={[styles.opCodeText, { color: theme.ink, backgroundColor: theme.mist2 }]} numberOfLines={1}>
+                        {task.operation_code}
+                      </Text>
+                    )}
+                  </View>
+
+                  {(task.mileage_at_intake !== undefined || task.fuel_level) && (
+                    <View style={styles.intakeMetaRow}>
+                      {task.mileage_at_intake !== undefined && (
+                        <View style={[styles.intakeMetaChip, { backgroundColor: theme.mist, borderColor: theme.line }]}>
+                          <Ionicons name="speedometer-outline" size={14} color={theme.ink} accessible={false} />
+                          <Text style={[styles.intakeMetaText, { color: theme.ink }]}>
+                            ODO: {task.mileage_at_intake.toLocaleString('vi-VN')} km
+                          </Text>
+                        </View>
+                      )}
+                      {task.fuel_level && (
+                        <View style={[styles.intakeMetaChip, { backgroundColor: theme.mist, borderColor: theme.line }]}>
+                          <Ionicons name="water-outline" size={14} color={theme.ink} accessible={false} />
+                          <Text style={[styles.intakeMetaText, { color: theme.ink }]}>
+                            Nhiên liệu · {fuelLabel(task.fuel_level)}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                  )}
+
+                  {intakeImages.length > 0 && (
+                    <View style={[styles.intakeGalleryBox, { backgroundColor: theme.mist, borderColor: theme.line }]}>
+                      <View style={styles.intakeGalleryHeader}>
+                        <View style={styles.intakeGalleryLeft}>
+                          <Ionicons name="images-outline" size={14} color={theme.ink} accessible={false} />
+                          <Text style={[styles.intakeGalleryTitle, { color: theme.ink }]}>
+                            Ảnh tiếp nhận ({intakeImages.length})
+                          </Text>
+                        </View>
+                        <Text style={[styles.intakeGalleryHint, { color: theme.muted }]}>Chạm để phóng to</Text>
+                      </View>
+
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.intakeThumbRow}
+                      >
+                        {intakeImages.map((uri, idx) => (
+                          <TouchableOpacity
+                            key={`${task.task_id}-img-${idx}`}
+                            activeOpacity={0.85}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Xem ảnh tiếp nhận ${idx + 1} của ${intakeImages.length}`}
+                            style={[styles.intakeThumbWrap, { borderColor: theme.line, backgroundColor: theme.mist }]}
+                            onPress={() => openIntakeImageViewer(intakeImages, idx, task)}
+                          >
+                            <Image source={{ uri }} style={styles.intakeThumb} />
+                          </TouchableOpacity>
+                        ))}
+                      </ScrollView>
+                    </View>
+                  )}
+
+                  <View style={styles.timeRow}>
+                    <Text style={[styles.timeText, { color: theme.muted }]}>
+                      Bắt đầu: <Text style={[styles.timeBold, { color: theme.ink }]}>{task.started_at || '--:--'}</Text>
+                    </Text>
+                    <Text style={[styles.timeText, { color: theme.muted }]}>
+                      Kết thúc: <Text style={[styles.timeBold, { color: theme.ink }]}>{task.finished_at || '--:--'}</Text>
+                    </Text>
+                  </View>
+                </View>
+              )}
+            </View>
+          );
+        })()}
 
         {isUpdating ? (
-          <ActivityIndicator color={COLORS.ink} style={{ marginTop: 12 }} />
+          <ActivityIndicator color={theme.ink} style={{ marginTop: 12 }} />
         ) : blockReason && task.status !== 'FINISHED' ? (
           <View style={styles.taskBlockedNotice} accessibilityLiveRegion="polite">
             <Ionicons name="lock-closed-outline" size={15} color={COLORS.warning} accessible={false} />
@@ -879,7 +985,7 @@ function TechnicianWorkScreen() {
               <MotionPressable
                 haptic="medium"
                 style={{ flex: 1 }}
-                contentStyle={styles.startBtn}
+                contentStyle={[styles.startBtn, { backgroundColor: theme.primaryDark }]}
                 accessibilityRole="button"
                 onPress={() => {
                   hapticMedium();
@@ -924,7 +1030,6 @@ function TechnicianWorkScreen() {
           </View>
         )}
       </CardWrapper>
-      </StaggeredEntrance>
     );
   };
 
@@ -937,22 +1042,6 @@ function TechnicianWorkScreen() {
         scrollY={scrollY}
         canopyHeight={canopyHeight}
         onHeightMeasured={onCanopyHeightMeasured}
-        action={
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="Tải lại"
-            accessibilityState={{ busy: refreshing, disabled: refreshing }}
-            disabled={refreshing}
-            style={styles.canopyReloadBtn}
-            onPress={() => {
-              hapticSelection();
-              onRefresh();
-            }}
-          >
-            <Ionicons name="refresh-outline" size={16} color={COLORS.peacockDark} accessible={false} />
-            <Text style={styles.canopyReloadText}>{refreshing ? 'Đang tải…' : 'Tải lại'}</Text>
-          </TouchableOpacity>
-        }
       >
         <TodaySummaryBar
           heading="Hôm nay tại khoang xưởng"
@@ -963,11 +1052,6 @@ function TechnicianWorkScreen() {
               value: countWaiting,
               icon: 'time-outline',
               tone: 'warning',
-              active: techTab === 'ACTIVE' && filter === 'WAITING',
-              onPress: () => {
-                setTechTab('ACTIVE');
-                changeFilter(filter === 'WAITING' ? 'ALL' : 'WAITING');
-              },
             },
             {
               id: 'tech-progress',
@@ -975,11 +1059,6 @@ function TechnicianWorkScreen() {
               value: countInProgress,
               icon: 'construct-outline',
               tone: 'brand',
-              active: techTab === 'ACTIVE' && filter === 'IN_PROGRESS',
-              onPress: () => {
-                setTechTab('ACTIVE');
-                changeFilter(filter === 'IN_PROGRESS' ? 'ALL' : 'IN_PROGRESS');
-              },
             },
             {
               id: 'tech-hours',
@@ -994,8 +1073,8 @@ function TechnicianWorkScreen() {
 
       {showDevDispatchDemo && techTab === 'ACTIVE' && (
         <TouchableOpacity accessibilityRole="button" style={styles.textAction} onPress={handleSimulateRealtimeDispatch}>
-          <Ionicons name="add-circle-outline" size={17} color={COLORS.brand700} accessible={false} />
-          <Text style={styles.actionLabel}>Thêm lệnh việc mẫu</Text>
+          <Ionicons name="add-circle-outline" size={17} color={theme.primaryDark} accessible={false} />
+          <Text style={[styles.actionLabel, { color: theme.primaryDark }]}>Thêm lệnh việc mẫu</Text>
         </TouchableOpacity>
       )}
 
@@ -1008,12 +1087,12 @@ function TechnicianWorkScreen() {
         />
       )}
 
-      <View style={styles.searchBarWrap}>
-        <Ionicons name="search-outline" size={18} color={COLORS.muted} accessible={false} />
+      <View style={[styles.searchBarWrap, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
+        <Ionicons name="search-outline" size={18} color={theme.muted} accessible={false} />
         <TextInput
-          style={styles.searchInput}
-          placeholder="Tìm khoang (BAY), biển số, mã phiếu, hạng mục..."
-          placeholderTextColor={COLORS.placeholder}
+          style={[styles.searchInput, { color: theme.ink }]}
+          placeholder="Tìm khoang (BAY), biển số, dòng xe, mã phiếu, VIN..."
+          placeholderTextColor={theme.muted}
           value={searchQuery}
           onChangeText={(value) => {
             setSearchQuery(value);
@@ -1035,18 +1114,18 @@ function TechnicianWorkScreen() {
             }}
             style={styles.searchClearBtn}
           >
-            <Ionicons name="close-circle" size={19} color={COLORS.muted} accessible={false} />
+            <Ionicons name="close-circle" size={19} color={theme.muted} accessible={false} />
           </TouchableOpacity>
         )}
       </View>
 
       {loadError && (
         <View style={styles.loadNotice} accessibilityLiveRegion="polite">
-          <Text style={styles.emptyTitle}>Chưa cập nhật được công việc</Text>
-          <Text style={styles.noticeText}>{loadError}</Text>
-          {tasks.length > 0 && <Text style={styles.noticeText}>Đang hiển thị danh sách đã tải trước đó.</Text>}
+          <Text style={[styles.emptyTitle, { color: theme.ink }]}>Chưa cập nhật được công việc</Text>
+          <Text style={[styles.noticeText, { color: theme.muted }]}>{loadError}</Text>
+          {tasks.length > 0 && <Text style={[styles.noticeText, { color: theme.muted }]}>Đang hiển thị danh sách đã tải trước đó.</Text>}
           <TouchableOpacity accessibilityRole="button" disabled={refreshing} style={styles.textAction} onPress={onRefresh}>
-            <Text style={styles.actionLabel}>Thử lại</Text>
+            <Text style={[styles.actionLabel, { color: theme.primaryDark }]}>Thử lại</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -1057,7 +1136,7 @@ function TechnicianWorkScreen() {
   const techCompactSubtitle = `${countWaiting} chờ · ${countInProgress} đang sửa · ${totalLaborHours.toLocaleString('vi-VN')}h`;
 
   return (
-    <SafeAreaView edges={['left', 'right']} style={styles.safeArea}>
+    <SafeAreaView edges={['left', 'right']} style={[styles.safeArea, { backgroundColor: theme.canvas }]}>
       <AutomotiveBackdrop scrollY={scrollY} refreshing={refreshing} />
       <StaffHeader
         onLogout={handleConfirmLogout}
@@ -1074,6 +1153,7 @@ function TechnicianWorkScreen() {
             styles.toastBanner,
             SHADOWS.floating,
             {
+              backgroundColor: theme.primary,
               opacity: toastAnim,
               transform: [
                 {
@@ -1194,21 +1274,21 @@ function TechnicianWorkScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              colors={[COLORS.peacock]}
+              colors={[theme.primary]}
               progressBackgroundColor={COLORS.white}
-              tintColor={COLORS.peacock}
+              tintColor={theme.primary}
               title="Đang làm mới tiến độ 25 khoang xưởng..."
-              titleColor={COLORS.muted}
+              titleColor={theme.muted}
             />
           }
         />
       )}
 
-      <FloatingDock>
+      <FloatingDock hiddenProgress={dockHidden}>
         <AnimatedDockTabs
           tabs={[
             { id: 'ACTIVE', label: 'Khoang xưởng', icon: 'construct-outline' },
-            { id: 'HISTORY', label: 'Đã hoàn thành', icon: 'checkmark-done-outline' },
+            { id: 'HISTORY', label: 'Hoàn thành', icon: 'checkmark-done-outline' },
           ] as const}
           activeId={techTab}
           onSelect={switchTechTab}
@@ -1234,52 +1314,57 @@ function TechnicianWorkScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           <Pressable style={StyleSheet.absoluteFill} onPress={closeNotesModal} accessibilityLabel="Đóng hộp ghi chú" />
-          <View style={styles.notesModalCard} accessibilityViewIsModal>
+          <View style={[styles.notesModalCard, { borderColor: theme.line }]} accessibilityViewIsModal>
             <View style={styles.notesModalHeader}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.notesModalTitle}>Ghi chú kỹ thuật</Text>
+                <Text style={[styles.notesModalTitle, { color: theme.ink }]}>Ghi chú kỹ thuật</Text>
                 {!!notesTask && (
-                  <Text style={styles.notesModalSub} numberOfLines={1}>
+                  <Text style={[styles.notesModalSub, { color: theme.muted }]} numberOfLines={1}>
                     {notesTask.task_name}
                   </Text>
                 )}
               </View>
               <TouchableOpacity
-                style={styles.notesCloseBtn}
+                style={[styles.notesCloseBtn, { backgroundColor: theme.mist }]}
                 onPress={closeNotesModal}
                 disabled={savingNotes}
                 accessibilityRole="button"
                 accessibilityLabel="Đóng"
               >
-                <Ionicons name="close" size={20} color={COLORS.ink} />
+                <Ionicons name="close" size={20} color={theme.ink} />
               </TouchableOpacity>
             </View>
 
             <TextInput
-              style={styles.notesInput}
+              style={[styles.notesInput, { backgroundColor: theme.mist, borderColor: theme.borderInput, color: theme.ink }]}
               multiline
               maxLength={4000}
               textAlignVertical="top"
               placeholder="Nhập kết quả kiểm tra, tình trạng linh kiện hoặc lưu ý bàn giao QC…"
-              placeholderTextColor={COLORS.placeholder}
+              placeholderTextColor={theme.muted}
               value={notesDraft}
               onChangeText={setNotesDraft}
               editable={!savingNotes}
               accessibilityLabel="Nội dung ghi chú kỹ thuật"
             />
-            <Text style={styles.notesCounter}>{notesDraft.trim().length}/4.000 ký tự</Text>
+            <Text style={[styles.notesCounter, { color: theme.muted }]}>{notesDraft.trim().length}/4.000 ký tự</Text>
+            {!!notesError && (
+              <Text style={styles.notesErrorText} accessibilityLiveRegion="polite">
+                {notesError}
+              </Text>
+            )}
 
             <View style={styles.notesModalActions}>
               <TouchableOpacity
-                style={styles.notesCancelBtn}
+                style={[styles.notesCancelBtn, { borderColor: theme.line, backgroundColor: theme.mist }]}
                 onPress={closeNotesModal}
                 disabled={savingNotes}
                 accessibilityRole="button"
               >
-                <Text style={styles.notesCancelText}>Hủy</Text>
+                <Text style={[styles.notesCancelText, { color: theme.ink3 }]}>Hủy</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.notesSaveBtn, savingNotes && { opacity: 0.6 }]}
+                style={[styles.notesSaveBtn, { backgroundColor: theme.primary }, savingNotes && { opacity: 0.6 }]}
                 onPress={() => void handleSaveTaskNotes()}
                 disabled={savingNotes}
                 accessibilityRole="button"
@@ -1413,6 +1498,12 @@ const styles = StyleSheet.create({
     lineHeight: 26,
     letterSpacing: -0.45,
     color: COLORS.ink,
+  },
+  vehicleMetaLine: {
+    fontFamily: FONTS.semibold,
+    fontSize: 13,
+    color: COLORS.peacockDark,
+    marginTop: 4,
   },
   plateText: {
     fontFamily: FONTS.semibold,
@@ -1623,10 +1714,10 @@ const styles = StyleSheet.create({
   techNotesBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    minHeight: 34,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    gap: 5,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: RADIUS.pill,
     backgroundColor: COLORS.white,
     borderWidth: 1,
@@ -1680,10 +1771,41 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
     marginTop: 2,
   },
+  detailsDrawerWrap: {
+    marginTop: SPACING.sm,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  detailsToggleBtn: {
+    minHeight: 44,
+    paddingHorizontal: SPACING.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  detailsToggleCopy: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  detailsToggleText: {
+    flex: 1,
+    fontFamily: FONTS.semibold,
+    fontSize: 12.5,
+  },
+  detailsDrawerBody: {
+    borderTopWidth: 1,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+  },
   notesCloseBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: COLORS.mist,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1707,6 +1829,12 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
     textAlign: 'right',
     marginTop: -6,
+  },
+  notesErrorText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 13,
+    color: COLORS.error,
+    marginTop: -2,
   },
   notesModalActions: {
     flexDirection: 'row',

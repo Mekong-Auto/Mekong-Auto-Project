@@ -1,0 +1,42 @@
+$kind: http-request
+name: '14 Finance - Tinh tam tinh thue phi lan banh (POST tax-preview)'
+description: 'Kiểm thử API tạm tính thuế phí lăn bánh trên finance-service (8086), xác minh VAT, tổng phí tham khảo và đơn vị VND.'
+url: '{{gateway_base_url}}/api/v1/finance/tax-preview'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: 'Bearer {{jwt_sales_staff}}'
+body:
+  type: json
+  content: |-
+    {
+      "vehiclePrice": 820000000,
+      "priceBasis": "INCLUDING_VAT",
+      "paymentMethod": "BANK_TRANSFER",
+      "plateReference": "REFERENCE_14000000",
+      "includeInspection": true,
+      "roadMaintenanceMonths": 12,
+      "includeCompulsoryInsurance": true
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-14 - Tạm tính thuế phí lăn bánh (HTTP 200 khi bật cờ hoặc 503 TEMPORARY_TAX_DISABLED fail-closed)', function () {
+          var code = pm.response.code;
+          pm.expect(code).to.be.oneOf([200, 503]);
+          var json = pm.response.json();
+          if (code === 200) {
+              pm.expect(json.temporary).to.eql(true);
+              pm.expect(json.currency).to.eql('VND');
+              pm.expect(Number(json.priceIncludingVat)).to.eql(820000000);
+              pm.expect(Number(json.vatAmount)).to.be.above(0);
+              pm.expect(Number(json.totalReferenceFees)).to.be.above(0);
+              pm.expect(Number(json.vehicleAndFeesTotal)).to.be.above(820000000);
+          } else {
+              var errCode = json.code || (json.error && json.error.code) || '';
+              pm.expect(errCode).to.eql('TEMPORARY_TAX_DISABLED');
+          }
+      });
+    language: text/javascript
+order: 14000

@@ -28,6 +28,7 @@
 
 import http from 'k6/http';
 import { check, fail } from 'k6';
+import exec from 'k6/execution';
 import { Counter, Trend } from 'k6/metrics';
 
 const slotBooked2xx = new Counter('slot_booked_2xx');
@@ -45,12 +46,31 @@ const AUTH_BASE_URL = (__ENV.AUTH_BASE_URL || 'http://host.docker.internal:8080'
 const ADVISOR_IDENTIFIER = __ENV.ADVISOR_IDENTIFIER || 'service.advisor';
 const ADVISOR_PASSWORD = __ENV.ADVISOR_PASSWORD || 'MekongAuto@2026';
 
-const TARGET_VIN = __ENV.TARGET_VIN || 'RL4BZ3CDX00000002';
-const TARGET_CUSTOMER_ID = __ENV.TARGET_CUSTOMER_ID || 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const TARGET_VIN = __ENV.TARGET_VIN || 'RL4BZ3CDX00000049';
+const TARGET_CUSTOMER_ID = __ENV.TARGET_CUSTOMER_ID || '11111111-1111-4111-8111-111111111201';
 const TARGET_FOREMAN_ID = __ENV.TARGET_FOREMAN_ID || '11111111-1111-4111-8111-111111111107';
 
+function slotVinForVu(vu) {
+  return `RL4BZ3CDX000000${String(10 + vu).padStart(2, '0')}`;
+}
+
+function computeFreshIntakeSlot() {
+  const base = new Date('2028-07-03T00:00:00Z');
+  const offsetDays = Math.floor(Math.random() * 140);
+  base.setUTCDate(base.getUTCDate() + offsetDays);
+  if (base.getUTCDay() === 0) {
+    base.setUTCDate(base.getUTCDate() + 1); // tránh Chủ nhật xưởng nghỉ
+  }
+  const y = base.getUTCFullYear();
+  const m = String(base.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(base.getUTCDate()).padStart(2, '0');
+  const morningHours = ['08', '09', '10'];
+  const hour = morningHours[Math.floor(Math.random() * morningHours.length)];
+  return `${y}-${m}-${d}T${hour}:30:00`;
+}
+
 const SLOT_RACE_TIME = __ENV.SLOT_RACE_TIME || '2028-06-15T09:00:00';
-const INTAKE_SLOT_TIME = __ENV.INTAKE_SLOT_TIME || '2028-06-15T10:30:00';
+const INTAKE_SLOT_TIME = __ENV.INTAKE_SLOT_TIME || computeFreshIntakeSlot();
 const EXPECTED_BAYS = Number(__ENV.EXPECTED_BAYS || 25);
 const SLOT_VUS = Number(__ENV.SLOT_VUS || 30);
 const INTAKE_VUS = Number(__ENV.INTAKE_VUS || 20);
@@ -81,7 +101,7 @@ function loginAdvisor() {
 }
 
 function cleanupSlotAppointments(token, slotPrefix) {
-  const listRes = http.get(`${BASE_URL}/api/v1/services/appointments?vin=${TARGET_VIN}`, {
+  const listRes = http.get(`${BASE_URL}/api/v1/services/appointments`, {
     headers: authHeaders(token),
     timeout: '10s',
   });
@@ -90,12 +110,12 @@ function cleanupSlotAppointments(token, slotPrefix) {
   for (const row of rows) {
     const dt = String(row.appointmentDate || '');
     if (
-      (row.status === 'BOOKED' || row.status === 'RESCHEDULED') &&
+      (row.status === 'PENDING' || row.status === 'BOOKED' || row.status === 'CONFIRMED' || row.status === 'RESCHEDULED' || row.status === 'ARRIVED') &&
       dt.startsWith(slotPrefix)
     ) {
       http.patch(
-        `${BASE_URL}/api/v1/services/appointments/${row.id}/status?status=CANCELLED`,
-        null,
+        `${BASE_URL}/api/v1/services/appointments/${row.id}/cancel`,
+        JSON.stringify({ reason: 'k6_TC_CONC_02_cleanup' }),
         { headers: authHeaders(token), timeout: '10s' }
       );
     }
@@ -134,6 +154,24 @@ export const options = {
   },
 };
 
+function cancelOpenJobCardsForVin(token, vin) {
+  const jcRes = http.get(`${BASE_URL}/api/v1/services/job-cards?vin=${vin}`, {
+    headers: authHeaders(token),
+    timeout: '10s',
+  });
+  if (jcRes.status !== 200) return;
+  const rows = jcRes.json() || [];
+  for (const jc of rows) {
+    if (jc.status !== 'COMPLETED' && jc.status !== 'CANCELLED') {
+      http.patch(
+        `${BASE_URL}/api/v1/services/job-cards/${jc.id}/cancel?reason=k6_TC_CONC_02_preclean`,
+        null,
+        { headers: authHeaders(token), timeout: '10s' }
+      );
+    }
+  }
+}
+
 export function setup() {
   const token = loginAdvisor();
 
@@ -150,7 +188,8 @@ export function setup() {
     fail(`So khoang active thuc te (${activeCount}) khac EXPECTED_BAYS (${EXPECTED_BAYS}). Chay lai voi -e EXPECTED_BAYS=${activeCount}`);
   }
 
-  // Dọn sẵn 2 khung giờ thử nghiệm nếu còn lịch tồn đọng từ lần chạy trước
+  // Dọn sẵn 2 khung giờ thử nghiệm và Job Card cũ (nếu có) trên TARGET_VIN
+  cancelOpenJobCardsForVin(token, TARGET_VIN);
   cleanupSlotAppointments(token, SLOT_RACE_TIME.slice(0, 16));
   cleanupSlotAppointments(token, INTAKE_SLOT_TIME.slice(0, 16));
 
@@ -175,17 +214,28 @@ export function setup() {
     fail(`Phan hoi tao lich hen thieu truong id: ${aptRes.body}`);
   }
 
+  // Đánh dấu ARRIVED theo quy trình xưởng mới trước khi tiếp nhận tạo Job Card
+  const arrivedRes = http.patch(
+    `${BASE_URL}/api/v1/services/appointments/${intakeAppointmentId}/arrived`,
+    null,
+    { headers: authHeaders(token), timeout: '10s' }
+  );
+  if (arrivedRes.status !== 200) {
+    fail(`Khong danh dau ARRIVED duoc cho lich hen mau: HTTP ${arrivedRes.status} - ${arrivedRes.body}`);
+  }
+
   return { token, intakeAppointmentId, runTag: RUN_TAG };
 }
 
 export function testSlotCapacityLock(data) {
+  const vuIdx = exec.scenario.iterationInTest + 1;
   const payload = JSON.stringify({
-    vin: TARGET_VIN,
+    vin: slotVinForVu(vuIdx),
     customerId: TARGET_CUSTOMER_ID,
     appointmentDate: SLOT_RACE_TIME,
     serviceType: 'PERIODIC_MAINTENANCE',
     mileageMilestone: 20000,
-    note: `${data.runTag} slot race VU=${__VU}`,
+    note: `${data.runTag} slot race VU=${vuIdx}`,
   });
 
   const res = http.post(`${BASE_URL}/api/v1/services/appointments`, payload, {
@@ -255,7 +305,7 @@ export function teardown(data) {
   cleanupSlotAppointments(data.token, SLOT_RACE_TIME.slice(0, 16));
 
   // 2. Xác minh CHỈ CÓ ĐÚNG 01 Job Card được tạo cho runTag này rồi hủy sạch
-  const jcRes = http.get(`${BASE_URL}/api/v1/services/job-cards?vin=${TARGET_VIN}&status=INTAKE`, {
+  const jcRes = http.get(`${BASE_URL}/api/v1/services/job-cards?vin=${TARGET_VIN}`, {
     headers: authHeaders(data.token),
     timeout: '10s',
   });

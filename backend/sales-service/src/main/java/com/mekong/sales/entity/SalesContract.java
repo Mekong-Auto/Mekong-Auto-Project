@@ -42,6 +42,10 @@ public class SalesContract {
     @Column(name="contract_status", nullable=false, length=20)
     private ContractStatus contractStatus;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name="workflow_status", nullable=false, length=40)
+    private ContractWorkflowStatus workflowStatus = ContractWorkflowStatus.DRAFT;
+
     @JdbcTypeCode(SqlTypes.TIMESTAMP_WITH_TIMEZONE)
     @Column(name="created_at", nullable=false, insertable=false, updatable=false, columnDefinition="TIMESTAMPTZ")
     private OffsetDateTime createdAt;
@@ -90,6 +94,7 @@ public class SalesContract {
     public BigDecimal getPaidAmount() { return paidAmount; }
     public ContractPaymentMethod getPaymentMethodExpected() { return paymentMethodExpected; }
     public ContractStatus getContractStatus() { return contractStatus; }
+    public ContractWorkflowStatus getWorkflowStatus() { return workflowStatus; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
     public OffsetDateTime getSignedAt() { return signedAt; }
@@ -103,6 +108,7 @@ public class SalesContract {
     }
 
     public void changePaymentMethodExpected(ContractPaymentMethod value) { this.paymentMethodExpected = value; }
+    public void setWorkflowStatus(ContractWorkflowStatus value) { this.workflowStatus = value; }
 
     public void sign(OffsetDateTime signedAt) {
         if (this.signedAt == null) {

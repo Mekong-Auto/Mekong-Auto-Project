@@ -41,7 +41,7 @@ export const ROLE_DEFAULT_ROUTE: Record<Role, string> = {
   FINANCE_CASHIER: '/staff/finance/queue',
   SALES_MANAGER: '/admin/sales-manager',
   GENERAL_MANAGER: '/admin/executive',
-  SYSTEM_ADMIN: '/admin/system',
+  SYSTEM_ADMIN: '/admin/users',
 };
 
 export const ROLE_PORTAL: Record<Role, PortalKind> = {
@@ -78,6 +78,11 @@ export function getPortalForRoles(roles: string[]): PortalKind {
     if (role) return ROLE_PORTAL[role];
   }
   return 'customer';
+}
+
+export function hasAnyRole(userRoles: string[], allowedRoles: Role[]): boolean {
+  const normalizedRoles = new Set(userRoles.map(normalizeRole).filter((role): role is Role => Boolean(role)));
+  return allowedRoles.some((role) => normalizedRoles.has(role));
 }
 
 export function getRoleLabel(roles: string[]): string {

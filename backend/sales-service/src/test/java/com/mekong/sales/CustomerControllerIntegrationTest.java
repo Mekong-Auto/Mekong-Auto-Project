@@ -50,6 +50,7 @@ class CustomerControllerIntegrationTest {
     @MockitoBean com.mekong.sales.repository.BankLoanDossierRepository bankLoanDossiers;
     @MockitoBean com.mekong.sales.repository.VehicleHandoverRepository handovers;
     @MockitoBean com.mekong.sales.repository.PreDeliveryAccessoryRequestRepository preDeliveryAccessoryRequests;
+    @MockitoBean com.mekong.sales.repository.CustomerTestDriveRequestRepository customerTestDriveRequests;
     @MockitoBean com.mekong.sales.repository.PreDeliveryAccessoryItemRepository preDeliveryAccessoryItems;
     @MockitoBean com.mekong.sales.repository.PreDeliveryAccessoryOperationRepository preDeliveryAccessoryOperations;
     @MockitoBean com.mekong.sales.repository.LeadActivityRepository leadActivities;
@@ -94,6 +95,7 @@ class CustomerControllerIntegrationTest {
     void contractPatchChecksActiveDossierWhenDossierEndpointsAreDisabled() throws Exception {
         var contract = mock(SalesContract.class);
         when(contract.getContractStatus()).thenReturn(ContractStatus.DRAFT);
+        when(contract.getWorkflowStatus()).thenReturn(com.mekong.sales.entity.ContractWorkflowStatus.DRAFT);
         when(contract.getPaymentMethodExpected()).thenReturn(ContractPaymentMethod.FINANCING);
         when(contracts.lockById(id)).thenReturn(Optional.of(contract));
         var closed = List.of(BankLoanDossierStatus.REJECTED, BankLoanDossierStatus.CANCELLED);

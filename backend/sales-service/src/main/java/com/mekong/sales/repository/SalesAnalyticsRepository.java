@@ -44,7 +44,18 @@ public class SalesAnalyticsRepository {
             FROM public.leads l
             WHERE l.created_at >= :from
               AND l.created_at < :to
+              AND l.ai_scoring_status = 'SCORED'
             GROUP BY l.ai_classification
+            """.formatted(CLOSED_CONTRACT_PREDICATE, HANDED_OVER_CONTRACT_PREDICATE);
+
+    private static final String LEAD_COHORT_TOTALS_SQL = """
+            SELECT COUNT(*) AS total_leads,
+                   COUNT(*) FILTER (WHERE l.ai_scoring_status <> 'SCORED') AS unscored_leads,
+                   COUNT(*) FILTER (WHERE %s) AS closed_leads,
+                   COUNT(*) FILTER (WHERE %s) AS handed_over_leads
+            FROM public.leads l
+            WHERE l.created_at >= :from
+              AND l.created_at < :to
             """.formatted(CLOSED_CONTRACT_PREDICATE, HANDED_OVER_CONTRACT_PREDICATE);
 
     private final EntityManager entityManager;
@@ -104,6 +115,18 @@ public class SalesAnalyticsRepository {
         return rows.stream().map(SalesAnalyticsRepository::toLeadClassificationRow).toList();
     }
 
+    public LeadCohortTotals findLeadClassificationTotals(OffsetDateTime from, OffsetDateTime to) {
+        Query query = entityManager.createNativeQuery(LEAD_COHORT_TOTALS_SQL);
+        query.setParameter("from", from);
+        query.setParameter("to", to);
+        Object[] row = (Object[]) query.getSingleResult();
+        return new LeadCohortTotals(
+                ((Number) row[0]).longValue(),
+                ((Number) row[1]).longValue(),
+                ((Number) row[2]).longValue(),
+                ((Number) row[3]).longValue());
+    }
+
     private static String resolveOrderBy(String sortField, String sortDirection) {
         String dir = switch (sortDirection) {
             case "asc" -> "ASC";
@@ -158,6 +181,13 @@ public class SalesAnalyticsRepository {
     public record LeadClassificationRow(
             AiClassification classification,
             long totalLeads,
+            long closedLeads,
+            long handedOverLeads) {
+    }
+
+    public record LeadCohortTotals(
+            long totalLeads,
+            long unscoredLeads,
             long closedLeads,
             long handedOverLeads) {
     }

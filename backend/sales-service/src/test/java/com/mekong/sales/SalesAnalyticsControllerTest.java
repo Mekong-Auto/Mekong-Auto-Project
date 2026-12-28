@@ -62,10 +62,11 @@ class SalesAnalyticsControllerTest {
         when(service.getLeadClassification(any())).thenReturn(new LeadClassificationAnalyticsResponse(
                 OffsetDateTime.of(2026, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC),
                 OffsetDateTime.of(2027, 1, 2, 0, 0, 0, 0, ZoneOffset.UTC),
-                10L,
+                12L,
+                2L,
                 3L,
                 1L,
-                new BigDecimal("30.00"),
+                new BigDecimal("25.00"),
                 List.of(
                         new LeadClassificationBucketResponse(AiClassification.HOT, 10L, 3L, 1L, new BigDecimal("30.00")),
                         new LeadClassificationBucketResponse(AiClassification.WARM, 0L, 0L, 0L, null),
@@ -179,7 +180,9 @@ class SalesAnalyticsControllerTest {
                         .param("to", "2027-01-02T00:00:00Z")
                         .with(manager))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.overallConversionRate").value(30.00))
+                .andExpect(jsonPath("$.data.totalLeads").value(12))
+                .andExpect(jsonPath("$.data.unscoredLeads").value(2))
+                .andExpect(jsonPath("$.data.overallConversionRate").value(25.00))
                 .andExpect(jsonPath("$.data.classifications[0].classification").value("HOT"));
     }
 

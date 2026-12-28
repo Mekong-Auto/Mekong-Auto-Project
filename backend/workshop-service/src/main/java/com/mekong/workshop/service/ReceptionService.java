@@ -78,7 +78,7 @@ public class ReceptionService {
     private static final List<String> APPOINTMENT_LOOKUP_STATUSES =
             List.of("PENDING_CONFIRMATION", "CONFIRMED", "ARRIVED");
     private static final List<String> OPEN_JOB_CARD_TERMINAL_STATUSES =
-            List.of("COMPLETED", "CLOSED", "CANCELLED");
+            List.of("COMPLETED", "CLOSED", "CANCELLED", "INSPECTION_COMPLETED");
     private static final Set<String> STAFF_ROLES = Set.of("SERVICE_ADVISOR", "FOREMAN_QC");
     private static final Set<String> FUEL_LEVELS =
             Set.of("FULL", "THREE_QUARTER", "HALF", "QUARTER", "EMPTY");

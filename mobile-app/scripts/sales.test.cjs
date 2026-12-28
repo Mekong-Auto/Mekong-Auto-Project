@@ -6,7 +6,7 @@ const { runInNewContext } = require('node:vm');
 const ts = require('typescript');
 const axios = require('axios');
 
-function loadAxiosModule(adapter, env = {}) {
+function loadAxiosModule(adapter, env = {}, { platform = 'web', secureStore = {} } = {}) {
   const filename = join(__dirname, '../src/services/axiosClient.ts');
   const { outputText } = ts.transpileModule(readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
@@ -19,8 +19,8 @@ function loadAxiosModule(adapter, env = {}) {
     __DEV__: true,
     setTimeout: (callback) => callback(),
     require: (name) => {
-      if (name === 'react-native') return { Platform: { OS: 'web' } };
-      if (name === 'expo-secure-store') return {};
+      if (name === 'react-native') return { Platform: { OS: platform } };
+      if (name === 'expo-secure-store') return secureStore;
       assert.equal(name, 'axios');
       return { create: (config) => axios.create({ ...config, adapter }), isAxiosError: axios.isAxiosError };
     },
@@ -636,25 +636,32 @@ test('uses the Sales JWT for private image calls and preserves a denied read', a
   await assert.rejects(sales.getTestDriveLicense(leadId, licenseId), { status: 403 });
 });
 
-test('looks up an incoming VIN from fresh inventory for the same variant', async () => {
+test('looks up an incoming VIN from fresh Sales inventory for the same variant and skips reserved/contracted VINs', async () => {
   const alternateVin = 'RL4BZ3CDX00000005';
   let requests = 0;
   const sales = loadSales({
     get: async (url) => {
       requests++;
-      assert.equal(url, '/vehicles/inventory');
-      return { data: [
-        { vin, variant_id: 12, status: 'INCOMING' },
-        { vin: 'RL4BZ3CDX00000002', variant_id: 13, status: 'INCOMING' },
-        { vin: 'RL4BZ3CDX00000003', variant_id: 12, status: 'HOLD' },
-        { vin: 'RKL-DEMO', variant_id: 12, status: 'INCOMING' },
-        { vin: 'RL4BZ3CDX00000004', variant_id: 12, status: 'INCOMING' },
-        { vin: alternateVin, variant_id: 12, status: 'INCOMING' },
-      ] };
+      assert.equal(url, '/sales/vin-reservations/inventory');
+      return { data: { data: [
+        { vin, modelId: 1, modelName: 'Toyota Corolla Cross', variantId: 12, variantName: '1.8HEV', color: 'Trắng', status: 'INCOMING', pdiStatus: 'PENDING', location: 'Cảng', hasActiveReservation: false, hasContract: false, canReserveStockHold: false, canReservePreOrder: true },
+        { vin: 'RL4BZ3CDX00000002', modelId: 1, modelName: 'Toyota Corolla Cross', variantId: 13, variantName: '1.8V', color: 'Đen', status: 'INCOMING', pdiStatus: 'PENDING', location: 'Cảng', hasActiveReservation: false, hasContract: false, canReserveStockHold: false, canReservePreOrder: true },
+        { vin: 'RL4BZ3CDX00000003', modelId: 1, modelName: 'Toyota Corolla Cross', variantId: 12, variantName: '1.8HEV', color: 'Đỏ', status: 'HOLD', pdiStatus: 'PASSED', location: 'Kho A', hasActiveReservation: true, hasContract: false, canReserveStockHold: false, canReservePreOrder: false },
+        { vin: 'RL4BZ3CDX00000006', modelId: 1, modelName: 'Toyota Corolla Cross', variantId: 12, variantName: '1.8HEV', color: 'Bạc', status: 'INCOMING', pdiStatus: 'PENDING', location: 'Cảng', hasActiveReservation: true, hasContract: false, canReserveStockHold: false, canReservePreOrder: false },
+        { vin: 'RL4BZ3CDX00000007', modelId: 1, modelName: 'Toyota Corolla Cross', variantId: 12, variantName: '1.8HEV', color: 'Bạc', status: 'INCOMING', pdiStatus: 'PENDING', location: 'Cảng', hasActiveReservation: false, hasContract: true, canReserveStockHold: false, canReservePreOrder: false },
+        { vin: 'RKL-DEMO', modelId: 1, modelName: 'Toyota Corolla Cross', variantId: 12, variantName: '1.8HEV', color: 'Đỏ', status: 'INCOMING', pdiStatus: 'PENDING', location: 'Cảng', hasActiveReservation: false, hasContract: false, canReserveStockHold: false, canReservePreOrder: true },
+        { vin: 'RL4BZ3CDX00000004', modelId: 1, modelName: 'Toyota Corolla Cross', variantId: 12, variantName: '1.8HEV', color: 'Đỏ', status: 'INCOMING', pdiStatus: 'PENDING', location: 'Cảng', hasActiveReservation: false, hasContract: false, canReserveStockHold: false, canReservePreOrder: true },
+        { vin: alternateVin, modelId: 1, modelName: 'Toyota Corolla Cross', variantId: 12, variantName: '1.8HEV', color: 'Trắng Ngọc Trai', status: 'INCOMING', pdiStatus: 'PENDING', location: 'Đang về kho', hasActiveReservation: false, hasContract: false, canReserveStockHold: false, canReservePreOrder: true },
+      ] } };
     },
   });
   const exclude = ['RL4BZ3CDX00000004'];
-  assert.equal((await sales.findIncomingVinAlternative(vin, 12, exclude))?.vin, alternateVin);
+  const found = await sales.findIncomingVinAlternative(vin, 12, exclude);
+  assert.equal(found?.vin, alternateVin);
+  assert.equal(found?.model_id, 1);
+  assert.equal(found?.model_name, 'Toyota Corolla Cross');
+  assert.equal(found?.pdi_status, 'PENDING');
+  assert.equal(found?.can_reserve_pre_order, true);
   assert.equal(await sales.findIncomingVinAlternative(vin, 12, [...exclude, alternateVin]), undefined);
   assert.equal(requests, 2);
 });
@@ -666,11 +673,11 @@ test('supports MHF Toyota VINs for Innova Cross and Fortuner CBU reservations an
   const expiresAt = '2096-03-01T09:00:00+07:00';
   const sales = loadSales({
     get: async (url) => {
-      assert.equal(url, '/vehicles/inventory');
-      return { data: [
-        { vin: mhfVin, variant_id: 25, status: 'IN_WAREHOUSE' },
-        { vin: mhfAlt, variant_id: 25, status: 'INCOMING' },
-      ] };
+      assert.equal(url, '/sales/vin-reservations/inventory');
+      return { data: { data: [
+        { vin: mhfVin, modelId: 7, modelName: 'Toyota Innova Cross', variantId: 25, variantName: '2.0V', color: 'Trắng', status: 'IN_WAREHOUSE', pdiStatus: 'PASSED', location: 'Kho B', hasActiveReservation: false, hasContract: false, canReserveStockHold: true, canReservePreOrder: false },
+        { vin: mhfAlt, modelId: 7, modelName: 'Toyota Innova Cross', variantId: 25, variantName: '2.0V', color: 'Bạc', status: 'INCOMING', pdiStatus: 'PENDING', location: 'Đang vận chuyển', hasActiveReservation: false, hasContract: false, canReserveStockHold: false, canReservePreOrder: true },
+      ] } };
     },
     post: async (url, body) => {
       assert.equal(url, '/sales/vin-reservations');
@@ -688,6 +695,54 @@ test('supports MHF Toyota VINs for Innova Cross and Fortuner CBU reservations an
   assert.equal(reserved.vin, mhfVin);
   const alt = await sales.findIncomingVinAlternative(mhfVin, 25, []);
   assert.equal(alt?.vin, mhfAlt);
+});
+
+test('falls back to vehicle-service /vehicles/inventory envelope when Sales inventory endpoint is unavailable (503/404) and does not mask 403', async () => {
+  const calls = [];
+  const salesWithFallback = loadSales({
+    get: async (url) => {
+      calls.push(url);
+      if (url === '/sales/vin-reservations/inventory') {
+        throw Object.assign(new Error('Feature realigning'), { status: 503 });
+      }
+      assert.equal(url, '/vehicles/inventory');
+      return { data: { data: [
+        {
+          vin: 'MR2KUAAG4N0040869',
+          modelId: 1,
+          modelName: 'Toyota Corolla Cross',
+          variantId: 1,
+          variantName: 'Corolla Cross 1.8HEV Hybrid (2026) - Trắng Ngọc Trai',
+          color: null,
+          status: 'TEST_DRIVE',
+          pdiStatus: 'PASSED',
+          location: null,
+        },
+      ] } };
+    },
+  });
+
+  const cars = await salesWithFallback.getVehicleInventory();
+  assert.deepEqual(calls, ['/sales/vin-reservations/inventory', '/vehicles/inventory']);
+  assert.equal(cars.length, 1);
+  assert.equal(cars[0].vin, 'MR2KUAAG4N0040869');
+  assert.equal(cars[0].model_id, 1);
+  assert.equal(cars[0].variant_id, 1);
+  assert.equal(cars[0].model_name, 'Toyota Corolla Cross');
+  assert.equal(cars[0].pdi_status, 'PASSED');
+  assert.equal(cars[0].color, 'Tiêu chuẩn');
+  assert.equal(cars[0].location, 'Kho đại lý');
+  assert.equal(cars[0].status, 'TEST_DRIVE');
+
+  const deniedCalls = [];
+  const salesDenied = loadSales({
+    get: async (url) => {
+      deniedCalls.push(url);
+      throw Object.assign(new Error('Forbidden'), { status: 403 });
+    },
+  });
+  await assert.rejects(salesDenied.getVehicleInventory(), { status: 403 });
+  assert.deepEqual(deniedCalls, ['/sales/vin-reservations/inventory']);
 });
 
 test('maps AI scoring metadata, standalone lead contacts, 8 Toyota models and optional test-drive customerId', async () => {
@@ -941,4 +996,361 @@ test('loads Sales vehicle catalog models and variants and deduplicates repeated 
   );
   assert.equal(formatVehicleDisplayName(null, 'Chỉ phiên bản'), 'Chỉ phiên bản');
   assert.equal(formatVehicleDisplayName('', ''), '');
+});
+
+test('lists and cancels Sales VIN reservations with policy error handling and demo inventory release', async () => {
+  const resId = '88888888-8888-4888-8888-888888888801';
+  const lockedId = '88888888-8888-4888-8888-888888888802';
+  const contractedId = '88888888-8888-4888-8888-888888888803';
+  const calls = [];
+  const sales = loadSales({
+    get: async (url, config) => {
+      calls.push(['GET', url, config?.params]);
+      assert.equal(url, '/sales/vin-reservations');
+      return {
+        data: {
+          data: [
+            {
+              id: resId,
+              vin,
+              leadId,
+              quotationId: '44444444-4444-4444-8444-444444444444',
+              salesStaffId: staffId,
+              holdType: 'STOCK_HOLD',
+              status: 'PENDING_DEPOSIT',
+              expiresAt: '2026-12-20T18:00:00+07:00',
+              createdAt: '2026-12-19T18:00:00+07:00',
+            },
+            {
+              id: lockedId,
+              vin: 'MHFAB3CDX00000088',
+              leadId,
+              salesStaffId: staffId,
+              holdType: 'PRE_ORDER_INCOMING',
+              status: 'LOCKED',
+              expiresAt: '2026-12-22T18:00:00+07:00',
+            },
+          ],
+        },
+      };
+    },
+    post: async (url, body) => {
+      calls.push(['POST', url, body]);
+      if (url === `/sales/vin-reservations/${resId}/cancel`) {
+        assert.deepEqual({ ...body }, { reason: 'Khách đổi màu xe' });
+        return {
+          data: {
+            data: {
+              id: resId,
+              vin,
+              leadId,
+              salesStaffId: staffId,
+              holdType: 'STOCK_HOLD',
+              status: 'CANCELLED',
+              expiresAt: '2026-12-20T18:00:00+07:00',
+              releaseReason: 'Khách đổi màu xe',
+            },
+          },
+        };
+      }
+      if (url === `/sales/vin-reservations/${lockedId}/cancel`) {
+        throw Object.assign(new Error('Forbidden'), { status: 403 });
+      }
+      if (url === `/sales/vin-reservations/${contractedId}/cancel`) {
+        throw Object.assign(new Error('Unprocessable'), { status: 422, code: 'RESERVATION_HAS_CONTRACT' });
+      }
+      assert.fail(`Unexpected POST ${url}`);
+    },
+  });
+
+  const rows = await sales.listVinReservations();
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].reservation_id, resId);
+  assert.equal(rows[0].status, 'PENDING_DEPOSIT');
+  assert.equal(rows[1].status, 'LOCKED');
+
+  const cancelled = await sales.cancelVinReservation(resId, ' Khách đổi màu xe ');
+  assert.equal(cancelled.status, 'CANCELLED');
+  assert.equal(cancelled.release_reason, 'Khách đổi màu xe');
+
+  await assert.rejects(sales.cancelVinReservation(lockedId), /Trưởng phòng kinh doanh/i);
+  await assert.rejects(sales.cancelVinReservation(contractedId), /hợp đồng mua bán/i);
+  await assert.rejects(sales.cancelVinReservation('bad-id'), /không hợp lệ/i);
+
+  // Demo mode: hold -> list -> cancel -> VIN restored to available inventory
+  const demo = loadSales({ mock: true });
+  const initialInv = await demo.getVehicleInventory();
+  const readyCar = initialInv.find((c) => c.status === 'IN_WAREHOUSE');
+  assert.ok(readyCar);
+  const { reservation } = await demo.reserveDemoVin(readyCar.vin, leadId, false);
+  assert.ok(reservation);
+  const demoList = await demo.listVinReservations();
+  assert.ok(demoList.some((r) => r.reservation_id === reservation.reservation_id && r.status === 'PENDING_DEPOSIT'));
+  const demoCancelled = await demo.cancelVinReservation(reservation.reservation_id);
+  assert.equal(demoCancelled.status, 'CANCELLED');
+  const restoredInv = await demo.getVehicleInventory();
+  assert.equal(restoredInv.find((c) => c.vin === readyCar.vin)?.status, 'IN_WAREHOUSE');
+});
+
+test('persists shift session in native SecureStore, restores with rotation, clears on signOut, and tracks network banner state', async () => {
+  const env = { EXPO_PUBLIC_API_BASE_URL: 'https://gateway.example.test/api/v1' };
+  const store = new Map();
+  const secureStore = {
+    getItemAsync: async (key) => store.get(key) ?? null,
+    setItemAsync: async (key, val) => { store.set(key, val); },
+    deleteItemAsync: async (key) => { store.delete(key); },
+  };
+  const makeTokens = (accessToken, refreshToken, expiresIn) => ({
+    data: { accessToken, refreshToken, expiresIn, tokenType: 'Bearer', user: { id: staffId, roles: ['TECHNICIAN'] } },
+  });
+
+  // 1. First launch: signIn persists encrypted session to native SecureStore
+  const firstLaunch = loadAxiosModule(async (config) => {
+    if (config.url.endsWith('/login')) {
+      return { status: 200, statusText: 'OK', headers: {}, config, data: makeTokens('tok-1', 'ref-1', 10) };
+    }
+    assert.fail(`Unexpected firstLaunch call ${config.url}`);
+  }, env, { platform: 'ios', secureStore });
+
+  assert.equal(await firstLaunch.identitySession.signIn('tech.staff01', 'pw', ['TECHNICIAN']), 'TECHNICIAN');
+  assert.equal(store.size, 1);
+
+  // 2. Cold restart: restoreSession reads SecureStore and rotates expiring access token
+  let unauthorizedPopups = 0;
+  const secondLaunch = loadAxiosModule(async (config) => {
+    if (config.url.endsWith('/refresh')) {
+      const body = JSON.parse(config.data);
+      assert.equal(body.refreshToken, 'ref-1');
+      return { status: 200, statusText: 'OK', headers: {}, config, data: makeTokens('tok-2', 'ref-2', 3600) };
+    }
+    if (config.url.endsWith('/logout')) {
+      return { status: 200, statusText: 'OK', headers: {}, config, data: {} };
+    }
+    assert.fail(`Unexpected secondLaunch call ${config.url}`);
+  }, env, { platform: 'ios', secureStore });
+  secondLaunch.registerAuthSessionCallbacks({ onUnauthorized: () => { unauthorizedPopups += 1; } });
+
+  const restored = await secondLaunch.identitySession.restoreSession(['SERVICE_ADVISOR', 'TECHNICIAN', 'CAR_SALES_STAFF']);
+  assert.equal(restored, 'TECHNICIAN');
+  assert.equal(await secondLaunch.identitySession.accessToken('TECHNICIAN'), 'tok-2');
+  assert.equal(unauthorizedPopups, 0);
+
+  // Network banner state transitions
+  secondLaunch.reportNetworkError('Mất kết nối tạm thời');
+  assert.equal(secondLaunch.getNetworkIssueSnapshot(), 'Mất kết nối tạm thời');
+  secondLaunch.reportNetworkSuccess();
+  assert.equal(secondLaunch.getNetworkIssueSnapshot(), null);
+
+  // Sign out wipes SecureStore
+  await secondLaunch.identitySession.signOut();
+  assert.equal(store.size, 0);
+});
+
+test('biometricAuth binds strictly to enrolled user/role, forces Identity refresh on unlock, preserves on offline, and wipes on revoke', async () => {
+  const env = { EXPO_PUBLIC_API_BASE_URL: 'https://gateway.example.test/api/v1' };
+  const store = new Map();
+  const secureStore = {
+    getItemAsync: async (key) => store.get(key) ?? null,
+    setItemAsync: async (key, val) => { store.set(key, val); },
+    deleteItemAsync: async (key) => { store.delete(key); },
+  };
+  let refreshCalls = 0;
+  let refreshMode = 'ok';
+  const makeTokens = (accessToken, refreshToken, expiresIn, roles = ['CAR_SALES_STAFF'], id = staffId) => ({
+    data: { accessToken, refreshToken, expiresIn, tokenType: 'Bearer', user: { id, roles } },
+  });
+
+  const axiosMod = loadAxiosModule(async (config) => {
+    if (config.url.endsWith('/login')) {
+      return { status: 200, statusText: 'OK', headers: {}, config, data: makeTokens('tok-1', 'ref-1', 3600) };
+    }
+    if (config.url.endsWith('/refresh')) {
+      refreshCalls += 1;
+      if (refreshMode === 'offline') {
+        const netErr = new Error('Network Error');
+        netErr.isAxiosError = true;
+        throw netErr;
+      }
+      if (refreshMode === 'revoked') {
+        const err = new Error('Unauthorized');
+        err.isAxiosError = true;
+        err.response = { status: 401, data: { message: 'Token revoked' } };
+        throw err;
+      }
+      return { status: 200, statusText: 'OK', headers: {}, config, data: makeTokens('tok-2', 'ref-2', 3600) };
+    }
+    if (config.url.endsWith('/logout')) {
+      return { status: 200, statusText: 'OK', headers: {}, config, data: {} };
+    }
+    assert.fail(`Unexpected request ${config.url}`);
+  }, env, { platform: 'ios', secureStore });
+
+  let authResult = { success: true };
+  const loadBiometric = () => {
+    const filename = join(__dirname, '../src/services/biometricAuth.ts');
+    const { outputText } = ts.transpileModule(readFileSync(filename, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS },
+    });
+    const exports = {};
+    runInNewContext(outputText, {
+      exports,
+      require: (name) => {
+        if (name === 'react-native') return { Platform: { OS: 'ios' } };
+        if (name === 'expo-secure-store') return secureStore;
+        if (name === 'expo-local-authentication') {
+          return {
+            AuthenticationType: { FINGERPRINT: 1, FACIAL_RECOGNITION: 2 },
+            hasHardwareAsync: async () => true,
+            isEnrolledAsync: async () => true,
+            supportedAuthenticationTypesAsync: async () => [2],
+            authenticateAsync: async () => authResult,
+          };
+        }
+        if (name === './axiosClient') return axiosMod;
+        assert.fail(`Unexpected import ${name}`);
+      },
+    }, { filename });
+    return exports.biometricAuth;
+  };
+
+  const biometricAuth = loadBiometric();
+  await axiosMod.identitySession.signIn('sales.staff01', 'secret-pw', ['CAR_SALES_STAFF']);
+
+  // 1. Offer enrollment & enroll Face ID (verify no password stored anywhere in SecureStore)
+  const cap = await biometricAuth.canOfferEnrollment('CAR_SALES_STAFF', staffId);
+  assert.equal(cap?.label, 'Face ID');
+  const enrollRes = await biometricAuth.enrollCurrentAccount({
+    role: 'CAR_SALES_STAFF',
+    username: 'sales.staff01',
+    userId: staffId,
+  });
+  assert.equal(enrollRes.ok, true);
+  assert.equal([...store.values()].some((val) => val.includes('secret-pw')), false);
+
+  // Already enrolled for same role+user -> don't re-prompt
+  assert.equal(await biometricAuth.canOfferEnrollment('CAR_SALES_STAFF', staffId), null);
+
+  // 2. Quick Lock clears RAM session without wiping SecureStore or biometric enrollment
+  axiosMod.identitySession.lockSession();
+  assert.equal(axiosMod.identitySession.userId('CAR_SALES_STAFF'), undefined);
+  const profile = await biometricAuth.getEnrolledProfile();
+  assert.equal(profile?.role, 'CAR_SALES_STAFF');
+  assert.equal(profile?.username, 'sales.staff01');
+
+  // 3. Cross-role check fails closed (Sales enrollment cannot unlock Technician)
+  assert.equal(
+    (await axiosMod.identitySession.restoreSessionWithStatus(['TECHNICIAN'], { forceRefresh: true })).status,
+    'expired',
+  );
+  // Re-sign-in & re-enroll after cross-role wipe test
+  await axiosMod.identitySession.signIn('sales.staff01', 'secret-pw', ['CAR_SALES_STAFF']);
+  await biometricAuth.enrollCurrentAccount({ role: 'CAR_SALES_STAFF', username: 'sales.staff01', userId: staffId });
+  axiosMod.identitySession.lockSession();
+
+  // 4. Offline error keeps enrollment intact for retry
+  refreshMode = 'offline';
+  const offlineRes = await biometricAuth.authenticateAndUnlock(await biometricAuth.getEnrolledProfile());
+  assert.equal(offlineRes.ok, false);
+  assert.equal(offlineRes.reason, 'offline');
+  assert.ok(await biometricAuth.getEnrolledProfile());
+
+  // 5. Successful Face ID unlock forces live Identity /refresh even with unexpired accessToken
+  refreshMode = 'ok';
+  const beforeCalls = refreshCalls;
+  const okRes = await biometricAuth.authenticateAndUnlock(await biometricAuth.getEnrolledProfile());
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.role, 'CAR_SALES_STAFF');
+  assert.equal(refreshCalls, beforeCalls + 1);
+  assert.equal(await axiosMod.identitySession.accessToken('CAR_SALES_STAFF'), 'tok-2');
+
+  // 6. Server revocation (401) fails closed and wipes BOTH SecureStore session & Face ID enrollment
+  axiosMod.identitySession.lockSession();
+  refreshMode = 'revoked';
+  const revokedRes = await biometricAuth.authenticateAndUnlock(await biometricAuth.getEnrolledProfile());
+  assert.equal(revokedRes.ok, false);
+  assert.equal(revokedRes.reason, 'expired');
+  assert.equal(store.size, 0);
+});
+
+test('maps PR #231 vehicle-service salesStatus on fallback inventory and derives hold/contract flags safely', async () => {
+  const sales = loadSales({
+    get: async (url) => {
+      if (url === '/sales/vin-reservations/inventory') {
+        throw Object.assign(new Error('Sales inventory feature off'), { status: 503 });
+      }
+      assert.equal(url, '/vehicles/inventory');
+      return {
+        data: {
+          data: [
+            {
+              vin: 'MR2KUAAG4N0050001',
+              modelId: 1,
+              modelName: 'Toyota Corolla Cross',
+              variantId: 1,
+              variantName: 'Corolla Cross 1.8HEV',
+              color: 'Trắng',
+              status: 'IN_WAREHOUSE',
+              pdiStatus: 'PASSED',
+              location: 'Kho A',
+              salesStatus: 'HELD',
+            },
+            {
+              vin: 'MR2KUAAG4N0050002',
+              modelId: 1,
+              modelName: 'Toyota Corolla Cross',
+              variantId: 1,
+              variantName: 'Corolla Cross 1.8HEV',
+              color: 'Đen',
+              status: 'IN_WAREHOUSE',
+              pdiStatus: 'PASSED',
+              location: 'Kho A',
+              salesStatus: 'CONTRACTED',
+            },
+            {
+              vin: 'MR2KUAAG4N0050003',
+              modelId: 1,
+              modelName: 'Toyota Corolla Cross',
+              variantId: 1,
+              variantName: 'Corolla Cross 1.8HEV',
+              color: 'Bạc',
+              status: 'INCOMING',
+              pdiStatus: 'PENDING',
+              location: 'Cảng Cát Lái',
+              salesStatus: 'NO_ACTIVE_SALE',
+            },
+            {
+              vin: 'MR2KUAAG4N0050004',
+              modelId: 1,
+              modelName: 'Toyota Corolla Cross',
+              variantId: 1,
+              variantName: 'Corolla Cross 1.8HEV',
+              color: 'Đỏ',
+              status: 'INCOMING',
+              pdiStatus: 'PENDING',
+              location: 'Cảng Cát Lái',
+              salesStatus: 'UNKNOWN',
+            },
+          ],
+        },
+      };
+    },
+  });
+
+  const cars = await sales.getVehicleInventory();
+  assert.equal(cars.length, 4);
+  assert.equal(cars[0].sales_status, 'HELD');
+  assert.equal(cars[0].has_active_reservation, true);
+  assert.equal(cars[0].has_contract, undefined);
+
+  assert.equal(cars[1].sales_status, 'CONTRACTED');
+  assert.equal(cars[1].has_contract, true);
+  assert.equal(cars[1].has_active_reservation, undefined);
+
+  assert.equal(cars[2].sales_status, 'NO_ACTIVE_SALE');
+  assert.equal(cars[2].has_active_reservation, undefined);
+  assert.equal(cars[2].has_contract, undefined);
+
+  assert.equal(cars[3].sales_status, 'UNKNOWN');
+  assert.equal(cars[3].has_active_reservation, undefined);
+  assert.equal(cars[3].has_contract, undefined);
 });

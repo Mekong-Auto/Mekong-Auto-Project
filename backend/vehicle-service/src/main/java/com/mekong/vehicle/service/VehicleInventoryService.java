@@ -1,5 +1,7 @@
 package com.mekong.vehicle.service;
 
+import com.mekong.vehicle.client.SalesCommercialStatusClient;
+import com.mekong.vehicle.client.VehicleSalesStatus;
 import com.mekong.vehicle.entity.PdiStatus;
 import com.mekong.vehicle.entity.ShipmentStatus;
 import com.mekong.vehicle.entity.VehicleInventory;
@@ -15,10 +17,13 @@ import com.mekong.vehicle.repository.VehicleVariantRepository;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +38,7 @@ public class VehicleInventoryService {
     private final VehicleShipmentRepository shipments;
     private final VehicleInventoryRepository inventory;
     private final Clock clock;
+    private final SalesCommercialStatusClient salesStatusClient;
 
     public VehicleInventoryService(
             VehicleModelRepository models,
@@ -40,11 +46,23 @@ public class VehicleInventoryService {
             VehicleShipmentRepository shipments,
             VehicleInventoryRepository inventory,
             Clock clock) {
+        this(models, variants, shipments, inventory, clock, SalesCommercialStatusClient.NOOP);
+    }
+
+    @Autowired
+    public VehicleInventoryService(
+            VehicleModelRepository models,
+            VehicleVariantRepository variants,
+            VehicleShipmentRepository shipments,
+            VehicleInventoryRepository inventory,
+            Clock clock,
+            SalesCommercialStatusClient salesStatusClient) {
         this.models = models;
         this.variants = variants;
         this.shipments = shipments;
         this.inventory = inventory;
         this.clock = clock;
+        this.salesStatusClient = Objects.requireNonNull(salesStatusClient, "salesStatusClient is required");
     }
 
     @Transactional
@@ -191,12 +209,14 @@ public class VehicleInventoryService {
         return enrichDetail(row);
     }
 
-    @Transactional(readOnly = true)
     public InventoryDetail getByVin(String rawVin) {
         String vin = normalizeAndValidateVin(rawVin);
         VehicleInventory row = inventory.findById(vin)
                 .orElseThrow(() -> new VehicleException(404, "VEHICLE_NOT_FOUND", "VIN not found"));
-        return enrichDetail(row);
+        InventoryDetail detail = enrichDetail(row);
+        VehicleSalesStatus salesStatus = salesStatusClient.lookupBatch(List.of(detail.vin()))
+                .getOrDefault(detail.vin(), VehicleSalesStatus.UNKNOWN);
+        return detail.withSalesStatus(salesStatus);
     }
 
     public static String normalizeAndValidateVin(String rawVin) {
@@ -271,7 +291,8 @@ public class VehicleInventoryService {
                 row.getPdiCheckedAt(),
                 row.getArrivalDate(),
                 row.getExpectedArrivalDate(),
-                row.getCreatedAt());
+                row.getCreatedAt(),
+                VehicleSalesStatus.UNKNOWN);
     }
 
     private static boolean isBlank(String value) {
@@ -334,6 +355,37 @@ public class VehicleInventoryService {
             OffsetDateTime pdiCheckedAt,
             LocalDate arrivalDate,
             LocalDate expectedArrivalDate,
-            OffsetDateTime createdAt) {
+            OffsetDateTime createdAt,
+            VehicleSalesStatus salesStatus) {
+
+        public InventoryDetail(
+                String vin,
+                Integer modelId,
+                String modelCode,
+                String modelName,
+                Integer variantId,
+                String variantName,
+                UUID shipmentId,
+                String engineNumber,
+                String color,
+                VehicleInventoryStatus status,
+                String location,
+                PdiStatus pdiStatus,
+                UUID pdiCheckedBy,
+                OffsetDateTime pdiCheckedAt,
+                LocalDate arrivalDate,
+                LocalDate expectedArrivalDate,
+                OffsetDateTime createdAt) {
+            this(vin, modelId, modelCode, modelName, variantId, variantName, shipmentId, engineNumber, color,
+                    status, location, pdiStatus, pdiCheckedBy, pdiCheckedAt, arrivalDate, expectedArrivalDate,
+                    createdAt, VehicleSalesStatus.UNKNOWN);
+        }
+
+        public InventoryDetail withSalesStatus(VehicleSalesStatus resolvedSalesStatus) {
+            return new InventoryDetail(vin, modelId, modelCode, modelName, variantId, variantName, shipmentId,
+                    engineNumber, color, status, location, pdiStatus, pdiCheckedBy, pdiCheckedAt, arrivalDate,
+                    expectedArrivalDate, createdAt,
+                    resolvedSalesStatus == null ? VehicleSalesStatus.UNKNOWN : resolvedSalesStatus);
+        }
     }
 }

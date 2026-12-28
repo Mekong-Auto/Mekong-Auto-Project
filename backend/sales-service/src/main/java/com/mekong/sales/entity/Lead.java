@@ -147,6 +147,26 @@ public class Lead {
             aiScoredAt = null;
         }
     }
+
+    /** Applies a validated SCORED rescoring result; never overwrites an existing score on AI failure. */
+    public boolean applyRescoring(com.mekong.sales.client.LeadScoringResult result, OffsetDateTime scoredAt) {
+        if (result == null
+                || result.status() != com.mekong.sales.client.LeadScoringResult.Status.SCORED
+                || result.score() == null
+                || result.score().signum() < 0
+                || result.score().compareTo(new BigDecimal("100.00")) > 0
+                || result.temperature() == null
+                || result.modelVersion() == null
+                || result.modelVersion().isBlank()) {
+            return false;
+        }
+        aiScoringStatus = com.mekong.sales.client.LeadScoringResult.Status.SCORED.name();
+        aiModelVersion = result.modelVersion();
+        aiScoredAt = scoredAt;
+        aiScore = result.score();
+        aiClassification = result.temperature();
+        return true;
+    }
     public OffsetDateTime getLastContactDate() { return lastContactDate; }
     public void setLastContactDate(OffsetDateTime value) { lastContactDate = value; }
     public OffsetDateTime getNextFollowUpDate() { return nextFollowUpDate; }

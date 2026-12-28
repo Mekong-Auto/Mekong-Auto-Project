@@ -1,61 +1,40 @@
-# Tổng kết đánh giá cuối cùng cho Lead Scoring
+# Tổng kết đánh giá mô hình Lead Scoring (v2 – Không Data Leakage)
 
-## Mục tiêu
-Đánh giá cuối cùng được thực hiện theo đúng các nguyên tắc của dự án:
-- chia train/test một lần duy nhất, `stratify=y`
-- mọi tuning và cross-validation chỉ thực hiện trên tập train
-- test set chỉ dùng để đánh giá cuối cùng
-- không dùng các feature thấy sau khi lead đã chuyển đổi
-- mục tiêu nghiệp vụ là ưu tiên những lead có khả năng chuyển đổi thật
+## 1. Mục tiêu & Nguyên tắc
+Đánh giá được thực hiện theo đúng quy tắc chống Data Leakage của dự án Mekong Auto 3S:
+- Chia train/test một lần duy nhất (`80/20`, `stratify=y`, `random_state=42`).
+- Toàn bộ preprocessing (`SimpleImputer`, `StandardScaler`, `OneHotEncoder`), tuning và 5-fold CV chỉ fit trên tập train.
+- Không nhân bản mẫu trước khi chia train/test; `OneHotEncoder` khai báo danh mục cố định cho đủ **7 nguồn Lead** (gồm `FACEBOOK`) và **8 dòng xe (`1–8`)**.
+- Nhãn `converted` được suy ra **duy nhất từ `sales_contracts.signed_at IS NOT NULL`** (hợp đồng `DRAFT` chưa ký vẫn là `0`; hợp đồng đã ký rồi `CANCELLED` vẫn là `1`).
 
-## Kiểm tra data leakage
-Các feature huấn luyện đều là các trường đã biết tại thời điểm chấm điểm lead, ví dụ `source`, `interested_model_id`, `budget_min`, `budget_max`, `lead_status`, `ai_score`, `ai_classification`, `days_since_last_contact`, `lead_age_days`, `days_to_next_follow_up`, `is_recent_contact`, `is_follow_up_soon`.
+## 2. Kiểm tra Data Leakage
+12 feature sạch đầu vào (đều biết tại/trước `scoring_timestamp`):
+- Categorical: `source`, `interested_model_id`.
+- Numeric: `budget_min`, `budget_max`, `budget_ratio`, `days_since_last_contact`, `lead_age_days`, `days_to_next_follow_up`, `has_test_drive`, `has_quotation`, `is_recent_contact`, `is_follow_up_soon`.
 
-Các trường liên quan đến hợp đồng hoặc sau khi ký như `signed_at`, `contract_status`, `paid_amount`, `delivery_date` không được đưa vào feature dự đoán. Label `converted` được suy ra từ việc kiểm tra xem lead có ít nhất một hợp đồng có `signed_at` hợp lệ hay không.
+Các cột đã **loại bỏ hoàn toàn** khỏi huấn luyện và inference:
+- `lead_status`, `ai_score`, `ai_classification` (tránh vòng lặp/leakage `WON`/`LOST`).
+- `signed_at`, `contract_status`, `paid_amount`, `handover_date`, `lead_id`, `customer_id`, `assigned_sales_staff_id`.
 
-## Kết quả thực tế từ code
+## 3. Kết quả đo trên tập mock mới (`1.500` Lead, `300` hợp đồng đã ký + `25` hợp đồng `DRAFT` chưa ký)
 
-### So sánh ba phương pháp sau khi xử lý class imbalance và threshold tuning
+> **Lưu ý trung thực:** Toàn bộ số liệu dưới đây đo trên **dữ liệu mock** tạo bởi [src/data/generate_mock_data.py](src/data/generate_mock_data.py), KHÔNG đại diện cho hiệu quả production trên dữ liệu thật của Mekong Auto.
+
+### So sánh mô hình trên tập test giữ lại (`300` mẫu: `240` chưa chuyển đổi, `60` đã ký hợp đồng)
 
 | Mô hình | Accuracy | Precision | Recall | F1 | ROC-AUC | Confusion matrix |
-|---|---:|---:|---:|---:|---:|--- |
-| Majority Baseline | 0.8000 | 0.0000 | 0.0000 | 0.0000 | 0.5000 | [[240, 0], [60, 0]] |
-| Logistic Regression | 0.8000 | 0.0000 | 0.0000 | 0.0000 | 0.4625 | [[240, 0], [60, 0]] |
-| Logistic Regression (balanced) | 0.3000 | 0.1901 | 0.7667 | 0.3046 | 0.4660 | [[44, 196], [14, 46]] |
-| RandomForestClassifier (balanced + tuned threshold) | 0.2167 | 0.1930 | 0.9167 | 0.3188 | 0.4138 | [[10, 230], [5, 55]] |
+|---|---:|---:|---:|---:|---:|---|
+| Majority Baseline | 0.8000 | 0.0000 | 0.0000 | 0.0000 | 0.5000 | `[[240, 0], [60, 0]]` |
+| Logistic Regression (mặc định) | 0.8000 | 0.5000 | 0.2000 | 0.2857 | 0.7703 | `[[228, 12], [48, 12]]` |
+| Logistic Regression (`balanced`, threshold 0.50) | 0.6900 | 0.3659 | 0.7500 | 0.4918 | 0.7695 | `[[162, 78], [15, 45]]` |
+| RandomForestClassifier (`balanced`, tuned CV + thr 0.40) | 0.6900 | 0.3514 | 0.6500 | 0.4561 | 0.7479 | `[[168, 72], [21, 39]]` |
+| RandomForestClassifier lưu inference (`train_final_model.py`, thr 0.50) | 0.7233 | 0.3736 | 0.5667 | 0.4503 | 0.7496 | `[[183, 57], [26, 34]]` |
 
-### Chọn threshold trên validation-only
-- Logistic balanced: threshold tối ưu = 0.40; F1 = 0.3395; recall = 0.8375; precision = 0.2129
-- RandomForest balanced: threshold tối ưu = 0.10; F1 = 0.3370; recall = 0.9625; precision = 0.2042
+### Kiểm tra theo thứ tự thời gian (Time-based split 80/20 – Logistic Regression)
+- `accuracy = 0.8100`, `precision = 0.5455`, `recall = 0.2034`, `f1 = 0.2963`, `roc_auc = 0.7841`, `confusion_matrix = [[231, 10], [47, 12]]`.
 
-### Kiểm tra theo thời gian
-Với dữ liệu có thứ tự thời gian, thử nghiệm time-based split 80/20 cho Logistic Regression vẫn cho kết quả rất thấp:
-
-- accuracy = 0.7933
-- precision = 0.0000
-- recall = 0.0000
-- f1 = 0.0000
-- roc_auc = 0.5296
-- confusion matrix = [[238, 0], [62, 0]]
-
-Điều này cho thấy dữ liệu mock hiện tại còn khó dự đoán một cách ổn định, và cần dùng time-based split khi có dữ liệu lịch sử thật để mô phỏng mô hình lead mới trong tương lai.
-
-## Phân tích nghiệp vụ
-Dataset hiện tại rất mất cân bằng nên `accuracy` cao không phải là dấu hiệu mô hình tốt. Với lead scoring, các metric quan trọng hơn là:
-
-1. Recall: bắt được nhiều lead tiềm năng thật sự
-2. Precision: độ tin cậy khi đánh dấu lead là ưu tiên cao
-3. ROC-AUC: khả năng xếp hạng lead theo tiềm năng
-
-`False negative` có chi phí rất cao vì bỏ lỡ khách hàng tiềm năng. `False positive` cũng làm lãng phí thời gian Sales trong việc chăm sóc lead kém tiềm năng. Vì vậy, trong bối cảnh này, `Recall` và `ROC-AUC` có giá trị hơn `Accuracy`.
-
-## Kết luận lựa chọn model
-Tạm thời, model được chốt là `RandomForestClassifier (balanced + tuned threshold)` với ngưỡng 0.10, vì đây là mô hình cho F1 cao nhất sau khi xử lý class imbalance và tuning threshold trên tập validation-only. Mô hình này cho recall lên tới 0.9167, rất phù hợp cho mục tiêu phát hiện lead tiềm năng.
-
-Tuy nhiên, `Logistic Regression` vẫn là mô hình tham chiếu quan trọng vì dễ giải thích, ổn định và dễ triển khai. Nếu ưu tiên minh bạch và dễ explain, Logistic balanced có thể được xem là mô hình dự phòng. Nhưng với benchmark hiện tại, Random Forest balanced là lựa chọn chốt tạm thời.
-
-## Hạn chế và cảnh báo
-- Dữ liệu đang là mock data, không phải dữ liệu sản xuất thực tế.
-- Không thể tuyên bố hiệu quả trên dữ liệu thật khi chưa kiểm chứng trên historical data thực tế.
-- Các số liệu hiện tại là nền tảng cho quy trình đánh giá và quyết định đầu tư tiếp theo, không phải quyết định production cuối cùng.
-- Cần kiểm tra tiếp trên dataset lịch sử thật, tối ưu thêm threshold theo business policy và chuẩn hóa pipeline inference trước khi deploy thật sự.
+## 4. Nhận xét & Hạn chế
+- Cả Logistic Regression (balanced) và Random Forest (balanced) đều vượt xa Majority Baseline về ROC-AUC (~0.75–0.77) và Recall (0.57–0.75) mà không sử dụng bất kỳ cột leakage nào.
+- Hiện tại artifact mặc định của API vẫn giữ đường dẫn `models/lead_scoring_random_forest_pipeline.joblib` (`MODEL_VERSION=rf-clean-v2`) để không phá cấu hình Docker/env đang chạy; đồng thời `models/lead_scoring_logistic_pipeline.joblib` cũng đã được train lại sạch làm mô hình tham chiếu.
+- Ngưỡng phân loại API giữ nguyên cấu hình tạm thời `HOT >= 0.70`, `WARM >= 0.40`, `COLD < 0.40` (chưa tự đổi cho tới khi thống nhất chính thức với Sales).
+- Cần huấn luyện và kiểm chứng lại bằng time-based split khi có dữ liệu lịch sử thực tế từ PostgreSQL `mekong_sales`.

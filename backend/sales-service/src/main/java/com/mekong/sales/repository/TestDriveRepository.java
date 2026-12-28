@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
 
 public interface TestDriveRepository extends JpaRepository<TestDriveAppointment, UUID>, JpaSpecificationExecutor<TestDriveAppointment> {
+    boolean existsByLeadIdAndStatus(UUID leadId, TestDriveStatus status);
     Optional<TestDriveAppointment> findByIdAndSalesStaffId(UUID id, UUID salesStaffId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from TestDriveAppointment a where a.id = :id")

@@ -9,9 +9,11 @@ import {
   CarFront,
   ClipboardList,
   Factory,
+  FileCheck2,
   FileText,
   Gauge,
   Handshake,
+  History,
   Layers,
   LayoutDashboard,
   LayoutGrid,
@@ -35,7 +37,11 @@ export interface NavItem {
   icon: LucideIcon;
   permission?: Permission;
   roles?: string[];
+  /** Ẩn mục này khỏi các vai trò được liệt kê (dùng khi có nhóm menu riêng cho vai trò đó). */
+  excludeRoles?: string[];
   hint?: string;
+  /** Các route con vẫn thuộc mục menu này (ví dụ trang hồ sơ mở từ trong trang chính). */
+  activePaths?: string[];
 }
 
 export interface NavGroup {
@@ -43,6 +49,8 @@ export interface NavGroup {
   label: string;
   icon?: LucideIcon;
   collapsible?: boolean;
+  /** Chỉ hiển thị cả nhóm cho các vai trò này; bỏ trống = mọi vai trò. */
+  roles?: string[];
   items: NavItem[];
 }
 
@@ -51,6 +59,28 @@ export const NAV: NavGroup[] = [
     id: 'overview',
     label: 'Tổng quan',
     items: [{ id: 'dashboard', label: 'Bảng điều khiển', path: '/staff', icon: LayoutDashboard }],
+  },
+  {
+    id: 'technician',
+    label: 'Kỹ thuật viên',
+    icon: Wrench,
+    roles: ['TECHNICIAN'],
+    items: [
+      {
+        id: 'tasks',
+        label: 'Việc của tôi',
+        path: '/staff/service/tasks',
+        icon: Wrench,
+        permission: 'JOB_CARD_UPDATE',
+      },
+      {
+        id: 'job-cards',
+        label: 'Lệnh sửa chữa',
+        path: '/staff/service/job-cards',
+        icon: ClipboardList,
+        permission: 'JOB_CARD_VIEW',
+      },
+    ],
   },
   {
     id: 'sales',
@@ -82,6 +112,34 @@ export const NAV: NavGroup[] = [
         roles: ['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER'],
       },
       { id: 'vin-holds', label: 'Giữ VIN', path: '/staff/sales/vin-holds', icon: CarFront, permission: 'VIN_HOLD' },
+      {
+        id: 'contracts',
+        label: 'Hợp đồng mua bán',
+        path: '/staff/sales/contracts',
+        icon: FileCheck2,
+        roles: ['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER', 'FINANCE_CASHIER'],
+      },
+      {
+        id: 'sales-vehicle-handovers',
+        label: 'Bàn giao xe',
+        path: '/staff/sales/vehicle-handovers',
+        icon: Handshake,
+        roles: ['CAR_SALES_STAFF', 'SALES_MANAGER'],
+      },
+    ],
+  },
+  {
+    id: 'personal',
+    label: 'Cá nhân',
+    items: [
+      {
+        id: 'sales-reports',
+        label: 'Báo cáo của tôi',
+        path: '/staff/sales/reports',
+        icon: BarChart3,
+        permission: 'LEAD_VIEW',
+        roles: ['CAR_SALES_STAFF'],
+      },
     ],
   },
   {
@@ -90,11 +148,32 @@ export const NAV: NavGroup[] = [
     items: [
       { id: 'appointments', label: 'Lịch hẹn', path: '/staff/service/appointments', icon: CalendarCheck, permission: 'APPOINTMENT_VIEW' },
       { id: 'reception', label: 'Tiếp nhận xe', path: '/staff/service/reception', icon: ScanLine, permission: 'APPOINTMENT_MANAGE' },
-      { id: 'job-cards', label: 'Lệnh sửa chữa', path: '/staff/service/job-cards', icon: ClipboardList, permission: 'JOB_CARD_VIEW' },
+      {
+        id: 'job-cards',
+        label: 'Lệnh sửa chữa',
+        path: '/staff/service/job-cards',
+        icon: ClipboardList,
+        permission: 'JOB_CARD_VIEW',
+        excludeRoles: ['TECHNICIAN'],
+      },
       { id: 'quotations', label: 'Báo giá dịch vụ', path: '/staff/service/quotations', icon: FileText, permission: 'QUOTE_CREATE' },
       { id: 'maintenance', label: 'Bảo dưỡng mốc km', path: '/staff/service/maintenance', icon: Gauge, permission: 'MAINTENANCE_VIEW' },
-      { id: 'kanban', label: 'Điều phối 25 khoang', path: '/staff/service/kanban', icon: LayoutGrid, permission: 'JOB_CARD_VIEW' },
-      { id: 'tasks', label: 'Việc của tôi', path: '/staff/service/tasks', icon: Wrench, permission: 'JOB_CARD_UPDATE' },
+      {
+        id: 'kanban',
+        label: 'Điều phối 25 khoang',
+        path: '/staff/service/kanban',
+        icon: LayoutGrid,
+        permission: 'JOB_CARD_VIEW',
+        excludeRoles: ['TECHNICIAN'],
+      },
+      {
+        id: 'tasks',
+        label: 'Việc của tôi',
+        path: '/staff/service/tasks',
+        icon: Wrench,
+        permission: 'JOB_CARD_UPDATE',
+        excludeRoles: ['TECHNICIAN'],
+      },
       { id: 'qc', label: 'Kiểm định QC', path: '/staff/service/qc', icon: ShieldCheck, permission: 'QC_APPROVE' },
       { id: 'handover', label: 'Quyết toán & giao xe', path: '/staff/service/handover', icon: Handshake, permission: 'HANDOVER_MANAGE' },
       {
@@ -103,6 +182,66 @@ export const NAV: NavGroup[] = [
         path: '/staff/service/warranty',
         icon: BadgeCheck,
         roles: ['WARRANTY_SPECIALIST', 'SERVICE_ADVISOR', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'],
+        activePaths: ['/staff/service/warranty-claims'],
+      },
+      {
+        id: 'sales-delivery-sync',
+        label: 'Đồng bộ giao xe',
+        path: '/staff/service/sales-delivery-sync',
+        icon: ArrowLeftRight,
+        roles: ['SERVICE_ADVISOR', 'FOREMAN_QC', 'SERVICE_MANAGER', 'ADMIN', 'SYSTEM_ADMIN', 'GENERAL_MANAGER', 'MANAGER', 'GM'],
+      },
+      {
+        id: 'pre-delivery-accessories',
+        label: 'Phụ kiện trước giao xe',
+        path: '/staff/service/pre-delivery-accessories',
+        icon: PackageCheck,
+        roles: [
+          'CAR_SALES_STAFF',
+          'SALES_MANAGER',
+          'SERVICE_ADVISOR',
+          'FOREMAN_QC',
+          'ADMIN',
+          'SYSTEM_ADMIN',
+          'GENERAL_MANAGER',
+          'MANAGER',
+          'GM',
+          'SERVICE_MANAGER',
+        ],
+      },
+      {
+        id: 'workshop-analytics',
+        label: 'Báo cáo & SLA xưởng',
+        path: '/staff/service/analytics',
+        icon: BarChart3,
+        roles: [
+          'SERVICE_ADVISOR',
+          'FOREMAN_QC',
+          'WARRANTY_SPECIALIST',
+          'SERVICE_MANAGER',
+          'GENERAL_MANAGER',
+          'ADMIN',
+          'SYSTEM_ADMIN',
+          'MANAGER',
+          'GM',
+        ],
+      },
+      {
+        id: 'vehicle-lifecycle',
+        label: 'Hồ sơ VIN 360°',
+        path: '/staff/service/vehicle-lifecycle',
+        icon: History,
+        roles: [
+          'SERVICE_ADVISOR',
+          'FOREMAN_QC',
+          'WARRANTY_SPECIALIST',
+          'SERVICE_MANAGER',
+          'GENERAL_MANAGER',
+          'ADMIN',
+          'SYSTEM_ADMIN',
+          'MANAGER',
+          'GM',
+        ],
       },
     ],
   },
@@ -120,6 +259,7 @@ export const NAV: NavGroup[] = [
       { id: 'backorders', label: 'Backorder & Auto-Hold', path: '/staff/parts/backorders', icon: Layers, permission: 'BACKORDER_CREATE' },
       { id: 'substitutes', label: 'Mã phụ tùng thay thế', path: '/staff/parts/substitutes', icon: ArrowLeftRight, permission: 'PARTS_VIEW' },
       { id: 'counter-sales', label: 'Bán phụ tùng tại quầy', path: '/staff/parts/counter-sales', icon: ShoppingCart, permission: 'PARTS_ISSUE' },
+      { id: 'parts-revenue', label: 'Tổng doanh thu phụ tùng', path: '/staff/parts/revenue', icon: BarChart3, permission: 'PARTS_VIEW', roles: ['WAREHOUSE_STAFF'] },
       { id: 'parts-appointments', label: 'Lịch hẹn lắp đặt', path: '/staff/parts/appointments', icon: CalendarCheck, permission: 'PARTS_VIEW' },
       { id: 'reorder-suggestions', label: 'Đề xuất đặt hàng', path: '/staff/parts/reorder-suggestions', icon: PackageSearch, permission: 'PARTS_VIEW' },
     ],
@@ -141,22 +281,26 @@ export const NAV: NavGroup[] = [
   {
     id: 'finance',
     label: 'Tài chính',
-    items: [{ id: 'cashier', label: 'Thu quỹ & quyết toán', path: '/staff/finance/queue', icon: Wallet, permission: 'PAYMENT_CONFIRM' }],
+    items: [
+      { id: 'sales-cashier', label: 'Thu tiền bán xe', path: '/staff/finance/sales', icon: Wallet, permission: 'PAYMENT_CONFIRM' },
+      { id: 'cashier', label: 'Quyết toán dịch vụ', path: '/staff/finance/service-queue', icon: Wallet, permission: 'PAYMENT_CONFIRM' },
+    ],
   },
   {
     id: 'management',
     label: 'Quản lý',
     items: [
-      { id: 'approvals', label: 'Hàng chờ duyệt', path: '/staff/sales/approvals', icon: BadgeCheck, permission: 'QUOTE_APPROVE' },
       {
-        id: 'sales-reports',
-        label: 'Báo cáo của tôi',
-        path: '/staff/sales/reports',
-        icon: BarChart3,
-        permission: 'LEAD_VIEW',
-        roles: ['CAR_SALES_STAFF'],
+        id: 'approvals',
+        label: 'Hàng chờ duyệt',
+        path: '/staff/sales/approvals',
+        icon: BadgeCheck,
+        permission: 'QUOTE_APPROVE',
+        roles: ['SALES_MANAGER'],
       },
       { id: 'reports', label: 'Báo cáo 3S', path: '/staff/reports', icon: BarChart3, permission: 'REPORT_VIEW' },
+      { id: 'staff-sales-reports', label: 'Báo cáo theo nhân viên', path: '/staff/sales/reports', icon: BarChart3,
+        permission: 'REPORT_VIEW', roles: ['SALES_MANAGER', 'GENERAL_MANAGER'] },
     ],
   },
 ];

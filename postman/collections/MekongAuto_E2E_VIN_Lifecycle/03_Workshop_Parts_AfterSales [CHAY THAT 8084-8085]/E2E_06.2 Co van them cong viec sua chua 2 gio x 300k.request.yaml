@@ -13,7 +13,9 @@ body:
     {
       "taskName": "Thay bo ma phanh truoc va kiem tra bao duong 15.000 km",
       "standardLaborHours": 2.0,
-      "hourlyRate": 300000
+      "hourlyRate": 300000,
+      "sourceType": "RECEPTION_REQUEST",
+      "approvalStatus": "NOT_REQUIRED"
     }
 scripts:
 - type: beforeRequest

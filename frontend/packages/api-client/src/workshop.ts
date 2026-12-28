@@ -168,3 +168,73 @@ export async function checkAppointmentAvailability(
   );
   return data;
 }
+
+export type CustomerVehicleLifecycleEventType =
+  | 'SALES_DELIVERY_SYNC'
+  | 'PRE_DELIVERY_ACCESSORY'
+  | 'OWNERSHIP_TRANSFER'
+  | 'APPOINTMENT'
+  | 'JOB_CARD'
+  | 'RECALL_CAMPAIGN'
+  | 'WARRANTY_CLAIM'
+  | 'WARRANTY_RETURNED_PART';
+
+export interface CustomerVehicleLifecycleWarranty {
+  eligible: boolean;
+  endDate?: string | null;
+  kmLimit?: number | null;
+  currentMileage?: number | null;
+  kmRemaining?: number | null;
+  reason?: string | null;
+}
+
+export interface CustomerVehicleLifecycleSummary {
+  vin: string;
+  brand?: string | null;
+  model?: string | null;
+  variant?: string | null;
+  modelCode?: string | null;
+  licensePlate?: string | null;
+  productionYear?: number | null;
+  color?: string | null;
+  currentMileage?: number | null;
+  deliveredAt?: string | null;
+  currentOwnerId?: string | null;
+  currentOwnerName?: string | null;
+  currentOwnerPhone?: string | null;
+  warranty?: CustomerVehicleLifecycleWarranty | null;
+}
+
+export interface CustomerVehicleLifecycleEvent {
+  eventType: CustomerVehicleLifecycleEventType | string;
+  occurredAt?: string | null;
+  referenceId?: string | null;
+  referenceCode?: string | null;
+  status?: string | null;
+  title?: string | null;
+  summary?: string | null;
+  metadata?: Record<string, unknown> | null;
+  details?: Record<string, unknown> | null;
+}
+
+export interface CustomerVehicleLifecycle {
+  generatedAt: string;
+  fromDate?: string | null;
+  toDate?: string | null;
+  vehicle: CustomerVehicleLifecycleSummary;
+  sortOrder: 'DESC' | string;
+  totalEvents: number;
+  events: CustomerVehicleLifecycleEvent[];
+}
+
+/** GET /vehicles/{vin}/lifecycle — BE tự xác thực quyền sở hữu với role CUSTOMER (403 VEHICLE_ACCESS_FORBIDDEN nếu sai chủ). */
+export async function getCustomerVehicleLifecycle(
+  vin: string,
+  params: { fromDate?: string; toDate?: string } = {},
+): Promise<CustomerVehicleLifecycle> {
+  const { data } = await workshopHttp.get<CustomerVehicleLifecycle>(
+    `/vehicles/${encodeURIComponent(vin.trim().toUpperCase())}/lifecycle`,
+    { params },
+  );
+  return data;
+}

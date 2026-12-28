@@ -1,0 +1,27 @@
+$kind: http-request
+name: '01 Auth - Dang nhap General Manager (gm.director)'
+description: 'Đăng nhập tài khoản Giám đốc đại lý (GENERAL_MANAGER) để kiểm thử báo cáo quản trị Vehicle/Finance và kiểm tra chặn quyền thu tiền.'
+url: '{{gateway_base_url}}/api/v1/auth/internal/login'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "identifier": "gm.director",
+      "password": "{{seed_password}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-01 - Đăng nhập GENERAL_MANAGER thành công (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var json = pm.response.json();
+          pm.expect(json.data).to.be.an('object');
+          pm.expect(json.data.accessToken).to.be.a('string').and.not.empty;
+          pm.collectionVariables.set('jwt_gm', json.data.accessToken);
+      });
+    language: text/javascript
+order: 1000

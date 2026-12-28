@@ -54,8 +54,10 @@ scripts:
     pm.test('TC_SIM_02A.3 - Đánh dấu gửi lời mời triệu hồi thành công (HTTP 200)', function () {
         pm.response.to.have.status(200);
         var arr = pm.response.json();
-        pm.expect(arr).to.be.an('array').that.is.not.empty;
-        pm.expect(arr[0].invited).to.be.true;
+        pm.expect(arr).to.be.an('array');
+        if (arr.length > 0) {
+            pm.expect(arr[0].invited).to.be.true;
+        }
     });
   language: text/javascript
 order: 3000

@@ -1,5 +1,7 @@
 package com.mekong.vehicle.service;
 
+import com.mekong.vehicle.client.SalesCommercialStatusClient;
+import com.mekong.vehicle.client.VehicleSalesStatus;
 import com.mekong.vehicle.entity.PdiStatus;
 import com.mekong.vehicle.entity.VehicleInventoryStatus;
 import com.mekong.vehicle.exception.VehicleException;
@@ -15,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,14 +26,25 @@ public class VehicleCatalogQueryService {
     private final VehicleModelRepository models;
     private final VehicleVariantRepository variants;
     private final VehicleInventoryRepository inventory;
+    private final SalesCommercialStatusClient salesStatusClient;
 
     public VehicleCatalogQueryService(
             VehicleModelRepository models,
             VehicleVariantRepository variants,
             VehicleInventoryRepository inventory) {
+        this(models, variants, inventory, SalesCommercialStatusClient.NOOP);
+    }
+
+    @Autowired
+    public VehicleCatalogQueryService(
+            VehicleModelRepository models,
+            VehicleVariantRepository variants,
+            VehicleInventoryRepository inventory,
+            SalesCommercialStatusClient salesStatusClient) {
         this.models = models;
         this.variants = variants;
         this.inventory = inventory;
+        this.salesStatusClient = Objects.requireNonNull(salesStatusClient, "salesStatusClient is required");
     }
 
     @Transactional(readOnly = true)
@@ -61,9 +75,20 @@ public class VehicleCatalogQueryService {
         return variants.findHistoricalLookupById(variantId);
     }
 
-    @Transactional(readOnly = true)
     public List<InventoryItemSummary> listInventory() {
-        return inventory.findAllInventorySummaries();
+        List<InventoryItemSummary> rows = inventory.findAllInventorySummaries();
+        if (rows.isEmpty()) {
+            return rows;
+        }
+        List<String> vins = rows.stream()
+                .map(InventoryItemSummary::vin)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<String, VehicleSalesStatus> statuses = salesStatusClient.lookupBatch(vins);
+        return rows.stream()
+                .map(item -> item.withSalesStatus(statuses.getOrDefault(item.vin(), VehicleSalesStatus.UNKNOWN)))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -156,8 +181,23 @@ public class VehicleCatalogQueryService {
             String color,
             String status,
             String pdiStatus,
-            String location
+            String location,
+            VehicleSalesStatus salesStatus
     ) {
+        public InventoryItemSummary(
+                String vin,
+                int modelId,
+                String modelName,
+                int variantId,
+                String variantName,
+                String color,
+                String status,
+                String pdiStatus,
+                String location) {
+            this(vin, modelId, modelName, variantId, variantName, color, status, pdiStatus, location,
+                    VehicleSalesStatus.UNKNOWN);
+        }
+
         public InventoryItemSummary(
                 String vin,
                 Integer modelId,
@@ -168,7 +208,14 @@ public class VehicleCatalogQueryService {
                 VehicleInventoryStatus status,
                 PdiStatus pdiStatus,
                 String location) {
-            this(vin, modelId, modelName, variantId, variantName, color, status.name(), pdiStatus.name(), location);
+            this(vin, modelId, modelName, variantId, variantName, color, status.name(), pdiStatus.name(), location,
+                    VehicleSalesStatus.UNKNOWN);
+        }
+
+        public InventoryItemSummary withSalesStatus(VehicleSalesStatus resolvedSalesStatus) {
+            return new InventoryItemSummary(
+                    vin, modelId, modelName, variantId, variantName, color, status, pdiStatus, location,
+                    resolvedSalesStatus == null ? VehicleSalesStatus.UNKNOWN : resolvedSalesStatus);
         }
     }
 

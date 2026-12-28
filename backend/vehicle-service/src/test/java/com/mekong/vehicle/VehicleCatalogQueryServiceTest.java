@@ -1,5 +1,7 @@
 package com.mekong.vehicle;
 
+import com.mekong.vehicle.client.SalesCommercialStatusClient;
+import com.mekong.vehicle.client.VehicleSalesStatus;
 import com.mekong.vehicle.entity.PdiStatus;
 import com.mekong.vehicle.entity.VehicleInventoryStatus;
 import com.mekong.vehicle.entity.VehicleModel;
@@ -146,5 +148,28 @@ class VehicleCatalogQueryServiceTest {
                 return count;
             }
         };
+    }
+
+    @Test
+    void listInventoryEnrichesSalesStatusInBatchAndDefaultsMissingToUnknown() {
+        SalesCommercialStatusClient salesClient = mock(SalesCommercialStatusClient.class);
+        var queryService = new VehicleCatalogQueryService(models, variants, inventory, salesClient);
+        String vin2 = "MR0BA8CD4N0024202";
+        when(inventory.findAllInventorySummaries()).thenReturn(List.of(
+                new InventoryItemSummary(VIN, 4, "Toyota Camry", 13, "Camry HEV",
+                        "White", VehicleInventoryStatus.IN_WAREHOUSE, PdiStatus.PASSED, "Kho A"),
+                new InventoryItemSummary(vin2, 4, "Toyota Camry", 13, "Camry HEV",
+                        "Black", VehicleInventoryStatus.IN_WAREHOUSE, PdiStatus.PENDING, "Kho B")));
+        when(salesClient.lookupBatch(List.of(VIN, vin2)))
+                .thenReturn(java.util.Map.of(VIN, VehicleSalesStatus.HELD));
+
+        List<InventoryItemSummary> result = queryService.listInventory();
+
+        assertThat(result).hasSize(2);
+        assertThat(result.get(0).salesStatus()).isEqualTo(VehicleSalesStatus.HELD);
+        assertThat(result.get(0).status()).isEqualTo("IN_WAREHOUSE");
+        assertThat(result.get(0).pdiStatus()).isEqualTo("PASSED");
+        assertThat(result.get(1).salesStatus()).isEqualTo(VehicleSalesStatus.UNKNOWN);
+        verify(salesClient, times(1)).lookupBatch(List.of(VIN, vin2));
     }
 }

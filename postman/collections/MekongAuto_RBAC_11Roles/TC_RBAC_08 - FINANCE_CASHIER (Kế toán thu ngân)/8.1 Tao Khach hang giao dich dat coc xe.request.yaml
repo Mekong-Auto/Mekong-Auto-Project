@@ -32,8 +32,34 @@ scripts:
           _isFresh = Boolean(_pl && _pl.exp && (_pl.exp * 1000 > Date.now() + 60000));
         } catch (_e) { _isFresh = false; }
       }
+      function pickFreeVehicle(tok) {
+        pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + tok });
+        pm.sendRequest({
+          url: 'http://localhost:8080/api/v1/vehicles/inventory',
+          method: 'GET',
+          header: { Accept: 'application/json', Authorization: 'Bearer ' + tok }
+        }, function (iErr, iRes) {
+          if (iErr || !iRes || iRes.code !== 200) return;
+          var inv = (iRes.json() && iRes.json().data) || [];
+          pm.sendRequest({
+            url: 'http://localhost:8082/api/v1/sales/vin-reservations?pageSize=100&sort=createdAt,desc',
+            method: 'GET',
+            header: { Accept: 'application/json', Authorization: 'Bearer ' + tok }
+          }, function (rErr, rRes) {
+            var rows = (!rErr && rRes && rRes.code === 200) ? ((rRes.json() && rRes.json().data) || []) : [];
+            var taken = rows.filter(function (x) { return x.status !== 'CANCELLED' && x.status !== 'EXPIRED'; }).map(function (x) { return x.vin; });
+            var pick = inv.find(function (v) { return v.status === 'IN_WAREHOUSE' && v.pdiStatus === 'PASSED' && taken.indexOf(v.vin) === -1; })
+              || inv.find(function (v) { return v.status === 'IN_WAREHOUSE' && taken.indexOf(v.vin) === -1; });
+            if (pick) {
+              pm.collectionVariables.set('rbac_cashier_model_id', String(pick.modelId));
+              pm.collectionVariables.set('rbac_cashier_variant_id', String(pick.variantId));
+              pm.collectionVariables.set('rbac_cashier_vin', pick.vin);
+            }
+          });
+        });
+      }
       if (_isFresh) {
-        pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + _cached });
+        pickFreeVehicle(_cached);
       } else {
         pm.sendRequest({
           url: 'http://localhost:8080/api/v1/auth/internal/login',
@@ -45,7 +71,7 @@ scripts:
             var tok = res.json().data.accessToken;
             pm.collectionVariables.set(_cacheKey, tok);
             pm.collectionVariables.set(_tsKey, String(Date.now()));
-            pm.request.headers.upsert({ key: 'Authorization', value: 'Bearer ' + tok });
+            pickFreeVehicle(tok);
           }
         });
       }

@@ -30,29 +30,84 @@ class LeadScoringClientTest {
     @Test void callsCanonicalEndpointWithNewLeadFeaturesAndConvertsProbabilityToScore() throws Exception {
         server.expect(requestTo("http://ai.example/api/ai/lead-score")).andExpect(method(org.springframework.http.HttpMethod.POST))
                 .andExpect(jsonPath("$.source").value("WEBSITE"))
-                .andExpect(jsonPath("$.budget_ratio").value(0.5))
+                .andExpect(jsonPath("$.interested_model_id").value("1"))
+                .andExpect(jsonPath("$.budget_min").value(500000000.00))
+                .andExpect(jsonPath("$.budget_max").value(1000000000.00))
                 .andExpect(jsonPath("$.has_test_drive").value(0))
-                .andExpect(jsonPath("$.is_recent_contact").value(0))
-                .andExpect(jsonPath("$.lead_status").value("NEW"))
+                .andExpect(jsonPath("$.has_quotation").value(0))
+                .andExpect(jsonPath("$.days_since_last_contact").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.lead_age_days").value(0))
+                .andExpect(jsonPath("$.days_to_next_follow_up").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.budget_ratio").doesNotExist())
+                .andExpect(jsonPath("$.lead_status").doesNotExist())
+                .andExpect(jsonPath("$.ai_score").doesNotExist())
+                .andExpect(jsonPath("$.ai_classification").doesNotExist())
+                .andExpect(jsonPath("$.is_recent_contact").doesNotExist())
+                .andExpect(jsonPath("$.is_follow_up_soon").doesNotExist())
                 .andExpect(jsonPath("$.contactPhone").doesNotExist())
                 .andRespond(request -> {
                     String json = ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString();
                     var id = new ObjectMapper().readTree(json).get("lead_id").asText();
-                    return withSuccess("{\"lead_id\":\"" + id + "\",\"probability\":0.8123,\"level\":\"HOT\",\"model_version\":\"rf-v1\"}", MediaType.APPLICATION_JSON).createResponse(request);
+                    return withSuccess("{\"lead_id\":\"" + id + "\",\"probability\":0.8123,\"level\":\"HOT\",\"model_version\":\"rf-clean-v2\"}", MediaType.APPLICATION_JSON).createResponse(request);
                 });
         var result = client.scoreNew(LeadSource.WEB_PORTAL, 1, min, max);
         assertThat(result.status()).isEqualTo(SCORED);
         assertThat(result.score()).isEqualByComparingTo("81.23");
         assertThat(result.temperature().name()).isEqualTo("HOT");
-        assertThat(result.modelVersion()).isEqualTo("rf-v1");
+        assertThat(result.modelVersion()).isEqualTo("rf-clean-v2");
         server.verify();
     }
-    @Test void doesNotGuessMissingBudget() {
-        assertThat(client.scoreNew(LeadSource.EVENT, 1, null, max).status()).isEqualTo(INSUFFICIENT_DATA);
+
+    @Test void sendsRawFacebookSourceAndAllowsMissingBudgetBoundsWhileRejectingNegativeOrInverted() throws Exception {
+        // 1. Raw FACEBOOK + missing budget_min
+        server.expect(requestTo("http://ai.example/api/ai/lead-score")).andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(jsonPath("$.source").value("FACEBOOK"))
+                .andExpect(jsonPath("$.budget_min").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.budget_max").value(1000000000.00))
+                .andExpect(jsonPath("$.budget_ratio").doesNotExist())
+                .andRespond(request -> {
+                    String json = ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString();
+                    var id = new ObjectMapper().readTree(json).get("lead_id").asText();
+                    return withSuccess("{\"lead_id\":\"" + id + "\",\"probability\":0.55,\"level\":\"WARM\",\"model_version\":\"rf-clean-v2\"}", MediaType.APPLICATION_JSON).createResponse(request);
+                });
+        assertThat(client.scoreNew(LeadSource.FACEBOOK, 1, null, max).status()).isEqualTo(SCORED);
+        server.verify();
+
+        // 2. Missing budget_max
+        setup();
+        server.expect(requestTo("http://ai.example/api/ai/lead-score"))
+                .andExpect(jsonPath("$.budget_min").value(500000000.00))
+                .andExpect(jsonPath("$.budget_max").value(org.hamcrest.Matchers.nullValue()))
+                .andRespond(request -> {
+                    String json = ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString();
+                    var id = new ObjectMapper().readTree(json).get("lead_id").asText();
+                    return withSuccess("{\"lead_id\":\"" + id + "\",\"probability\":0.60,\"level\":\"WARM\",\"model_version\":\"rf-clean-v2\"}", MediaType.APPLICATION_JSON).createResponse(request);
+                });
+        assertThat(client.scoreNew(LeadSource.EVENT, 1, min, null).status()).isEqualTo(SCORED);
+        server.verify();
+
+        // 3. Missing both budget_min and budget_max
+        setup();
+        server.expect(requestTo("http://ai.example/api/ai/lead-score"))
+                .andExpect(jsonPath("$.budget_min").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.budget_max").value(org.hamcrest.Matchers.nullValue()))
+                .andRespond(request -> {
+                    String json = ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString();
+                    var id = new ObjectMapper().readTree(json).get("lead_id").asText();
+                    return withSuccess("{\"lead_id\":\"" + id + "\",\"probability\":0.30,\"level\":\"COLD\",\"model_version\":\"rf-clean-v2\"}", MediaType.APPLICATION_JSON).createResponse(request);
+                });
+        assertThat(client.scoreNew(LeadSource.EVENT, 1, null, null).status()).isEqualTo(SCORED);
+        server.verify();
+
+        // 4. Negative budget_min, negative budget_max, or min > max -> UNSUPPORTED_INPUT without HTTP
+        setup();
+        assertThat(client.scoreNew(LeadSource.EVENT, 1, new BigDecimal("-1"), null).status()).isEqualTo(UNSUPPORTED_INPUT);
+        assertThat(client.scoreNew(LeadSource.EVENT, 1, null, new BigDecimal("-1")).status()).isEqualTo(UNSUPPORTED_INPUT);
+        assertThat(client.scoreNew(LeadSource.EVENT, 1, max, min).status()).isEqualTo(UNSUPPORTED_INPUT);
         server.verify();
     }
     @ParameterizedTest
-    @ValueSource(ints = {4, 5, 6, 7, 8})
+    @ValueSource(ints = {0, 9, 99})
     void unsupportedCatalogModelsDoNotSendHttpOrInventScores(int modelId) {
         var result = client.scoreNew(LeadSource.EVENT, modelId, min, max);
 
@@ -60,12 +115,12 @@ class LeadScoringClientTest {
         assertThat(result.score()).isNull();
         assertThat(result.temperature()).isNull();
         assertThat(result.modelVersion()).isNull();
-        // No expectations: any HTTP request is a failure, including remapping to model 1..3.
+        // No expectations: any HTTP request is a failure, including remapping to supported models.
         server.verify();
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {4, 5, 6, 7, 8})
+    @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8})
     void expandedCapabilityForwardsOriginalModelIdToMockUpstream(int modelId) {
         // Contract readiness only: this mock does not claim the deployed AI model supports these IDs.
         var builder = RestClient.builder().baseUrl("http://expanded-ai.example");
@@ -191,5 +246,74 @@ class LeadScoringClientTest {
         assertThat(client.scoreNew(null, 1, min, max).status()).isEqualTo(INSUFFICIENT_DATA);
         assertThat(client.scoreNew(LeadSource.EVENT, 1, max, min).status()).isEqualTo(UNSUPPORTED_INPUT);
         server.verify();
+    }
+
+    @Test void logsStructuredErrorCategoriesWithoutLeakingPayloadOrResponseBody() {
+        var logbackLogger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(LeadScoringClient.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
+        logbackLogger.addAppender(appender);
+        try {
+            // 1. Timeout
+            setup();
+            server.expect(anything()).andRespond(req -> {
+                throw new java.net.SocketTimeoutException("Read timed out SECRET_URL_OR_TOKEN");
+            });
+            assertThat(client.scoreNew(LeadSource.SHOWROOM_DIRECT, 2, min, max).status()).isEqualTo(UNAVAILABLE);
+            server.verify();
+
+            // 2. Connection error
+            setup();
+            server.expect(anything()).andRespond(req -> {
+                throw new java.net.ConnectException("Connection refused SECRET_HOST");
+            });
+            assertThat(client.scoreNew(LeadSource.SHOWROOM_DIRECT, 2, min, max).status()).isEqualTo(UNAVAILABLE);
+            server.verify();
+
+            // 3. HTTP 422
+            setup();
+            server.expect(anything()).andRespond(withStatus(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("{\"detail\":\"SECRET_UPSTREAM_BODY\"}"));
+            assertThat(client.scoreNew(LeadSource.EVENT, 1, min, max).status()).isEqualTo(UNSUPPORTED_INPUT);
+            server.verify();
+
+            // 4. HTTP 503
+            setup();
+            server.expect(anything()).andRespond(withStatus(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("{\"detail\":\"SECRET_5XX_BODY\"}"));
+            assertThat(client.scoreNew(LeadSource.EVENT, 1, min, max).status()).isEqualTo(UNAVAILABLE);
+            server.verify();
+
+            // 5. Invalid response (malformed JSON)
+            setup();
+            server.expect(anything()).andRespond(withSuccess("SECRET_MALFORMED_BODY", MediaType.APPLICATION_JSON));
+            assertThat(client.scoreNew(LeadSource.EVENT, 1, min, max).status()).isEqualTo(INVALID_RESPONSE);
+            server.verify();
+
+            List<String> messages = appender.list.stream()
+                    .map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                    .toList();
+            assertThat(messages).hasSize(5);
+            assertThat(messages.get(0)).contains("errorType=TIMEOUT", "httpStatus=N/A", "correlationId=", "elapsedMs=");
+            assertThat(messages.get(1)).contains("errorType=CONNECTION_ERROR", "httpStatus=N/A", "correlationId=", "elapsedMs=");
+            assertThat(messages.get(2)).contains("errorType=HTTP_CLIENT_REJECTED", "httpStatus=422", "correlationId=", "elapsedMs=");
+            assertThat(messages.get(3)).contains("errorType=HTTP_5XX", "httpStatus=503", "correlationId=", "elapsedMs=");
+            assertThat(messages.get(4)).contains("errorType=MALFORMED_JSON", "httpStatus=200", "correlationId=", "elapsedMs=");
+
+            for (String msg : messages) {
+                assertThat(msg)
+                        .doesNotContain("500000000")
+                        .doesNotContain("budget_min")
+                        .doesNotContain("SECRET_URL_OR_TOKEN")
+                        .doesNotContain("SECRET_HOST")
+                        .doesNotContain("SECRET_UPSTREAM_BODY")
+                        .doesNotContain("SECRET_5XX_BODY")
+                        .doesNotContain("SECRET_MALFORMED_BODY");
+            }
+        } finally {
+            logbackLogger.detachAppender(appender);
+        }
     }
 }

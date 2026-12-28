@@ -1,0 +1,32 @@
+$kind: http-request
+name: '09 Vehicle - Tra cuu lo VIN hang loat (POST batch-lookup)'
+description: 'Kiểm tra API tra cứu nhanh thông tin hiển thị (modelCode, modelName, variantName) theo danh sách VIN dùng cho Sales/Workshop.'
+url: '{{gateway_base_url}}/api/v1/vehicles/batch-lookup'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: 'Bearer {{jwt_sales_staff}}'
+body:
+  type: json
+  content: |-
+    {
+      "vins": [
+        "{{sample_vin}}"
+      ]
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('VF-09 - Batch lookup VIN trả về đủ thông tin model/variant (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var map = pm.response.json().data;
+          var vin = pm.collectionVariables.get('sample_vin');
+          pm.expect(map).to.be.an('object');
+          pm.expect(map).to.have.property(vin);
+          pm.expect(map[vin]).to.have.property('modelCode');
+          pm.expect(map[vin]).to.have.property('modelName');
+          pm.expect(map[vin]).to.have.property('variantName');
+      });
+    language: text/javascript
+order: 9000

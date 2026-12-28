@@ -15,28 +15,11 @@ scripts:
        'live_jwt_kh_nguyenvanan_ts', 'live_jwt_service_advisor_ts', 'live_jwt_foreman_qc_ts', 'live_jwt_tech_staff01_ts'].forEach(function (k) {
           pm.collectionVariables.set(k, '');
       });
-      pm.collectionVariables.set('e2e_vin', 'RL4BZ3CDX00000001');
+      pm.collectionVariables.set('e2e_vin', 'RL4BZ3CDX00000063');
       pm.collectionVariables.set('e2e_sales_model_id', '1');
       pm.collectionVariables.set('e2e_sales_variant_id', '2');
 
-      // Tự động chọn sẵn 1 cặp (modelId, variantId, vin) IN_WAREHOUSE + PDI PASSED còn trống trong kho
-      var pool = [
-          { modelId: 1, variantId: 2, vin: 'MR2KUAAG2N0057206' },
-          { modelId: 1, variantId: 2, vin: 'MR2KUAAG2N0057218' },
-          { modelId: 1, variantId: 2, vin: 'MR2KUAAG2N0057230' },
-          { modelId: 1, variantId: 2, vin: 'MR2KUAAG2N0057242' },
-          { modelId: 1, variantId: 2, vin: 'MR2KUAAG2N0057254' },
-          { modelId: 1, variantId: 4, vin: 'MR2KUAAG6N0045208' },
-          { modelId: 1, variantId: 4, vin: 'MR2KUAAG6N0045220' },
-          { modelId: 1, variantId: 4, vin: 'MR2KUAAG6N0045232' },
-          { modelId: 1, variantId: 4, vin: 'MR2KUAAG6N0045244' },
-          { modelId: 1, variantId: 4, vin: 'MR2KUAAG6N0045256' },
-          { modelId: 3, variantId: 10, vin: 'MR0BA8CD4N0024202' },
-          { modelId: 3, variantId: 10, vin: 'MR0BA8CD4N0024214' },
-          { modelId: 3, variantId: 10, vin: 'MR0BA8CD4N0024226' },
-          { modelId: 3, variantId: 10, vin: 'MR0BA8CD4N0024238' },
-          { modelId: 3, variantId: 10, vin: 'MR0BA8CD4N0024250' }
-      ];
+      // Tự động chọn sẵn 1 cặp (modelId, variantId, vin) IN_WAREHOUSE + PDI PASSED còn trống từ vehicle-service (8083)
       pm.sendRequest({
           url: 'http://localhost:8080/api/v1/auth/internal/login',
           method: 'POST',
@@ -48,19 +31,29 @@ scripts:
           pm.collectionVariables.set('live_jwt_sales_manager', mgrTok);
           pm.collectionVariables.set('live_jwt_sales_manager_ts', String(Date.now()));
           pm.sendRequest({
-              url: 'http://localhost:8082/api/v1/sales/vin-reservations?pageSize=100&sort=createdAt,desc',
+              url: 'http://localhost:8080/api/v1/vehicles/inventory',
               method: 'GET',
               header: { 'Accept': 'application/json', 'Authorization': 'Bearer ' + mgrTok }
-          }, function (rErr, rRes) {
-              if (rErr || !rRes || rRes.code !== 200) return;
-              var rows = (rRes.json() && rRes.json().data) || [];
-              var taken = rows
-                  .filter(function (r) { return r.status !== 'CANCELLED' && r.status !== 'EXPIRED'; })
-                  .map(function (r) { return r.vin; });
-              var chosen = pool.find(function (item) { return taken.indexOf(item.vin) === -1; }) || pool[0];
-              pm.collectionVariables.set('e2e_sales_model_id', String(chosen.modelId));
-              pm.collectionVariables.set('e2e_sales_variant_id', String(chosen.variantId));
-              pm.collectionVariables.set('e2e_sales_vin', chosen.vin);
+          }, function (iErr, iRes) {
+              if (iErr || !iRes || iRes.code !== 200) return;
+              var inv = (iRes.json() && iRes.json().data) || [];
+              pm.sendRequest({
+                  url: 'http://localhost:8082/api/v1/sales/vin-reservations?pageSize=100&sort=createdAt,desc',
+                  method: 'GET',
+                  header: { 'Accept': 'application/json', 'Authorization': 'Bearer ' + mgrTok }
+              }, function (rErr, rRes) {
+                  var rows = (!rErr && rRes && rRes.code === 200) ? ((rRes.json() && rRes.json().data) || []) : [];
+                  var taken = rows
+                      .filter(function (r) { return r.status !== 'CANCELLED' && r.status !== 'EXPIRED'; })
+                      .map(function (r) { return r.vin; });
+                  var chosen = inv.find(function (v) { return v.status === 'IN_WAREHOUSE' && v.pdiStatus === 'PASSED' && taken.indexOf(v.vin) === -1; })
+                      || inv.find(function (v) { return v.status === 'IN_WAREHOUSE' && taken.indexOf(v.vin) === -1; });
+                  if (chosen) {
+                      pm.collectionVariables.set('e2e_sales_model_id', String(chosen.modelId));
+                      pm.collectionVariables.set('e2e_sales_variant_id', String(chosen.variantId));
+                      pm.collectionVariables.set('e2e_sales_vin', chosen.vin);
+                  }
+              });
           });
       });
     language: text/javascript

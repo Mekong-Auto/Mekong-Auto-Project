@@ -1,8 +1,11 @@
 package com.mekong.identity.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
+import java.util.Map;
 import java.util.UUID;
 
 @Entity
@@ -26,6 +29,14 @@ public class AuditLogEntity {
     @Column(name = "entity_id", nullable = false, length = 64)
     private String entityId;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "old_values", columnDefinition = "jsonb")
+    private Map<String, Object> oldValues;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "new_values", columnDefinition = "jsonb")
+    private Map<String, Object> newValues;
+
     @Column(name = "ip_address", length = 45)
     private String ipAddress;
 
@@ -42,6 +53,10 @@ public class AuditLogEntity {
     public void setEntityName(String entityName) { this.entityName = entityName; }
     public String getEntityId() { return entityId; }
     public void setEntityId(String entityId) { this.entityId = entityId; }
+    public Map<String, Object> getOldValues() { return oldValues; }
+    public void setOldValues(Map<String, Object> oldValues) { this.oldValues = oldValues; }
+    public Map<String, Object> getNewValues() { return newValues; }
+    public void setNewValues(Map<String, Object> newValues) { this.newValues = newValues; }
     public String getIpAddress() { return ipAddress; }
     public void setIpAddress(String ipAddress) { this.ipAddress = ipAddress; }
     public LocalDateTime getCreatedAt() { return createdAt; }

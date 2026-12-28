@@ -12,9 +12,9 @@ import * as partsApi from '../services/parts-api';
 
 const mockUseAuth = vi.fn();
 
-vi.mock('@mekong/auth', () => ({
+vi.mock('@mekong/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@mekong/auth')>()),
   useAuth: () => mockUseAuth(),
-  getRoleLabel: (roles: string[]) => (roles.includes('WAREHOUSE_STAFF') ? 'Thủ kho phụ tùng' : 'Kho xe'),
 }));
 
 const warehouseStaffUser: CurrentUser = {
@@ -63,6 +63,8 @@ describe('Staff Parts Sidebar & Customer Part Orders Tab', () => {
 
     renderWithQuery(<StaffSidebar />);
 
+    expect(screen.getByText('Tổng doanh thu phụ tùng')).toBeDefined();
+    expect(screen.queryByText('Bảng điều khiển')).toBeNull();
     expect(screen.queryByText('Kho xe & PDI')).toBeNull();
     expect(screen.getByText('Lịch hẹn lắp đặt')).toBeDefined();
   });
@@ -77,6 +79,7 @@ describe('Staff Parts Sidebar & Customer Part Orders Tab', () => {
 
     renderWithQuery(<StaffSidebar />);
 
+    expect(screen.queryByText('Tổng doanh thu phụ tùng')).toBeNull();
     expect(screen.getAllByText('Kho xe & PDI').length).toBeGreaterThan(0);
   });
 

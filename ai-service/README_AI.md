@@ -1,230 +1,199 @@
 # AI Service - Mekong Auto 3S
 
 ## 1. Tổng quan
-AI Service thuộc vai trò SV09 – Data/AI của dự án Mekong Auto 3S. Mục tiêu chính là hỗ trợ Sales đánh giá lead tiềm năng theo độ khả năng chuyển đổi thành khách hàng mua xe, đồng thời chạy độc lập mà không phụ thuộc vào PostgreSQL hoặc backend Java.
+AI Service thuộc vai trò **SV09 – Data/AI** của dự án Mekong Auto 3S. Mục tiêu chính là hỗ trợ Sales đánh giá Lead tiềm năng theo xác suất chuyển đổi thành hợp đồng mua xe (`0–1`, lưu DB theo thang `0–100`) và phân loại `HOT` / `WARM` / `COLD`, chạy độc lập mà không phụ thuộc vào PostgreSQL hay Backend Java để inference.
 
-Nền tảng hiện tại:
-- Backend hệ thống: Java 21 + Spring Boot
-- Database nghiệp vụ: PostgreSQL
-- AI service: Python 3.12 + FastAPI + scikit-learn + pandas + joblib
+Nền tảng chính thức:
+- **Backend hệ thống:** Java 21 LTS + Spring Boot 3.5.16 (`sales-service`)
+- **Database nghiệp vụ:** PostgreSQL 17 (`mekong_sales`)
+- **AI Service:** Python 3.12 + FastAPI + scikit-learn 1.7.2 + pandas + joblib
 
-Service này đang tập trung vào mô hình lead scoring để dự đoán khả năng convert và phân loại lead theo mức HOT / WARM / COLD.
+---
 
 ## 2. Business rule quan trọng
-- Target label chính là `converted`, dựa trên dữ liệu hợp đồng và thời gian ký kết (`signed_at`), không dựa trên `lead_status` như WON/LOST.
-- `converted = 1` nếu lead có ít nhất một hợp đồng hợp lệ được ký.
-- `converted = 0` nếu lead không có hợp đồng nào được ký.
-- Không dùng dữ liệu sau khi ký hợp đồng làm feature khi chấm điểm lead.
-- Không dùng `lead_id`, `customer_id` hoặc `signed_at` như feature huấn luyện.
-- Tất cả feature phải là thông tin có sẵn tại thời điểm lead được chấm.
+- Target label chính là `converted`, xác định **duy nhất từ `sales_contracts.signed_at IS NOT NULL`** (hợp đồng `DRAFT` chưa ký → `0`; hợp đồng đã ký rồi `CANCELLED` → vẫn là `1`).
+- **Chống Data Leakage:** tuyệt đối không dùng `lead_status` (`WON`/`LOST`), `ai_score`, `ai_classification`, `signed_at`, `contract_status`, `lead_id`, `customer_id` làm feature huấn luyện hoặc suy luận.
+- Tất cả feature phải là dữ liệu đã tồn tại tại hoặc trước `scoring_timestamp`.
+- Dữ liệu thiếu (`budget_min`, `budget_max`, `days_since_last_contact`, `days_to_next_follow_up`, `lead_age_days`) được phép `null` và xử lý nhất quán bằng `SimpleImputer` bên trong scikit-learn `Pipeline`.
 
-## 3. Dataset hiện tại
-Dữ liệu mock đang được chuẩn hóa để sát với schema Sales thực tế và tránh các cột không tồn tại trong `03_sales.sql`.
+---
 
-Các file dữ liệu đang dùng:
-- [data/processed/mock_leads.csv](data/processed/mock_leads.csv): bảng lead mock cho training và đánh giá
-- [data/processed/mock_sales_contracts.csv](data/processed/mock_sales_contracts.csv): bảng hợp đồng mock để suy ra target `converted`
-- [data/processed/model_comparison3.csv](data/processed/model_comparison3.csv): so sánh baseline đầu tiên
-- [data/processed/model_comparison4.csv](data/processed/model_comparison4.csv): so sánh baseline sau khi thử Random Forest
+## 3. Dataset mock & Feature sạch (v2)
+Dữ liệu mock được tạo lại có kiểm soát bởi [src/data/generate_mock_data.py](src/data/generate_mock_data.py) (`seed=42`, `1.500` Lead, `300` hợp đồng đã ký + `25` hợp đồng `DRAFT` chưa ký):
+- [data/processed/mock_leads.csv](data/processed/mock_leads.csv): phủ đủ 7 nguồn Lead (`SHOWROOM`, `WEBSITE`, `FACEBOOK`, `REFERRAL`, `PHONE`, `EVENT`, `OTHER`), đủ 8 dòng xe (`1–8`), có `test_drive_count`, `quotation_count`, `scoring_timestamp`, và tỷ lệ giá trị thiếu thực tế ở ngân sách và ngày liên hệ.
+- [data/processed/mock_sales_contracts.csv](data/processed/mock_sales_contracts.csv): dùng để suy nhãn `converted` theo `signed_at`.
 
-Các field chính trong mock lead data bao gồm:
-- `lead_id`
-- `source`
-- `interested_model_id`
-- `budget_min`, `budget_max`
-- `lead_status`
-- `ai_score`, `ai_classification`
-- `last_contact_date`, `next_follow_up_date`, `created_at`
-- `days_since_last_contact`, `lead_age_days`, `has_test_drive`, `has_quotation`, ...
+12 feature đưa vào model (`MODEL_FEATURE_COLUMNS`):
+- **Categorical:** `source` (`EVENT`, `FACEBOOK`, `OTHER`, `PHONE`, `REFERRAL`, `SHOWROOM`, `WEBSITE`), `interested_model_id` (`1`–`8`).
+- **Numeric:** `budget_min`, `budget_max`, `budget_ratio`, `days_since_last_contact`, `lead_age_days`, `days_to_next_follow_up`, `has_test_drive`, `has_quotation`, `is_recent_contact`, `is_follow_up_soon`.
 
-Lưu ý:
-- Các cột không có thật trong schema Sales đã bị loại bỏ hoặc điều chỉnh để tương thích với tầng nghiệp vụ.
-- Dữ liệu hiện là mock và đang dùng mục tiêu schema-aligned, không phải dữ liệu production.
+> **Lưu ý:** Dữ liệu hiện tại là **mock data**, không phải dữ liệu production thực tế của Mekong Auto. Xem chi tiết kết quả đo tại [model_evaluation_summary.md](model_evaluation_summary.md).
 
-## 4. Mô hình hiện tại
-Mô hình đang hoạt động và được lưu tại:
-- [models/lead_scoring_random_forest_pipeline.joblib](models/lead_scoring_random_forest_pipeline.joblib)
+---
 
-Model được build dưới dạng scikit-learn `Pipeline` đầy đủ, bao gồm preprocessing và mô hình phân loại. API sẽ load artifact này để thực hiện inference mà không cần database.
+## 4. Mô hình & Cấu trúc AI Service
+Mô hình mặc định được API load:
+- [models/lead_scoring_random_forest_pipeline.joblib](models/lead_scoring_random_forest_pipeline.joblib) (`MODEL_VERSION=rf-clean-v2`)
+- Mô hình tham chiếu: [models/lead_scoring_logistic_pipeline.joblib](models/lead_scoring_logistic_pipeline.joblib)
 
-## 5. Cấu trúc AI service
-- [app/main.py](app/main.py): FastAPI entry point, health check, và endpoint scoring
-- [app/api/schemas.py](app/api/schemas.py): request/response schema cho API
-- [app/services/lead_scoring_service.py](app/services/lead_scoring_service.py): validate input và thực hiện predict
-- [app/config.py](app/config.py): đường dẫn mô hình và ngưỡng mức độ HOT/WARM/COLD
-- [src/features/build_features.py](src/features/build_features.py): feature engineering
-- [src/evaluation/final_evaluation.py](src/evaluation/final_evaluation.py): đánh giá cuối cùng và tuning
-- [src/models/train_final_model.py](src/models/train_final_model.py): train mô hình cuối cùng và xuất artifact
-- [tests/test_api.py](tests/test_api.py): regression tests cho API
-- [requirements.txt](requirements.txt): dependency Python
+Cấu trúc mã nguồn:
+- [app/main.py](app/main.py): FastAPI entry point, liveness/readiness, endpoint `POST /api/ai/lead-score` và legacy endpoint.
+- [app/api/schemas.py](app/api/schemas.py): Request/Response schema v2 (tương thích ngược payload v1, bỏ qua field leakage cũ).
+- [app/services/lead_scoring_service.py](app/services/lead_scoring_service.py): chuẩn hóa `source` (hỗ trợ cả `WEB_PORTAL`, `SHOWROOM_DIRECT`, `HOTLINE`, `FACEBOOK`), chuẩn hóa `interested_model_id` (`1`–`8`), tự tính feature dẫn xuất (`budget_ratio`, `is_recent_contact`, `is_follow_up_soon`, `has_test_drive`, `has_quotation`) và gọi `predict_proba`.
+- [app/config.py](app/config.py): đường dẫn model, `MODEL_VERSION`, ngưỡng `HOT_THRESHOLD` (`0.70`), `WARM_THRESHOLD` (`0.40`).
+- [src/data/generate_mock_data.py](src/data/generate_mock_data.py): tạo bộ dữ liệu mock sạch, không leakage.
+- [src/features/build_features.py](src/features/build_features.py): tạo feature trước thời điểm chấm điểm và nhãn `converted` theo `signed_at`.
+- [src/models/train_final_model.py](src/models/train_final_model.py): huấn luyện Random Forest Pipeline và lưu artifact.
+- [src/models/train_pipeline.py](src/models/train_pipeline.py): huấn luyện Logistic Regression Pipeline tham chiếu.
+- [src/evaluation/final_evaluation.py](src/evaluation/final_evaluation.py): so sánh baseline, Logistic Regression, Random Forest và time-based split.
+- [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb) → [notebooks/05_evaluation.ipynb](notebooks/05_evaluation.ipynb): bộ 5 notebook khám phá dữ liệu, baseline, huấn luyện Logistic Regression / Random Forest và tổng kết đánh giá đồng bộ 100% với pipeline `rf-clean-v2` (chạy trên dữ liệu mock).
+- [tests/test_api.py](tests/test_api.py), [tests/test_week9.py](tests/test_week9.py), [tests/test_lead_scoring.py](tests/test_lead_scoring.py): bộ test hồi quy API & chống leakage.
 
-## 6. Chạy local
-### 6.1 Cài đặt môi trường
-Khuyến nghị dùng Python 3.12 và môi trường `.venv312` đã chuẩn hóa cho project.
+---
 
-```bash
+## 5. Hướng dẫn chạy & kiểm thử trên Windows / VS Code
+Môi trường Python chuẩn là `.venv312` (Python 3.12 + scikit-learn 1.7.2).
+
+### 5.1 Cài đặt môi trường
+```powershell
 cd ai-service
 python -m venv .venv312
-.venv312\Scripts\activate
+.\.venv312\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
-### 6.2 Train model
-```bash
-python src/models/train_final_model.py
+### 5.2 Tạo lại mock data, huấn luyện & đánh giá
+```powershell
+.\.venv312\Scripts\python.exe src\data\generate_mock_data.py
+.\.venv312\Scripts\python.exe src\models\train_pipeline.py
+.\.venv312\Scripts\python.exe src\models\train_final_model.py
+.\.venv312\Scripts\python.exe src\evaluation\final_evaluation.py
 ```
 
-### 6.3 Chạy API
-```bash
-uvicorn app.main:app --reload --reload-dir app --host 0.0.0.0 --port 8000
+### 5.3 Chạy API local
+```powershell
+.\.venv312\Scripts\uvicorn.exe app.main:app --reload --reload-dir app --host 0.0.0.0 --port 8000
+```
+Swagger UI: `http://localhost:8000/docs`
+
+### 5.4 Kiểm thử
+```powershell
+.\.venv312\Scripts\python.exe -m compileall -q app src tests
+.\.venv312\Scripts\pytest.exe -q
 ```
 
-### 6.4 Kiểm thử
-```bash
-pytest -q
-```
+---
 
-Sau khi chạy, truy cập Swagger UI tại:
-- http://localhost:8000/docs
-- http://localhost:8000/redoc
+## 6. API Contract (`POST /api/ai/lead-score`)
 
-### Ví dụ request mẫu
+### Request v2 gọn (khuyến nghị khi tích hợp mới / Rescore)
 ```json
 {
-  "lead_id": "LEAD-1001",
-  "source": "Website",
-  "interested_model_id": "Model-A",
-  "budget_min": 600000000,
-  "budget_max": 900000000,
-  "lead_status": "Qualified",
-  "ai_score": 82,
-  "ai_classification": "High",
-  "budget_ratio": 0.67,
-  "days_since_last_contact": 4,
-  "lead_age_days": 15,
-  "days_to_next_follow_up": 2,
-  "has_test_drive": 1,
-  "has_quotation": 1,
-  "is_recent_contact": 1,
-  "is_follow_up_soon": 1
+  "lead_id": "550e8400-e29b-41d4-a716-446655440000",
+  "source": "FACEBOOK",
+  "interested_model_id": "4",
+  "budget_min": null,
+  "budget_max": null,
+  "days_since_last_contact": null,
+  "lead_age_days": 0,
+  "days_to_next_follow_up": null,
+  "test_drive_count": 0,
+  "quotation_count": 0
+}
+```
+- **Tương thích ngược v1:** Backend `sales-service` bản hiện tại vẫn gửi được đầy đủ 16 field cũ (kể cả `lead_status`, `ai_score`, `ai_classification`, `budget_ratio`, `has_test_drive`, `has_quotation`, `is_recent_contact`, `is_follow_up_soon`). Các field leakage cũ bị bỏ qua hoàn toàn để không ảnh hưởng kết quả dự đoán.
+- Hỗ trợ mọi `LeadSource` của Sales (`WEBSITE`, `WEB_PORTAL`, `SHOWROOM`, `SHOWROOM_DIRECT`, `PHONE`, `HOTLINE`, `FACEBOOK`, `EVENT`, `REFERRAL`, `OTHER`) và toàn bộ 8 dòng xe (`1`–`8`).
+
+### Response thành công (`200 OK`)
+```json
+{
+  "lead_id": "550e8400-e29b-41d4-a716-446655440000",
+  "probability": 0.4215,
+  "level": "WARM",
+  "model_version": "rf-clean-v2",
+  "segment": "Warm"
 }
 ```
 
+### Endpoints khác
+- `GET /` : thông tin service & phiên bản model
+- `GET /health/live` : liveness (`{"status": "UP"}`)
+- `GET /health/ready` : readiness (`{"status": "READY", "model_version": ...}`)
 
-## 7. API hiện tại
-Endpoint hoạt động hiện tại:
+### Biến môi trường
+- `PORT`: cổng uvicorn, mặc định `8000`
+- `MODEL_PATH`: đường dẫn model `.joblib`
+- `MODEL_VERSION`: phiên bản model, mặc định `rf-clean-v2`
+- `HOT_THRESHOLD`: ngưỡng HOT, mặc định `0.70` (giả định tạm, chờ chốt chính thức với Sales)
+- `WARM_THRESHOLD`: ngưỡng WARM, mặc định `0.40` (giả định tạm, chờ chốt chính thức với Sales)
+- `LOG_LEVEL`: mức log, mặc định `INFO`
 
-- GET `/` : health check
-- POST `/api/ai/lead-score` : chấm điểm lead
+---
 
-Response mẫu trả về:
-- `lead_id`
-- `probability`
-- `level` (`HOT`, `WARM`, `COLD`)
-- `model_version`
-
-## 8. Trạng thái thực tế
-- AI service đã chạy độc lập thành công bằng FastAPI và không cần phụ thuộc vào Spring Boot / PostgreSQL để inference.
-- Dữ liệu mock hiện tại đã được căn chỉnh với business schema, tránh thêm cột không có thật trong Sales.
-- Mô hình đang ở trạng thái prototype/schema-aligned: có thể chạy, test, và dùng cho benchmarking nội bộ.
-- Vẫn cần tiếp tục cải thiện class imbalance và threshold business tuning trước khi chốt production-grade model cho dữ liệu thật.
-
-## 9. Ghi chú quan trọng
-- Môi trường hoạt động chuẩn của project là `.venv312`, không phải `.venv` hoặc các môi trường clone khác.
-- Khi chỉnh sửa schema nghiệp vụ, chỉ update dữ liệu hoặc feature dựa trên các field thật có sẵn trong `03_sales.sql`; không tự ý thêm cột mới vào bảng Sales.
-- Tài liệu này được duy trì để phản ánh trạng thái thực tế của AI service sau khi chuẩn hóa lại dataset và API.
-
-## 10. Tuần 9 — Kiểm thử, Docker và ổn định triển khai
-
-### Kiểm thử
-
-Chạy toàn bộ bộ test:
-
-```bash
-python -m pip check
-python -m compileall -q app src tests
-python -m pytest -q
+## 7. Luồng tích hợp End-to-End với `sales-service`
+```text
+Staff Portal (FE) ─▶ API Gateway (:8080) ─▶ sales-service (:8082) ─(HTTP POST ngoài DB TX)─▶ ai-service (:8000)
+                                                                                              POST /api/ai/lead-score
 ```
-
-Bộ test Week 9 bao gồm:
-
-- request hợp lệ và score trong khoảng `0–1`
-- level theo threshold `HOT_THRESHOLD`/`WARM_THRESHOLD`
-- payload rỗng hoặc thiếu field
-- sai kiểu dữ liệu
-- `NaN`/`Infinity`
-- category không tồn tại
-- model file không tải được
-- liveness/readiness
-- tiền tố dữ liệu huấn luyện và inference dùng cùng pipeline
+- **5 điểm kích hoạt chấm điểm từ `sales-service`:**
+  1. **Tạo Lead mới (`POST /api/v1/sales/leads`):** gọi `LeadScoringClient.scoreNew(...)` ngoài DB transaction trước khi INSERT (`lead_age_days=0`, ngày liên hệ/follow-up `null`, `has_test_drive=0`, `has_quotation=0`).
+  2. **Sửa Lead (`PATCH /api/v1/sales/leads/{id}`):** tự động rescore khi đổi ít nhất 1 trong 4 trường `budgetMin`, `budgetMax`, `interestedModelId`, `source`.
+  3. **Ghi nhận hoạt động chăm sóc Lead (`LeadActivityService`):** cập nhật `lastContactDate`/`nextFollowUpDate` rồi rescore.
+  4. **Hoàn tất lái thử (`TestDriveStatus.COMPLETED`):** rescore với `has_test_drive = 1`.
+  5. **Tạo báo giá (`QuotationService`):** rescore với `has_quotation = 1`.
+  - *(Đổi trạng thái Lead, phân công Sales, chuyển Customer hoặc chỉ sửa `priority`/`contact*` không kích hoạt rescore.)*
+- **Cơ chế an toàn & cấu hình mặc định phía `sales-service`:**
+  - Chỉ gửi feature sạch (không gửi PII, không gửi `lead_status`/`ai_score`/`ai_classification`); `supported-model-ids=1,2,3,4,5,6,7,8`, `connect-timeout-ms=500`, `read-timeout-ms=3000`, tắt redirect, không retry.
+  - Quy đổi `probability` (`0–1`) → `ai_score` (`0–100`, 2 chữ số thập phân) và lưu `ai_scoring_status` (`SCORED`, `UNAVAILABLE`, `UNSUPPORTED_INPUT`, `INVALID_RESPONSE`, `DISABLED`, `INSUFFICIENT_DATA`).
+  - Rescore (`LeadRescoringService`) chạy 3 bước `TX1 (read snapshot) → HTTP AI → TX2 (lockById)`: tự hủy response cũ/về trễ (stale/out-of-order), giữ nguyên điểm hợp lệ cũ khi AI lỗi, và gửi `days_to_next_follow_up = null` nếu lịch hẹn đã quá hạn.
 
 ### Docker
-
-Build và chạy AI service riêng:
-
-```bash
+```powershell
 docker build -t mekong-ai-service ./ai-service
 docker run --rm -p 8000:8000 --name mekong-ai-service mekong-ai-service
 ```
 
-Hoặc chạy trong Compose nhóm:
+---
 
-```bash
-docker compose -f devops/docker/docker-compose.yml up -d --build ai-service
+## 8. Hướng dẫn kiểm thử chức năng Lead Scoring
+
+### 8.1 Unit & API test trong `ai-service` (không cần DB/Java)
+```powershell
+cd ai-service
+.\.venv312\Scripts\python.exe -m compileall -q app src tests
+.\.venv312\Scripts\pytest.exe tests/ -q
 ```
+Kỳ vọng: **74 passed** (phủ health/readiness, 7 nguồn gồm `FACEBOOK`, 8 dòng xe `1–8`, trường hợp thiếu budget/dates `null`, chống leakage khi gửi payload v1, validation chặt kiểu boolean/`budget_ratio`/cận tràn số/ký tự điều khiển/legacy và mã lỗi `400`/`422`).
 
-Endpoints:
+### 8.2 Test tay local với PowerShell
+Khởi động `ai-service` theo Mục 5.3 (cổng `8000`), sau đó chạy ở terminal khác:
+```powershell
+# 1. Health & Readiness (kỳ vọng model_version = rf-clean-v2)
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/health/ready"
 
-- `GET /health/live`
-- `GET /health/ready`
-- `POST /api/ai/lead-score`
-- `GET /docs`
+# 2. Lead mới: FACEBOOK + Model 8 + thiếu budget/dates (200 OK, COLD)
+$cold = '{"lead_id":"550e8400-e29b-41d4-a716-446655440001","source":"FACEBOOK","interested_model_id":"8","budget_min":null,"budget_max":null,"days_since_last_contact":null,"lead_age_days":0,"days_to_next_follow_up":null,"has_test_drive":0,"has_quotation":0}'
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/ai/lead-score" -ContentType "application/json" -Body $cold
 
-### Biến môi trường
+# 3. Rescore Lead nóng: SHOWROOM + lái thử + báo giá + liên hệ gần (200 OK, HOT >= 0.70)
+$hot = '{"lead_id":"550e8400-e29b-41d4-a716-446655440002","source":"SHOWROOM","interested_model_id":"1","budget_min":950000000,"budget_max":1100000000,"days_since_last_contact":1,"lead_age_days":4,"days_to_next_follow_up":1,"has_test_drive":1,"has_quotation":1}'
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/ai/lead-score" -ContentType "application/json" -Body $hot
 
-- `PORT`: cổng uvicorn, mặc định `8000`
-- `MODEL_PATH`: đường dẫn model trong container
-- `MODEL_VERSION`: phiên bản model
-- `HOT_THRESHOLD`: ngưỡng HOT, mặc định `0.70`
-- `WARM_THRESHOLD`: ngưỡng WARM, mặc định `0.40`
-- `LOG_LEVEL`: mức log, mặc định `INFO`
-
-### Tích hợp ASP.NET Core
-
-Backend gọi endpoint:
-
-```text
-POST /api/ai/lead-score
-Content-Type: application/json
+# 4. Negative check: budget_min > budget_max (422) & nguồn lạ (400)
+try { Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/ai/lead-score" -ContentType "application/json" -Body '{"lead_id":"L-ERR","source":"WEBSITE","interested_model_id":"1","budget_min":900,"budget_max":500}' } catch { $_.Exception.Response.StatusCode.value__ }
+try { Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/ai/lead-score" -ContentType "application/json" -Body '{"lead_id":"L-ERR","source":"TIKTOK","interested_model_id":"1"}' } catch { $_.Exception.Response.StatusCode.value__ }
 ```
+*(Gửi thêm `"lead_status":"WON","ai_score":99,"ai_classification":"HOT"` vào payload ca #2 phải cho ra xác suất giống hệt — chứng minh không bị leakage.)*
 
-Khuyến nghị timeout:
+### 8.3 Bộ Postman Collection có sẵn
+Import thư mục `../postman/collections/MekongAuto_AI_LeadScoring/` và chạy lần lượt 11 request (`1.1` → `1.11`): health/readiness (`rf-clean-v2`), HOT/COLD, regression `BUG_AI_01/02/03`, negative `400/422`, v2 nullable + `FACEBOOK` + Model 8 và rescore đầy đủ.
 
-- Connect timeout: `2 giây`
-- Read timeout: `5 giây`
-- Retry tối đa: `1 lần`, chỉ retry khi timeout/5xx và là request an toàn
-
-Fallback khi AI lỗi:
-
-- Không ghi sai score hoặc temperature
-- Ghi rõ AI unavailable trong log
-- Trả lead response với giá trị mặc định nghiệp vụ hiện có hoặc đánh dấu cần xử lý thủ công
-
-### Hiệu năng cơ bản
-
-Chỉ ghi nhận kết quả đo trong môi trường local. Không dùng kết quả này để tuyên bố hiệu năng production.
-
-### Checklist nghiệm thu
-
-- [ ] `python -m pytest -q` đạt trạng thái pass
-- [ ] Score nằm trong `0–1`
-- [ ] Level khớp threshold cấu hình
-- [ ] Payload sai type/thiếu field/category lạ bị reject
-- [ ] Model missing trả lỗi rõ ràng
-- [ ] `/health/live` trả `UP`
-- [ ] `/health/ready` chỉ trả READY sau khi model load
-- [ ] Docker image build thành công
-- [ ] Container non-root và healthcheck hoạt động
-- [ ] API Gateway route tới AI hoạt động
-- [ ] ASP.NET Core timeout/fallback đã ghi log
-- [ ] Không thay đổi schema Sales trong phạm vi AI
+### 8.4 Kiểm thử tích hợp với `sales-service`
+- **Unit/Integration test phía Sales (mock AI HTTP):**
+  ```powershell
+  mvn -B -f backend/pom.xml -pl sales-service -am test "-Dtest=LeadScoringClientTest,LeadScoringConfigTest,LeadRescoringServiceTest,LeadServiceTest,LeadControllerIntegrationTest"
+  ```
+- **Smoke E2E sống (`sales-service` ↔ `ai-service`):** bật `SALES_AI_SCORING_ENABLED=true`, trỏ `AI_SERVICE_URL` về `ai-service:8000` (hoặc `localhost:8000`), kiểm tra đủ 3 kịch bản:
+  1. Tạo Lead `FACEBOOK` + dòng xe `4–8` + trống ngân sách → lưu `aiScoringStatus=SCORED`, `aiModelVersion=rf-clean-v2`.
+  2. Sửa `budgetMin`/`budgetMax`/`source`/`interestedModelId`, ghi activity, tạo báo giá hoặc hoàn tất lái thử → `aiScore` và `aiScoredAt` tự cập nhật.
+  3. Tắt `ai-service` → tạo Lead mới lưu `aiScoringStatus=UNAVAILABLE`; sửa Lead đã có điểm thì **giữ nguyên điểm cũ**, không ghi đè về `0.00`.
