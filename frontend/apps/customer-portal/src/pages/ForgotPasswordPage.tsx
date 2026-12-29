@@ -5,9 +5,10 @@ import {
   forgotCustomerPassword,
   resetCustomerPassword,
 } from '@mekong/auth';
-import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, KeyRound, Lock, Mail } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Eye, EyeOff, KeyRound, Lock, Mail } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Logo } from '../components/site/Logo';
+import { AuthVisualPanel } from '../components/auth/AuthVisualPanel';
 import { PasswordStrengthMeter } from '../components/auth/PasswordStrengthMeter';
 
 export function ForgotPasswordPage() {
@@ -88,43 +89,20 @@ export function ForgotPasswordPage() {
 
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
-      <div className="relative hidden overflow-hidden bg-ink lg:block">
-        <img
-          src="/images/catalog/hero-camry-tunnel.webp"
-          alt="Toyota Camry trong hầm"
-          className="absolute inset-0 size-full object-cover opacity-90"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/40 to-ink/20" />
-
-        <div className="relative flex h-full flex-col justify-between p-10">
-          <Link to="/customer" aria-label="Mekong Auto — trang chủ">
-            <Logo mono className="h-9" />
-          </Link>
-
-          <div className="max-w-md">
-            <p className="text-[11px] font-bold tracking-[0.22em] text-white/50 uppercase">Cổng khách hàng</p>
-            <p className="mt-4 text-3xl leading-tight font-extrabold tracking-tight text-white">
-              Khôi phục quyền truy cập
-              <br />
-              nhanh chóng, an toàn.
-            </p>
-            <ul className="mt-6 space-y-2.5">
-              {[
-                'Xác thực bằng mã OTP 6 chữ số gửi qua email',
-                'Mã bảo mật hiệu lực 5 phút, tự động vô hiệu hóa sau khi dùng',
-                'Bảo vệ thông tin xe, lịch bảo dưỡng và hồ sơ bảo hành',
-              ].map((item) => (
-                <li key={item} className="flex items-center gap-2.5 text-[13px] text-white/70">
-                  <Check size={15} className="shrink-0 text-brand-300" />
-                  {item}
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <p className="text-[11.5px] text-white/35">© 2026 Mekong Auto · 123 Quốc lộ 1A, Biên Hòa, Đồng Nai</p>
-        </div>
-      </div>
+      <AuthVisualPanel
+        title={
+          <>
+            Khôi phục quyền truy cập
+            <br />
+            nhanh chóng, an toàn.
+          </>
+        }
+        highlights={[
+          'Xác thực bằng mã OTP 6 chữ số gửi qua email',
+          'Mã bảo mật hiệu lực 5 phút, tự động vô hiệu hóa sau khi dùng',
+          'Bảo vệ thông tin xe, lịch bảo dưỡng và hồ sơ bảo hành',
+        ]}
+      />
 
       <div className="flex items-center justify-center bg-white px-6 py-14">
         <div className="w-full max-w-sm">

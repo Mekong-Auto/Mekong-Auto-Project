@@ -725,16 +725,16 @@ export function PartsCatalogPage() {
               {/* Khung ảnh xe sắc nét 100%, giữ nguyên tỉ lệ 16:10 tự nhiên không méo ảnh */}
               <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100">
                 <img
-                  src="/images/catalog/hilux-trust-banner.webp"
-                  alt="Toyota Hilux phụ tùng và dịch vụ chính hãng Mekong Auto"
-                  className="size-full object-cover transition-transform duration-700 group-hover:scale-105 select-none"
+                  src="/images/vehicles/hilux/hero/hero-hilux.webp"
+                  alt="Toyota Hilux Trailhunter 2026 phụ tùng và dịch vụ chính hãng Mekong Auto"
+                  className="size-full object-cover object-[72%_50%] transition-transform duration-700 group-hover:scale-105 select-none"
                   loading="eager"
                 />
 
                 {/* Huy hiệu trên ảnh xe */}
                 <div className="absolute top-4 left-4">
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white/95 px-3 py-1 text-xs font-bold text-ink shadow-sm backdrop-blur-md">
-                    <Car size={13} className="text-brand-600" /> Toyota Hilux Adventure
+                    <Car size={13} className="text-brand-600" /> Toyota Hilux Trailhunter 2026
                   </span>
                 </div>
 

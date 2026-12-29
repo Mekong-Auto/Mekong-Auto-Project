@@ -1,9 +1,8 @@
 import { useState, useRef, useMemo } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
-  ArrowUpRight,
   ChevronLeft,
   ChevronRight,
   Fuel,
@@ -28,7 +27,7 @@ import { Skeleton } from '../components/ui/Skeleton';
 import { Reveal } from '../components/ui/Reveal';
 import { Configurator } from '../components/vehicle/Configurator';
 import { Gallery } from '../components/vehicle/Gallery';
-import { ModelCard } from '../components/vehicle/ModelCard';
+import { RelatedModelsShowcase } from '../components/vehicle/RelatedModelsShowcase';
 import type { PartSummaryDTO } from '@mekong/types';
 import { getParts, getPartImageUrl } from '../services/parts';
 import { PartOrderModal, type PartOrderType } from '../components/PartOrderModal';
@@ -74,16 +73,34 @@ export function VehicleDetailPage() {
     );
   }
 
-  return (
-    <VehicleDetail
-      model={model}
-      related={(allModels ?? []).filter((item) => item.modelCode !== model.modelCode)}
-    />
-  );
+  const related = (allModels ?? [])
+    .filter((item) => item.modelCode !== model.modelCode)
+    .sort((a, b) => {
+      const sameSegDiff = Number(b.segment === model.segment) - Number(a.segment === model.segment);
+      if (sameSegDiff !== 0) return sameSegDiff;
+      return (
+        Math.abs(a.priceFrom - model.priceFrom) - Math.abs(b.priceFrom - model.priceFrom)
+      );
+    })
+    .slice(0, 4);
+
+  return <VehicleDetail key={model.modelCode} model={model} related={related} />;
 }
 
 function VehicleDetail({ model, related }: { model: VehicleModelDetail; related: VehicleModelDetail[] }) {
-  const [trimId, setTrimId] = useState(model.trims[0].id);
+  const [searchParams] = useSearchParams();
+  const requestedTrim = searchParams.get('trim');
+  const requestedColor = searchParams.get('color');
+  const [trimId, setTrimId] = useState(() => {
+    if (requestedTrim && model.trims.some((t) => t.id === requestedTrim)) {
+      return requestedTrim;
+    }
+    if (requestedColor) {
+      const matchedTrim = model.trims.find((t) => t.colors.some((c) => c.code === requestedColor));
+      if (matchedTrim) return matchedTrim.id;
+    }
+    return model.trims[0].id;
+  });
   const trim = model.trims.find((item) => item.id === trimId) ?? model.trims[0];
 
   const specValue = (label: string) =>
@@ -290,29 +307,13 @@ function VehicleDetail({ model, related }: { model: VehicleModelDetail; related:
         </Container>
       </section>
 
-      {/* Dòng xe khác */}
+      {/* Dòng xe khác — Sân khấu đối chiếu & đổi màu trực tiếp */}
       {related.length > 0 ? (
-        <section className="mt-20 sm:mt-24">
-          <Container>
-            <div className="flex items-end justify-between gap-4">
-              <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-                Có thể bạn cũng quan tâm
-              </h2>
-              <Link
-                to="/customer/vehicles"
-                className="inline-flex items-center gap-1.5 text-[13px] font-bold text-ink transition-colors hover:text-brand-600"
-              >
-                Tất cả dòng xe
-                <ArrowUpRight size={15} />
-              </Link>
-            </div>
-            <div className="mt-8 grid gap-8 sm:grid-cols-2">
-              {related.map((item) => (
-                <ModelCard key={item.modelCode} model={item} />
-              ))}
-            </div>
-          </Container>
-        </section>
+        <RelatedModelsShowcase
+          key={`related-${model.modelCode}`}
+          currentModel={model}
+          models={related}
+        />
       ) : null}
 
       {/* Sticky CTA mobile */}

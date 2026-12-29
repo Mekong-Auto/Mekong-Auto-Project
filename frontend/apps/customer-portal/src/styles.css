@@ -38,6 +38,7 @@
   html {
     -webkit-text-size-adjust: 100%;
     scroll-behavior: smooth;
+    scroll-padding-top: 72px;
   }
 
   body {
@@ -73,16 +74,17 @@
 @layer utilities {
   .reveal {
     opacity: 0;
-    transform: translateY(26px);
+    transform: translate3d(0, 22px, 0);
     transition:
-      opacity 0.75s cubic-bezier(0.16, 1, 0.3, 1),
-      transform 0.75s cubic-bezier(0.16, 1, 0.3, 1);
+      opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1),
+      transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
     will-change: opacity, transform;
   }
 
   .reveal[data-visible='true'] {
     opacity: 1;
-    transform: none;
+    transform: translate3d(0, 0, 0);
+    will-change: auto;
   }
 
   .fade-in {
@@ -99,6 +101,24 @@
 
   .hero-fade {
     animation: hero-fade 1100ms ease-in-out both;
+  }
+
+  /* Silky compositor-only staggered editorial text entry/exit for 3D Hero chapters (zero per-frame blur repaint!) */
+  .hero-stagger-item {
+    transition:
+      opacity 0.55s cubic-bezier(0.16, 1, 0.3, 1),
+      transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+    will-change: opacity, transform;
+  }
+
+  .hero-stagger-item.is-active {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+
+  .hero-stagger-item.is-inactive {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
   }
 
   .no-scrollbar::-webkit-scrollbar {
@@ -158,6 +178,84 @@
   }
 }
 
+@keyframes hero-cloud-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes hero-cloud-drift-reverse {
+  from {
+    transform: translate3d(-50%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.hero-cloud-track-slow {
+  animation: hero-cloud-drift 92s linear infinite;
+  will-change: transform;
+}
+
+.hero-cloud-track-mid {
+  animation: hero-cloud-drift 58s linear infinite;
+  will-change: transform;
+}
+
+.hero-cloud-track-near {
+  animation: hero-cloud-drift 40s linear infinite;
+  will-change: transform;
+}
+
+@keyframes preloader-logo-sheen {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-22deg);
+  }
+  100% {
+    transform: translate3d(220%, 0, 0) skewX(-22deg);
+  }
+}
+
+@keyframes preloader-halo-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: translate3d(-50%, -50%, 0) scale(0.95);
+  }
+  50% {
+    opacity: 0.9;
+    transform: translate3d(-50%, -50%, 0) scale(1.06);
+  }
+}
+
+@keyframes preloader-ring-orbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.preloader-logo-sheen {
+  animation: preloader-logo-sheen 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+.preloader-halo-breathe {
+  animation: preloader-halo-breathe 3.4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.preloader-ring-orbit {
+  animation: preloader-ring-orbit 9s linear infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -173,6 +271,21 @@
   .rise-in,
   .slow-zoom,
   .hero-fade {
+    animation: none;
+  }
+
+  .hero-stagger-item {
+    transition: none;
+    filter: none;
+    transform: none;
+  }
+
+  .hero-cloud-track-slow,
+  .hero-cloud-track-mid,
+  .hero-cloud-track-near,
+  .preloader-logo-sheen,
+  .preloader-halo-breathe,
+  .preloader-ring-orbit {
     animation: none;
   }
 }

@@ -1,10 +1,11 @@
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useState, type FormEvent } from 'react';
 import { loginWithIdentity, useAuth } from '@mekong/auth';
-import { ArrowRight, Check, Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { demoCustomer } from '../data/account';
 import { Button } from '../components/ui/Button';
 import { Logo } from '../components/site/Logo';
+import { AuthVisualPanel } from '../components/auth/AuthVisualPanel';
 
 export function LoginPage() {
   const { signIn, isAuthenticated } = useAuth();
@@ -43,43 +44,20 @@ export function LoginPage() {
 
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
-      <div className="relative hidden overflow-hidden bg-ink lg:block">
-        <img
-          src="/images/catalog/hero-camry-tunnel.webp"
-          alt="Toyota Camry trong hầm"
-          className="absolute inset-0 size-full object-cover opacity-90"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/40 to-ink/20" />
-
-        <div className="relative flex h-full flex-col justify-between p-10">
-          <Link to="/customer" aria-label="Mekong Auto — trang chủ">
-            <Logo mono className="h-9" />
-          </Link>
-
-          <div className="max-w-md">
-            <p className="text-[11px] font-bold tracking-[0.22em] text-white/50 uppercase">Cổng khách hàng</p>
-            <p className="mt-4 text-3xl leading-tight font-extrabold tracking-tight text-white">
-              Mọi dấu mốc của chiếc xe,
-              <br />
-              trong một tài khoản.
-            </p>
-            <ul className="mt-6 space-y-2.5">
-              {[
-                'Theo dõi tiến độ sửa chữa theo thời gian thực',
-                'Sổ bảo hành điện tử theo số VIN',
-                'Phê duyệt báo giá và hạng mục phát sinh',
-              ].map((item) => (
-                <li key={item} className="flex items-center gap-2.5 text-[13px] text-white/70">
-                  <Check size={15} className="text-brand-300" />
-                  {item}
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <p className="text-[11.5px] text-white/35">© 2026 Mekong Auto · 123 Quốc lộ 1A, Biên Hòa, Đồng Nai</p>
-        </div>
-      </div>
+      <AuthVisualPanel
+        title={
+          <>
+            Mọi dấu mốc của chiếc xe,
+            <br />
+            trong một tài khoản.
+          </>
+        }
+        highlights={[
+          'Theo dõi tiến độ sửa chữa theo thời gian thực',
+          'Sổ bảo hành điện tử theo số VIN',
+          'Phê duyệt báo giá và hạng mục phát sinh',
+        ]}
+      />
 
       <div className="flex items-center justify-center bg-white px-6 py-14">
         <div className="w-full max-w-sm">
