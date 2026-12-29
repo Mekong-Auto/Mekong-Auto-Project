@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import Animated, {
   Easing,
+  cancelAnimation,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -217,6 +218,7 @@ export function SkeletonBox({
 
   useEffect(() => {
     if (reducedMotion) {
+      cancelAnimation(pulse);
       pulse.set(0.75);
       return;
     }
@@ -230,6 +232,9 @@ export function SkeletonBox({
         false,
       ),
     );
+    return () => {
+      cancelAnimation(pulse);
+    };
   }, [pulse, reducedMotion]);
 
   const animatedStyle = useAnimatedStyle(() => ({
