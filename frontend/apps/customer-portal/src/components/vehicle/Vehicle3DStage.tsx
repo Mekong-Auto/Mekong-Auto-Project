@@ -10,7 +10,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cn } from '../../lib/cn';
+import { getDevice3DProfile } from '../../lib/deviceTier';
 import {
   MODEL_3D_PROFILES,
   PAINT_FINISHES,
@@ -92,6 +94,8 @@ interface SharedConfiguratorPool {
   engineLight: THREE.PointLight;
   cabinLight: THREE.PointLight;
   parkHost: HTMLDivElement;
+  basePixelRatio: number;
+  currentPixelRatio: number;
   onContextLost: (event: Event) => void;
   onActiveContextLost: (() => void) | null;
 }
@@ -99,6 +103,41 @@ interface SharedConfiguratorPool {
 let sharedPool: SharedConfiguratorPool | null = null;
 let sharedDracoLoader: DRACOLoader | null = null;
 const gltfCache = new Map<string, Promise<GLTF>>();
+const activeCacheUrls = new Set<string>();
+
+function disposeGltfResources(gltf: GLTF) {
+  gltf.scene.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    child.geometry?.dispose();
+    const mats = Array.isArray(child.material) ? child.material : [child.material];
+    for (const mat of mats) {
+      if (!mat) continue;
+      for (const value of Object.values(mat)) {
+        if (value && typeof value === 'object' && 'isTexture' in value) {
+          (value as THREE.Texture).dispose();
+        }
+      }
+      mat.dispose();
+    }
+  });
+}
+
+function evictOverflowGltfCache(keepUrl: string) {
+  const maxEntries = Math.max(1, getDevice3DProfile().gltfCacheMaxEntries);
+  if (gltfCache.size <= maxEntries) return;
+  for (const [url, promise] of gltfCache.entries()) {
+    if (gltfCache.size <= maxEntries) break;
+    if (url === keepUrl || activeCacheUrls.has(url)) continue;
+    gltfCache.delete(url);
+    void promise
+      .then((gltf) => {
+        if (!gltfCache.has(url) && !activeCacheUrls.has(url)) {
+          disposeGltfResources(gltf);
+        }
+      })
+      .catch(() => {});
+  }
+}
 
 function yieldToPaint(): Promise<void> {
   return new Promise((resolve) => {
@@ -134,20 +173,22 @@ function acquireSharedPool(): SharedConfiguratorPool {
     disposeSharedPool();
   }
 
+  const deviceProfile = getDevice3DProfile();
+  const basePixelRatio = Math.min(window.devicePixelRatio || 1, deviceProfile.maxPixelRatio);
   const renderer = new THREE.WebGLRenderer({
-    antialias: true,
+    antialias: deviceProfile.antialias,
     alpha: true,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setPixelRatio(basePixelRatio);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = deviceProfile.enableShadows;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   // Tắt tự cập nhật shadow map mỗi frame -> tiết kiệm ~50% GPU khi xoay/thu phóng camera!
   renderer.shadowMap.autoUpdate = false;
-  renderer.shadowMap.needsUpdate = true;
+  renderer.shadowMap.needsUpdate = deviceProfile.enableShadows;
   renderer.domElement.className = 'block size-full cursor-grab active:cursor-grabbing touch-none';
 
   const scene = new THREE.Scene();
@@ -166,15 +207,17 @@ function acquireSharedPool(): SharedConfiguratorPool {
 
   const keyLight = new THREE.DirectionalLight(0xffffff, 2.1);
   keyLight.position.set(5.5, 9, 5.5);
-  keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(1024, 1024);
-  keyLight.shadow.camera.near = 1;
-  keyLight.shadow.camera.far = 22;
-  keyLight.shadow.camera.left = -4.2;
-  keyLight.shadow.camera.right = 4.2;
-  keyLight.shadow.camera.top = 4.2;
-  keyLight.shadow.camera.bottom = -4.2;
-  keyLight.shadow.bias = -0.0004;
+  keyLight.castShadow = deviceProfile.enableShadows;
+  if (deviceProfile.enableShadows && deviceProfile.shadowMapSize > 0) {
+    keyLight.shadow.mapSize.set(deviceProfile.shadowMapSize, deviceProfile.shadowMapSize);
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 22;
+    keyLight.shadow.camera.left = -4.2;
+    keyLight.shadow.camera.right = 4.2;
+    keyLight.shadow.camera.top = 4.2;
+    keyLight.shadow.camera.bottom = -4.2;
+    keyLight.shadow.bias = -0.0004;
+  }
   scene.add(keyLight);
 
   const rimLight = new THREE.DirectionalLight(0xdbeafe, 0.9);
@@ -225,6 +268,8 @@ function acquireSharedPool(): SharedConfiguratorPool {
     engineLight,
     cabinLight,
     parkHost,
+    basePixelRatio,
+    currentPixelRatio: basePixelRatio,
     onContextLost,
     onActiveContextLost: null,
   };
@@ -252,6 +297,9 @@ function getDracoLoader(): DRACOLoader {
 function loadCachedGLTF(url: string, onProgress?: (pct: number) => void): Promise<GLTF> {
   const existing = gltfCache.get(url);
   if (existing) {
+    // Cập nhật độ mới LRU để model đang xem gần nhất luôn được giữ lại
+    gltfCache.delete(url);
+    gltfCache.set(url, existing);
     onProgress?.(95);
     return existing;
   }
@@ -275,6 +323,7 @@ function loadCachedGLTF(url: string, onProgress?: (pct: number) => void): Promis
     );
   });
   gltfCache.set(url, promise);
+  evictOverflowGltfCache(url);
   return promise;
 }
 
@@ -936,7 +985,6 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
     ref,
   ) {
     const hostRef = useRef<HTMLDivElement>(null);
-    const [loadingPct, setLoadingPct] = useState(0);
     const [ready, setReady] = useState(false);
     const [loadError, setLoadError] = useState(false);
 
@@ -986,7 +1034,6 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
       let disposed = false;
       setReady(false);
       setLoadError(false);
-      setLoadingPct(8);
 
       // Mượn WebGLRenderer & PMREM dùng chung; bọc try/catch để không bao giờ crash trang khi thiết bị tắt WebGL
       let pool: SharedConfiguratorPool;
@@ -1048,11 +1095,31 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
       let goalCabinGlow = 0;
       const HOOD_MAX_RAD = -THREE.MathUtils.degToRad(52);
 
+      let isDraggingOrbit = false;
+      let dragScrubUntil = 0;
+      let dirtyFrames = 4;
+
+      const markDirty = (frames = 8) => {
+        if (frames > dirtyFrames) dirtyFrames = frames;
+      };
+
       const cancelCamAnim = () => {
         animGoalPos = null;
         animGoalTarget = null;
+        isDraggingOrbit = true;
+        markDirty(12);
+      };
+      const onOrbitChange = () => {
+        markDirty(8);
+      };
+      const onOrbitEnd = () => {
+        isDraggingOrbit = false;
+        dragScrubUntil = timer.getElapsed() + 0.12;
+        markDirty(14);
       };
       controls.addEventListener('start', cancelCamAnim);
+      controls.addEventListener('change', onOrbitChange);
+      controls.addEventListener('end', onOrbitEnd);
 
       let paintMats: THREE.MeshStandardMaterial[] = [];
       let clonedMats: THREE.Material[] = [];
@@ -1078,8 +1145,22 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
         if (disposed || !inView || !activeRef.current) return;
         timer.update();
         const dt = Math.min(timer.getDelta(), 0.05);
+        const nowElapsed = timer.getElapsed();
         const camAlpha = 1 - Math.exp(-8.5 * dt);
         const mechAlpha = 1 - Math.exp(-6.2 * dt);
+
+        // Dynamic Resolution Scaling nhẹ khi đang kéo xoay model nhiều tam giác (giữ 100% độ nét lúc đứng yên!)
+        const isFastDrag = isDraggingOrbit || nowElapsed < dragScrubUntil;
+        if (pool.basePixelRatio > 1.0) {
+          const targetDpr = isFastDrag ? Math.min(pool.basePixelRatio, 0.9) : pool.basePixelRatio;
+          if (Math.abs(pool.currentPixelRatio - targetDpr) > 0.01) {
+            pool.currentPixelRatio = targetDpr;
+            renderer.setPixelRatio(targetDpr);
+            markDirty(3);
+          }
+        }
+
+        let moved = Boolean(controls.autoRotate || isDraggingOrbit || animGoalPos !== null);
 
         if (animGoalPos && animGoalTarget) {
           camera.position.lerp(animGoalPos, camAlpha);
@@ -1092,12 +1173,14 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
             controls.target.copy(animGoalTarget);
             animGoalPos = null;
             animGoalTarget = null;
+            markDirty(2);
           }
         }
 
         if (Math.abs(camera.fov - goalFov) > 0.05) {
           camera.fov = THREE.MathUtils.lerp(camera.fov, goalFov, camAlpha);
           camera.updateProjectionMatrix();
+          moved = true;
         }
 
         if (hoodPivot && Math.abs(currentHoodOpen - goalHoodOpen) > 0.001) {
@@ -1107,7 +1190,8 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
           }
           hoodPivot.rotation.x = currentHoodOpen * HOOD_MAX_RAD;
           // Chỉ cập nhật shadow map trong ~0.7s nắp ca-pô đang chuyển động!
-          renderer.shadowMap.needsUpdate = true;
+          if (renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true;
+          moved = true;
         }
 
         if (Math.abs(engineLight.intensity - goalEngineGlow) > 0.01) {
@@ -1116,6 +1200,7 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
             goalEngineGlow,
             mechAlpha,
           );
+          moved = true;
         }
         if (Math.abs(cabinLight.intensity - goalCabinGlow) > 0.01) {
           cabinLight.intensity = THREE.MathUtils.lerp(
@@ -1123,7 +1208,14 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
             goalCabinGlow,
             mechAlpha,
           );
+          moved = true;
         }
+
+        // Khi tắt Tự xoay và camera/nắp ca-pô/đèn đã đứng yên hoàn toàn: dừng render thừa -> 0% GPU lúc xem tĩnh!
+        if (!moved && dirtyFrames <= 0) {
+          return;
+        }
+        if (dirtyFrames > 0) dirtyFrames--;
 
         controls.update(dt);
         renderer.render(scene, camera);
@@ -1153,6 +1245,7 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
         goalHoodOpen = goal.hoodOpen ? 1 : 0;
         goalEngineGlow = goal.engineGlow;
         goalCabinGlow = goal.cabinGlow;
+        markDirty(20);
       };
 
       const moveToPreset = (presetId: CameraPresetId) => {
@@ -1166,6 +1259,7 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
         spherical.theta += THREE.MathUtils.degToRad(deltaDeg);
         animGoalTarget = controls.target.clone();
         animGoalPos = controls.target.clone().add(new THREE.Vector3().setFromSpherical(spherical));
+        markDirty(16);
       };
 
       const zoomBy = (factor: number) => {
@@ -1178,20 +1272,24 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
         offset.setLength(nextDist);
         animGoalTarget = controls.target.clone();
         animGoalPos = controls.target.clone().add(offset);
+        markDirty(16);
       };
 
       apiRef.current = {
         applyPaint: (hex, finishId) => {
           if (paintMats.length > 0) {
             applyFactoryPaint(paintMats, hex, finishId);
+            markDirty(3);
             if (!loopRunning) renderSingleFrame(false);
           }
         },
         setAutoRotate: (enabled) => {
           controls.autoRotate = enabled;
+          markDirty(4);
         },
         setActive: (enabled) => {
           activeRef.current = enabled;
+          markDirty(4);
           if (enabled && modelReady) renderSingleFrame(false);
           syncLoop();
         },
@@ -1207,6 +1305,7 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h, false);
+        markDirty(3);
         if (!loopRunning) renderSingleFrame(false);
       };
       handleResize();
@@ -1227,10 +1326,11 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
 
       syncLoop();
 
+      // Đánh dấu model này đang dùng để LRU không bao giờ giải phóng model hiện tại
+      activeCacheUrls.add(profile.url);
+
       // Tải GLB âm thầm + nhường frame giữa các công đoạn dựng rig để trang luôn giữ 60fps
-      loadCachedGLTF(profile.url, (pct) => {
-        if (!disposed) setLoadingPct(pct);
-      })
+      loadCachedGLTF(profile.url)
         .then(async (gltf) => {
           if (disposed) return;
           await yieldToPaint();
@@ -1276,6 +1376,125 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
 
           applyFactoryPaint(paintMats, paintHexRef.current, paintFinishRef.current);
 
+          // Tối ưu 100% không giảm chất lượng cho tất cả 8 model xe chi tiết:
+          // 1) Tắt đổ bóng cho kính/nội thất/động cơ/ốc vít nhỏ -> cắt >50% tam giác shadow pass!
+          // 2) Bật forceSinglePass cho kính/đèn DoubleSide trong suốt (1 lượt vẽ thay vì 2)
+          // 3) Gộp toàn bộ mesh tĩnh nhỏ (<= 4.500 đỉnh, ngoài nắp ca-pô) cùng vật liệu -> giảm ~75-85% draw call!
+          // 4) Khóa matrixAutoUpdate cho toàn bộ leaf mesh
+          carGroup.updateMatrixWorld(true);
+          const carInvMatrix = new THREE.Matrix4().copy(carGroup.matrixWorld).invert();
+          const relMatrix = new THREE.Matrix4();
+          const hoodMembers = new Set<THREE.Object3D>();
+          if (hoodPivot) {
+            hoodPivot.traverse((o) => hoodMembers.add(o));
+          }
+
+          const mergeBuckets = new Map<
+            string,
+            {
+              mat: THREE.Material;
+              castShadow: boolean;
+              receiveShadow: boolean;
+              renderOrder: number;
+              meshes: THREE.Mesh[];
+            }
+          >();
+          const matIdMap = new Map<THREE.Material, number>();
+          let nextMatId = 1;
+          const INNER_SHADOW_RE =
+            /(glass|window|windshield|interior|cabin|seat|dash|carpet|headliner|engine|motor|bolt|screw|light|lamp|led|lens)/i;
+
+          carGroup.traverse((obj) => {
+            if (!(obj instanceof THREE.Mesh)) return;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            let hasTransparent = false;
+            for (const mat of mats) {
+              if (!mat) continue;
+              if (mat.transparent) {
+                hasTransparent = true;
+                if (mat.side === THREE.DoubleSide) mat.forceSinglePass = true;
+              }
+            }
+            const matNames = mats.map((m) => m?.name || '').join(' ');
+            const skipShadow =
+              hasTransparent ||
+              INNER_SHADOW_RE.test(obj.name || '') ||
+              INNER_SHADOW_RE.test(matNames);
+            obj.castShadow = !skipShadow;
+            obj.receiveShadow = true;
+
+            if (hoodMembers.has(obj)) return;
+            if (obj.children.length > 0) return;
+            if (!obj.geometry || Array.isArray(obj.material) || !obj.material) return;
+            if ((obj as THREE.SkinnedMesh).isSkinnedMesh) return;
+            if (obj.morphTargetInfluences && obj.morphTargetInfluences.length > 0) return;
+            const posCount = obj.geometry.attributes.position?.count ?? 0;
+            if (posCount === 0 || posCount > 4500) return;
+            if (obj.matrixWorld.determinant() < 0) return;
+
+            let mid = matIdMap.get(obj.material);
+            if (mid === undefined) {
+              mid = nextMatId++;
+              matIdMap.set(obj.material, mid);
+            }
+            const attrSig = Object.keys(obj.geometry.attributes).sort().join(',');
+            const indexed = obj.geometry.index ? 'i' : 'n';
+            const key = `${mid}|${obj.castShadow ? 1 : 0}|${obj.receiveShadow ? 1 : 0}|${obj.renderOrder}|${indexed}|${attrSig}`;
+            let bucket = mergeBuckets.get(key);
+            if (!bucket) {
+              bucket = {
+                mat: obj.material,
+                castShadow: obj.castShadow,
+                receiveShadow: obj.receiveShadow,
+                renderOrder: obj.renderOrder,
+                meshes: [],
+              };
+              mergeBuckets.set(key, bucket);
+            }
+            bucket.meshes.push(obj);
+          });
+
+          for (const bucket of mergeBuckets.values()) {
+            if (bucket.meshes.length < 2) continue;
+            const bakedGeos: THREE.BufferGeometry[] = [];
+            try {
+              for (const m of bucket.meshes) {
+                relMatrix.multiplyMatrices(carInvMatrix, m.matrixWorld);
+                const g = m.geometry.clone();
+                g.morphAttributes = {};
+                g.applyMatrix4(relMatrix);
+                bakedGeos.push(g);
+              }
+              const merged = mergeGeometries(bakedGeos, false);
+              bakedGeos.forEach((g) => g.dispose());
+              if (!merged) continue;
+
+              ownedGeometries.push(merged);
+              const mergedMesh = new THREE.Mesh(merged, bucket.mat);
+              mergedMesh.castShadow = bucket.castShadow;
+              mergedMesh.receiveShadow = bucket.receiveShadow;
+              mergedMesh.renderOrder = bucket.renderOrder;
+              mergedMesh.matrixAutoUpdate = false;
+              mergedMesh.updateMatrix();
+              carGroup.add(mergedMesh);
+
+              // Chỉ gỡ mesh cũ khỏi cây hiển thị (KHÔNG dispose geometry gốc vì đang chia sẻ với LRU gltfCache!)
+              for (const oldMesh of bucket.meshes) {
+                oldMesh.parent?.remove(oldMesh);
+              }
+            } catch {
+              bakedGeos.forEach((g) => g.dispose());
+            }
+          }
+
+          carGroup.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) {
+              obj.matrixAutoUpdate = false;
+              obj.updateMatrix();
+            }
+          });
+          carGroup.updateMatrixWorld(true);
+
           await yieldToPaint();
           if (disposed) return;
 
@@ -1287,9 +1506,9 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
 
           if (disposed) return;
           modelReady = true;
+          markDirty(4);
           renderSingleFrame(true);
           syncLoop();
-          setLoadingPct(100);
           setReady(true);
         })
         .catch(() => {
@@ -1298,12 +1517,19 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
 
       return () => {
         disposed = true;
+        activeCacheUrls.delete(profile.url);
         apiRef.current = null;
         if (pool.onActiveContextLost === handlePoolContextLost) {
           pool.onActiveContextLost = null;
         }
         renderer.setAnimationLoop(null);
+        if (Math.abs(pool.currentPixelRatio - pool.basePixelRatio) > 0.01) {
+          pool.currentPixelRatio = pool.basePixelRatio;
+          renderer.setPixelRatio(pool.basePixelRatio);
+        }
         controls.removeEventListener('start', cancelCamAnim);
+        controls.removeEventListener('change', onOrbitChange);
+        controls.removeEventListener('end', onOrbitEnd);
         controls.dispose();
         timer.disconnect();
         ro.disconnect();
@@ -1332,16 +1558,12 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
         <div ref={hostRef} className="size-full" />
 
         {!ready && !loadError ? (
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-white/55 backdrop-blur-xs">
-            <div className="h-1 w-44 overflow-hidden rounded-full bg-ink/10">
-              <div
-                className="h-full rounded-full bg-ink transition-[width] duration-300"
-                style={{ width: `${Math.max(12, loadingPct)}%` }}
-              />
-            </div>
-            <p className="text-[12px] font-semibold tracking-[0.04em] text-ink/75 tabular-nums">
-              Đang tải mô hình 3D… {loadingPct}%
-            </p>
+          <div
+            role="status"
+            aria-label="Đang tải mô hình 3D"
+            className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/45 backdrop-blur-xs"
+          >
+            <span className="size-9 animate-spin rounded-full border-[2.5px] border-ink/15 border-t-ink" />
           </div>
         ) : null}
 

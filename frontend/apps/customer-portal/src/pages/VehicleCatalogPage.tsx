@@ -308,20 +308,33 @@ export function VehicleCatalogPage() {
   const [compareModalOpen, setCompareModalOpen] = useState(false);
 
   // Physical Mercedes-Benz scroll push: as the sticky toolbar rises to the top, it smoothly pushes
-  // the global Navbar upward pixel-for-pixel and locks flush at top: 0!
+  // the global Navbar upward pixel-for-pixel and locks flush at top: 0 — scoped strictly to navEl (0 full-page CSS recalc!)
   useEffect(() => {
     let rafId = 0;
     let lastPinned = false;
+    let lastPushY = Number.NaN;
+    let navEl: HTMLElement | null = null;
+    let navHeight = 61;
+    let sentinelPageTop = 0;
+
+    const measure = () => {
+      navEl = document.querySelector<HTMLElement>('[data-site-navbar]');
+      navHeight = navEl ? navEl.offsetHeight || 61 : 61;
+      const sentinel = toolbarSentinelRef.current;
+      if (sentinel) {
+        sentinelPageTop = sentinel.getBoundingClientRect().top + window.scrollY;
+      }
+    };
 
     const syncNavbarPush = () => {
       rafId = 0;
-      const sentinel = toolbarSentinelRef.current;
-      if (!sentinel) return;
-      const navEl = document.querySelector<HTMLElement>('[data-site-navbar]');
-      const navHeight = navEl ? navEl.getBoundingClientRect().height : 61;
-      const top = sentinel.getBoundingClientRect().top;
+      if (!toolbarSentinelRef.current) return;
+      const top = sentinelPageTop - window.scrollY;
       const pushY = Math.max(-(navHeight + 2), Math.min(0, top - navHeight));
-      document.documentElement.style.setProperty('--navbar-push-y', `${pushY.toFixed(1)}px`);
+      if (navEl && (Number.isNaN(lastPushY) || Math.abs(pushY - lastPushY) >= 0.1)) {
+        lastPushY = pushY;
+        navEl.style.setProperty('--navbar-push-y', `${pushY.toFixed(1)}px`);
+      }
 
       const pinned = top <= 1;
       if (pinned !== lastPinned) {
@@ -335,13 +348,28 @@ export function VehicleCatalogPage() {
       rafId = window.requestAnimationFrame(syncNavbarPush);
     };
 
+    const onResize = () => {
+      measure();
+      scheduleSync();
+    };
+
+    measure();
     syncNavbarPush();
+    const ro =
+      typeof ResizeObserver !== 'undefined' && toolbarSentinelRef.current?.parentElement
+        ? new ResizeObserver(onResize)
+        : null;
+    if (toolbarSentinelRef.current?.parentElement) {
+      ro?.observe(toolbarSentinelRef.current.parentElement);
+    }
     window.addEventListener('scroll', scheduleSync, { passive: true });
-    window.addEventListener('resize', scheduleSync, { passive: true });
+    window.addEventListener('resize', onResize, { passive: true });
     return () => {
+      ro?.disconnect();
       window.removeEventListener('scroll', scheduleSync);
-      window.removeEventListener('resize', scheduleSync);
+      window.removeEventListener('resize', onResize);
       if (rafId !== 0) window.cancelAnimationFrame(rafId);
+      navEl?.style.removeProperty('--navbar-push-y');
       document.documentElement.style.removeProperty('--navbar-push-y');
     };
   }, []);

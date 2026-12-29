@@ -1,10 +1,30 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDown, ArrowRight, ArrowUpRight, Layers, Move3d, RotateCcw, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUpRight,
+  Box,
+  Layers,
+  Lock,
+  Move3d,
+  RotateCcw,
+  Unlock,
+  X,
+} from 'lucide-react';
 import { brandStats } from '../../data/content';
 import { buttonStyles } from '../ui/Button';
 import { Eyebrow } from '../ui/Section';
 import { cn } from '../../lib/cn';
+import { getDevice3DProfile } from '../../lib/deviceTier';
 import {
   acquireCamryHeroController,
   CAMRY_HERO_PAINTS,
@@ -22,6 +42,35 @@ interface ChapterDef {
 }
 
 type StageAtmosphere = 'sky' | 'night' | 'mist';
+
+const HERO_LOCK_STORAGE_KEY = 'mekong:hero-3d-locked';
+let heroLockedSessionMemory: boolean | null = null;
+
+function readInitialHeroLocked(): boolean {
+  if (heroLockedSessionMemory !== null) return heroLockedSessionMemory;
+  if (typeof window === 'undefined') return false;
+  try {
+    const stored = window.sessionStorage.getItem(HERO_LOCK_STORAGE_KEY) === '1';
+    heroLockedSessionMemory = stored;
+    return stored;
+  } catch {
+    return false;
+  }
+}
+
+function writeHeroLocked(locked: boolean) {
+  heroLockedSessionMemory = locked;
+  if (typeof window === 'undefined') return;
+  try {
+    if (locked) {
+      window.sessionStorage.setItem(HERO_LOCK_STORAGE_KEY, '1');
+    } else {
+      window.sessionStorage.removeItem(HERO_LOCK_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore restricted storage contexts
+  }
+}
 
 const CHAPTERS: ChapterDef[] = [
   { id: 'overview', navLabel: 'Tổng quan', jumpProgress: 0.0 },
@@ -252,6 +301,8 @@ export function CamryHeroExperience() {
   const watermarkRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<CamryHeroController | null>(null);
 
+  const deviceProfile = useMemo(() => getDevice3DProfile(), []);
+
   const [activeBeat, setActiveBeat] = useState(0);
   const [atmosphere, setAtmosphere] = useState<StageAtmosphere>('sky');
   const [heroInView, setHeroInView] = useState(true);
@@ -260,19 +311,32 @@ export function CamryHeroExperience() {
   const [activePaint, setActivePaint] = useState<CamryPaintPreset>(CAMRY_HERO_PAINTS[0]);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [hero3DEnabled, setHero3DEnabled] = useState(() => deviceProfile.autoStartHero3D);
+  const [heroLocked, setHeroLocked] = useState<boolean>(() => readInitialHeroLocked());
+  const [lockToast, setLockToast] = useState<'locked' | 'unlocked' | null>(null);
   const [heroReady, setHeroReady] = useState(() => getHeroPreloadState().sceneReady);
-  const [heroLoadPct, setHeroLoadPct] = useState(() => getHeroPreloadState().progress);
 
   const heroInViewRef = useRef(true);
   const freeOrbitRef = useRef(false);
   const orbitEntryScrollYRef = useRef(0);
+  const toastTimerRef = useRef<number | null>(null);
 
   const isNight = atmosphere === 'night';
+  const isScrollRunwayActive = !reducedMotion && hero3DEnabled && !heroLocked;
+  const isScrollRunwayActiveRef = useRef(isScrollRunwayActive);
+  isScrollRunwayActiveRef.current = isScrollRunwayActive;
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     return subscribeHeroLoadState((state) => {
       setHeroReady(state.sceneReady);
-      setHeroLoadPct(state.progress);
       if (state.failed) setWebglUnavailable(true);
     });
   }, []);
@@ -316,14 +380,15 @@ export function CamryHeroExperience() {
     return () => observer.disconnect();
   }, []);
 
-  // Persistent Warm 3D Stage Mount: instant 0ms re-attach on returning from sub-pages (0% idle GPU off-home!)
+  // Persistent Warm 3D Stage Mount: gắn thẳng shared WebGL controller ngay khi chế độ 3D bật (đồng bộ với SitePreloader!)
   useEffect(() => {
+    if (!hero3DEnabled) return;
     const host = canvasHostRef.current;
     if (!host) return;
 
     const section = sectionRef.current;
     let initialScroll = reducedMotion ? 1 : 0;
-    if (section && !reducedMotion) {
+    if (section && isScrollRunwayActiveRef.current) {
       const rect = section.getBoundingClientRect();
       const scrollable = Math.max(1, rect.height - window.innerHeight);
       initialScroll = Math.min(1, Math.max(0, -rect.top / scrollable));
@@ -378,7 +443,7 @@ export function CamryHeroExperience() {
       releaseCamryHeroController(controller);
       controllerRef.current = null;
     };
-  }, [reducedMotion]);
+  }, [hero3DEnabled, reducedMotion]);
 
   useEffect(() => {
     controllerRef.current?.setCanvasInteractive(freeOrbit);
@@ -387,18 +452,29 @@ export function CamryHeroExperience() {
   const syncScrollNow = useCallback(() => {
     const section = sectionRef.current;
     if (!section) return;
+    if (!isScrollRunwayActive) {
+      const staticRaw = reducedMotion ? 1 : 0;
+      controllerRef.current?.setScrollProgress(staticRaw);
+      if (progressBarRef.current) {
+        progressBarRef.current.style.transform = `scaleX(${staticRaw})`;
+      }
+      applyWatermarkTransform(watermarkRef.current, staticRaw, reducedMotion);
+      setActiveBeat(reducedMotion ? 5 : 0);
+      setAtmosphere(reducedMotion ? 'mist' : 'sky');
+      return;
+    }
     const rect = section.getBoundingClientRect();
     const scrollable = Math.max(1, rect.height - window.innerHeight);
-    const raw = reducedMotion ? 1 : Math.min(1, Math.max(0, -rect.top / scrollable));
+    const raw = Math.min(1, Math.max(0, -rect.top / scrollable));
     controllerRef.current?.setScrollProgress(raw);
     if (progressBarRef.current) {
       progressBarRef.current.style.transform = `scaleX(${raw.toFixed(4)})`;
     }
     applyWatermarkTransform(watermarkRef.current, raw, reducedMotion);
     const pastHero = rect.bottom <= window.innerHeight * 0.25;
-    setActiveBeat(reducedMotion ? 5 : computeBeatIndex(raw));
-    setAtmosphere(reducedMotion || pastHero ? 'mist' : computeAtmosphere(raw));
-  }, [reducedMotion]);
+    setActiveBeat(computeBeatIndex(raw));
+    setAtmosphere(pastHero ? 'mist' : computeAtmosphere(raw));
+  }, [isScrollRunwayActive, reducedMotion]);
 
   const exitFreeOrbit = useCallback(() => {
     if (!freeOrbitRef.current) return;
@@ -442,9 +518,50 @@ export function CamryHeroExperience() {
     const section = sectionRef.current;
     if (!section) return;
 
+    // Khi Hero đang bị khóa (hoặc máy yếu đang ở chế độ ảnh HD / reducedMotion), giữ khung tĩnh 100svh
+    // để người dùng lướt chuột xuống thẳng các mục bên dưới mà không phải qua hành trình 3D 760svh!
+    if (!isScrollRunwayActive) {
+      const staticRaw = reducedMotion ? 1 : 0;
+      controllerRef.current?.setScrollProgress(staticRaw);
+      if (progressBarRef.current) {
+        progressBarRef.current.style.transform = `scaleX(${staticRaw})`;
+      }
+      applyWatermarkTransform(watermarkRef.current, staticRaw, reducedMotion);
+      setActiveBeat(reducedMotion ? 5 : 0);
+      setAtmosphere(reducedMotion ? 'mist' : 'sky');
+      return;
+    }
+
     let lastBeat = -1;
     let lastAtmo: StageAtmosphere | null = null;
+    let lastRaw = 0;
     let rafId = 0;
+    let uiFlushTimer = 0;
+    let pendingBeat = 0;
+    let pendingAtmo: StageAtmosphere = 'sky';
+
+    // Cache kích thước section để tránh gọi getBoundingClientRect() gây ép layout (reflow) liên tục khi kéo thanh trượt!
+    let cachedTop = 0;
+    let cachedHeight = section.offsetHeight;
+    let cachedScrollable = Math.max(1, cachedHeight - window.innerHeight);
+
+    const measureSection = () => {
+      cachedTop = section.getBoundingClientRect().top + window.scrollY;
+      cachedHeight = section.offsetHeight;
+      cachedScrollable = Math.max(1, cachedHeight - window.innerHeight);
+    };
+
+    const flushHeroUiState = () => {
+      uiFlushTimer = 0;
+      if (pendingBeat !== lastBeat) {
+        lastBeat = pendingBeat;
+        setActiveBeat(pendingBeat);
+      }
+      if (pendingAtmo !== lastAtmo) {
+        lastAtmo = pendingAtmo;
+        setAtmosphere(pendingAtmo);
+      }
+    };
 
     const updateFromScroll = () => {
       rafId = 0;
@@ -460,9 +577,8 @@ export function CamryHeroExperience() {
         }
       }
 
-      const rect = section.getBoundingClientRect();
-      const scrollable = Math.max(1, rect.height - window.innerHeight);
-      const raw = reducedMotion ? 1 : Math.min(1, Math.max(0, -rect.top / scrollable));
+      const relTop = window.scrollY - cachedTop;
+      const raw = Math.min(1, Math.max(0, relTop / cachedScrollable));
 
       controllerRef.current?.setScrollProgress(raw);
 
@@ -472,17 +588,24 @@ export function CamryHeroExperience() {
 
       applyWatermarkTransform(watermarkRef.current, raw, reducedMotion);
 
-      const nextBeat = reducedMotion ? 5 : computeBeatIndex(raw);
-      if (nextBeat !== lastBeat) {
-        lastBeat = nextBeat;
-        setActiveBeat(nextBeat);
-      }
+      const pastHero = cachedHeight - relTop <= window.innerHeight * 0.25;
+      pendingBeat = computeBeatIndex(raw);
+      pendingAtmo = pastHero ? 'mist' : computeAtmosphere(raw);
 
-      const pastHero = rect.bottom <= window.innerHeight * 0.25;
-      const nextAtmo: StageAtmosphere = reducedMotion || pastHero ? 'mist' : computeAtmosphere(raw);
-      if (nextAtmo !== lastAtmo) {
-        lastAtmo = nextAtmo;
-        setAtmosphere(nextAtmo);
+      const rawVelocity = Math.abs(raw - lastRaw);
+      lastRaw = raw;
+
+      // Khi nắm thanh trượt kéo rất nhanh xuyên nhiều chương: gom re-render React & đổi theme Navbar sau 70ms
+      // để tránh ép trình duyệt re-style toàn bộ DOM + blur lại thanh điều hướng nhiều lần giữa cú kéo!
+      if (rawVelocity > 0.045) {
+        if (uiFlushTimer !== 0) window.clearTimeout(uiFlushTimer);
+        uiFlushTimer = window.setTimeout(flushHeroUiState, 70);
+      } else {
+        if (uiFlushTimer !== 0) {
+          window.clearTimeout(uiFlushTimer);
+          uiFlushTimer = 0;
+        }
+        flushHeroUiState();
       }
     };
 
@@ -491,15 +614,87 @@ export function CamryHeroExperience() {
       rafId = window.requestAnimationFrame(updateFromScroll);
     };
 
-    updateFromScroll();
-    window.addEventListener('scroll', scheduleUpdate, { passive: true });
-    window.addEventListener('resize', scheduleUpdate, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', scheduleUpdate);
-      window.removeEventListener('resize', scheduleUpdate);
-      if (rafId !== 0) window.cancelAnimationFrame(rafId);
+    const onResize = () => {
+      measureSection();
+      scheduleUpdate();
     };
-  }, [reducedMotion]);
+
+    measureSection();
+    updateFromScroll();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
+    ro?.observe(section);
+    window.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', onResize);
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
+      if (uiFlushTimer !== 0) window.clearTimeout(uiFlushTimer);
+    };
+  }, [isScrollRunwayActive, reducedMotion]);
+
+  const showLockFeedback = useCallback((state: 'locked' | 'unlocked') => {
+    setLockToast(state);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setLockToast(null);
+      toastTimerRef.current = null;
+    }, 2400);
+  }, []);
+
+  const toggleHeroLock = useCallback(() => {
+    if (reducedMotion || !hero3DEnabled) return;
+    if (freeOrbitRef.current) {
+      freeOrbitRef.current = false;
+      setFreeOrbit(false);
+      controllerRef.current?.setFreeOrbit(false);
+    }
+    setHeroLocked((prev) => {
+      const nextLocked = !prev;
+      writeHeroLocked(nextLocked);
+      if (nextLocked) {
+        // Khi khóa Hero: thu về đúng 100svh & neo sạch tại đầu trang để lướt chuột là xuống thẳng mục dưới!
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+        controllerRef.current?.setScrollProgress(0);
+        setActiveBeat(0);
+        setAtmosphere('sky');
+        showLockFeedback('locked');
+      } else {
+        showLockFeedback('unlocked');
+      }
+      return nextLocked;
+    });
+  }, [hero3DEnabled, reducedMotion, showLockFeedback]);
+
+  const handleStageMouseDown = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.detail <= 1) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, [role="radio"], [role="tab"]')) return;
+    // Chặn bôi xanh chữ khó chịu khi khách nhấp đúp chuột để khóa/bật lại Hero
+    event.preventDefault();
+  };
+
+  const handleStageDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (freeOrbitRef.current || reducedMotion || !hero3DEnabled) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, [role="radio"], [role="tab"]')) return;
+    toggleHeroLock();
+  };
+
+  const scrollPastHero = () => {
+    const modelsEl = document.getElementById('models');
+    if (modelsEl) {
+      modelsEl.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
+      return;
+    }
+    const section = sectionRef.current;
+    if (!section) return;
+    const nextTop = section.getBoundingClientRect().top + window.scrollY + section.offsetHeight;
+    window.scrollTo({ top: nextTop, behavior: reducedMotion ? 'auto' : 'smooth' });
+  };
 
   const handleToggleFreeOrbit = () => {
     if (freeOrbitRef.current) {
@@ -550,11 +745,13 @@ export function CamryHeroExperience() {
       aria-label="Giới thiệu hệ sinh thái Mekong Auto 3S"
       className={cn(
         'relative w-full [overflow-anchor:none]',
-        reducedMotion ? 'h-[100svh]' : 'h-[760svh]',
+        isScrollRunwayActive ? 'h-[760svh]' : 'h-[100svh]',
       )}
     >
-      {/* Sticky Full-Bleed 3-Act Architectural Stage */}
+      {/* Sticky Full-Bleed 3-Act Architectural Stage (nhấp đúp chuột để khóa/mở lại hiệu ứng cuộn 3D) */}
       <div
+        onMouseDown={handleStageMouseDown}
+        onDoubleClick={handleStageDoubleClick}
         className={cn(
           'sticky top-0 h-[100svh] w-full overflow-hidden transition-colors duration-700',
           isNight ? 'bg-ink text-white' : atmosphere === 'mist' ? 'bg-mist text-ink' : 'bg-[#dceafd] text-ink',
@@ -603,7 +800,7 @@ export function CamryHeroExperience() {
                 : 'translate3d(16.0px, 18.00vh, 0) scale(0.9800)',
             }}
             className={cn(
-              'whitespace-nowrap text-[clamp(5.2rem,14vw,13rem)] font-extrabold tracking-[-0.045em] uppercase transition-[color,opacity] duration-700 will-change-transform',
+              'whitespace-nowrap text-[clamp(2.35rem,11.5vw,13rem)] font-extrabold tracking-[-0.045em] uppercase transition-[color,opacity] duration-700 will-change-transform',
               atmosphere === 'mist'
                 ? 'text-ink/[0.065]'
                 : atmosphere === 'sky'
@@ -620,7 +817,7 @@ export function CamryHeroExperience() {
           ref={canvasHostRef}
           className={cn(
             'absolute inset-0 block size-full transition-opacity duration-700 ease-out',
-            heroReady || webglUnavailable ? 'opacity-100' : 'opacity-0',
+            (hero3DEnabled && heroReady) || webglUnavailable ? 'opacity-100' : 'opacity-0',
             freeOrbit ? 'pointer-events-auto z-[12]' : 'pointer-events-none z-[2]',
           )}
         >
@@ -635,13 +832,13 @@ export function CamryHeroExperience() {
           ) : null}
         </div>
 
-        {/* Seamless HD Camry Studio Backdrop while full-res 3D GLB streams in background on cold visits */}
+        {/* Seamless HD Camry Studio Backdrop (luôn hiện sắc nét ở máy yếu/mobile hoặc trong lúc 3D tải ngầm) */}
         {!webglUnavailable ? (
           <div
-            aria-hidden={heroReady}
+            aria-hidden={hero3DEnabled && heroReady}
             className={cn(
               'pointer-events-none absolute inset-0 z-[2] flex items-center justify-center px-6 pt-16 pb-20 transition-opacity duration-700 ease-out sm:px-14',
-              heroReady ? 'opacity-0' : 'opacity-100',
+              hero3DEnabled && heroReady ? 'opacity-0' : 'opacity-100',
             )}
           >
             <img
@@ -649,21 +846,31 @@ export function CamryHeroExperience() {
               alt="Toyota Camry trưng bày Mekong Auto"
               fetchPriority="high"
               decoding="async"
-              className="max-h-[56vh] w-auto max-w-[74vw] object-contain drop-shadow-[0_24px_40px_rgba(10,12,16,0.20)] md:translate-x-[13%]"
+              className="max-h-[48vh] w-auto max-w-[74vw] object-contain drop-shadow-[0_24px_40px_rgba(10,12,16,0.20)] md:max-h-[50vh] md:max-w-[52vw] md:translate-x-[26%] md:translate-y-[4%] lg:max-h-[53vh] lg:translate-x-[28%] lg:translate-y-[5%]"
             />
-            {!heroReady ? (
-              <span
-                className={cn(
-                  'absolute right-6 bottom-20 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-semibold backdrop-blur-md sm:right-10 sm:bottom-24',
-                  isNight
-                    ? 'border-white/15 bg-ink/70 text-white/80'
-                    : 'border-ink/10 bg-white/82 text-ink/75',
-                )}
-              >
-                <span className="size-1.5 animate-pulse rounded-full bg-brand-600" aria-hidden />
-                <span>Đang hoàn thiện không gian 3D · {Math.max(12, heroLoadPct)}%</span>
-              </span>
-            ) : null}
+          </div>
+        ) : null}
+
+        {/* Brief Toast Feedback when user double-clicks to lock / unlock 3D scroll */}
+        {lockToast ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none absolute inset-x-0 top-22 z-30 flex justify-center px-4 sm:top-24"
+          >
+            <div className="inline-flex items-center gap-2 rounded-full border border-ink/12 bg-ink/90 px-4 py-2 text-[12px] font-semibold text-white shadow-xl backdrop-blur-md">
+              {lockToast === 'locked' ? (
+                <>
+                  <Lock size={13.5} className="text-brand-300" />
+                  <span>Đã khóa cuộn 3D · Cuộn xuống để xem nội dung · Nhấp đúp để bật lại</span>
+                </>
+              ) : (
+                <>
+                  <Unlock size={13.5} className="text-brand-300" />
+                  <span>Đã bật lại hiệu ứng cuộn 3D</span>
+                </>
+              )}
+            </div>
           </div>
         ) : null}
 
@@ -765,14 +972,38 @@ export function CamryHeroExperience() {
                     Khám phá dòng xe
                     <ArrowRight size={17} />
                   </Link>
-                  <button
-                    type="button"
-                    onClick={() => jumpToChapter(0.42)}
-                    className="inline-flex items-center gap-1.5 px-2 py-2 text-[11.5px] font-bold tracking-[0.14em] text-ink/60 uppercase transition-colors hover:text-ink"
-                  >
-                    <ArrowDown size={13} />
-                    Cuộn để lắp ráp
-                  </button>
+                  {!hero3DEnabled && !webglUnavailable ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        writeHeroLocked(false);
+                        setHeroLocked(false);
+                        setHero3DEnabled(true);
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-ink/15 bg-white/85 px-4 py-2.5 text-[12px] font-bold text-ink shadow-xs backdrop-blur-sm transition-colors hover:border-ink hover:bg-ink hover:text-white"
+                    >
+                      <Box size={14} />
+                      Mở chế độ 3D
+                    </button>
+                  ) : isScrollRunwayActive ? (
+                    <button
+                      type="button"
+                      onClick={() => jumpToChapter(0.42)}
+                      className="inline-flex cursor-pointer items-center gap-1.5 px-2 py-2 text-[11.5px] font-bold tracking-[0.14em] text-ink/60 uppercase transition-colors hover:text-ink"
+                    >
+                      <ArrowDown size={13} />
+                      Cuộn để lắp ráp
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={scrollPastHero}
+                      className="inline-flex cursor-pointer items-center gap-1.5 px-2 py-2 text-[11.5px] font-bold tracking-[0.14em] text-ink/65 uppercase transition-colors hover:text-ink"
+                    >
+                      <ArrowDown size={13} />
+                      Xem các dòng xe
+                    </button>
+                  )}
                 </div>
               </StaggerItem>
             </div>
@@ -1012,42 +1243,74 @@ export function CamryHeroExperience() {
               )}
 
               <div className="ml-auto flex items-center gap-2">
-                {!reducedMotion && (
-                  <div
-                    className={cn(
-                      'hidden items-center gap-1 rounded-full border p-1 backdrop-blur-md transition-colors duration-500 lg:flex',
-                      isNight
-                        ? 'border-white/15 bg-ink/50'
-                        : 'border-ink/10 bg-white/75',
-                    )}
-                    role="tablist"
-                    aria-label="Các phân cảnh giới thiệu Mekong Auto"
+                {!reducedMotion && hero3DEnabled && heroLocked ? (
+                  <button
+                    type="button"
+                    onClick={toggleHeroLock}
+                    aria-pressed="true"
+                    title="Nhấp đúp chuột hoặc bấm vào đây để mở lại cuộn 3D"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-ink/15 bg-white/88 px-3.5 py-1.5 text-[11.5px] font-semibold text-ink shadow-xs backdrop-blur-md transition-colors hover:border-ink hover:bg-ink hover:text-white"
                   >
-                    {CHAPTERS.map((ch, idx) => {
-                      const active = idx === activeBeat;
-                      return (
-                        <button
-                          key={ch.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          onClick={() => jumpToChapter(ch.jumpProgress)}
-                          className={cn(
-                            'cursor-pointer rounded-full px-3 py-1 text-[11px] font-semibold transition-colors duration-200',
-                            active
-                              ? isNight
-                                ? 'bg-white !text-ink'
-                                : 'bg-ink !text-white'
-                              : isNight
-                                ? 'text-white/60 hover:text-white'
-                                : 'text-ink/60 hover:text-ink',
-                          )}
-                        >
-                          {ch.navLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
+                    <Lock size={12.5} className="text-brand-600" />
+                    <span>Đã khóa 3D · Nhấp đúp để bật lại</span>
+                  </button>
+                ) : null}
+
+                {isScrollRunwayActive && (
+                  <>
+                    <div
+                      className={cn(
+                        'hidden items-center gap-1 rounded-full border p-1 backdrop-blur-md transition-colors duration-500 lg:flex',
+                        isNight
+                          ? 'border-white/15 bg-ink/50'
+                          : 'border-ink/10 bg-white/75',
+                      )}
+                      role="tablist"
+                      aria-label="Các phân cảnh giới thiệu Mekong Auto"
+                    >
+                      {CHAPTERS.map((ch, idx) => {
+                        const active = idx === activeBeat;
+                        return (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            onClick={() => jumpToChapter(ch.jumpProgress)}
+                            className={cn(
+                              'cursor-pointer rounded-full px-3 py-1 text-[11px] font-semibold transition-colors duration-200',
+                              active
+                                ? isNight
+                                  ? 'bg-white !text-ink'
+                                  : 'bg-ink !text-white'
+                                : isNight
+                                  ? 'text-white/60 hover:text-white'
+                                  : 'text-ink/60 hover:text-ink',
+                            )}
+                          >
+                            {ch.navLabel}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={toggleHeroLock}
+                      aria-pressed="false"
+                      title="Khóa cuộn 3D để lướt xuống bên dưới luôn (hoặc nhấp đúp chuột)"
+                      className={cn(
+                        'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold backdrop-blur-md transition-colors duration-300',
+                        isNight
+                          ? 'border-white/18 bg-ink/55 text-white/75 hover:border-white hover:bg-white hover:text-ink'
+                          : 'border-ink/12 bg-white/78 text-ink/70 hover:border-ink hover:bg-ink hover:text-white',
+                      )}
+                    >
+                      <Unlock size={12} />
+                      <span className="hidden sm:inline">Nhấp đúp để khóa 3D</span>
+                      <span className="sm:hidden">Khóa 3D</span>
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -1152,7 +1415,7 @@ export function CamryHeroExperience() {
         )}
 
         {/* Compositor-Only Hairline Scroll Progress Bar */}
-        {!reducedMotion && (
+        {isScrollRunwayActive && (
           <div
             aria-hidden="true"
             className={cn(

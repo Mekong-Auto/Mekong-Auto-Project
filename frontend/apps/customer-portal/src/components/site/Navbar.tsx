@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { ChevronDown, LogIn, Menu, Phone, UserRound, X } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { cn } from '../../lib/cn';
 import { dealer } from '../../data/content';
+import { getDevice3DProfile } from '../../lib/deviceTier';
 import { buttonStyles } from '../ui/Button';
 import { Logo } from './Logo';
 
@@ -39,6 +40,7 @@ export function Navbar() {
   const [servicesOpen, setServicesOpen] = useState(false);
   const [mobileServicesOpen, setMobileServicesOpen] = useState(false);
   const servicesRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
 
   const overHero = pathname === '/customer' || pathname === '/';
   const servicesActive =
@@ -72,6 +74,7 @@ export function Navbar() {
     setOpen(false);
     setServicesOpen(false);
     setMobileServicesOpen(false);
+    headerRef.current?.style.removeProperty('--navbar-push-y');
     document.documentElement.style.removeProperty('--navbar-push-y');
   }, [pathname]);
 
@@ -112,9 +115,24 @@ export function Navbar() {
     }
   };
 
+  // Khi đang ở trang con và khách rê chuột / focus vào Logo hoặc "Trang chủ",
+  // kích hoạt tải & biên dịch sẵn 3D Camry ngay trước cả cú click!
+  const warmHome3DOnIntent = useCallback(() => {
+    if (overHero) return;
+    if (!getDevice3DProfile().autoStartHero3D) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    void import('../home/camryHeroRig').then(({ getHeroPreloadState, preloadCamryHeroAsset, warmCamryHeroController }) => {
+      const st = getHeroPreloadState();
+      if (st.sceneReady || st.failed) return;
+      void preloadCamryHeroAsset().catch(() => {});
+      warmCamryHeroController();
+    });
+  }, [overHero]);
+
   return (
     <>
       <header
+        ref={headerRef}
         data-site-navbar
         style={{ transform: 'translate3d(0, var(--navbar-push-y, 0px), 0)' }}
         className={cn(
@@ -122,9 +140,9 @@ export function Navbar() {
           transparentTopLight
             ? 'border-b border-transparent bg-transparent'
             : solid
-              ? 'border-b border-line/80 bg-white/85 backdrop-blur-xl'
+              ? 'border-b border-line/80 bg-white/88 backdrop-blur-md'
               : scrolled
-                ? 'border-b border-white/10 bg-ink/65 backdrop-blur-xl'
+                ? 'border-b border-white/10 bg-ink/75 backdrop-blur-md'
                 : 'border-b border-transparent bg-transparent',
         )}
       >
@@ -132,6 +150,8 @@ export function Navbar() {
           <Link
             to="/customer"
             onClick={handleHomeClick}
+            onMouseEnter={warmHome3DOnIntent}
+            onFocus={warmHome3DOnIntent}
             className="flex items-center"
             aria-label="Mekong Auto — trang chủ"
           >
@@ -198,6 +218,8 @@ export function Navbar() {
                   to={link.to}
                   end={link.end}
                   onClick={link.to === '/customer' ? handleHomeClick : undefined}
+                  onMouseEnter={link.to === '/customer' ? warmHome3DOnIntent : undefined}
+                  onFocus={link.to === '/customer' ? warmHome3DOnIntent : undefined}
                   className={({ isActive }) =>
                     cn(
                       'relative rounded-full px-4 py-2 text-[13px] font-semibold transition-colors duration-200',
@@ -325,6 +347,8 @@ export function Navbar() {
                   to={link.to}
                   end={link.end}
                   onClick={link.to === '/customer' ? handleHomeClick : undefined}
+                  onMouseEnter={link.to === '/customer' ? warmHome3DOnIntent : undefined}
+                  onFocus={link.to === '/customer' ? warmHome3DOnIntent : undefined}
                   className={({ isActive }) =>
                     cn(
                       'border-b border-white/10 py-4 text-2xl font-bold tracking-tight transition-colors',
