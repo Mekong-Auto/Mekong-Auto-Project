@@ -75,13 +75,17 @@ def add_business_features(df: pd.DataFrame, reference_ts: pd.Timestamp | str | N
         ref_series = pd.Series(pd.Timestamp.now().normalize(), index=frame.index)
 
     if "last_contact_date" in frame.columns and "days_since_last_contact" not in frame.columns:
-        frame["days_since_last_contact"] = (ref_series - frame["last_contact_date"]).dt.days.clip(lower=0)
+        raw_contact_days = (ref_series - frame["last_contact_date"]).dt.days
+        # Future contact dates relative to scoring_timestamp become NaN (matching LeadRescoringService.java).
+        frame["days_since_last_contact"] = raw_contact_days.where(raw_contact_days >= 0, np.nan)
 
     if "created_at" in frame.columns and "lead_age_days" not in frame.columns:
         frame["lead_age_days"] = (ref_series - frame["created_at"]).dt.days.clip(lower=0)
 
     if "next_follow_up_date" in frame.columns and "days_to_next_follow_up" not in frame.columns:
-        frame["days_to_next_follow_up"] = (frame["next_follow_up_date"] - ref_series).dt.days.clip(lower=0)
+        raw_followup_days = (frame["next_follow_up_date"] - ref_series).dt.days
+        # Overdue follow-up dates must NOT clamp to 0 (matching LeadRescoringService.java).
+        frame["days_to_next_follow_up"] = raw_followup_days.where(raw_followup_days >= 0, np.nan)
 
     if {"budget_min", "budget_max"}.issubset(frame.columns):
         frame["budget_min"] = pd.to_numeric(frame["budget_min"], errors="coerce")

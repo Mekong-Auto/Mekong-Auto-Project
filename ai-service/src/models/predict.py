@@ -10,9 +10,10 @@ if str(PROJECT_ROOT) not in sys.path:
 import joblib
 import pandas as pd
 
+from app.config import MODEL_PATH as DEFAULT_MODEL_PATH
 from src.features.build_features import add_business_features
 
-MODEL_PATH = PROJECT_ROOT / "models" / "lead_scoring_logistic_pipeline.joblib"
+MODEL_PATH = DEFAULT_MODEL_PATH
 
 
 def predict_lead(model_path: str | Path = MODEL_PATH, lead_row: dict | pd.DataFrame | None = None) -> float | list[float]:
@@ -23,12 +24,9 @@ def predict_lead(model_path: str | Path = MODEL_PATH, lead_row: dict | pd.DataFr
 
     frame = pd.DataFrame([lead_row]) if isinstance(lead_row, dict) else lead_row.copy()
     frame = add_business_features(frame)
-    feature_columns = model.named_steps["preprocessor"].feature_names_in_
+    feature_columns = list(model.named_steps["preprocessor"].feature_names_in_)
 
-    if isinstance(feature_columns, tuple):
-        feature_columns = list(feature_columns)
-
-    feature_frame = frame.reindex(columns=list(feature_columns), fill_value=None)
+    feature_frame = frame.reindex(columns=feature_columns, fill_value=None)
     preds = model.predict_proba(feature_frame)[:, 1]
     return float(preds[0]) if len(preds) == 1 else preds.tolist()
 

@@ -9,7 +9,9 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import joblib
 import pandas as pd
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
@@ -27,17 +29,33 @@ def create_preprocessor(feature_columns: list[str]) -> ColumnTransformer:
     return build_preprocessor(feature_columns)
 
 
-def make_pipeline(feature_columns: list[str], model_name: str = "logistic_regression") -> Pipeline:
+def make_pipeline(
+    feature_columns: list[str],
+    model_name: str = "logistic_regression",
+    *,
+    class_weight: str | None = None,
+    calibrated: bool = False,
+) -> Pipeline:
     preprocessor = create_preprocessor(feature_columns)
     if model_name == "logistic_regression":
-        estimator = LogisticRegression(max_iter=1000, random_state=42)
+        base_estimator: object = LogisticRegression(max_iter=2000, class_weight=class_weight, random_state=42)
+    elif model_name == "random_forest":
+        base_estimator = RandomForestClassifier(
+            n_estimators=200,
+            max_depth=6,
+            min_samples_split=2,
+            min_samples_leaf=4,
+            class_weight=class_weight or "balanced",
+            random_state=42,
+        )
     else:
         raise ValueError(f"Unsupported model_name: {model_name}")
 
+    classifier = CalibratedClassifierCV(base_estimator, cv=5, method="sigmoid") if calibrated else base_estimator
     return Pipeline(
         steps=[
             ("preprocessor", preprocessor),
-            ("classifier", estimator),
+            ("classifier", classifier),
         ]
     )
 
@@ -61,9 +79,6 @@ def train_and_evaluate(feature_set_name: str, feature_columns: list[str], leads_
     y_pred = pipeline.predict(X_test)
     y_prob = pipeline.predict_proba(X_test)[:, 1]
     metrics = compute_metrics(y_test, y_pred, y_prob)
-    metrics["feature_set"] = feature_set_name
-    metrics["n_train"] = len(X_train)
-    metrics["n_test"] = len(X_test)
 
     return {
         "model": "LogisticRegression",
@@ -73,6 +88,7 @@ def train_and_evaluate(feature_set_name: str, feature_columns: list[str], leads_
         "recall": metrics["recall"],
         "f1": metrics["f1"],
         "roc_auc": metrics["roc_auc"],
+        "brier_score": metrics["brier_score"],
         "confusion_matrix": metrics["confusion_matrix"],
     }
 
@@ -81,21 +97,16 @@ def compare_before_after_feature_engineering() -> pd.DataFrame:
     leads_df = pd.read_csv(DATA_DIR / "mock_leads.csv")
     contracts_df = pd.read_csv(DATA_DIR / "mock_sales_contracts.csv")
 
-    base_features = [
-        "source",
-        "interested_model_id",
-        "budget_min",
-        "budget_max",
-    ]
-
+    base_features = ["source", "interested_model_id", "budget_min", "budget_max"]
     engineered = build_training_frame(leads_df, contracts_df)
     engineered_features = get_model_feature_columns(engineered)
 
-    results = []
-    results.append(train_and_evaluate("baseline_fields", base_features, leads_df, contracts_df))
-    results.append(train_and_evaluate("engineered_fields", engineered_features, engineered, contracts_df))
-
-    return pd.DataFrame(results)
+    return pd.DataFrame(
+        [
+            train_and_evaluate("baseline_fields", base_features, leads_df, contracts_df),
+            train_and_evaluate("engineered_fields", engineered_features, engineered, contracts_df),
+        ]
+    )
 
 
 def save_model(pipeline: Pipeline, model_path: str | Path) -> Path:
@@ -112,10 +123,9 @@ if __name__ == "__main__":
     contracts_df = pd.read_csv(DATA_DIR / "mock_sales_contracts.csv")
     engineered = build_training_frame(leads_df, contracts_df)
     feature_columns = get_model_feature_columns(engineered)
-    pipeline = make_pipeline(feature_columns)
-    X = engineered[feature_columns]
-    y = engineered["converted"]
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42, stratify=y)
+    pipeline = make_pipeline(feature_columns, model_name="logistic_regression", class_weight="balanced", calibrated=True)
+    X, y = engineered[feature_columns], engineered["converted"]
+    X_train, _, y_train, _ = train_test_split(X, y, test_size=0.2, random_state=42, stratify=y)
     pipeline.fit(X_train, y_train)
     save_model(pipeline, MODEL_DIR / "lead_scoring_logistic_pipeline.joblib")
-    print(f"Saved model to: {MODEL_DIR / 'lead_scoring_logistic_pipeline.joblib'}")
+    print(f"Saved calibrated logistic model to: {MODEL_DIR / 'lead_scoring_logistic_pipeline.joblib'}")

@@ -428,3 +428,177 @@ def test_config_rejects_inverted_thresholds(monkeypatch: pytest.MonkeyPatch) -> 
         monkeypatch.delenv("HOT_THRESHOLD", raising=False)
         monkeypatch.delenv("WARM_THRESHOLD", raising=False)
         importlib.reload(cfg_mod)
+
+
+def test_explain_endpoint_matches_score_and_returns_sorted_factors() -> None:
+    payload = {
+        "lead_id": "LEAD-EXPLAIN-01",
+        "source": "SHOWROOM",
+        "interested_model_id": "1",
+        "budget_min": 800_000_000.0,
+        "budget_max": 1_200_000_000.0,
+        "days_since_last_contact": 1,
+        "lead_age_days": 5,
+        "days_to_next_follow_up": 1,
+        "has_test_drive": 1,
+        "has_quotation": 1,
+    }
+    score_resp = client.post("/api/ai/lead-score", json=payload)
+    explain_resp = client.post("/api/ai/lead-score/explain?top_k=4", json=payload)
+    assert score_resp.status_code == 200
+    assert explain_resp.status_code == 200, explain_resp.text
+
+    score_data = score_resp.json()
+    explain_data = explain_resp.json()
+    assert explain_data["lead_id"] == score_data["lead_id"]
+    assert explain_data["probability"] == score_data["probability"]
+    assert explain_data["level"] == score_data["level"]
+    assert explain_data["model_version"] == score_data["model_version"]
+    assert 0.0 <= explain_data["base_probability"] <= 1.0
+
+    factors = explain_data["top_factors"]
+    assert len(factors) == 4
+    impacts = [abs(item["impact"]) for item in factors]
+    assert impacts == sorted(impacts, reverse=True)
+    positive_features = {item["feature"] for item in factors if item["direction"] == "positive"}
+    assert "has_test_drive" in positive_features or "has_quotation" in positive_features
+
+
+def test_internal_api_key_guard_enforced_when_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AI_INTERNAL_API_KEY", "test-secret-internal-key")
+
+    # Health endpoints remain accessible for container probes
+    assert client.get("/health/live").status_code == 200
+    assert client.get("/health/ready").status_code == 200
+
+    # Scoring & explain endpoints require matching X-AI-Api-Key
+    for path in ("/api/ai/lead-score", "/api/ai/lead-score/explain"):
+        assert client.post(path, json=v1_payload()).status_code == 401
+        assert client.post(path, json=v1_payload(), headers={"X-AI-Api-Key": "wrong-key"}).status_code == 401
+        ok_resp = client.post(path, json=v1_payload(), headers={"X-AI-Api-Key": "test-secret-internal-key"})
+        assert ok_resp.status_code == 200, ok_resp.text
+
+    assert client.post("/api/v1/ai/lead-scoring", json={"budget_range": 500_000_000}).status_code == 401
+    assert (
+        client.post(
+            "/api/v1/ai/lead-scoring",
+            json={"budget_range": 500_000_000},
+            headers={"X-AI-Api-Key": "test-secret-internal-key"},
+        ).status_code
+        == 200
+    )
+
+
+def test_build_features_marks_overdue_followup_and_future_contact_as_nan() -> None:
+    from src.features.build_features import add_business_features
+
+    df = pd.DataFrame(
+        [
+            {
+                "lead_id": "L-OVERDUE",
+                "source": "WEBSITE",
+                "interested_model_id": 1,
+                "budget_min": 500_000_000,
+                "budget_max": 800_000_000,
+                "created_at": "2026-01-01",
+                "last_contact_date": "2026-01-20",  # future vs scoring_timestamp
+                "next_follow_up_date": "2026-01-05",  # overdue vs scoring_timestamp
+                "scoring_timestamp": "2026-01-10",
+            }
+        ]
+    )
+    featured = add_business_features(df)
+    assert pd.isna(featured.loc[0, "days_since_last_contact"])
+    assert int(featured.loc[0, "is_recent_contact"]) == 0
+    assert pd.isna(featured.loc[0, "days_to_next_follow_up"])
+    assert int(featured.loc[0, "is_follow_up_soon"]) == 0
+
+
+def test_extract_sales_db_sql_enforces_no_pii_no_leakage_and_read_only() -> None:
+    import re
+
+    from src.data.extract_sales_db import EXTRACTED_COLUMNS, SALES_LEAD_SNAPSHOT_SQL, extract_from_connection
+
+    sql_lower = SALES_LEAD_SNAPSHOT_SQL.lower()
+    for forbidden in ("contact_phone", "contact_email", "contact_full_name", "customers", "lead_status", "ai_score", "ai_classification", "paid_amount"):
+        assert re.search(rf"\b{re.escape(forbidden)}\b", sql_lower) is None, f"Forbidden column/table found in SQL: {forbidden}"
+    assert "signed_at is not null" in sql_lower
+    assert "la.scoring_timestamp" in sql_lower
+
+    executed_queries: list[str] = []
+
+    class _FakeCursor:
+        description = [(col,) for col in EXTRACTED_COLUMNS]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, sql, _params=None):
+            executed_queries.append(sql)
+
+        def fetchall(self):
+            return [
+                ("uuid-1", "FACEBOOK", 8, 600_000_000.0, 900_000_000.0, "2026-01-08", "2026-01-12", "2026-01-01", "2026-01-10", 1, 1, 1),
+                ("uuid-2", "WEBSITE", 4, None, None, None, None, "2026-01-02", "2026-01-10", 0, 0, 0),
+            ]
+
+    class _FakeConn:
+        def cursor(self):
+            return _FakeCursor()
+
+    extracted = extract_from_connection(_FakeConn())
+    assert executed_queries[0] == "SET TRANSACTION READ ONLY"
+    assert len(extracted) == 2
+    frame = build_training_frame(extracted, contracts_df=None)
+    assert frame["converted"].tolist() == [1, 0]
+    assert not (set(get_model_feature_columns(frame)) & LEAKAGE_COLUMNS)
+
+
+def test_evaluate_calibration_and_rule_scorecard_helpers() -> None:
+    import numpy as np
+
+    from src.evaluation.evaluate import calibration_bin_table, compute_metrics, rule_based_scorecard_proba
+
+    df = pd.DataFrame(
+        [
+            {"source": "SHOWROOM", "budget_min": 800_000_000, "budget_max": 1_000_000_000, "has_test_drive": 1, "has_quotation": 1, "is_recent_contact": 1, "is_follow_up_soon": 1},
+            {"source": "OTHER", "budget_min": None, "budget_max": None, "has_test_drive": 0, "has_quotation": 0, "is_recent_contact": 0, "is_follow_up_soon": 0},
+        ]
+    )
+    probs = rule_based_scorecard_proba(df)
+    assert probs[0] > probs[1]
+    assert np.all((probs >= 0.0) & (probs <= 1.0))
+
+    metrics = compute_metrics(pd.Series([1, 0]), np.array([1, 0]), probs)
+    assert metrics["pr_auc"] == 1.0
+    assert 0.0 <= metrics["brier_score"] <= 1.0
+    assert metrics["log_loss"] >= 0.0
+
+    bins = calibration_bin_table(pd.Series([1, 0]), probs, n_bins=5)
+    assert int(bins["count"].sum()) == 2
+
+
+def test_cli_predict_lead_uses_same_default_artifact_as_api() -> None:
+    from app.config import MODEL_PATH
+    from src.models.predict import MODEL_PATH as CLI_MODEL_PATH, predict_lead
+
+    assert CLI_MODEL_PATH == MODEL_PATH
+    prob = predict_lead(
+        lead_row={
+            "source": "SHOWROOM",
+            "interested_model_id": 1,
+            "budget_min": 800_000_000,
+            "budget_max": 1_200_000_000,
+            "test_drive_count": 1,
+            "quotation_count": 1,
+            "last_contact_date": "2026-01-09",
+            "next_follow_up_date": "2026-01-12",
+            "created_at": "2026-01-05",
+            "scoring_timestamp": "2026-01-10",
+        }
+    )
+    assert isinstance(prob, float)
+    assert 0.0 <= prob <= 1.0

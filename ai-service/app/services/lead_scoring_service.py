@@ -6,7 +6,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from app.api.schemas import LeadScoreRequest, LeadScoreResponse
+from app.api.schemas import FeatureFactor, LeadScoreExplainResponse, LeadScoreRequest, LeadScoreResponse
 from app.config import MODEL_PATH, MODEL_VERSION, level_from_probability
 
 
@@ -259,6 +259,133 @@ class LeadScoringService:
             probability=probability,
             level=level,
             model_version=MODEL_VERSION,
+        )
+
+    def explain(self, payload: LeadScoreRequest, top_k: int = 5) -> LeadScoreExplainResponse:
+        """Compute prediction plus deterministic single-batch counterfactual factor contributions."""
+        source, model_id = self._validate_payload(payload)
+        row = self._build_feature_row(payload, source, model_id)
+
+        neutral_row = {
+            "source": "__NEUTRAL__",
+            "interested_model_id": -1,
+            "budget_min": np.nan,
+            "budget_max": np.nan,
+            "budget_ratio": np.nan,
+            "days_since_last_contact": np.nan,
+            "lead_age_days": np.nan,
+            "days_to_next_follow_up": np.nan,
+            "has_test_drive": 0,
+            "has_quotation": 0,
+            "is_recent_contact": 0,
+            "is_follow_up_soon": 0,
+        }
+
+        factor_specs: list[tuple[str, dict[str, Any], str]] = [
+            (
+                "has_test_drive",
+                {**row, "has_test_drive": 0},
+                "Khách đã hoàn tất lái thử" if row["has_test_drive"] == 1 else "Chưa ghi nhận lái thử",
+            ),
+            (
+                "has_quotation",
+                {**row, "has_quotation": 0},
+                "Khách đã nhận báo giá" if row["has_quotation"] == 1 else "Chưa có báo giá",
+            ),
+            (
+                "days_since_last_contact",
+                {**row, "days_since_last_contact": np.nan, "is_recent_contact": 0},
+                (
+                    f"Liên hệ gần đây ({int(row['days_since_last_contact'])} ngày trước)"
+                    if pd.notna(row["days_since_last_contact"]) and row["is_recent_contact"] == 1
+                    else (
+                        f"Lâu chưa liên hệ ({int(row['days_since_last_contact'])} ngày trước)"
+                        if pd.notna(row["days_since_last_contact"])
+                        else "Chưa có lịch sử liên hệ"
+                    )
+                ),
+            ),
+            (
+                "days_to_next_follow_up",
+                {**row, "days_to_next_follow_up": np.nan, "is_follow_up_soon": 0},
+                (
+                    f"Có lịch hẹn chăm sóc gần ({int(row['days_to_next_follow_up'])} ngày tới)"
+                    if pd.notna(row["days_to_next_follow_up"]) and row["is_follow_up_soon"] == 1
+                    else (
+                        f"Lịch hẹn chăm sóc xa ({int(row['days_to_next_follow_up'])} ngày tới)"
+                        if pd.notna(row["days_to_next_follow_up"])
+                        else "Chưa có lịch hẹn tiếp theo"
+                    )
+                ),
+            ),
+            (
+                "budget",
+                {**row, "budget_min": np.nan, "budget_max": np.nan, "budget_ratio": np.nan},
+                (
+                    "Ngân sách rõ ràng cả cận dưới và cận trên"
+                    if pd.notna(row["budget_min"]) and pd.notna(row["budget_max"])
+                    else (
+                        "Mới có một phần thông tin ngân sách"
+                        if pd.notna(row["budget_min"]) or pd.notna(row["budget_max"])
+                        else "Chưa cung cấp ngân sách"
+                    )
+                ),
+            ),
+            (
+                "source",
+                {**row, "source": "__NEUTRAL__"},
+                f"Kênh tiếp cận: {source}",
+            ),
+            (
+                "interested_model_id",
+                {**row, "interested_model_id": -1},
+                f"Dòng xe quan tâm: Model #{model_id}",
+            ),
+            (
+                "lead_age_days",
+                {**row, "lead_age_days": np.nan},
+                (
+                    f"Tuổi Lead: {int(row['lead_age_days'])} ngày"
+                    if pd.notna(row["lead_age_days"])
+                    else "Chưa xác định tuổi Lead"
+                ),
+            ),
+        ]
+
+        batch = pd.DataFrame([row, neutral_row, *(spec[1] for spec in factor_specs)])
+        probs = self.model.predict_proba(batch)[:, 1]
+
+        raw_prob = float(probs[0])
+        probability = round(raw_prob, 4)
+        base_probability = round(float(probs[1]), 4)
+        level = level_from_probability(probability)
+
+        factors: list[FeatureFactor] = []
+        for idx, (feature_name, _, reason) in enumerate(factor_specs):
+            delta = round(raw_prob - float(probs[idx + 2]), 4)
+            if delta > 0.0005:
+                direction = "positive"
+            elif delta < -0.0005:
+                direction = "negative"
+            else:
+                direction = "neutral"
+            factors.append(
+                FeatureFactor(
+                    feature=feature_name,
+                    direction=direction,
+                    impact=delta,
+                    reason=reason,
+                )
+            )
+
+        factors.sort(key=lambda item: abs(item.impact), reverse=True)
+        return LeadScoreExplainResponse(
+            lead_id=payload.lead_id,
+            probability=probability,
+            level=level,
+            model_version=MODEL_VERSION,
+            base_probability=base_probability,
+            top_factors=factors[: max(1, top_k)],
         )
 
 

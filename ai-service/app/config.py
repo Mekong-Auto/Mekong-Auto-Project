@@ -28,12 +28,17 @@ def _threshold(name: str, default: float) -> float:
 
 MODEL_PATH = _model_path()
 MODEL_VERSION = os.getenv("MODEL_VERSION", "rf-clean-v2")
+LEGACY_MODEL_VERSION = "legacy-heuristic-v0"
 HOT_THRESHOLD = _threshold("HOT_THRESHOLD", 0.70)
 WARM_THRESHOLD = _threshold("WARM_THRESHOLD", 0.40)
 if WARM_THRESHOLD > HOT_THRESHOLD:
     raise RuntimeError(
         f"WARM_THRESHOLD ({WARM_THRESHOLD}) cannot exceed HOT_THRESHOLD ({HOT_THRESHOLD})"
     )
+
+
+def get_internal_api_key() -> str:
+    return os.getenv("AI_INTERNAL_API_KEY", "").strip()
 
 
 def level_from_probability(probability: float) -> str:
