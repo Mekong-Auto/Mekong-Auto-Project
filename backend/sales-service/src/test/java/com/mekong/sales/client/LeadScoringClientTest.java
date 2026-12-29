@@ -316,4 +316,94 @@ class LeadScoringClientTest {
             logbackLogger.detachAppender(appender);
         }
     }
+
+    @Test void attachesInternalApiKeyHeaderWhenConfiguredAndOmitsWhenBlank() throws Exception {
+        var authBuilder = RestClient.builder().baseUrl("http://ai.example");
+        var authServer = MockRestServiceServer.bindTo(authBuilder).build();
+        var authClient = new LeadScoringClient(authBuilder.build(), true, List.of(1, 2, 3), "dummy-internal-key");
+
+        authServer.expect(requestTo("http://ai.example/api/ai/lead-score"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(header(LeadScoringClient.INTERNAL_API_KEY_HEADER, "dummy-internal-key"))
+                .andRespond(request -> {
+                    String json = ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString();
+                    var id = new ObjectMapper().readTree(json).get("lead_id").asText();
+                    return withSuccess("{\"lead_id\":\"" + id + "\",\"probability\":0.75,\"level\":\"HOT\",\"model_version\":\"rf-clean-v2\"}",
+                            MediaType.APPLICATION_JSON).createResponse(request);
+                });
+
+        var result = authClient.scoreNew(LeadSource.WEBSITE, 1, min, max);
+        assertThat(result.status()).isEqualTo(SCORED);
+        assertThat(result.score()).isEqualByComparingTo("75.00");
+        authServer.verify();
+
+        // Blank key omits the header completely.
+        server.expect(requestTo("http://ai.example/api/ai/lead-score"))
+                .andExpect(headerDoesNotExist(LeadScoringClient.INTERNAL_API_KEY_HEADER))
+                .andRespond(request -> {
+                    String json = ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString();
+                    var id = new ObjectMapper().readTree(json).get("lead_id").asText();
+                    return withSuccess("{\"lead_id\":\"" + id + "\",\"probability\":0.45,\"level\":\"WARM\",\"model_version\":\"rf-clean-v2\"}",
+                            MediaType.APPLICATION_JSON).createResponse(request);
+                });
+        assertThat(client.scoreNew(LeadSource.WEBSITE, 1, min, max).status()).isEqualTo(SCORED);
+        server.verify();
+    }
+
+    @Test void explainLeadParsesFactorsSendsApiKeyAndEnforcesGuards() throws Exception {
+        var leadId = java.util.UUID.randomUUID();
+        var input = new LeadScoringClient.LeadScoringInput(
+                leadId, LeadSource.SHOWROOM, 2, min, max, 1L, 5L, 2L, true, true);
+
+        var explainBuilder = RestClient.builder().baseUrl("http://ai.example");
+        var explainServer = MockRestServiceServer.bindTo(explainBuilder).build();
+        var explainClient = new LeadScoringClient(explainBuilder.build(), true, List.of(1, 2, 3), "dummy-internal-key");
+
+        explainServer.expect(requestTo("http://ai.example/api/ai/lead-score/explain?top_k=3"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(header(LeadScoringClient.INTERNAL_API_KEY_HEADER, "dummy-internal-key"))
+                .andExpect(jsonPath("$.lead_id").value(leadId.toString()))
+                .andExpect(jsonPath("$.source").value("SHOWROOM"))
+                .andExpect(jsonPath("$.has_test_drive").value(1))
+                .andRespond(withSuccess(
+                        "{\"lead_id\":\"" + leadId + "\",\"probability\":0.8123,\"level\":\"HOT\",\"model_version\":\"rf-clean-v2\","
+                                + "\"base_probability\":0.42,\"top_factors\":["
+                                + "{\"feature\":\"has_test_drive\",\"label\":\"Da lai thu\",\"impact\":0.21,\"direction\":\"positive\"},"
+                                + "{\"feature\":\"has_quotation\",\"label\":\"Da co bao gia\",\"impact\":0.14,\"direction\":\"positive\"}"
+                                + "]}",
+                        MediaType.APPLICATION_JSON));
+
+        var explanation = explainClient.explainLead(input, 3);
+        assertThat(explanation.status()).isEqualTo(SCORED);
+        assertThat(explanation.score()).isEqualByComparingTo("81.23");
+        assertThat(explanation.temperature().name()).isEqualTo("HOT");
+        assertThat(explanation.modelVersion()).isEqualTo("rf-clean-v2");
+        assertThat(explanation.baseProbability()).isEqualByComparingTo("0.42");
+        assertThat(explanation.topFactors()).hasSize(2);
+        assertThat(explanation.topFactors().get(0).feature()).isEqualTo("has_test_drive");
+        assertThat(explanation.topFactors().get(0).direction()).isEqualTo("positive");
+        explainServer.verify();
+
+        // Invalid topK rejected without HTTP
+        assertThat(explainClient.explainLead(input, 0).status()).isEqualTo(UNSUPPORTED_INPUT);
+        assertThat(explainClient.explainLead(input, 9).status()).isEqualTo(UNSUPPORTED_INPUT);
+
+        // Transaction guard enforced
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        try {
+            assertThatThrownBy(() -> explainClient.explainLead(input, 5))
+                    .isInstanceOf(IllegalStateException.class);
+        } finally {
+            TransactionSynchronizationManager.clear();
+        }
+
+        // Rejects malformed factor payload
+        server.expect(requestTo("http://ai.example/api/ai/lead-score/explain?top_k=5"))
+                .andRespond(withSuccess(
+                        "{\"lead_id\":\"" + leadId + "\",\"probability\":0.8,\"level\":\"HOT\",\"model_version\":\"rf-clean-v2\","
+                                + "\"base_probability\":0.4,\"top_factors\":[{\"feature\":\"x\",\"label\":\"X\",\"impact\":0.1,\"direction\":\"bogus\"}]}",
+                        MediaType.APPLICATION_JSON));
+        assertThat(client.explainLead(input, 5).status()).isEqualTo(INVALID_RESPONSE);
+        server.verify();
+    }
 }

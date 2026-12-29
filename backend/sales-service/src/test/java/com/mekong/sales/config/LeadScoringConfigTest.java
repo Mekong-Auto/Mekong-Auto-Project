@@ -78,6 +78,19 @@ class LeadScoringConfigTest {
         });
     }
 
+    @Test void bindsInternalApiKeyFromEnvironmentAndRejectsControlCharacters() {
+        contextRunner(Map.of("AI_INTERNAL_API_KEY", "dummy-internal-key")).run(context -> {
+            assertThat(context).hasSingleBean(LeadScoringClient.class);
+            LeadScoringClient client = context.getBean(LeadScoringClient.class);
+            assertThat(ReflectionTestUtils.getField(client, "internalApiKey"))
+                    .isEqualTo("dummy-internal-key");
+        });
+
+        assertThatThrownBy(() -> config.leadScoringClient(
+                RestClient.builder(), true, "http://ai-service:8000", 500, 1500, List.of(1), "bad\r\nkey"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     private ApplicationContextRunner contextRunner(Map<String, Object> envOverrides) {
         return new ApplicationContextRunner()
                 .withConfiguration(UserConfigurations.of(LeadScoringConfig.class))
