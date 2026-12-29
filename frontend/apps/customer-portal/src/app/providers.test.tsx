@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthScopedQueryProvider } from './providers';
@@ -281,7 +281,9 @@ describe('AuthScopedQueryProvider & CustomerLayout account isolation', () => {
     authState.session = { accessToken: 'jwt-b' };
     view.rerender(<StrictMode>{renderApp()}</StrictMode>);
 
-    expect(await screen.findByText('Toyota Innova Cross')).toBeDefined();
+    const sidebar = screen.getByRole('complementary');
+    expect(await within(sidebar).findByText('Toyota Innova Cross')).toBeDefined();
+    expect(within(sidebar).getByText('51B-777.77 · Trắng')).toBeDefined();
     await waitFor(() => {
       expect(screen.getByTestId('appointments-probe').textContent).toBe('APT-B-STRICT');
     });
@@ -301,7 +303,8 @@ describe('AuthScopedQueryProvider & CustomerLayout account isolation', () => {
     await waitFor(() => {
       expect(screen.queryByText(/LATE-STRICT-A/)).toBeNull();
     });
-    expect(screen.getByText('Toyota Innova Cross')).toBeDefined();
+    expect(within(sidebar).getByText('Toyota Innova Cross')).toBeDefined();
+    expect(within(sidebar).getByText('51B-777.77 · Trắng')).toBeDefined();
   });
 
   it('drops late in-flight response from Customer A when switching directly to Customer B', async () => {

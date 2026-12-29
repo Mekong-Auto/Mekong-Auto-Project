@@ -45,6 +45,32 @@ const proxy = {
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   // Ảnh đã tối ưu nằm trong apps/customer-portal/public/images (WebP).
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, '/');
+          if (!normalized.includes('/node_modules/')) return undefined;
+          if (normalized.includes('/node_modules/three/')) {
+            return 'three-vendor';
+          }
+          if (
+            normalized.includes('/node_modules/react/') ||
+            normalized.includes('/node_modules/react-dom/') ||
+            normalized.includes('/node_modules/react-router') ||
+            normalized.includes('/node_modules/scheduler/') ||
+            normalized.includes('/node_modules/@tanstack/')
+          ) {
+            return 'react-vendor';
+          }
+          if (normalized.includes('/node_modules/lucide-react/')) {
+            return 'ui-icons';
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     strictPort: false,

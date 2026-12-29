@@ -116,12 +116,13 @@ function getOrCreateNativePlayer(key: NativeSoundKey): AudioPlayer | null {
     disposeNativePlayer(key);
   }
   try {
-    // downloadFirst: true downloads the WAV to local file:// cache (crucial in Expo Go / Metro
+    // downloadFirst: true on iOS downloads the WAV to local file:// cache (crucial in Expo Go / Metro
     // so iOS AVPlayer never streams short 0.3–0.6s chimes over HTTP Range requests).
+    // On Android, bundled raw resources play directly without blocking disk copies.
     const player = createAudioPlayer(NATIVE_SOUND_SOURCES[key], {
-      downloadFirst: true,
+      downloadFirst: Platform.OS === 'ios',
       updateInterval: 1000,
-      keepAudioSessionActive: true,
+      keepAudioSessionActive: Platform.OS === 'ios',
     });
     player.volume = 1.0;
     nativePlayers.set(key, player);
@@ -246,16 +247,32 @@ function ensurePlayerPrimed(key: NativeSoundKey, player: AudioPlayer): Promise<b
 
 /**
  * Re-asserts the iOS/Android audio session (e.g. after Welcome expo-video, Camera scanner,
- * or returning from background), downloads local WAVs, and silently primes all 3 mood
- * chime players so tap #1 on every stop plays instantaneously.
+ * or returning from background). On iOS, also downloads local WAVs and silently primes all 3
+ * mood chime players so tap #1 on every stop plays instantaneously. On Android, avoids eager
+ * main-thread ExoPlayer/MediaSession bursts; players are created lazily on first tap.
  */
 export function preloadMoodSounds(): void {
   if (Platform.OS === 'web') return;
   void ensureNativeAudioMode(true);
+  if (Platform.OS !== 'ios') return;
   for (const key of MOOD_KEYS) {
     const player = getOrCreateNativePlayer(key);
     if (player) {
       void ensurePlayerPrimed(key, player);
+    }
+  }
+}
+
+export function stopAllMoodSounds(): void {
+  if (Platform.OS === 'web') return;
+  latestMoodRequestId += 1;
+  for (const player of nativePlayers.values()) {
+    try {
+      if (player.playing) {
+        player.pause();
+      }
+    } catch {
+      // Non-fatal stop error.
     }
   }
 }

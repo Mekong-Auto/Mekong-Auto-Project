@@ -6,8 +6,8 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
   Extrapolation,
+  cancelAnimation,
   interpolate,
-  runOnJS,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -15,6 +15,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useRoleTheme } from '../theme/RoleThemeContext';
 import { COLORS, FONTS, MOTION, RADIUS } from '../theme/tokens';
 import { hapticMedium, hapticSuccess } from '../utils/haptics';
@@ -60,6 +61,7 @@ export function SlideToComplete({
 
   useEffect(() => {
     if (reduceMotion || loading || disabled) {
+      cancelAnimation(chevronPulse);
       chevronPulse.set(0.65);
       return;
     }
@@ -70,6 +72,9 @@ export function SlideToComplete({
         true,
       ),
     );
+    return () => {
+      cancelAnimation(chevronPulse);
+    };
   }, [chevronPulse, disabled, loading, reduceMotion]);
 
   useEffect(() => {
@@ -88,7 +93,7 @@ export function SlideToComplete({
     .activeOffsetX([-6, 6])
     .onBegin(() => {
       startX.set(translateX.get());
-      runOnJS(hapticMedium)();
+      scheduleOnRN(hapticMedium);
     })
     .onUpdate((e) => {
       const next = Math.max(0, Math.min(maxSlide, startX.get() + e.translationX));
@@ -97,7 +102,7 @@ export function SlideToComplete({
     .onEnd(() => {
       if (maxSlide > 0 && translateX.get() >= maxSlide * 0.78) {
         translateX.set(withSpring(maxSlide, { damping: 20, stiffness: 280 }));
-        runOnJS(fireComplete)();
+        scheduleOnRN(fireComplete);
       } else {
         translateX.set(withSpring(0, { damping: 18, stiffness: 240 }));
       }
@@ -107,9 +112,10 @@ export function SlideToComplete({
     transform: [{ translateX: translateX.get() }],
   }));
 
+  const fillWidth = Math.max(trackWidth, KNOB_SIZE + TRACK_PAD * 2);
   const fillStyle = useAnimatedStyle(() => ({
-    width: KNOB_SIZE + TRACK_PAD * 2 + translateX.get(),
-  }));
+    transform: [{ translateX: KNOB_SIZE + TRACK_PAD * 2 - fillWidth + translateX.get() }],
+  }), [fillWidth, translateX]);
 
   const labelStyle = useAnimatedStyle(() => {
     const ratio = maxSlide > 0 ? translateX.get() / maxSlide : 0;
@@ -191,7 +197,7 @@ export function SlideToComplete({
         pointerEvents="none"
         style={[
           styles.fill,
-          { backgroundColor: fillBg },
+          { backgroundColor: fillBg, width: fillWidth },
           fillStyle,
         ]}
       />

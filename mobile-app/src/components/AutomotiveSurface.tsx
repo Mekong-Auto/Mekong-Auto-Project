@@ -92,6 +92,7 @@ const MEKONG_ROAD_UPPER_PATH = 'M 18 198 C 82 146, 166 102, 274 87 C 186 108, 11
 const MEKONG_ROAD_LOWER_PATH = 'M 77 198 C 118 156, 168 124, 228 103 C 178 130, 140 162, 119 198 Z';
 const CAN_USE_NATIVE_LIQUID_GLASS =
   Platform.OS === 'ios' && isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
+const IS_ANDROID = Platform.OS === 'android';
 
 function filledIconFor(icon: keyof typeof Ionicons.glyphMap): keyof typeof Ionicons.glyphMap {
   if (icon.endsWith('-outline')) {
@@ -490,7 +491,7 @@ function LiquidDockTabSlot({
       <Animated.View style={[styles.tabSlotContent, slotScaleStyle]}>
         {/* Icon crossfade + tight 52x52 circular Aqua Crystal bloom anchored strictly to this icon */}
         <View style={styles.tabIconBox}>
-          {!reduceTransparency && (
+          {!reduceTransparency && !IS_ANDROID && (
             <Animated.View pointerEvents="none" style={[styles.iconTouchBloom, iconBloomStyle]}>
               <Svg width={52} height={52} viewBox="0 0 52 52">
                 <Defs>
@@ -919,6 +920,7 @@ export function AnimatedDockTabs<T extends string>({
 
   const useNativeGlass = CAN_USE_NATIVE_LIQUID_GLASS && !reduceTransparency;
   const useOpticalGlass = !useNativeGlass && !reduceTransparency;
+  const renderOpticalSvg = useOpticalGlass && !IS_ANDROID;
   const compactLabels = tabCount >= 4;
 
   // Unified single-droplet motion transform shared verbatim by Layer 1 (glass body BEHIND icons/text)
@@ -1003,6 +1005,10 @@ export function AnimatedDockTabs<T extends string>({
             pointerEvents="none"
             style={[
               styles.dockOpticalShell,
+              IS_ANDROID && !theme.isDark && {
+                backgroundColor: 'rgba(255, 255, 255, 0.92)',
+                borderColor: 'rgba(255, 255, 255, 0.96)',
+              },
               theme.isDark && {
                 backgroundColor: theme.dockGlassBg,
                 borderColor: theme.border,
@@ -1014,7 +1020,7 @@ export function AnimatedDockTabs<T extends string>({
               ],
             ]}
           >
-            {useOpticalGlass && (
+            {renderOpticalSvg && (
               <Svg width="100%" height="100%" viewBox="0 0 360 66" preserveAspectRatio="none">
                 <Defs>
                   <LinearGradient id={`dockShellGrad-${dockUid}`} x1="0%" y1="0%" x2="0%" y2="100%">
@@ -1083,6 +1089,10 @@ export function AnimatedDockTabs<T extends string>({
                 pointerEvents="none"
                 style={[
                   styles.bubbleOpticalBody,
+                  IS_ANDROID && !theme.isDark && {
+                    backgroundColor: theme.softActive,
+                    borderColor: theme.dockLensBorder,
+                  },
                   theme.isDark && {
                     backgroundColor: theme.softActive,
                     borderColor: theme.dockLensBorder,
@@ -1092,10 +1102,10 @@ export function AnimatedDockTabs<T extends string>({
                     styles.bubbleSolidFallback,
                     { backgroundColor: theme.softActive, borderColor: theme.border },
                   ],
-                  useOpticalGlass && opticalRestBodyStyle,
+                  renderOpticalSvg && opticalRestBodyStyle,
                 ]}
               >
-                {useOpticalGlass && (
+                {renderOpticalSvg && (
                   <>
                     <Svg
                       width="100%"
@@ -1157,7 +1167,7 @@ export function AnimatedDockTabs<T extends string>({
 
         {/* Layer 3 (zIndex 10, TOP): Weightless Pure-Crystal Specular & Chromatic Rim ONLY
             (NO GlassView blur, NO inner second border, 0% center fill -> icons/text stay 100% crisp!) */}
-        {!reduceTransparency && slotWidth > 0 && (
+        {!reduceTransparency && !IS_ANDROID && slotWidth > 0 && (
           <Animated.View
             pointerEvents="none"
             style={[
@@ -1330,7 +1340,7 @@ function LiquidSegmentSlot({
       style={[styles.segmentItem, hasCount && styles.segmentItemTall]}
       onPress={onPress}
     >
-      {!reduceTransparency && (
+      {!reduceTransparency && !IS_ANDROID && (
         <Animated.View pointerEvents="none" style={[styles.segTouchBloom, segTouchBloomStyle]}>
           <Svg width={76} height={46} viewBox="0 0 76 46">
             <Defs>
@@ -1784,6 +1794,7 @@ export function SlidingSegmentControl<T extends string>({
 
   const useNativeGlass = CAN_USE_NATIVE_LIQUID_GLASS && !reduceTransparency;
   const useOpticalGlass = !useNativeGlass && !reduceTransparency;
+  const renderOpticalSvg = useOpticalGlass && !IS_ANDROID;
 
   // Unified single-droplet motion transform shared verbatim by Layer 1 (glass body BEHIND labels)
   // and Layer 3 (weightless pure-optical rim ABOVE labels) -> zero double layer, 100% sharp text!
@@ -1931,6 +1942,10 @@ export function SlidingSegmentControl<T extends string>({
                 style={[
                   styles.segmentOpticalBubble,
                   { borderRadius: bubbleRadius },
+                  IS_ANDROID && !theme.isDark && {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.dockLensBorder,
+                  },
                   theme.isDark && {
                     backgroundColor: theme.softActive,
                     borderColor: theme.dockLensBorder,
@@ -1940,10 +1955,10 @@ export function SlidingSegmentControl<T extends string>({
                     styles.segmentSolidFallback,
                     { backgroundColor: theme.softActive, borderColor: theme.border },
                   ],
-                  useOpticalGlass && segOpticalRestBodyStyle,
+                  renderOpticalSvg && segOpticalRestBodyStyle,
                 ]}
               >
-                {useOpticalGlass && (
+                {renderOpticalSvg && (
                   <>
                     <Svg
                       width="100%"
@@ -2002,7 +2017,7 @@ export function SlidingSegmentControl<T extends string>({
         })}
 
         {/* Layer 3 (zIndex 10, TOP): Weightless Pure-Crystal Specular & Chromatic Rim ONLY */}
-        {!reduceTransparency && slotWidth > 0 && (
+        {!reduceTransparency && !IS_ANDROID && slotWidth > 0 && (
           <Animated.View
             pointerEvents="none"
             style={[

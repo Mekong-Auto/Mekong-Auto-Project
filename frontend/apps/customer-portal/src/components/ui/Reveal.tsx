@@ -23,29 +23,49 @@ export function Reveal({
       return;
     }
 
-    const observer = new IntersectionObserver(
+    let revealed = false;
+    let observer: IntersectionObserver | null = null;
+    let fallback = 0;
+
+    const revealNow = () => {
+      if (revealed) return;
+      revealed = true;
+      setVisible(true);
+      observer?.disconnect();
+      window.removeEventListener('scroll', onScrollCheck);
+      window.clearTimeout(fallback);
+    };
+
+    const onScrollCheck = () => {
+      const rect = element.getBoundingClientRect();
+      if (rect.top < window.innerHeight + 220) {
+        revealNow();
+      }
+    };
+
+    // Nếu phần tử đã nằm trong vùng nhìn thấy hoặc ngay phía dưới màn hình lúc mount, hiện ngay
+    if (element.getBoundingClientRect().top < window.innerHeight + 220) {
+      revealNow();
+      return;
+    }
+
+    observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          setVisible(true);
-          observer.disconnect();
+          revealNow();
         }
       },
-      { threshold: 0, rootMargin: '0px 0px -4% 0px' },
+      { threshold: 0, rootMargin: '240px 0px 240px 0px' },
     );
     observer.observe(element);
 
-    // Lưới an toàn: nếu người dùng cuộn quá nhanh (hoặc mở trang bằng anchor) khiến
-    // observer bỏ lỡ, vẫn hiển thị nội dung thay vì để trống.
-    const fallback = window.setTimeout(() => {
-      const rect = element.getBoundingClientRect();
-      if (rect.top < window.innerHeight) {
-        setVisible(true);
-        observer.disconnect();
-      }
-    }, 900);
+    // Lưới an toàn cho thao tác cuộn nhanh bằng bánh xe chuột (tránh nhấp nháy khung trắng)
+    window.addEventListener('scroll', onScrollCheck, { passive: true });
+    fallback = window.setTimeout(onScrollCheck, 350);
 
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
+      window.removeEventListener('scroll', onScrollCheck);
       window.clearTimeout(fallback);
     };
   }, []);

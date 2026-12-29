@@ -30,6 +30,7 @@ import Animated, {
   Extrapolation,
   FadeIn,
   FadeOut,
+  cancelAnimation,
   interpolate,
   useAnimatedStyle,
   useReducedMotion,
@@ -136,7 +137,10 @@ function ButtonGlossSweep({
   const sheenX = useSharedValue(-160);
 
   useEffect(() => {
-    if (reducedMotion) return;
+    if (reducedMotion) {
+      cancelAnimation(sheenX);
+      return;
+    }
     sheenX.set(-160);
     sheenX.set(
       withDelay(
@@ -151,6 +155,9 @@ function ButtonGlossSweep({
         ),
       ),
     );
+    return () => {
+      cancelAnimation(sheenX);
+    };
   }, [reducedMotion, sheenX]);
 
   const sweepStyle = useAnimatedStyle(() => ({
@@ -362,7 +369,7 @@ function LiquidGlassRoleTray({
               },
             ]}
           >
-            {!reduceTransparency && (
+            {!reduceTransparency && Platform.OS !== 'android' && (
               <View style={StyleSheet.absoluteFill} pointerEvents="none">
                 <Svg width="100%" height="100%" viewBox="0 0 320 52" preserveAspectRatio="none">
                   <Defs>
@@ -642,6 +649,7 @@ function AnimatedSlideChevron({
 
   useEffect(() => {
     if (reducedMotion) {
+      cancelAnimation(pulse);
       pulse.set(staticOpacity);
       return;
     }
@@ -660,6 +668,9 @@ function AnimatedSlideChevron({
         ),
       ),
     );
+    return () => {
+      cancelAnimation(pulse);
+    };
   }, [index, pulse, reducedMotion, staticOpacity]);
 
   const chevronStyle = useAnimatedStyle(() => ({
@@ -799,6 +810,8 @@ function WelcomeSlideToStart({
     slideX,
   ]);
 
+  const wakeSpan = Math.max(SLIDE_KNOB_SIZE, trackWidth - SLIDE_TRACK_PAD * 2);
+
   const knobStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: slideX.get() }, { scale: knobScale.get() }],
   }));
@@ -810,10 +823,10 @@ function WelcomeSlideToStart({
         ? interpolate(x, [0, 12, maxSlideX], [0, 0.72, 1], Extrapolation.CLAMP)
         : 0;
     return {
-      width: SLIDE_KNOB_SIZE + x,
+      transform: [{ translateX: SLIDE_KNOB_SIZE - wakeSpan + x }],
       opacity,
     };
-  }, [maxSlideX, slideX]);
+  }, [maxSlideX, slideX, wakeSpan]);
 
   const hintFadeStyle = useAnimatedStyle(() => {
     if (maxSlideX <= 0) return { opacity: 1 };
@@ -846,8 +859,10 @@ function WelcomeSlideToStart({
           />
         )}
 
-        {/* Luminous jade wake trail expanding softly behind the sliding car knob */}
-        <Animated.View pointerEvents="none" style={[styles.slideWakeTrail, trailStyle]} />
+        {/* Luminous jade wake trail expanding softly behind the sliding car knob (GPU transform only) */}
+        <View pointerEvents="none" style={[styles.slideWakeClip, { width: wakeSpan }]}>
+          <Animated.View style={[styles.slideWakeTrail, { width: wakeSpan }, trailStyle]} />
+        </View>
 
         {/* Centered prompt label (fades cleanly as the car slides across) */}
         <Animated.View pointerEvents="none" style={[styles.slideLabelWrap, hintFadeStyle]}>
@@ -905,6 +920,7 @@ function LoginHeaderLightSweep({
 
   useEffect(() => {
     if (reducedMotion) {
+      cancelAnimation(sweep);
       sweep.set(0);
       return;
     }
@@ -919,6 +935,9 @@ function LoginHeaderLightSweep({
         false,
       ),
     );
+    return () => {
+      cancelAnimation(sweep);
+    };
   }, [reducedMotion, sweep]);
 
   const beamStyle = useAnimatedStyle(() => {
@@ -976,7 +995,11 @@ function SigningInOverlay({
   const pulse = useSharedValue(0.95);
 
   useEffect(() => {
-    if (reducedMotion) return;
+    if (reducedMotion) {
+      cancelAnimation(spin);
+      cancelAnimation(pulse);
+      return;
+    }
     spin.set(withRepeat(withTiming(360, { duration: 1800, easing: Easing.linear }), -1, false));
     pulse.set(
       withRepeat(
@@ -988,6 +1011,10 @@ function SigningInOverlay({
         false,
       ),
     );
+    return () => {
+      cancelAnimation(spin);
+      cancelAnimation(pulse);
+    };
   }, [pulse, reducedMotion, spin]);
 
   const orbitStyle = useAnimatedStyle(() => ({
@@ -1088,6 +1115,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
         setSelectedRole((prev) => prev ?? profile.role);
         if (initialStep === 'welcome') {
           hasVisitedAuth = true;
+          setShowIntro(false);
           setStep('login');
         }
         return;
@@ -1598,6 +1626,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
               onPress={() => {
                 Keyboard.dismiss();
                 hapticSelection();
+                setShowIntro(false);
                 setStep('welcome');
               }}
             >
@@ -2071,10 +2100,15 @@ const styles = StyleSheet.create({
     borderRadius: 30,
     borderCurve: 'continuous',
   },
-  slideWakeTrail: {
+  slideWakeClip: {
     position: 'absolute',
     left: SLIDE_TRACK_PAD,
     top: SLIDE_TRACK_PAD,
+    height: SLIDE_KNOB_SIZE,
+    borderRadius: SLIDE_KNOB_SIZE / 2,
+    overflow: 'hidden',
+  },
+  slideWakeTrail: {
     height: SLIDE_KNOB_SIZE,
     borderRadius: SLIDE_KNOB_SIZE / 2,
     backgroundColor: 'rgba(72, 201, 192, 0.28)',
