@@ -31,15 +31,20 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -64,6 +69,9 @@ class PartsSecurityRbacUnitTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private JwtAuthenticationConverter partsJwtAuthenticationConverter;
 
     @MockBean
     private JwtDecoder jwtDecoder;
@@ -238,6 +246,50 @@ class PartsSecurityRbacUnitTest {
 
         mockMvc.perform(post("/api/v1/parts/backorders/" + poId + "/cancel")
                         .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER"))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("WARRANTY_SPECIALIST được map từ JWT, đọc phụ tùng Job Card & mã thay thế nhưng bị chặn 403 kho/xuất/sửa")
+    void warrantySpecialistCanReadSubstitutesAndJobCardPartsButCannotAccessInventoryOrMutate() throws Exception {
+        Jwt warrantyJwt = Jwt.withTokenValue("dummy-warranty-jwt")
+                .header("alg", "RS256")
+                .claim("roles", List.of("ROLE_WARRANTY_SPECIALIST"))
+                .issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(300))
+                .build();
+        var authToken = partsJwtAuthenticationConverter.convert(warrantyJwt);
+        assertThat(authToken).isNotNull();
+        assertThat(authToken.getAuthorities())
+                .extracting(GrantedAuthority::getAuthority)
+                .containsExactly("ROLE_WARRANTY_SPECIALIST");
+
+        UUID jobCardId = UUID.randomUUID();
+        when(jobCardOutboundService.getJobCardParts(jobCardId)).thenReturn(List.of());
+        when(partSubstituteService.getSubstitutesByPartNumber("PT-000001", false)).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/parts/job-cards/" + jobCardId)
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_WARRANTY_SPECIALIST"))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/parts/code/PT-000001/substitutes")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_WARRANTY_SPECIALIST"))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/parts/inventory")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_WARRANTY_SPECIALIST"))))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/parts/job-cards/" + jobCardId + "/issue")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_WARRANTY_SPECIALIST")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/parts")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_WARRANTY_SPECIALIST")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
                 .andExpect(status().isForbidden());
     }
 }

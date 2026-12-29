@@ -35,7 +35,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Cấu hình bảo mật JWT Resource Server & phân quyền RBAC theo bộ 11 Role cho parts-service.
+ * Cấu hình bảo mật JWT Resource Server & phân quyền RBAC theo bộ 12 Role cho parts-service.
  * Mặc định parts.security.enabled=false ở môi trường dev/local để tương thích các lời gọi nội bộ chưa kèm token.
  */
 @Configuration
@@ -47,6 +47,7 @@ public class SecurityConfig {
             "SERVICE_ADVISOR",
             "FOREMAN_QC",
             "TECHNICIAN",
+            "WARRANTY_SPECIALIST",
             "WAREHOUSE_STAFF",
             "VEHICLE_WAREHOUSE",
             "FINANCE_CASHIER",
@@ -102,7 +103,7 @@ public class SecurityConfig {
 
                         // 2. Job Card Outbound & Reservations & Backorder Holds
                         .requestMatchers(HttpMethod.GET, "/api/v1/parts/job-cards/**")
-                        .hasAnyRole("WAREHOUSE_STAFF", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN", "GENERAL_MANAGER", "SYSTEM_ADMIN")
+                        .hasAnyRole("WAREHOUSE_STAFF", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN", "WARRANTY_SPECIALIST", "GENERAL_MANAGER", "SYSTEM_ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/parts/job-cards/*/preview")
                         .hasAnyRole("WAREHOUSE_STAFF", "SERVICE_ADVISOR", "FOREMAN_QC", "SYSTEM_ADMIN")
                         .requestMatchers(HttpMethod.POST,
@@ -133,7 +134,7 @@ public class SecurityConfig {
 
                         // 5. Phụ tùng thay thế (Substitutes)
                         .requestMatchers(HttpMethod.GET, "/api/v1/parts/*/substitutes", "/api/v1/parts/code/*/substitutes")
-                        .hasAnyRole("WAREHOUSE_STAFF", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN", "GENERAL_MANAGER", "SYSTEM_ADMIN")
+                        .hasAnyRole("WAREHOUSE_STAFF", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN", "WARRANTY_SPECIALIST", "GENERAL_MANAGER", "SYSTEM_ADMIN")
                         .requestMatchers("/api/v1/parts/*/substitutes/**")
                         .hasAnyRole("WAREHOUSE_STAFF", "SYSTEM_ADMIN")
 

@@ -89,25 +89,83 @@ def test_router_is_registered() -> None:
 
 def test_health_endpoint_reports_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("PARTS_ASSISTANT_ENABLED", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
 
     response = client.get(HEALTH_URL)
 
     assert response.status_code == 200, response.text
     data = response.json()
-    assert data == {"status": "UP", "enabled": False}
+    assert data == {"status": "UP", "enabled": False, "llm_configured": False}
 
 
 def test_health_endpoint_reports_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", "true")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
 
     response = client.get(HEALTH_URL)
 
     assert response.status_code == 200, response.text
-    assert response.json() == {"status": "UP", "enabled": True}
+    assert response.json() == {"status": "UP", "enabled": True, "llm_configured": False}
+
+
+@pytest.mark.parametrize("flag_value", [None, "", "auto", "AUTO"])
+def test_health_auto_enables_when_llm_credentials_are_configured(
+    monkeypatch: pytest.MonkeyPatch, flag_value: str | None
+) -> None:
+    if flag_value is None:
+        monkeypatch.delenv("PARTS_ASSISTANT_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", flag_value)
+    monkeypatch.setenv("OPENAI_API_KEY", "dummy-llm-key")
+    monkeypatch.setenv("OPENAI_MODEL", "openai/gpt-oss-20b")
+
+    response = client.get(HEALTH_URL)
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"status": "UP", "enabled": True, "llm_configured": True}
+
+
+def test_explicit_false_overrides_configured_llm_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", "false")
+    monkeypatch.setenv("OPENAI_API_KEY", "dummy-llm-key")
+    monkeypatch.setenv("OPENAI_MODEL", "openai/gpt-oss-20b")
+
+    health_resp = client.get(HEALTH_URL)
+    chat_resp = client.post(CHAT_URL, json={"message": "Kiểm tra tồn kho lọc gió"})
+
+    assert health_resp.status_code == 200, health_resp.text
+    assert health_resp.json() == {"status": "UP", "enabled": False, "llm_configured": True}
+    assert chat_resp.status_code == 503, chat_resp.text
+
+
+@pytest.mark.parametrize(
+    ("api_key", "model"),
+    [("dummy-llm-key", None), (None, "openai/gpt-oss-20b")],
+)
+def test_auto_mode_stays_disabled_when_llm_config_is_incomplete(
+    monkeypatch: pytest.MonkeyPatch, api_key: str | None, model: str | None
+) -> None:
+    monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", "auto")
+    if api_key is None:
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    else:
+        monkeypatch.setenv("OPENAI_API_KEY", api_key)
+    if model is None:
+        monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    else:
+        monkeypatch.setenv("OPENAI_MODEL", model)
+
+    settings = PartsAssistantSettings.from_env()
+    assert settings.enabled is False
+    assert settings.llm_configured is False
 
 
 def test_chat_returns_503_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("PARTS_ASSISTANT_ENABLED", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
 
     response = client.post(CHAT_URL, json={"message": "Kiểm tra tồn kho lọc gió"})
 

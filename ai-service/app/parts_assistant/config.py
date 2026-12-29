@@ -13,14 +13,23 @@ DEFAULT_OPENAI_TIMEOUT_SECONDS = 30.0
 DEFAULT_MAX_TOOL_ITERATIONS = 5
 DEFAULT_RATE_LIMIT_PER_MINUTE = 20
 TRUTHY_VALUES = frozenset({"1", "true", "yes", "on"})
+FALSY_VALUES = frozenset({"0", "false", "no", "off"})
+AUTO_VALUES = frozenset({"auto"})
 ALLOWED_URL_SCHEMES = frozenset({"http", "https"})
 
 
-def _env_flag(name: str, default: bool = False) -> bool:
+def _resolve_enabled(name: str, *, llm_configured: bool) -> bool:
     raw = os.getenv(name)
     if raw is None:
-        return default
-    return raw.strip().lower() in TRUTHY_VALUES
+        return llm_configured
+    normalized = raw.strip().lower()
+    if not normalized or normalized in AUTO_VALUES:
+        return llm_configured
+    if normalized in TRUTHY_VALUES:
+        return True
+    if normalized in FALSY_VALUES:
+        return False
+    return False
 
 
 def _env_value(name: str, default: str) -> str:
@@ -61,13 +70,20 @@ class PartsAssistantSettings(BaseModel):
             raise ValueError("URL must be a valid http or https URL")
         return normalized
 
+    @property
+    def llm_configured(self) -> bool:
+        return bool(self.openai_api_key and self.openai_model)
+
     @classmethod
     def from_env(cls) -> "PartsAssistantSettings":
+        openai_api_key = _env_optional("OPENAI_API_KEY")
+        openai_model = _env_optional("OPENAI_MODEL")
+        llm_configured = bool(openai_api_key and openai_model)
         return cls(
-            enabled=_env_flag("PARTS_ASSISTANT_ENABLED"),
+            enabled=_resolve_enabled("PARTS_ASSISTANT_ENABLED", llm_configured=llm_configured),
             parts_service_url=_env_value("PARTS_SERVICE_URL", DEFAULT_PARTS_SERVICE_URL),
-            openai_api_key=_env_optional("OPENAI_API_KEY"),
-            openai_model=_env_optional("OPENAI_MODEL"),
+            openai_api_key=openai_api_key,
+            openai_model=openai_model,
             openai_base_url=_env_value("OPENAI_BASE_URL", DEFAULT_OPENAI_BASE_URL),
             openai_timeout_seconds=float(_env_value("OPENAI_TIMEOUT_SECONDS", str(DEFAULT_OPENAI_TIMEOUT_SECONDS))),
             max_tool_iterations=int(_env_value("PARTS_ASSISTANT_MAX_TOOL_ITERATIONS", str(DEFAULT_MAX_TOOL_ITERATIONS))),

@@ -43,3 +43,4 @@ class ChatResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: str
     enabled: bool
+    llm_configured: bool = False

@@ -82,7 +82,7 @@ sequenceDiagram
 
 | Biến | Mặc định | Mô tả |
 | :--- | :--- | :--- |
-| `PARTS_ASSISTANT_ENABLED` | `false` | Bật/tắt chức năng. Khi `false`, `POST /chat` trả `503`, UI tự ẩn nút. |
+| `PARTS_ASSISTANT_ENABLED` | `auto` | Chế độ bật/tắt (`auto`: tự bật khi có đủ `OPENAI_API_KEY` + `OPENAI_MODEL`, tắt an toàn khi thiếu key; `true`: bật cưỡng bức; `false`: tắt cứng trả `503` và UI tự ẩn nút). |
 | `PARTS_SERVICE_URL` | `http://localhost:8085` | Origin HTTP/HTTPS của `parts-service` (Docker: `http://parts-service:8085`). |
 | `PARTS_API_TIMEOUT_SECONDS` | `10` | Timeout (giây) mỗi request tới `parts-service`. |
 | `OPENAI_BASE_URL` | `https://api.groq.com/openai/v1` | Endpoint chuẩn OpenAI Chat Completions (Groq: `https://api.groq.com/openai/v1`). |
@@ -109,7 +109,8 @@ Response (`200 OK`):
 ```json
 {
   "status": "UP",
-  "enabled": false
+  "enabled": false,
+  "llm_configured": false
 }
 ```
 
@@ -168,7 +169,7 @@ Mã lỗi HTTP:
 | `WAREHOUSE_STAFF` (Thủ kho phụ tùng) | Có | Đủ 4 gợi ý (gồm tồn thấp & đề xuất đặt hàng OEM) | Dùng đủ **11/11 tool** |
 | `SERVICE_ADVISOR` (Cố vấn dịch vụ) | Có | Đủ 4 gợi ý (gồm tồn thấp & đề xuất đặt hàng OEM) | Dùng đủ **11/11 tool** |
 | `TECHNICIAN` (Kỹ thuật viên) | Có | Nhóm danh mục, mã thay thế, bảo hành (không hiện gợi ý tồn thấp/đặt hàng) | Dùng được **8/11 tool** (3 danh mục + 2 mã thay thế + **3 tool Job Card**); 3 tool `/inventory/**` trả `403 PERMISSION_DENIED` |
-| `WARRANTY_SPECIALIST` (Chuyên viên bảo hành) | Có | Nhóm danh mục, bảo hành & giá bán | Dùng được **3/11 tool** danh mục (`GET /api/v1/parts/**`, đã có `retailPrice`, `quantityAvailable`, `warehouseLocation`, `warrantyMonths`); `/inventory/**`, `/substitutes` và `/job-cards/**` trả `403` cho tới khi team Parts thêm `WARRANTY_SPECIALIST` vào `SecurityConfig.java` |
+| `WARRANTY_SPECIALIST` (Chuyên viên bảo hành) | Có | Nhóm danh mục, bảo hành & giá bán | Dùng được **8/11 tool** (3 danh mục + 2 mã thay thế + **3 tool Job Card** theo quyền tối thiểu); 3 tool `/inventory/**` và mọi thao tác ghi đều trả `403 PERMISSION_DENIED` |
 | Các role khác (`CAR_SALES_STAFF`, `FINANCE_CASHIER`, `GENERAL_MANAGER`, `VEHICLE_WAREHOUSE`, ...) | Không | — | UI ẩn hoàn toàn và không gọi `/health` |
 
 ---
@@ -202,7 +203,7 @@ cd ai-service
 .\.venv312\Scripts\python.exe -m compileall -q app/parts_assistant tests
 .\.venv312\Scripts\pytest.exe tests/ -v
 ```
-*(Kết quả đã xác minh: **245/245 passed** — gồm cả Lead Scoring v2 `rf-clean-v2` và 11 tool AI Parts Assistant.)*
+*(Kết quả đã xác minh: **258/258 passed** — gồm cả Lead Scoring v2 `rf-clean-v2` và 11 tool AI Parts Assistant.)*
 
 ### Chạy kiểm thử & build Frontend (`frontend`)
 ```powershell

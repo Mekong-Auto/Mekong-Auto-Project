@@ -73,7 +73,11 @@ async def get_orchestrator(
 
 @router.get("/health", response_model=HealthResponse)
 def health(settings: PartsAssistantSettings = Depends(get_settings)) -> HealthResponse:
-    return HealthResponse(status="UP", enabled=settings.enabled)
+    return HealthResponse(
+        status="UP",
+        enabled=settings.enabled,
+        llm_configured=settings.llm_configured,
+    )
 
 
 @router.post("/chat", response_model=ChatResponse)
