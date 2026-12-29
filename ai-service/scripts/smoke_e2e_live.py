@@ -83,6 +83,7 @@ def run_smoke(
             health_body: dict[str, Any] = health.json() if health.status_code == 200 else {}
             enabled = bool(health_body.get("enabled"))
             llm_configured = bool(health_body.get("llm_configured"))
+            state_backend = str(health_body.get("state_backend") or "unknown")
             health_ok = (
                 health.status_code == 200
                 and health_body.get("status") == "UP"
@@ -95,7 +96,7 @@ def run_smoke(
                     name="parts_ai_health_via_gateway",
                     passed=health_ok,
                     http_status=health.status_code,
-                    detail=f"enabled={enabled}, llm_configured={llm_configured}",
+                    detail=f"enabled={enabled}, llm_configured={llm_configured}, state_backend={state_backend}",
                 )
             )
 

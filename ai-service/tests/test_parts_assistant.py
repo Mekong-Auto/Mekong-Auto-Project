@@ -91,23 +91,27 @@ def test_health_endpoint_reports_disabled_by_default(monkeypatch: pytest.MonkeyP
     monkeypatch.delenv("PARTS_ASSISTANT_ENABLED", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    monkeypatch.delenv("PARTS_ASSISTANT_REDIS_URL", raising=False)
+    monkeypatch.delenv("REDIS_URL", raising=False)
 
     response = client.get(HEALTH_URL)
 
     assert response.status_code == 200, response.text
     data = response.json()
-    assert data == {"status": "UP", "enabled": False, "llm_configured": False}
+    assert data == {"status": "UP", "enabled": False, "llm_configured": False, "state_backend": "memory"}
 
 
 def test_health_endpoint_reports_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", "true")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    monkeypatch.delenv("PARTS_ASSISTANT_REDIS_URL", raising=False)
+    monkeypatch.delenv("REDIS_URL", raising=False)
 
     response = client.get(HEALTH_URL)
 
     assert response.status_code == 200, response.text
-    assert response.json() == {"status": "UP", "enabled": True, "llm_configured": False}
+    assert response.json() == {"status": "UP", "enabled": True, "llm_configured": False, "state_backend": "memory"}
 
 
 @pytest.mark.parametrize("flag_value", [None, "", "auto", "AUTO"])
@@ -120,23 +124,27 @@ def test_health_auto_enables_when_llm_credentials_are_configured(
         monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", flag_value)
     monkeypatch.setenv("OPENAI_API_KEY", "dummy-llm-key")
     monkeypatch.setenv("OPENAI_MODEL", "openai/gpt-oss-20b")
+    monkeypatch.delenv("PARTS_ASSISTANT_REDIS_URL", raising=False)
+    monkeypatch.delenv("REDIS_URL", raising=False)
 
     response = client.get(HEALTH_URL)
 
     assert response.status_code == 200, response.text
-    assert response.json() == {"status": "UP", "enabled": True, "llm_configured": True}
+    assert response.json() == {"status": "UP", "enabled": True, "llm_configured": True, "state_backend": "memory"}
 
 
 def test_explicit_false_overrides_configured_llm_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", "false")
     monkeypatch.setenv("OPENAI_API_KEY", "dummy-llm-key")
     monkeypatch.setenv("OPENAI_MODEL", "openai/gpt-oss-20b")
+    monkeypatch.delenv("PARTS_ASSISTANT_REDIS_URL", raising=False)
+    monkeypatch.delenv("REDIS_URL", raising=False)
 
     health_resp = client.get(HEALTH_URL)
     chat_resp = client.post(CHAT_URL, json={"message": "Kiểm tra tồn kho lọc gió"})
 
     assert health_resp.status_code == 200, health_resp.text
-    assert health_resp.json() == {"status": "UP", "enabled": False, "llm_configured": True}
+    assert health_resp.json() == {"status": "UP", "enabled": False, "llm_configured": True, "state_backend": "memory"}
     assert chat_resp.status_code == 503, chat_resp.text
 
 
@@ -286,6 +294,14 @@ def test_settings_blank_env_values_fall_back_to_defaults(monkeypatch: pytest.Mon
 def test_settings_reject_invalid_parts_service_url(url: str) -> None:
     with pytest.raises(ValueError):
         PartsAssistantSettings(parts_service_url=url)
+
+
+@pytest.mark.parametrize("bad_redis", ["http://redis:6379", "redis://", "redis://redis:6379\n"])
+def test_settings_validate_redis_url(bad_redis: str) -> None:
+    with pytest.raises(ValueError):
+        PartsAssistantSettings(redis_url=bad_redis)
+    valid = PartsAssistantSettings(redis_url="redis://redis:6379/0")
+    assert valid.redis_url == "redis://redis:6379/0"
 
 
 def test_registry_allows_only_read_only_tools() -> None:

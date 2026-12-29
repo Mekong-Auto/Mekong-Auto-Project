@@ -16,6 +16,8 @@ TRUTHY_VALUES = frozenset({"1", "true", "yes", "on"})
 FALSY_VALUES = frozenset({"0", "false", "no", "off"})
 AUTO_VALUES = frozenset({"auto"})
 ALLOWED_URL_SCHEMES = frozenset({"http", "https"})
+ALLOWED_REDIS_SCHEMES = frozenset({"redis", "rediss"})
+DEFAULT_REDIS_SOCKET_TIMEOUT_SECONDS = 1.0
 
 
 def _resolve_enabled(name: str, *, llm_configured: bool) -> bool:
@@ -60,6 +62,8 @@ class PartsAssistantSettings(BaseModel):
     conversation_ttl_seconds: int = Field(default=1800, ge=1)
     max_conversation_messages: int = Field(default=20, ge=1)
     parts_api_timeout_seconds: float = Field(default=10.0, gt=0)
+    redis_url: str | None = None
+    redis_socket_timeout_seconds: float = Field(default=DEFAULT_REDIS_SOCKET_TIMEOUT_SECONDS, gt=0)
 
     @field_validator("parts_service_url", "openai_base_url")
     @classmethod
@@ -68,6 +72,21 @@ class PartsAssistantSettings(BaseModel):
         parsed = urlsplit(normalized)
         if parsed.scheme not in ALLOWED_URL_SCHEMES or not parsed.netloc or parsed.query or parsed.fragment:
             raise ValueError("URL must be a valid http or https URL")
+        return normalized
+
+    @field_validator("redis_url")
+    @classmethod
+    def validate_redis_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+            raise ValueError("Redis URL must not contain control characters")
+        normalized = value.strip()
+        if not normalized:
+            return None
+        parsed = urlsplit(normalized)
+        if parsed.scheme not in ALLOWED_REDIS_SCHEMES or not parsed.hostname:
+            raise ValueError("Redis URL must use redis:// or rediss:// with a valid host")
         return normalized
 
     @property
@@ -93,6 +112,10 @@ class PartsAssistantSettings(BaseModel):
             conversation_ttl_seconds=int(_env_value("CONVERSATION_TTL_SECONDS", "1800")),
             max_conversation_messages=int(_env_value("MAX_CONVERSATION_MESSAGES", "20")),
             parts_api_timeout_seconds=float(_env_value("PARTS_API_TIMEOUT_SECONDS", "10")),
+            redis_url=_env_optional("PARTS_ASSISTANT_REDIS_URL") or _env_optional("REDIS_URL"),
+            redis_socket_timeout_seconds=float(
+                _env_value("PARTS_ASSISTANT_REDIS_TIMEOUT_SECONDS", str(DEFAULT_REDIS_SOCKET_TIMEOUT_SECONDS))
+            ),
         )
 
 

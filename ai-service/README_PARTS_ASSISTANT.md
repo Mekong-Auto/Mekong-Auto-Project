@@ -91,7 +91,8 @@ sequenceDiagram
 | `OPENAI_TIMEOUT_SECONDS` | `30` | Timeout (giây) mỗi lượt gọi LLM. |
 | `PARTS_ASSISTANT_MAX_TOOL_ITERATIONS` | `5` | Số vòng gọi LLM tối đa mỗi lượt chat (`1..10`). |
 | `PARTS_ASSISTANT_RATE_LIMIT_PER_MINUTE` | `20` | Giới hạn số request/phút theo từng `owner_key` (`429` khi vượt). |
-| `CONVERSATION_TTL_SECONDS` | `1800` | Sliding TTL (giây) của phiên hội thoại trong RAM. |
+| `PARTS_ASSISTANT_REDIS_URL` | *(rỗng; Docker: `redis://redis:6379/0`)* | URL Redis (`redis://` / `rediss://`) dùng chung cho Conversation Memory & Rate Limiter đa worker; để trống dùng RAM, tự fallback về RAM nếu Redis gián đoạn. |
+| `CONVERSATION_TTL_SECONDS` | `1800` | Sliding TTL (giây) của phiên hội thoại. |
 | `MAX_CONVERSATION_MESSAGES` | `20` | Số tin nhắn tối đa giữ lại cho mỗi phiên hội thoại. |
 
 Biến môi trường phía **Frontend Staff Portal** (tùy chọn):
@@ -110,7 +111,8 @@ Response (`200 OK`):
 {
   "status": "UP",
   "enabled": false,
-  "llm_configured": false
+  "llm_configured": false,
+  "state_backend": "memory"
 }
 ```
 
@@ -180,18 +182,17 @@ Mã lỗi HTTP:
    - **Tuyệt đối không** lưu `OPENAI_API_KEY` vào `.env.example`, code hay `docker-compose.yml`. Cục bộ đặt tại `ai-service/.env`, môi trường Docker đặt tại `devops/docker/.env` (cả hai đều đã có trong `.gitignore`).
    - `ai-service` **không tự xác minh chữ ký JWT** (giả định kiến trúc đã chốt: `api-gateway` và `parts-service` chịu trách nhiệm xác thực JWT & RBAC; không được mở trực tiếp cổng `8000` ra internet công khai bỏ qua Gateway).
    - Không bao giờ biến lỗi `401`/`403`/`404`/`429`/`5xx`/timeout thành danh sách rỗng (`data=None` luôn được giữ nguyên); không tiết lộ `unitCost` hay `notes` cho LLM; audit log chỉ lưu hash rút gọn `owner`, không ghi JWT/key/nội dung chat.
-2. **Giới hạn lưu trạng thái trong RAM (Single-worker):**
-   - `ConversationMemoryStore` (tối đa `1000` phiên, sliding TTL `1800s`) và `SlidingWindowRateLimiter` hiện lưu trong RAM của tiến trình `uvicorn`.
-   - Phù hợp khi chạy **1 worker / 1 replica**. Nếu sau này scale nhiều worker (`--workers > 1`) hoặc nhiều container replica, cần chuyển 2 thành phần này sang Redis.
+2. **Lưu trạng thái đa worker qua Redis + Fallback RAM:**
+   - Khi cấu hình `PARTS_ASSISTANT_REDIS_URL` (mặc định Docker Compose trỏ `redis://redis:6379/0`), `RedisConversationMemoryStore` lưu lịch sử hội thoại bằng transaction Redis `LIST` (`RPUSH` + `LTRIM` + `EXPIRE`) và `RedisSlidingWindowRateLimiter` thực thi cửa sổ trượt nguyên tử bằng Lua script trên Redis `ZSET` — hỗ trợ mở rộng ngang nhiều worker/replica và giữ phiên qua lần restart `ai-service`.
+   - Khi chạy local không có Redis (hoặc Redis tạm gián đoạn), hệ thống tự động fallback an toàn về `ConversationMemoryStore` / `SlidingWindowRateLimiter` trong RAM có giới hạn dung lượng.
 3. **Bẫy tiền lệ ở `ai-service/app/main.py`:**
-   - Global `@app.exception_handler(HTTPException)` chạy `str(exc.detail).replace("nan", "null").replace("inf", "null")`. Mọi `HTTPException(detail=...)` trong `parts_assistant/api/router.py` cần tránh chuỗi chứa `"nan"` hoặc `"inf"` và không dùng dict detail.
+   - Global `@app.exception_handler(HTTPException)` chạy `_sanitize_json_value(exc.detail)` để chuẩn hóa an toàn giá trị không hữu hạn (`NaN`/`Inf`).
 4. **Cổng & CORS khi phát triển cục bộ:**
    - `ai-service` không tự bật `CORSMiddleware` vì môi trường tích hợp đi qua `api-gateway:8080` (đã có CORS cho `localhost:5174` và route `/api/v1/ai/**`).
    - Nếu chạy dev cục bộ thẳng tới `uvicorn` (hoặc khi cổng `8080`/`8000` đang bị Docker cũ chiếm), chạy `uvicorn` ở cổng tách biệt (ví dụ `8001`) rồi khởi động Staff Portal với `VITE_AI_API_URL="/"` và `AI_PROXY_TARGET="http://127.0.0.1:8001"` để dùng dev proxy `/api/v1/ai` trong `vite.config.ts`.
    - `vite.config.ts` đang dùng chung `server.proxy` cho cả `/api/staff-workshop` (gắn Basic Auth + xóa `Origin`) và `/api/v1/ai` (không gắn Basic Auth, giữ nguyên `Bearer`). Luôn giữ và chạy `vite-proxy.test.ts` nếu sửa `vite.config.ts`.
 5. **Trạng thái nghiệm thu:**
-   - Đã kiểm chứng tự động (mock/fake HTTP + Vite server thật) và manual live với Groq (`openai/gpt-oss-20b`) + Staff Portal trình duyệt.
-   - Chưa chạy kiểm thử E2E live trực tiếp cùng cụm Docker thật `api-gateway` + `identity-service` + `parts-service` + PostgreSQL trên môi trường chung (cần chạy 1 lượt smoke E2E khi DevOps bật cờ trên môi trường dev/staging).
+   - Đã kiểm chứng tự động (BE unit/mock + FE Vitest + Vite server thật) **và kiểm thử E2E live trên cụm Docker thật** (`Identity → API Gateway → AI Service [Redis] → Parts Service [PARTS_SECURITY_ENABLED=true] → PostgreSQL 6.001 phụ tùng + Groq LLM`) bằng [scripts/smoke_e2e_live.py](scripts/smoke_e2e_live.py).
 
 ---
 
@@ -203,7 +204,7 @@ cd ai-service
 .\.venv312\Scripts\python.exe -m compileall -q app/parts_assistant tests
 .\.venv312\Scripts\pytest.exe tests/ -v
 ```
-*(Kết quả đã xác minh: **258/258 passed** — gồm cả Lead Scoring v2 `rf-clean-v2` và 11 tool AI Parts Assistant.)*
+*(Kết quả đã xác minh: **266/266 passed** — gồm cả Lead Scoring v2 `rf-clean-v2`, 11 tool AI Parts Assistant và Redis/fallback.)*
 
 ### Chạy kiểm thử & build Frontend (`frontend`)
 ```powershell
