@@ -50,9 +50,37 @@ export function SitePreloader() {
     let cancelled = false;
     let fontsReady = false;
     let heroState = getHeroPreloadState();
+    let softRevealUnlocked = false;
+    let rafId = 0;
+    let hardIgniteTimer = 0;
+
+    const paintProgress = (value: number) => {
+      const fill = Math.min(100, Math.max(8, value));
+      const insetStr = `inset(0 ${(100 - fill).toFixed(2)}% 0 0)`;
+      if (seamRef.current) {
+        seamRef.current.style.transform = `scaleX(${(fill / 100).toFixed(4)})`;
+      }
+      if (logoFillRef.current) {
+        logoFillRef.current.style.clipPath = insetStr;
+      }
+      if (reflectionRef.current) {
+        reflectionRef.current.style.clipPath = insetStr;
+      }
+    };
+
+    const igniteNow = () => {
+      if (cancelled || ignitedTriggeredRef.current) return;
+      ignitedTriggeredRef.current = true;
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(hardIgniteTimer);
+      currentProgressRef.current = 100;
+      paintProgress(100);
+      setIgnited(true);
+    };
 
     const syncTarget = () => {
-      const ready = (heroState.sceneReady || heroState.failed) && fontsReady;
+      const heroDone = heroState.sceneReady || heroState.failed;
+      const ready = (heroDone || softRevealUnlocked) && fontsReady;
       allReadyRef.current = ready;
       targetProgressRef.current = ready ? 100 : Math.min(92, Math.max(14, heroState.progress));
     };
@@ -83,51 +111,51 @@ export function SitePreloader() {
       syncTarget();
     }
 
-    // Fail-open safety guard để mạng cực chậm không bao giờ khóa khách ở màn loading
+    // Không bao giờ khóa khách quá 2,4s trên mạng chậm hoặc GPU yếu đang biên dịch shader:
+    // mở màn mượt với ảnh Camry HD trong khi mô hình 3D tiếp tục hoàn tất âm thầm và crossfade mượt vào!
+    const softRevealTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      softRevealUnlocked = true;
+      syncTarget();
+      // Nếu rAF đang bị GPU bận kéo tụt FPS, vẫn chốt mở màn ngay sau 450ms (tối đa ~2.85s)
+      hardIgniteTimer = window.setTimeout(() => {
+        if (!cancelled && allReadyRef.current) {
+          igniteNow();
+        }
+      }, 450);
+    }, 2400);
+
+    // Fail-open safety guard tuyệt đối nếu Google Fonts phản hồi chậm
     const safetyTimer = window.setTimeout(() => {
       if (cancelled) return;
       fontsReady = true;
-      heroState = { ...heroState, assetLoaded: true, sceneReady: true, progress: 100 };
+      softRevealUnlocked = true;
       syncTarget();
-    }, 15000);
+      igniteNow();
+    }, 3800);
 
     // Vòng lặp rAF thuần DOM (0 React setState/giây) -> mượt 60fps ngay cả khi đang giải mã GLB
-    let rafId = 0;
     let lastTs = performance.now();
-    const paintProgress = (value: number) => {
-      const fill = Math.min(100, Math.max(8, value));
-      const insetStr = `inset(0 ${(100 - fill).toFixed(2)}% 0 0)`;
-      if (seamRef.current) {
-        seamRef.current.style.transform = `scaleX(${(fill / 100).toFixed(4)})`;
-      }
-      if (logoFillRef.current) {
-        logoFillRef.current.style.clipPath = insetStr;
-      }
-      if (reflectionRef.current) {
-        reflectionRef.current.style.clipPath = insetStr;
-      }
-    };
 
     paintProgress(currentProgressRef.current);
 
     const tick = (now: number) => {
       if (cancelled) return;
-      const dt = Math.min(0.05, Math.max(0.004, (now - lastTs) / 1000));
+      const rawDt = Math.max(0.004, (now - lastTs) / 1000);
+      const dt = allReadyRef.current ? Math.min(0.5, rawDt) : Math.min(0.05, rawDt);
       lastTs = now;
 
       const target = targetProgressRef.current;
       const curr = currentProgressRef.current;
-      const rate = allReadyRef.current ? 10.5 : 4.2;
+      const rate = allReadyRef.current ? 14.0 : 4.2;
       const next =
         Math.abs(target - curr) < 0.25 ? target : curr + (target - curr) * (1 - Math.exp(-rate * dt));
 
       currentProgressRef.current = next;
       paintProgress(next);
 
-      if (allReadyRef.current && next >= 99.2 && !ignitedTriggeredRef.current) {
-        ignitedTriggeredRef.current = true;
-        paintProgress(100);
-        setIgnited(true);
+      if (allReadyRef.current && next >= 99.0 && !ignitedTriggeredRef.current) {
+        igniteNow();
         return;
       }
 
@@ -139,6 +167,8 @@ export function SitePreloader() {
     return () => {
       cancelled = true;
       window.clearTimeout(kickTimer);
+      window.clearTimeout(softRevealTimer);
+      window.clearTimeout(hardIgniteTimer);
       window.clearTimeout(safetyTimer);
       cancelAnimationFrame(rafId);
       unsub();
@@ -226,6 +256,7 @@ export function SitePreloader() {
               ref={reflectionRef}
               src={LOGO_URL}
               alt=""
+              crossOrigin="anonymous"
               loading="eager"
               decoding="sync"
               draggable={false}
@@ -307,6 +338,7 @@ export function SitePreloader() {
           <img
             src={LOGO_URL}
             alt="Mekong Auto"
+            crossOrigin="anonymous"
             loading="eager"
             decoding="sync"
             draggable={false}
@@ -319,6 +351,7 @@ export function SitePreloader() {
             src={LOGO_URL}
             alt=""
             aria-hidden="true"
+            crossOrigin="anonymous"
             loading="eager"
             decoding="sync"
             draggable={false}

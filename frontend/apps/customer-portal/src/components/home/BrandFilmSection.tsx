@@ -18,6 +18,7 @@ export function BrandFilmSection({ model }: { model: VehicleModelDetail }) {
   const [isMuted, setIsMuted] = useState(true);
   const [isLightFrame, setIsLightFrame] = useState(false);
   const [inView, setInView] = useState(false);
+  const [shouldLoadVideo, setShouldLoadVideo] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
 
   useEffect(() => {
@@ -26,6 +27,27 @@ export function BrandFilmSection({ model }: { model: VehicleModelDetail }) {
     sync();
     mq.addEventListener('change', sync);
     return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  // Chỉ bắt đầu kết nối luồng video khi khách cuộn lại gần (tránh kéo dữ liệu 37MB lúc vừa vào Trang chủ)
+  useEffect(() => {
+    const node = sectionRef.current;
+    if (!node) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setShouldLoadVideo(true);
+      return;
+    }
+    const loadObserver = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setShouldLoadVideo(true);
+          loadObserver.disconnect();
+        }
+      },
+      { rootMargin: '420px 0px' },
+    );
+    loadObserver.observe(node);
+    return () => loadObserver.disconnect();
   }, []);
 
   // Auto-pause when scrolled offscreen so neither video nor sound runs out of view.
@@ -45,7 +67,7 @@ export function BrandFilmSection({ model }: { model: VehicleModelDetail }) {
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || !shouldLoadVideo) return;
 
     if (inView && !userPaused && !reducedMotion) {
       const promise = video.play();
@@ -57,7 +79,7 @@ export function BrandFilmSection({ model }: { model: VehicleModelDetail }) {
     } else {
       video.pause();
     }
-  }, [inView, userPaused, reducedMotion]);
+  }, [inView, userPaused, reducedMotion, shouldLoadVideo]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -142,12 +164,12 @@ export function BrandFilmSection({ model }: { model: VehicleModelDetail }) {
       <div className="relative mx-auto aspect-[16/10] w-full max-h-[calc(100svh-76px)] min-h-[300px] overflow-hidden bg-black sm:aspect-[16/9] sm:min-h-[440px]">
         <video
           ref={videoRef}
-          src="/videos/camry-2025-sizzle.mp4"
+          src={shouldLoadVideo ? '/videos/camry-2025-sizzle.mp4' : undefined}
           poster="/images/vehicles/camry/hero/hero-camry.webp"
           muted={isMuted}
           loop
           playsInline
-          preload="metadata"
+          preload={shouldLoadVideo ? 'metadata' : 'none'}
           onPlay={() => setIsPlaying(true)}
           onPause={() => setIsPlaying(false)}
           onTimeUpdate={handleTimeUpdate}

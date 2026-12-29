@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Armchair,
@@ -36,7 +36,11 @@ import {
   type DetailCameraPresetId,
   type PaintFinishId,
 } from './configurator3dOptions';
-import { Vehicle3DStage, type Vehicle3DStageHandle } from './Vehicle3DStage';
+import type { Vehicle3DStageHandle } from './Vehicle3DStage';
+
+const LazyVehicle3DStage = lazy(() =>
+  import('./Vehicle3DStage').then((m) => ({ default: m.Vehicle3DStage })),
+);
 
 type ViewerMode = 'photo' | '3d';
 
@@ -127,6 +131,15 @@ export function Configurator({
     trim.colors.find((item) => item.code === colorCode) ??
     trim.colors.find((item) => !item.priceDelta) ??
     trim.colors[0];
+
+  const [loadedImageSrcs, setLoadedImageSrcs] = useState<string[]>(() =>
+    color?.image ? [color.image] : [],
+  );
+
+  useEffect(() => {
+    if (!color?.image) return;
+    setLoadedImageSrcs((prev) => (prev.includes(color.image) ? prev : [...prev, color.image]));
+  }, [color?.image]);
 
   const handleSelectColor = (nextColor: ColorOption) => {
     setColorCode(nextColor.code);
@@ -244,19 +257,32 @@ export function Configurator({
                   : 'pointer-events-none z-0 opacity-0',
               )}
             >
-              <Vehicle3DStage
-                ref={stage3DRef}
-                modelCode={model.modelCode}
-                paintHex={color?.hex ?? '#eef0f2'}
-                paintFinish={paintFinish}
-                autoRotate={autoRotate}
-                active={mode === '3d'}
-                onSwitchToPhoto={() => setMode('photo')}
-              />
+              <Suspense
+                fallback={
+                  mode === '3d' ? (
+                    <div className="flex size-full items-center justify-center">
+                      <span
+                        aria-label="Đang mở không gian 3D"
+                        className="size-7 animate-spin rounded-full border-2 border-ink/15 border-t-ink"
+                      />
+                    </div>
+                  ) : null
+                }
+              >
+                <LazyVehicle3DStage
+                  ref={stage3DRef}
+                  modelCode={model.modelCode}
+                  paintHex={color?.hex ?? '#eef0f2'}
+                  paintFinish={paintFinish}
+                  autoRotate={autoRotate}
+                  active={mode === '3d'}
+                  onSwitchToPhoto={() => setMode('photo')}
+                />
+              </Suspense>
             </div>
           ) : null}
 
-          {/* Lớp Hình ảnh Studio */}
+          {/* Lớp Hình ảnh Studio (chỉ tải ảnh màu đang chọn & màu khách đã xem -> tránh tải dồn 5-7 ảnh cùng lúc) */}
           <div
             aria-hidden={mode !== 'photo'}
             className={cn(
@@ -266,20 +292,22 @@ export function Configurator({
                 : 'pointer-events-none z-0 opacity-0',
             )}
           >
-            {studioImages.map((image) => (
-              <img
-                key={image.src}
-                src={image.src}
-                alt={`${model.name} ${trim.name} màu ${image.name}`}
-                decoding="async"
-                className={cn(
-                  'pointer-events-none absolute inset-0 m-auto size-full object-contain px-6 py-12 transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:px-10',
-                  image.src === color?.image
-                    ? 'scale-100 opacity-100'
-                    : 'scale-[0.985] opacity-0',
-                )}
-              />
-            ))}
+            {studioImages
+              .filter((image) => image.src === color?.image || loadedImageSrcs.includes(image.src))
+              .map((image) => (
+                <img
+                  key={image.src}
+                  src={image.src}
+                  alt={`${model.name} ${trim.name} màu ${image.name}`}
+                  decoding="async"
+                  className={cn(
+                    'pointer-events-none absolute inset-0 m-auto size-full object-contain px-6 py-12 transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:px-10',
+                    image.src === color?.image
+                      ? 'scale-100 opacity-100'
+                      : 'scale-[0.985] opacity-0',
+                  )}
+                />
+              ))}
           </div>
 
           {/* TOP-LEFT OVERLAY BAR: Mode Switcher (Hình ảnh | Model 3D) */}

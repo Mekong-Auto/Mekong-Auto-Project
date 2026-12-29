@@ -91,8 +91,10 @@ export function VehicleShowcaseSection({ onActiveModelChange }: VehicleShowcaseS
   const [virtualIndex, setVirtualIndex] = useState<number>(initialVirtualIndex);
   const [dragX, setDragX] = useState<number>(0);
   const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [nearViewport, setNearViewport] = useState<boolean>(false);
 
   const sectionRef = useRef<HTMLElement>(null);
+  const warmedUrlsRef = useRef<Set<string>>(new Set());
   const dragStateRef = useRef<{
     pointerId: number;
     startX: number;
@@ -110,36 +112,42 @@ export function VehicleShowcaseSection({ onActiveModelChange }: VehicleShowcaseS
     onActiveModelChange?.(activeModel);
   }, [activeModel, onActiveModelChange]);
 
-  // Warm-cache the 8 showcase renders ONLY when approaching viewport so initial 3D Hero gets 100% network priority.
+  // Chỉ bật warm-cache khi khách cuộn gần khu vực trưng bày để không tranh băng thông của Hero 3D.
   useEffect(() => {
     const node = sectionRef.current;
     if (!node) return;
-    let warmed = false;
-    const warm = () => {
-      if (warmed) return;
-      warmed = true;
-      for (const model of vehicleModels) {
-        const img = new Image();
-        img.decoding = 'async';
-        img.src = model.showcaseImage;
-      }
-    };
     if (typeof IntersectionObserver === 'undefined') {
-      warm();
+      setNearViewport(true);
       return;
     }
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
-          warm();
+          setNearViewport(true);
           observer.disconnect();
         }
       },
-      { rootMargin: '600px 0px' },
+      { rootMargin: '450px 0px' },
     );
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
+
+  // Chỉ warm trước đúng 3 xe lân cận (hiện tại + trước + sau) thay vì tải dồn 8 ảnh cùng lúc.
+  useEffect(() => {
+    if (!nearViewport || count === 0) return;
+    const indices = canNavigate
+      ? [activeIndex, positiveMod(activeIndex + 1, count), positiveMod(activeIndex - 1, count)]
+      : [activeIndex];
+    for (const idx of indices) {
+      const url = models[idx]?.showcaseImage;
+      if (!url || warmedUrlsRef.current.has(url)) continue;
+      warmedUrlsRef.current.add(url);
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = url;
+    }
+  }, [nearViewport, activeIndex, canNavigate, count, models]);
 
   const handleSelectCategory = useCallback(
     (nextId: ShowcaseCategoryId) => {

@@ -16,6 +16,7 @@ export function Logo({
     <img
       src={src}
       alt={alt}
+      crossOrigin="anonymous"
       draggable={false}
       className={cn('w-auto object-contain', mono && 'brightness-0 invert', className)}
     />
