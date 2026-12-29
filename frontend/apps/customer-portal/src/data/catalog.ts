@@ -78,18 +78,11 @@ export interface VehicleModelDetail {
   features: Feature[];
 }
 
-const catalogImg = (name: string) => `/images/catalog/${name}`;
 const vehicleImg = (slug: string, file: string) => `/images/vehicles/${slug}/${file}`;
 const showcaseImg = (slug: string) => `/images/vehicles/showcase/${slug}.webp`;
 
 const vg = (slug: string, file: string, alt: string, group: GalleryGroup): GalleryItem => ({
   src: vehicleImg(slug, file),
-  alt,
-  group,
-});
-
-const cg = (file: string, alt: string, group: GalleryGroup): GalleryItem => ({
-  src: catalogImg(file),
   alt,
   group,
 });
@@ -318,15 +311,18 @@ const fortunerGallery: GalleryItem[] = [
 const hiluxGallery: GalleryItem[] = [
   vg('hilux', 'exterior/ext-01.webp', 'Toyota Hilux 2026 góc 3/4 trước trái trong showroom', 'Ngoại thất'),
   vg('hilux', 'exterior/ext-02.webp', 'Chính diện đầu xe Cyber Sumo với thanh chữ TOYOTA', 'Ngoại thất'),
-  vg('hilux', 'exterior/ext-03.webp', 'Ngang thân xe bán tải cabin kép Toyota Hilux 5.325 mm', 'Ngoại thất'),
+  vg('hilux', 'exterior/ext-03.webp', 'Ngang thân xe bán tải cabin kép Toyota Hilux 5.320 mm', 'Ngoại thất'),
   vg('hilux', 'exterior/ext-04.webp', 'Góc 3/4 sau phải với đèn hậu LED chữ C', 'Ngoại thất'),
   vg('hilux', 'exterior/ext-05.webp', 'Chính diện đuôi xe với chữ TOYOTA dập nổi trên nắp thùng', 'Ngoại thất'),
   vg('hilux', 'exterior/ext-06.webp', 'Góc cao 45° toàn cảnh thân xe và thùng hàng', 'Ngoại thất'),
-  vg('hilux', 'interior/int-02.webp', 'Góc nhìn người lái với vô-lăng EPS và đồng hồ số 12 inch', 'Nội thất'),
-  cg('hilux2026-int-1.webp', 'Khoang lái hiện đại Toyota Hilux 2026', 'Nội thất'),
-  cg('hilux2026-int-3.webp', 'Màn hình trung tâm giải trí Toyota Hilux', 'Nội thất'),
-  cg('hilux-chassis.webp', 'Kết cấu khung gầm rời bền bỉ trên Hilux', 'Tính năng'),
-  cg('feature-hilux.webp', 'Hệ thống an toàn chủ động Toyota Hilux', 'Tính năng'),
+  vg('hilux', 'interior/int-01.webp', 'Toàn cảnh khoang lái phong cách Prado với táp-lô vuông vức trên Hilux 2026', 'Nội thất'),
+  vg('hilux', 'interior/int-02.webp', 'Góc nhìn người lái với vô-lăng EPS chữ TOYOTA và đồng hồ số 12 inch', 'Nội thất'),
+  vg('hilux', 'interior/int-03.webp', 'Màn hình 12,3 inch camera 360°, cần số thẳng, EPB và núm xoay MTS 4WD', 'Nội thất'),
+  vg('hilux', 'interior/int-04.webp', 'Hàng ghế sau bọc da đen kèm cửa gió điều hòa sau và cổng USB-C', 'Nội thất'),
+  vg('hilux', 'interior/int-05.webp', 'Thùng hàng mở nắp phẳng lót thùng chịu lực và bậc bước góc cản sau', 'Nội thất'),
+  vg('hilux', 'details/feat-01.webp', 'Cận cảnh đầu xe Cyber Sumo với đèn Bi-LED siêu mảnh và lưới tổ ong đồng màu', 'Tính năng'),
+  vg('hilux', 'details/feat-02.webp', 'Mâm hợp kim phay 18 inch 6 chấu kép và khoảng sáng gầm 312 mm', 'Tính năng'),
+  vg('hilux', 'details/feat-03.webp', 'Khoang động cơ dầu tăng áp 2.8L 1GD-FTV Euro 5 công suất 204 mã lực', 'Tính năng'),
 ];
 
 /* --------------------------------------------------------------- dòng xe */
@@ -1003,20 +999,20 @@ export const vehicleModels: VehicleModelDetail[] = [
         {
           title: 'Diện mạo Cyber Sumo mạnh mẽ',
           description:
-            'Đầu xe thiết kế mới với thanh chữ TOYOTA nổi bật, cụm đèn Bi-LED sắc mảnh và khoảng sáng gầm vượt trội.',
-          image: vehicleImg('hilux', 'exterior/ext-02.webp'),
+            'Đầu xe thiết kế mới với thanh chữ TOYOTA nổi bật, lưới tổ ong đồng màu thân xe, cụm đèn Bi-LED sắc mảnh và khoảng sáng gầm 312 mm.',
+          image: vehicleImg('hilux', 'details/feat-01.webp'),
         },
         {
           title: 'Khoang lái kỹ thuật số mới',
           description:
-            'Vô-lăng 3 chấu trợ lực điện EPS, cụm đồng hồ kỹ thuật số 12 inch và tiện nghi hiện đại cho hành trình dài.',
-          image: vehicleImg('hilux', 'interior/int-02.webp'),
+            'Vô-lăng 3 chấu trợ lực điện EPS, cụm đồng hồ số 12 inch, màn hình trung tâm 12,3 inch camera 360°, phanh tay điện tử EPB và núm xoay đa địa hình MTS.',
+          image: vehicleImg('hilux', 'interior/int-03.webp'),
         },
         {
-          title: 'Khung gầm rời chịu tải 1 tấn',
+          title: 'Động cơ dầu 2.8L & khả năng vượt địa hình',
           description:
-            'Kết cấu khung gầm rời cùng hệ thống treo chắc chắn giúp Hilux bền bỉ trên công trường lẫn đường địa hình.',
-          image: catalogImg('hilux-chassis.webp'),
+            'Động cơ Turbo Diesel 2.8L 1GD-FTV 204 mã lực kết hợp hệ khung gầm rời chịu tải 1 tấn và mâm 18 inch bền bỉ trên mọi công trường lẫn cung đường đèo.',
+          image: vehicleImg('hilux', 'details/feat-03.webp'),
         },
       ],
     },

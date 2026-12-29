@@ -8,18 +8,9 @@
   "basePath": "/images/vehicles/hilux",
   "masterColorCode": "089",
   "completion": {
-    "ready": 13,
+    "ready": 21,
     "total": 21,
-    "pendingShots": [
-      "I1 (int-01)",
-      "I3 (int-03)",
-      "I4 (int-04)",
-      "I5 (int-05)",
-      "F1 (feat-01)",
-      "F2 (feat-02)",
-      "F3 (feat-03)",
-      "H1 (hero-hilux)"
-    ]
+    "pendingShots": []
   },
   "colors": [
     {
@@ -220,8 +211,9 @@
       "width": 1600,
       "height": 1200,
       "aspectRatio": "4:3",
-      "status": "pending",
-      "alt": "Toàn cảnh khoang lái lái trái LHD phong cách Land Cruiser Prado với táp-lô vuông vức, màn hình 12.3 inch trên Hilux 2026"
+      "status": "ready",
+      "alt": "Toàn cảnh khoang lái lái trái LHD phong cách Land Cruiser Prado với táp-lô vuông vức, màn hình 12.3 inch trên Hilux 2026",
+      "sizeBytes": 224462
     },
     {
       "shotId": "I2",
@@ -243,8 +235,9 @@
       "width": 1600,
       "height": 1200,
       "aspectRatio": "4:3",
-      "status": "pending",
-      "alt": "Cận cảnh màn hình 12.3 inch, cần số thẳng, phanh tay điện tử EPB, núm xoay MTS và gài cầu điện 2H/4H/4L"
+      "status": "ready",
+      "alt": "Cận cảnh màn hình 12.3 inch, cần số thẳng, phanh tay điện tử EPB, núm xoay MTS và gài cầu điện 2H/4H/4L",
+      "sizeBytes": 253430
     },
     {
       "shotId": "I4",
@@ -254,8 +247,9 @@
       "width": 1600,
       "height": 1200,
       "aspectRatio": "4:3",
-      "status": "pending",
-      "alt": "Hàng ghế sau bọc da đen trên Toyota Hilux Trailhunter 2026 kèm cửa gió điều hòa sau và cổng USB-C"
+      "status": "ready",
+      "alt": "Hàng ghế sau bọc da đen trên Toyota Hilux Trailhunter 2026 kèm cửa gió điều hòa sau và cổng USB-C",
+      "sizeBytes": 209346
     },
     {
       "shotId": "I5",
@@ -265,8 +259,9 @@
       "width": 1600,
       "height": 1200,
       "aspectRatio": "4:3",
-      "status": "pending",
-      "alt": "Nắp thùng sau mở rộng lót thùng đen chịu lực, móc chằng hàng và bậc bước góc cản sau trên Hilux 2026"
+      "status": "ready",
+      "alt": "Nắp thùng sau mở rộng lót thùng đen chịu lực, móc chằng hàng và bậc bước góc cản sau trên Hilux 2026",
+      "sizeBytes": 198676
     }
   ],
   "details": [
@@ -278,8 +273,9 @@
       "width": 1600,
       "height": 1200,
       "aspectRatio": "4:3",
-      "status": "pending",
-      "alt": "Cận cảnh đầu xe Cyber Sumo với đèn Bi-LED siêu mảnh, thanh chữ T O Y O T A và lưới tổ ong đồng màu"
+      "status": "ready",
+      "alt": "Cận cảnh đầu xe Cyber Sumo với đèn Bi-LED siêu mảnh, thanh chữ T O Y O T A và lưới tổ ong đồng màu",
+      "sizeBytes": 182600
     },
     {
       "shotId": "F2",
@@ -289,8 +285,9 @@
       "width": 1600,
       "height": 1200,
       "aspectRatio": "4:3",
-      "status": "pending",
-      "alt": "Cận cảnh mâm hợp kim phay 18 inch 6 chấu kép, khoảng sáng gầm 312mm và bệ bước Hexagonal Grip"
+      "status": "ready",
+      "alt": "Cận cảnh mâm hợp kim phay 18 inch 6 chấu kép, khoảng sáng gầm 312mm và bệ bước Hexagonal Grip",
+      "sizeBytes": 177740
     },
     {
       "shotId": "F3",
@@ -300,8 +297,9 @@
       "width": 1600,
       "height": 1200,
       "aspectRatio": "4:3",
-      "status": "pending",
-      "alt": "Khoang động cơ dầu tăng áp 2.8L 1GD-FTV Euro 5 công suất 204 mã lực trên Toyota Hilux 2026"
+      "status": "ready",
+      "alt": "Khoang động cơ dầu tăng áp 2.8L 1GD-FTV Euro 5 công suất 204 mã lực trên Toyota Hilux 2026",
+      "sizeBytes": 289542
     }
   ],
   "hero": {
@@ -313,7 +311,8 @@
     "height": 1350,
     "aspectRatio": "16:9",
     "colorCode": "5C7",
-    "status": "pending",
-    "alt": "Toyota Hilux Trailhunter 2026 màu Vàng Cát 5C7 chinh phục cung đường đèo cao nguyên Việt Nam lúc hoàng hôn"
+    "status": "ready",
+    "alt": "Toyota Hilux Trailhunter 2026 màu Vàng Cát 5C7 chinh phục cung đường đèo cao nguyên Việt Nam lúc hoàng hôn",
+    "sizeBytes": 391448
   }
 }

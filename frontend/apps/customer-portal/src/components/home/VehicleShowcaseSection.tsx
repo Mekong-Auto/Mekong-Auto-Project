@@ -92,6 +92,7 @@ export function VehicleShowcaseSection({ onActiveModelChange }: VehicleShowcaseS
   const [dragX, setDragX] = useState<number>(0);
   const [isDragging, setIsDragging] = useState<boolean>(false);
 
+  const sectionRef = useRef<HTMLElement>(null);
   const dragStateRef = useRef<{
     pointerId: number;
     startX: number;
@@ -109,18 +110,35 @@ export function VehicleShowcaseSection({ onActiveModelChange }: VehicleShowcaseS
     onActiveModelChange?.(activeModel);
   }, [activeModel, onActiveModelChange]);
 
-  // Warm-cache all 8 showcase studio renders (~105 KB each) so switching models never flashes.
+  // Warm-cache the 8 showcase renders ONLY when approaching viewport so initial 3D Hero gets 100% network priority.
   useEffect(() => {
-    const preloaded: HTMLImageElement[] = [];
-    for (const model of vehicleModels) {
-      const img = new Image();
-      img.decoding = 'async';
-      img.src = model.showcaseImage;
-      preloaded.push(img);
-    }
-    return () => {
-      preloaded.length = 0;
+    const node = sectionRef.current;
+    if (!node) return;
+    let warmed = false;
+    const warm = () => {
+      if (warmed) return;
+      warmed = true;
+      for (const model of vehicleModels) {
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = model.showcaseImage;
+      }
     };
+    if (typeof IntersectionObserver === 'undefined') {
+      warm();
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          warm();
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '600px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
   }, []);
 
   const handleSelectCategory = useCallback(
@@ -259,6 +277,7 @@ export function VehicleShowcaseSection({ onActiveModelChange }: VehicleShowcaseS
 
   return (
     <section
+      ref={sectionRef}
       id="models"
       role="region"
       aria-roledescription="carousel"
@@ -453,7 +472,7 @@ export function VehicleShowcaseSection({ onActiveModelChange }: VehicleShowcaseS
                         width={1810}
                         height={960}
                         draggable={false}
-                        loading="eager"
+                        loading="lazy"
                         decoding="async"
                         style={CAR_SHADOW_FEATHER_MASK}
                         className="h-full w-full object-contain transition-transform duration-300 ease-out group-hover:scale-[1.018]"
@@ -466,7 +485,7 @@ export function VehicleShowcaseSection({ onActiveModelChange }: VehicleShowcaseS
                       width={1810}
                       height={960}
                       draggable={false}
-                      loading="eager"
+                      loading="lazy"
                       decoding="async"
                       style={CAR_SHADOW_FEATHER_MASK}
                       className="h-full w-full object-contain"

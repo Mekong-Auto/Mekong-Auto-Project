@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight, Clock, Mail, MapPin, Phone } from 'lucide-react';
 import { dealer } from '../../data/content';
 import { vehicleModels } from '../../data/catalog';
@@ -20,15 +20,30 @@ const supportLinks = [
 ];
 
 export function Footer() {
+  const { pathname } = useLocation();
   const [email, setEmail] = useState('');
   const [subscribed, setSubscribed] = useState(false);
+
+  const handleHomeLogoClick = () => {
+    if (pathname === '/customer' || pathname === '/') {
+      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, left: 0, behavior: prefersReduced ? 'instant' : 'smooth' });
+    }
+  };
 
   return (
     <footer className="print-hide bg-ink text-white">
       <div className="mx-auto w-full max-w-[1320px] px-5 pt-16 pb-10 sm:px-8 lg:px-12">
         <div className="grid gap-12 lg:grid-cols-[1.4fr_repeat(3,1fr)]">
           <div>
-            <Logo mono className="h-10" />
+            <Link
+              to="/customer"
+              onClick={handleHomeLogoClick}
+              className="inline-flex items-center"
+              aria-label="Mekong Auto — quay về đầu trang chủ"
+            >
+              <Logo mono className="h-10" />
+            </Link>
             <p className="mt-5 max-w-xs text-[13px] leading-relaxed text-white/55">
               Đại lý ô tô 3S chính hãng tại Đồng Nai. Kinh doanh xe, dịch vụ xưởng và phụ tùng — tất cả
               trên một hồ sơ xe theo số VIN.

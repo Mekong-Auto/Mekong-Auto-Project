@@ -84,8 +84,12 @@ export function VehicleDetailPage() {
 
 function VehicleDetail({ model, related }: { model: VehicleModelDetail; related: VehicleModelDetail[] }) {
   const [searchParams] = useSearchParams();
+  const requestedTrim = searchParams.get('trim');
   const requestedColor = searchParams.get('color');
   const [trimId, setTrimId] = useState(() => {
+    if (requestedTrim && model.trims.some((t) => t.id === requestedTrim)) {
+      return requestedTrim;
+    }
     if (requestedColor) {
       const matchedTrim = model.trims.find((t) => t.colors.some((c) => c.code === requestedColor));
       if (matchedTrim) return matchedTrim.id;

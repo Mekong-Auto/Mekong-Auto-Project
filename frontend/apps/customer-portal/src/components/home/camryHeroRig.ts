@@ -562,7 +562,37 @@ export class CamryHeroController {
   private pointerY = 0;
   private smoothPointerX = 0;
   private smoothPointerY = 0;
+  private host: HTMLElement | null = null;
+  private attached = false;
+  private paused = false;
+  private modelLoaded = false;
+  private sceneStartElapsed: number | null = null;
+  private activePaint: CamryPaintPreset = CAMRY_HERO_PAINTS[0];
+  private panelEntries: [string, HingedPanel][] = [];
+  private readonly panelTargets: Record<string, number> = {
+    hood: 0,
+    doorFL: 0,
+    doorRL: 0,
+    sunroof: 0,
+    doorFR: 0,
+    doorRR: 0,
+    boot: 0,
+  };
+  private readonly sampledKey: PolarCamKey = {
+    p: 0,
+    thetaDeg: -68,
+    radius: 10,
+    elevY: 2.5,
+    screenShift: 0,
+    targetY: 1,
+    fov: 36,
+  };
   private freeOrbit = false;
+  private orbitIntroActive = false;
+  private orbitZoomTarget: number | null = null;
+  private orbitExplodeCurrent = 0;
+  private orbitExplodeTarget = 0;
+  private orbitTargetYGoal: number | null = null;
   private reducedMotion = false;
   private headLevelCurrent = 0;
   private idleWheelSpin = 0;
@@ -583,6 +613,41 @@ export class CamryHeroController {
   private readonly tmpTgt = new THREE.Vector3();
   private readonly tmpRight = new THREE.Vector3();
   private readonly tmpSteerQuat = new THREE.Quaternion();
+  private readonly tmpOffset = new THREE.Vector3();
+  private readonly orbitIntroPos = new THREE.Vector3();
+  private readonly orbitIntroTarget = new THREE.Vector3();
+  private readonly onContextLost = (e: Event) => {
+    e.preventDefault();
+    invalidateSharedHeroController(this);
+  };
+  private readonly onOrbitStart = () => {
+    this.orbitIntroActive = false;
+    this.orbitZoomTarget = null;
+    this.orbitTargetYGoal = null;
+  };
+  private readonly onCanvasWheel = (e: WheelEvent) => {
+    if (!this.freeOrbit) return;
+    e.preventDefault();
+    e.stopImmediatePropagation(); // Replace OrbitControls' discrete wheel step with smooth damped zoom
+    this.orbitIntroActive = false;
+    this.orbitTargetYGoal = null;
+
+    let dy = e.deltaY;
+    if (e.deltaMode === 1) dy *= 32;
+    else if (e.deltaMode === 2) dy *= 400;
+    dy = THREE.MathUtils.clamp(dy, -220, 220);
+
+    const minD = this.controls.minDistance || 3.2;
+    const maxD = this.controls.maxDistance || 16.5;
+    if (this.orbitZoomTarget === null) {
+      this.orbitZoomTarget = this.camera.position.distanceTo(this.controls.target);
+    }
+    this.orbitZoomTarget = THREE.MathUtils.clamp(
+      this.orbitZoomTarget * Math.exp(dy * 0.00115),
+      minD,
+      maxD,
+    );
+  };
 
   constructor(canvas: HTMLCanvasElement, reducedMotion: boolean, callbacks: CamryHeroCallbacks = {}) {
     this.canvas = canvas;
@@ -595,7 +660,8 @@ export class CamryHeroController {
       alpha: true,
     });
     this.renderer.setClearColor(0x000000, 0);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // Cap pixel ratio at 1.5x (cuts 2x Retina fragment shading by ~44% while staying razor-sharp with MSAA)
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.14;
     this.renderer.shadowMap.enabled = true;
@@ -617,12 +683,17 @@ export class CamryHeroController {
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.055;
-    this.controls.enableZoom = false;
+    this.controls.dampingFactor = 0.065;
+    this.controls.rotateSpeed = 0.72;
+    this.controls.zoomSpeed = 0.85;
+    this.controls.enableZoom = false; // Enabled dynamically only during 360° Free Orbit mode (touch pinch)
     this.controls.enablePan = false;
-    this.controls.maxPolarAngle = Math.PI * 0.49;
-    this.controls.minPolarAngle = Math.PI * 0.14;
+    this.controls.maxPolarAngle = Math.PI * 0.485;
+    this.controls.minPolarAngle = Math.PI * 0.12;
     this.controls.enabled = false;
+    this.controls.addEventListener('start', this.onOrbitStart);
+    this.canvas.addEventListener('wheel', this.onCanvasWheel, { passive: false, capture: true });
+    this.canvas.addEventListener('webglcontextlost', this.onContextLost, false);
 
     this.hemiLight = new THREE.HemisphereLight(0xc5d8ff, 0x161b26, 0.58);
     this.scene.add(this.hemiLight);
@@ -630,15 +701,16 @@ export class CamryHeroController {
     this.keyLight = new THREE.DirectionalLight(0xfff7ee, 2.85);
     this.keyLight.position.set(5.4, 9.2, 5.6);
     this.keyLight.castShadow = true;
-    this.keyLight.shadow.mapSize.set(2048, 2048);
-    this.keyLight.shadow.camera.left = -5.6;
-    this.keyLight.shadow.camera.right = 5.6;
-    this.keyLight.shadow.camera.top = 5.6;
-    this.keyLight.shadow.camera.bottom = -5.6;
+    // 1024x1024 cuts shadow-map fill cost by 75% vs 2048x2048 while remaining soft & clean on ground plane
+    this.keyLight.shadow.mapSize.set(1024, 1024);
+    this.keyLight.shadow.camera.left = -5.4;
+    this.keyLight.shadow.camera.right = 5.4;
+    this.keyLight.shadow.camera.top = 5.4;
+    this.keyLight.shadow.camera.bottom = -5.4;
     this.keyLight.shadow.camera.near = 1;
-    this.keyLight.shadow.camera.far = 25;
-    this.keyLight.shadow.bias = -0.0002;
-    this.keyLight.shadow.normalBias = 0.025;
+    this.keyLight.shadow.camera.far = 24;
+    this.keyLight.shadow.bias = -0.00025;
+    this.keyLight.shadow.normalBias = 0.03;
     this.scene.add(this.keyLight);
 
     this.fillLight = new THREE.DirectionalLight(0x4b7cf8, 1.15);
@@ -663,6 +735,8 @@ export class CamryHeroController {
     shadowPlane.rotation.x = -Math.PI / 2;
     shadowPlane.position.y = -0.002;
     shadowPlane.receiveShadow = true;
+    shadowPlane.matrixAutoUpdate = false;
+    shadowPlane.updateMatrix();
     this.scene.add(shadowPlane);
 
     this.ringMat = new THREE.MeshBasicMaterial({
@@ -675,6 +749,8 @@ export class CamryHeroController {
     const ring = new THREE.Mesh(new THREE.RingGeometry(2.90, 2.95, 96), this.ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.001;
+    ring.matrixAutoUpdate = false;
+    ring.updateMatrix();
     this.scene.add(ring);
 
     this.contactShadow = this.makeContactShadow();
@@ -683,9 +759,7 @@ export class CamryHeroController {
     this.timer = new THREE.Timer();
     this.timer.connect(document);
 
-    this.resize();
     this.loadCamry(callbacks);
-    this.renderer.setAnimationLoop(this.animate);
   }
 
   private makeContactShadow(): THREE.Mesh {
@@ -743,16 +817,27 @@ export class CamryHeroController {
       this.engineLight.position.set(0, box.min.y + size.y * 0.92, center.z + this.frontDirZ * size.z * 0.31);
 
       this.buildCamryAssembliesAndRig(root, box, center, size, engBox);
-      this.applyPaint(CAMRY_HERO_PAINTS[0]); // Default Emotional Red ('Đỏ cảm xúc') from Frame 1!
+      this.applyPaint(this.activePaint); // Default Emotional Red ('Đỏ cảm xúc') from Frame 1!
       this.buildDynamicLights(root, box, center, size);
       this.buildPolarOrbitTrack(size);
 
+      this.modelLoaded = true;
+      this.sceneStartElapsed = null;
       this.applyStaggeredExplode(this.smoothScroll, 0);
+      const nightT = smoothstep(0.54, 0.60, this.smoothScroll) * (1 - smoothstep(0.84, 0.92, this.smoothScroll));
+      this.applyThreeActLighting(1 - nightT, this.computeAvgExplode());
       this.applyOrbitalCamera(this.smoothScroll, 0, 1);
 
-      // Compile shaders & render the VERY FIRST crisp WebGL frame BEFORE lifting the Mekong Auto brand curtain!
-      this.renderer.compile(this.scene, this.camera);
+      // Compile shaders asynchronously using KHR_parallel_shader_compile so the preloader stays silky 60fps!
+      await this.renderer.compileAsync(this.scene, this.camera);
+      if (this.disposed) return;
       this.renderer.render(this.scene, this.camera);
+
+      if (this.attached && !this.paused) {
+        this.renderer.setAnimationLoop(this.animate);
+      } else {
+        this.renderer.setAnimationLoop(null);
+      }
 
       requestAnimationFrame(() => {
         if (this.disposed) return;
@@ -1078,13 +1163,62 @@ export class CamryHeroController {
 
     const dashboardChildren: THREE.Object3D[] = [...meshAssemblies.dashboard];
     if (hingedBuckets.steering.length > 0) {
-      const sb = new THREE.Box3();
-      hingedBuckets.steering.forEach((m) => sb.expandByObject(m));
-      const sp = createWorldPivot(root, 'Camry_SteeringWheel', sb.getCenter(new THREE.Vector3()));
+      // Use the circular leather rim mesh for exact concentric pivot center & exact PCA column axis!
+      // (Avoids rear hub shroud shifting the pivot off-center and fixes the inverted +sin tilt wobble.)
+      const rimMesh =
+        hingedBuckets.steering.find((m) => (m.name || '').toLowerCase().includes('dash_leather')) ??
+        hingedBuckets.steering.find((m) => (m.name || '').toLowerCase().includes('stitches')) ??
+        hingedBuckets.steering[0];
+
+      const rimBox = new THREE.Box3().setFromObject(rimMesh);
+      const rimCenter = rimBox.getCenter(new THREE.Vector3());
+
+      // Exact 2x2 YZ covariance PCA on the leather rim vertices -> smallest eigenvector = true spin axis
+      let axisY = -Math.sin(THREE.MathUtils.degToRad(19.3));
+      let axisZ = f * Math.cos(THREE.MathUtils.degToRad(19.3));
+      const posAttr = rimMesh.geometry?.attributes?.position;
+      if (posAttr && posAttr.count >= 12) {
+        rimMesh.updateWorldMatrix(true, false);
+        const mw = rimMesh.matrixWorld;
+        const v = new THREE.Vector3();
+        let my = 0;
+        let mz = 0;
+        const n = posAttr.count;
+        for (let i = 0; i < n; i++) {
+          v.set(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i)).applyMatrix4(mw);
+          my += v.y;
+          mz += v.z;
+        }
+        my /= n;
+        mz /= n;
+        let cyy = 0;
+        let czz = 0;
+        let cyz = 0;
+        for (let i = 0; i < n; i++) {
+          v.set(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i)).applyMatrix4(mw);
+          const dy = v.y - my;
+          const dz = v.z - mz;
+          cyy += dy * dy;
+          czz += dz * dz;
+          cyz += dy * dz;
+        }
+        // Largest eigenvector angle in YZ plane lies along the rim; perpendicular (-sin, cos) is the column axis
+        const phi = 0.5 * Math.atan2(2 * cyz, cyy - czz);
+        let ny = -Math.sin(phi);
+        let nz = Math.cos(phi);
+        if (nz * f < 0) {
+          ny = -ny;
+          nz = -nz;
+        }
+        axisY = ny;
+        axisZ = nz;
+      }
+
+      const sp = createWorldPivot(root, 'Camry_SteeringWheel', rimCenter);
       hingedBuckets.steering.forEach((m) => sp.attach(m));
       this.steering = {
         pivot: sp,
-        axis: new THREE.Vector3(0, Math.sin(THREE.MathUtils.degToRad(22)), f * Math.cos(THREE.MathUtils.degToRad(22))).normalize(),
+        axis: new THREE.Vector3(0, axisY, axisZ).normalize(),
         baseQuat: sp.quaternion.clone(),
       };
       dashboardChildren.push(sp);
@@ -1099,6 +1233,26 @@ export class CamryHeroController {
     registerAssembly('glass_canopy', meshAssemblies.glass_canopy);
     registerAssembly('front_lights', meshAssemblies.front_lights);
     registerAssembly('rear_lights', meshAssemblies.rear_lights);
+
+    // Disable shadow casting on tiny hidden interior/engine/lamp/glass sub-meshes (cuts shadow pass >60% with identical visual shadow!)
+    const noShadowIds = new Set<AssemblyId>([
+      'cabin_tub',
+      'dashboard',
+      'engine',
+      'glass_canopy',
+      'front_lights',
+      'rear_lights',
+    ]);
+    for (const part of this.assemblies) {
+      if (!noShadowIds.has(part.id)) continue;
+      part.pivot.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) obj.castShadow = false;
+      });
+    }
+
+    this.panelEntries = Object.entries(this.panels).filter(
+      (entry): entry is [string, HingedPanel] => entry[1] !== null,
+    );
 
     root.updateMatrixWorld(true);
   }
@@ -1214,18 +1368,18 @@ export class CamryHeroController {
     const rawT = THREE.MathUtils.clamp((p - a.p) / Math.max(1e-5, b.p - a.p), 0, 1);
     const t = rawT * rawT * (3 - 2 * rawT);
 
-    return {
-      p,
-      thetaDeg: THREE.MathUtils.lerp(a.thetaDeg, b.thetaDeg, t),
-      radius: THREE.MathUtils.lerp(a.radius, b.radius, t),
-      elevY: THREE.MathUtils.lerp(a.elevY, b.elevY, t),
-      screenShift: THREE.MathUtils.lerp(a.screenShift, b.screenShift, t),
-      targetY: THREE.MathUtils.lerp(a.targetY, b.targetY, t),
-      fov: THREE.MathUtils.lerp(a.fov, b.fov, t),
-    };
+    this.sampledKey.p = p;
+    this.sampledKey.thetaDeg = THREE.MathUtils.lerp(a.thetaDeg, b.thetaDeg, t);
+    this.sampledKey.radius = THREE.MathUtils.lerp(a.radius, b.radius, t);
+    this.sampledKey.elevY = THREE.MathUtils.lerp(a.elevY, b.elevY, t);
+    this.sampledKey.screenShift = THREE.MathUtils.lerp(a.screenShift, b.screenShift, t);
+    this.sampledKey.targetY = THREE.MathUtils.lerp(a.targetY, b.targetY, t);
+    this.sampledKey.fov = THREE.MathUtils.lerp(a.fov, b.fov, t);
+    return this.sampledKey;
   }
 
   public setScrollProgress(p: number) {
+    if (this.freeOrbit) return;
     this.targetScroll = THREE.MathUtils.clamp(p, 0, 1);
   }
 
@@ -1234,16 +1388,205 @@ export class CamryHeroController {
     this.pointerY = THREE.MathUtils.clamp(ny, -1, 1);
   }
 
-  public setFreeOrbit(enabled: boolean) {
-    this.freeOrbit = enabled;
-    this.controls.enabled = enabled;
-    if (enabled) {
-      this.controls.target.set(0, this.modelSize.y * 0.48, 0);
-      this.controls.update();
+  private computeAvgExplode(): number {
+    if (this.assemblies.length === 0) return 0;
+    let sum = 0;
+    for (const part of this.assemblies) sum += part.currentT;
+    return THREE.MathUtils.clamp(sum / this.assemblies.length, 0, 1);
+  }
+
+  private getOrbitDistScale(): number {
+    const aspect = this.camera.aspect;
+    if (aspect < 0.85) return 1.72;
+    if (aspect < 1.05) return 1.32;
+    if (aspect < 1.32) return 1.12;
+    return 1.0;
+  }
+
+  private applyOrbitBounds(avgExplode: number) {
+    const distScale = this.getOrbitDistScale();
+    this.controls.minDistance = THREE.MathUtils.lerp(
+      Math.max(this.modelSize.z * 0.66, 3.2),
+      Math.max(this.modelSize.z * 0.88, 4.4),
+      avgExplode,
+    );
+    this.controls.maxDistance =
+      THREE.MathUtils.lerp(
+        Math.max(this.modelSize.z * 2.75, 13.5),
+        Math.max(this.modelSize.z * 3.55, 17.5),
+        avgExplode,
+      ) * Math.max(1, distScale * 0.92);
+    this.controls.maxPolarAngle = THREE.MathUtils.lerp(Math.PI * 0.485, Math.PI * 0.56, avgExplode);
+  }
+
+  private configureFreeOrbitFraming(useDefaultAngle: boolean, targetExplode?: number) {
+    const avgExplode = targetExplode ?? this.computeAvgExplode();
+    const distScale = this.getOrbitDistScale();
+    const baseR = Math.max(this.modelSize.z * 1.42, 6.9);
+
+    const targetY = THREE.MathUtils.lerp(this.modelSize.y * 0.46, this.modelSize.y * 1.02, avgExplode);
+    this.orbitIntroTarget.set(0, targetY, 0);
+
+    let dirX = 0.62;
+    let dirZ = 0.78 * this.frontDirZ;
+    if (!useDefaultAngle) {
+      const dx = this.camera.position.x - this.controls.target.x;
+      const dz = this.camera.position.z - this.controls.target.z;
+      const horizLen = Math.hypot(dx, dz);
+      if (horizLen > 0.05) {
+        dirX = dx / horizLen;
+        dirZ = dz / horizLen;
+      }
+    }
+
+    const idealRadius = baseR * THREE.MathUtils.lerp(1.06, 1.66, avgExplode) * distScale;
+    const idealElevY = THREE.MathUtils.lerp(this.modelSize.y * 0.98, this.modelSize.y * 2.02, avgExplode);
+    this.orbitIntroPos.set(dirX * idealRadius, idealElevY, dirZ * idealRadius);
+
+    this.applyOrbitBounds(avgExplode);
+    this.orbitZoomTarget = null;
+    this.orbitTargetYGoal = null;
+
+    if (this.reducedMotion) {
+      this.camera.position.copy(this.orbitIntroPos);
+      this.controls.target.copy(this.orbitIntroTarget);
+      this.orbitIntroActive = false;
+      this.controls.update(0);
+    } else {
+      this.orbitIntroActive = true;
     }
   }
 
+  public setFreeOrbit(enabled: boolean): 'exploded' | 'assembled' {
+    this.freeOrbit = enabled;
+    this.controls.enabled = enabled;
+    this.controls.enableZoom = enabled;
+    if (enabled) {
+      // Freeze scroll progress right where user entered 360° so lighting/doors never flicker mid-orbit
+      this.targetScroll = this.smoothScroll;
+      this.orbitExplodeCurrent = Math.min(this.smoothScroll, 0.57);
+      const isExploded = this.computeAvgExplode() >= 0.25;
+      this.orbitExplodeTarget = isExploded ? 0.0 : 0.57;
+      this.configureFreeOrbitFraming(false, isExploded ? 1 : 0);
+      return isExploded ? 'exploded' : 'assembled';
+    } else {
+      this.orbitIntroActive = false;
+      this.orbitZoomTarget = null;
+      this.orbitTargetYGoal = null;
+      return 'assembled';
+    }
+  }
+
+  public setFreeOrbitAssembly(mode: 'exploded' | 'assembled') {
+    if (!this.freeOrbit) return;
+    const wantExploded = mode === 'exploded';
+    this.orbitExplodeTarget = wantExploded ? 0.0 : 0.57;
+    const expectedExplode = wantExploded ? 1 : 0;
+    this.applyOrbitBounds(expectedExplode);
+    // Smoothly adjust vertical target & comfortable zoom radius while preserving user's orbit angle
+    this.orbitTargetYGoal = THREE.MathUtils.lerp(
+      this.modelSize.y * 0.46,
+      this.modelSize.y * 1.02,
+      expectedExplode,
+    );
+    const distScale = this.getOrbitDistScale();
+    const baseR = Math.max(this.modelSize.z * 1.42, 6.9);
+    this.orbitZoomTarget = baseR * THREE.MathUtils.lerp(1.06, 1.66, expectedExplode) * distScale;
+    this.orbitIntroActive = false;
+  }
+
+  public resetFreeOrbitView() {
+    if (!this.freeOrbit) return;
+    const targetExplode = this.orbitExplodeTarget < 0.25 ? 1 : 0;
+    this.configureFreeOrbitFraming(true, targetExplode);
+  }
+
+  public setCanvasInteractive(interactive: boolean) {
+    this.canvas.className = interactive
+      ? 'block size-full pointer-events-auto touch-none cursor-grab active:cursor-grabbing'
+      : 'block size-full pointer-events-none';
+  }
+
+  public getActivePaint(): CamryPaintPreset {
+    return this.activePaint;
+  }
+
+  /** Pause WebGL render loop completely when user scrolls past Hero -> 0% GPU on lower page sections! */
+  public setPaused(paused: boolean) {
+    if (this.paused === paused || this.disposed) return;
+    this.paused = paused;
+    if (!this.attached) return;
+    if (paused) {
+      this.renderer.setAnimationLoop(null);
+      this.timer.disconnect();
+    } else {
+      this.timer.connect(document);
+      if (this.modelLoaded) {
+        this.renderer.setAnimationLoop(this.animate);
+      }
+    }
+  }
+
+  public attachTo(host: HTMLElement, reducedMotion: boolean, initialScroll: number) {
+    if (this.disposed) return;
+    this.reducedMotion = reducedMotion;
+    this.host = host;
+    this.attached = true;
+    this.paused = false;
+    this.freeOrbit = false;
+    this.controls.enabled = false;
+    this.controls.enableZoom = false;
+    this.orbitIntroActive = false;
+    this.orbitZoomTarget = null;
+    this.orbitTargetYGoal = null;
+
+    this.canvas.setAttribute('aria-label', 'Mô hình xe trưng bày 3D Mekong Auto');
+    this.setCanvasInteractive(false);
+    if (this.canvas.parentElement !== host) {
+      host.appendChild(this.canvas);
+    }
+
+    this.timer.connect(document);
+    this.targetScroll = THREE.MathUtils.clamp(initialScroll, 0, 1);
+    this.smoothScroll = this.targetScroll;
+    this.orbitExplodeCurrent = this.targetScroll;
+    this.orbitExplodeTarget = this.targetScroll;
+    this.resize();
+
+    if (this.modelLoaded) {
+      // Zero-lag synchronous frame render on returning to HomePage!
+      const p = this.smoothScroll;
+      const avgExplode = this.applyStaggeredExplode(p, this.timer.getElapsed());
+      const nightT = smoothstep(0.54, 0.60, p) * (1 - smoothstep(0.84, 0.92, p));
+      this.applyThreeActLighting(1 - nightT, avgExplode);
+      this.applyOrbitalCamera(p, this.timer.getElapsed(), 1);
+      this.renderer.render(this.scene, this.camera);
+      markHeroSceneRendered();
+    }
+
+    this.renderer.setAnimationLoop(this.animate);
+  }
+
+  public detach() {
+    if (!this.attached) return;
+    this.attached = false;
+    this.freeOrbit = false;
+    this.controls.enabled = false;
+    this.controls.enableZoom = false;
+    this.orbitIntroActive = false;
+    this.orbitZoomTarget = null;
+    this.orbitTargetYGoal = null;
+    // Pause loop completely -> 0% CPU/GPU while browsing other routes, while keeping WebGL & shaders warm!
+    this.renderer.setAnimationLoop(null);
+    this.timer.disconnect();
+    if (this.canvas.parentElement) {
+      this.canvas.parentElement.removeChild(this.canvas);
+    }
+    this.host = null;
+  }
+
   public applyPaint(preset: CamryPaintPreset) {
+    this.activePaint = preset;
     const col = new THREE.Color(preset.hex);
     for (const m of this.paintMats) {
       m.color.copy(col);
@@ -1258,7 +1601,7 @@ export class CamryHeroController {
   }
 
   public resize() {
-    const rect = this.canvas.parentElement?.getBoundingClientRect();
+    const rect = (this.host ?? this.canvas.parentElement)?.getBoundingClientRect();
     const w = Math.max(1, Math.floor(rect?.width || window.innerWidth));
     const h = Math.max(1, Math.floor(rect?.height || window.innerHeight));
     this.camera.aspect = w / h;
@@ -1268,8 +1611,17 @@ export class CamryHeroController {
 
   public dispose() {
     this.disposed = true;
+    this.attached = false;
     this.renderer.setAnimationLoop(null);
+    this.timer.disconnect();
+    this.canvas.removeEventListener('wheel', this.onCanvasWheel, { capture: true });
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
+    this.controls.removeEventListener('start', this.onOrbitStart);
     this.controls.dispose();
+    if (this.canvas.parentElement) {
+      this.canvas.parentElement.removeChild(this.canvas);
+    }
+    this.host = null;
     this.studioEnvTex.dispose();
     this.beamMat?.dispose();
     this.scene.traverse((child) => {
@@ -1415,7 +1767,11 @@ export class CamryHeroController {
   private animate = () => {
     this.timer.update();
     const dt = Math.min(this.timer.getDelta(), 0.05);
-    const elapsed = this.timer.getElapsed();
+    const rawElapsed = this.timer.getElapsed();
+    if (this.modelLoaded && this.sceneStartElapsed === null) {
+      this.sceneStartElapsed = rawElapsed;
+    }
+    const elapsed = this.sceneStartElapsed === null ? 0 : Math.max(0, rawElapsed - this.sceneStartElapsed);
 
     this.smoothScroll = this.reducedMotion
       ? this.targetScroll
@@ -1423,7 +1779,16 @@ export class CamryHeroController {
     const p = this.smoothScroll;
 
     // 1. 20-Assembly Full-Res 5-Wave Floating Explosion & Wrap-Around Lock-in
-    const avgExplode = this.modelRoot ? this.applyStaggeredExplode(p, elapsed) : 1;
+    //    In 360° mode, allow toggling Exploded <-> Assembled smoothly without disturbing chapter lighting/doors!
+    if (this.freeOrbit) {
+      this.orbitExplodeCurrent = this.reducedMotion
+        ? this.orbitExplodeTarget
+        : THREE.MathUtils.damp(this.orbitExplodeCurrent, this.orbitExplodeTarget, 4.8, dt);
+    } else {
+      this.orbitExplodeCurrent = p;
+    }
+    const explodeP = this.freeOrbit ? this.orbitExplodeCurrent : p;
+    const avgExplode = this.modelRoot ? this.applyStaggeredExplode(explodeP, elapsed) : 1;
 
     // 2. Two Distinct Cinematic Showcase Chapters:
     //    - Chapter 3 (0.58..0.71): Hood lifts 46° for dramatic Engine Bay close-up!
@@ -1431,19 +1796,17 @@ export class CamryHeroController {
     //    - Guaranteed 100% shut flush (0.000) before Bright Mist Finale at p >= 0.86!
     const hoodTarget = smoothstep(0.58, 0.63, p) * (1 - smoothstep(0.69, 0.73, p));
     const doorsTarget = smoothstep(0.72, 0.77, p) * (1 - smoothstep(0.82, 0.86, p));
-    const panelTargets: Record<string, number> = {
-      hood: hoodTarget,
-      doorFL: doorsTarget,
-      doorRL: doorsTarget * 0.82,
-      sunroof: doorsTarget,
-      doorFR: 0,
-      doorRR: 0,
-      boot: 0,
-    };
+    this.panelTargets.hood = hoodTarget;
+    this.panelTargets.doorFL = doorsTarget;
+    this.panelTargets.doorRL = doorsTarget * 0.82;
+    this.panelTargets.sunroof = doorsTarget;
+    this.panelTargets.doorFR = 0;
+    this.panelTargets.doorRR = 0;
+    this.panelTargets.boot = 0;
 
-    for (const [key, panel] of Object.entries(this.panels)) {
-      if (!panel) continue;
-      const tgt = this.reducedMotion ? 0 : (panelTargets[key] ?? 0);
+    for (let i = 0; i < this.panelEntries.length; i++) {
+      const [key, panel] = this.panelEntries[i];
+      const tgt = this.reducedMotion || this.freeOrbit ? 0 : (this.panelTargets[key] ?? 0);
       panel.current = THREE.MathUtils.damp(panel.current, tgt, 12.0, dt);
       if (Math.abs(panel.current) < 0.001 && tgt === 0) panel.current = 0;
       if (panel.mode === 'slide' && panel.slideVec) {
@@ -1457,8 +1820,8 @@ export class CamryHeroController {
     const lockedFactor = 1 - smoothstep(0.01, 0.22, avgExplode);
     const steerDeg = Math.sin(p * Math.PI * 2.2) * 12 * lockedFactor * (1 - smoothstep(0.86, 0.93, p));
     const steerRad = THREE.MathUtils.degToRad(this.reducedMotion ? 0 : steerDeg);
-    if (!this.reducedMotion) {
-      // Smooth monotonic forward rotation (~39°/sec) while floating — ZERO reverse snap as wheels lock!
+    if (!this.reducedMotion && this.modelLoaded) {
+      // Smooth monotonic forward rotation (~39°/sec) while floating — starts cleanly at 0° on Frame 1!
       this.idleWheelSpin += dt * 0.68 * (1 - lockedFactor);
     }
     const wheelSpinAngle = this.reducedMotion ? 0 : this.idleWheelSpin + p * 4.2 * lockedFactor;
@@ -1467,7 +1830,7 @@ export class CamryHeroController {
       w.spinPivot.rotation.x = wheelSpinAngle * this.frontDirZ;
     }
     if (this.steering) {
-      this.tmpSteerQuat.setFromAxisAngle(this.steering.axis, -steerRad * 10.5 * this.frontDirZ);
+      this.tmpSteerQuat.setFromAxisAngle(this.steering.axis, -steerRad * 7.5 * this.frontDirZ);
       this.steering.pivot.quaternion.copy(this.steering.baseQuat).multiply(this.tmpSteerQuat);
     }
 
@@ -1511,11 +1874,104 @@ export class CamryHeroController {
     }
 
     if (this.freeOrbit) {
-      this.controls.update(dt);
+      this.applyOrbitBounds(avgExplode);
+      if (this.orbitIntroActive) {
+        const alpha = 1 - Math.exp(-7.5 * dt);
+        this.camera.position.lerp(this.orbitIntroPos, alpha);
+        this.controls.target.lerp(this.orbitIntroTarget, alpha);
+        const targetFov = this.camera.aspect < 0.85 ? 43 : 36;
+        if (Math.abs(this.camera.fov - targetFov) > 0.04) {
+          this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 6.5, dt);
+          this.camera.updateProjectionMatrix();
+        }
+        this.camera.lookAt(this.controls.target);
+        if (
+          this.camera.position.distanceTo(this.orbitIntroPos) < 0.02 &&
+          this.controls.target.distanceTo(this.orbitIntroTarget) < 0.02
+        ) {
+          this.camera.position.copy(this.orbitIntroPos);
+          this.controls.target.copy(this.orbitIntroTarget);
+          this.orbitIntroActive = false;
+          this.controls.update(0);
+        }
+      } else {
+        if (this.orbitTargetYGoal !== null) {
+          this.controls.target.y = THREE.MathUtils.damp(
+            this.controls.target.y,
+            this.orbitTargetYGoal,
+            5.5,
+            dt,
+          );
+          if (Math.abs(this.controls.target.y - this.orbitTargetYGoal) < 0.005) {
+            this.controls.target.y = this.orbitTargetYGoal;
+            this.orbitTargetYGoal = null;
+          }
+        }
+
+        this.controls.update(dt);
+
+        if (this.orbitZoomTarget !== null) {
+          const minD = this.controls.minDistance || 3.2;
+          const maxD = this.controls.maxDistance || 16.5;
+          const clampedGoal = THREE.MathUtils.clamp(this.orbitZoomTarget, minD, maxD);
+          this.tmpOffset.copy(this.camera.position).sub(this.controls.target);
+          const curDist = this.tmpOffset.length();
+          if (curDist > 1e-4) {
+            const nextDist = THREE.MathUtils.damp(curDist, clampedGoal, 11.0, dt);
+            this.tmpOffset.setLength(nextDist);
+            this.camera.position.copy(this.controls.target).add(this.tmpOffset);
+            this.camera.lookAt(this.controls.target);
+            if (Math.abs(nextDist - clampedGoal) < 0.003) {
+              this.orbitZoomTarget = null;
+            }
+          }
+        }
+      }
     } else {
       this.applyOrbitalCamera(p, elapsed, dt);
     }
 
     this.renderer.render(this.scene, this.camera);
   };
+}
+
+// ============================================================================
+// 5. PERSISTENT WARM WEBGL STAGE POOL (0ms Return to HomePage, 0% Idle GPU!)
+// ============================================================================
+let sharedHeroController: CamryHeroController | null = null;
+
+function invalidateSharedHeroController(instance: CamryHeroController) {
+  if (sharedHeroController === instance) {
+    sharedHeroController = null;
+  }
+}
+
+export function acquireCamryHeroController(
+  host: HTMLElement,
+  reducedMotion: boolean,
+  initialScroll: number,
+): CamryHeroController {
+  if (!sharedHeroController) {
+    const canvas = document.createElement('canvas');
+    sharedHeroController = new CamryHeroController(canvas, reducedMotion);
+  }
+  sharedHeroController.attachTo(host, reducedMotion, initialScroll);
+  return sharedHeroController;
+}
+
+export function releaseCamryHeroController(controller: CamryHeroController) {
+  if (sharedHeroController === controller) {
+    controller.detach();
+  } else {
+    controller.dispose();
+  }
+}
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    if (sharedHeroController) {
+      sharedHeroController.dispose();
+      sharedHeroController = null;
+    }
+  });
 }

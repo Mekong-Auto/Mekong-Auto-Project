@@ -45,12 +45,19 @@ export function Navbar() {
     pathname.startsWith('/customer/service-bookings') || pathname.startsWith('/customer/service-prices');
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 16);
+    let lastScrolled = window.scrollY > 16;
+    setScrolled(lastScrolled);
+    const onScroll = () => {
+      const next = window.scrollY > 16;
+      if (next !== lastScrolled) {
+        lastScrolled = next;
+        setScrolled(next);
+      }
+    };
     const onHeroTheme = (e: Event) => {
       const detail = (e as CustomEvent<'dark' | 'light'>).detail;
       if (detail === 'dark' || detail === 'light') setHeroTheme(detail);
     };
-    onScroll();
     if (document.documentElement.dataset.heroTheme === 'light') setHeroTheme('light');
     else setHeroTheme('dark');
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -65,6 +72,7 @@ export function Navbar() {
     setOpen(false);
     setServicesOpen(false);
     setMobileServicesOpen(false);
+    document.documentElement.style.removeProperty('--navbar-push-y');
   }, [pathname]);
 
   useEffect(() => {
@@ -94,21 +102,39 @@ export function Navbar() {
 
   const onDarkHero = overHero && heroTheme === 'dark';
   const solid = !onDarkHero;
+  const transparentTopLight = overHero && !onDarkHero && !scrolled;
+
+  const handleHomeClick = () => {
+    setOpen(false);
+    if (overHero) {
+      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, left: 0, behavior: prefersReduced ? 'instant' : 'smooth' });
+    }
+  };
 
   return (
     <>
       <header
+        data-site-navbar
+        style={{ transform: 'translate3d(0, var(--navbar-push-y, 0px), 0)' }}
         className={cn(
-          'print-hide fixed inset-x-0 top-0 z-50 py-3 transition-colors duration-300',
-          solid
-            ? 'border-b border-line/80 bg-white/85 backdrop-blur-xl'
-            : scrolled
-              ? 'border-b border-white/10 bg-ink/65 backdrop-blur-xl'
-              : 'border-b border-transparent bg-transparent',
+          'print-hide fixed inset-x-0 top-0 z-50 py-3 transition-[background-color,border-color,backdrop-filter] duration-300 will-change-transform',
+          transparentTopLight
+            ? 'border-b border-transparent bg-transparent'
+            : solid
+              ? 'border-b border-line/80 bg-white/85 backdrop-blur-xl'
+              : scrolled
+                ? 'border-b border-white/10 bg-ink/65 backdrop-blur-xl'
+                : 'border-b border-transparent bg-transparent',
         )}
       >
         <div className="mx-auto flex w-full max-w-[1320px] items-center justify-between gap-6 px-5 sm:px-8 lg:px-12">
-          <Link to="/customer" className="flex items-center" aria-label="Mekong Auto — trang chủ">
+          <Link
+            to="/customer"
+            onClick={handleHomeClick}
+            className="flex items-center"
+            aria-label="Mekong Auto — trang chủ"
+          >
             <Logo
               mono={!solid}
               className="h-8 transition-opacity duration-300"
@@ -126,8 +152,12 @@ export function Navbar() {
                     aria-haspopup="true"
                     className={cn(
                       'relative flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-semibold transition-colors duration-200',
-                      solid ? 'text-ink-2 hover:text-brand-600' : 'text-white/85 hover:text-white',
-                      servicesActive && (solid ? 'text-brand-600' : 'text-white'),
+                      transparentTopLight
+                        ? 'text-ink hover:text-brand-800'
+                        : solid
+                          ? 'text-ink-2 hover:text-brand-600'
+                          : 'text-white/85 hover:text-white',
+                      servicesActive && (transparentTopLight ? 'text-ink' : solid ? 'text-brand-600' : 'text-white'),
                     )}
                   >
                     {link.label}
@@ -167,11 +197,16 @@ export function Navbar() {
                   key={link.to}
                   to={link.to}
                   end={link.end}
+                  onClick={link.to === '/customer' ? handleHomeClick : undefined}
                   className={({ isActive }) =>
                     cn(
                       'relative rounded-full px-4 py-2 text-[13px] font-semibold transition-colors duration-200',
-                      solid ? 'text-ink-2 hover:text-brand-600' : 'text-white/85 hover:text-white',
-                      isActive && (solid ? 'text-brand-600' : 'text-white'),
+                      transparentTopLight
+                        ? 'text-ink hover:text-brand-800'
+                        : solid
+                          ? 'text-ink-2 hover:text-brand-600'
+                          : 'text-white/85 hover:text-white',
+                      isActive && (transparentTopLight ? 'text-ink' : solid ? 'text-brand-600' : 'text-white'),
                     )
                   }
                 >
@@ -196,7 +231,11 @@ export function Navbar() {
               href={dealer.hotlineHref}
               className={cn(
                 'hidden items-center gap-2 rounded-full px-3 py-2 text-[13px] font-semibold transition-colors xl:flex',
-                solid ? 'text-ink-2 hover:text-brand-600' : 'text-white/80 hover:text-white',
+                transparentTopLight
+                  ? 'text-ink hover:text-brand-800'
+                  : solid
+                    ? 'text-ink-2 hover:text-brand-600'
+                    : 'text-white/80 hover:text-white',
               )}
             >
               <Phone size={15} />
@@ -207,9 +246,11 @@ export function Navbar() {
               to={isAuthenticated ? '/customer/repair-tracking' : '/login'}
               className={cn(
                 'hidden h-10 items-center gap-2 rounded-full px-4 text-[13px] font-semibold transition-all sm:inline-flex',
-                solid
-                  ? 'border border-ink/15 text-ink hover:border-ink hover:bg-ink hover:text-white'
-                  : 'border border-white/40 text-white hover:bg-white hover:text-ink',
+                transparentTopLight
+                  ? 'border border-ink/20 bg-white/35 text-ink backdrop-blur-md hover:border-ink hover:bg-ink hover:text-white'
+                  : solid
+                    ? 'border border-ink/15 text-ink hover:border-ink hover:bg-ink hover:text-white'
+                    : 'border border-white/40 text-white hover:bg-white hover:text-ink',
               )}
             >
               {isAuthenticated ? <UserRound size={15} /> : <LogIn size={15} />}
@@ -283,6 +324,7 @@ export function Navbar() {
                   key={link.to}
                   to={link.to}
                   end={link.end}
+                  onClick={link.to === '/customer' ? handleHomeClick : undefined}
                   className={({ isActive }) =>
                     cn(
                       'border-b border-white/10 py-4 text-2xl font-bold tracking-tight transition-colors',

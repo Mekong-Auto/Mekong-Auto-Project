@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDown, ArrowRight, ArrowUpRight, Move3d, X } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUpRight, Layers, Move3d, RotateCcw, X } from 'lucide-react';
 import { brandStats } from '../../data/content';
 import { buttonStyles } from '../ui/Button';
 import { Eyebrow } from '../ui/Section';
 import { cn } from '../../lib/cn';
 import {
+  acquireCamryHeroController,
   CAMRY_HERO_PAINTS,
-  CamryHeroController,
+  releaseCamryHeroController,
+  type CamryHeroController,
   type CamryPaintPreset,
 } from './camryHeroRig';
 
@@ -136,7 +138,8 @@ const NEAR_CLOUDS: CloudPuff[] = [
   { left: '88%', top: '28%', w: '26vw', h: '12vw', opacity: 0.78 },
 ];
 
-function DriftingSkyClouds({ visible }: { visible: boolean }) {
+function DriftingSkyClouds({ visible, animate }: { visible: boolean; animate: boolean }) {
+  const pauseClass = animate ? undefined : '[animation-play-state:paused]';
   return (
     <div
       aria-hidden="true"
@@ -159,7 +162,7 @@ function DriftingSkyClouds({ visible }: { visible: boolean }) {
       />
 
       {/* Layer 1: High-altitude soft cloud banks (slowest parallax) */}
-      <div className="hero-cloud-track-slow absolute inset-0 flex w-[200%] blur-[18px]">
+      <div className={cn('hero-cloud-track-slow absolute inset-0 flex w-[200%] blur-[10px]', pauseClass)}>
         {[0, 1].map((tile) => (
           <div key={tile} className="relative h-full w-1/2 shrink-0">
             {FAR_CLOUDS.map((cloud, idx) => (
@@ -169,8 +172,8 @@ function DriftingSkyClouds({ visible }: { visible: boolean }) {
         ))}
       </div>
 
-      {/* Layer 2: Sculpted mid-sky white cumulus clouds (Configurix fluffy volume) */}
-      <div className="hero-cloud-track-mid absolute inset-0 flex w-[200%] blur-[9px]">
+      {/* Layer 2: Sculpted mid-sky white cumulus clouds */}
+      <div className={cn('hero-cloud-track-mid absolute inset-0 flex w-[200%] blur-[5px]', pauseClass)}>
         {[0, 1].map((tile) => (
           <div key={tile} className="relative h-full w-1/2 shrink-0">
             {MID_CLOUDS.map((cloud, idx) => (
@@ -181,7 +184,7 @@ function DriftingSkyClouds({ visible }: { visible: boolean }) {
       </div>
 
       {/* Layer 3: Foreground drifting cloud wisps (faster parallax) */}
-      <div className="hero-cloud-track-near absolute inset-0 flex w-[200%] blur-[13px]">
+      <div className={cn('hero-cloud-track-near absolute inset-0 flex w-[200%] blur-[7px]', pauseClass)}>
         {[0, 1].map((tile) => (
           <div key={tile} className="relative h-full w-1/2 shrink-0">
             {NEAR_CLOUDS.map((cloud, idx) => (
@@ -231,16 +234,22 @@ function StaggerItem({
 
 export function CamryHeroExperience() {
   const sectionRef = useRef<HTMLElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasHostRef = useRef<HTMLDivElement>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
   const watermarkRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<CamryHeroController | null>(null);
 
   const [activeBeat, setActiveBeat] = useState(0);
   const [atmosphere, setAtmosphere] = useState<StageAtmosphere>('sky');
+  const [heroInView, setHeroInView] = useState(true);
   const [freeOrbit, setFreeOrbit] = useState(false);
+  const [orbitMode, setOrbitMode] = useState<'exploded' | 'assembled'>('assembled');
   const [activePaint, setActivePaint] = useState<CamryPaintPreset>(CAMRY_HERO_PAINTS[0]);
   const [reducedMotion, setReducedMotion] = useState(false);
+
+  const heroInViewRef = useRef(true);
+  const freeOrbitRef = useRef(false);
+  const orbitEntryScrollYRef = useRef(0);
 
   const isNight = atmosphere === 'night';
 
@@ -266,20 +275,48 @@ export function CamryHeroExperience() {
     };
   }, []);
 
-  // Full-quality 3D stage init (SitePreloader holds until first frame is rendered!)
+  // Auto-pause 1.25M-triangle WebGL loop & cloud animations when scrolled past the Hero -> 0% Hero GPU on lower sections!
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    const section = sectionRef.current;
+    if (!section || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = Boolean(entries[0]?.isIntersecting);
+        heroInViewRef.current = visible;
+        setHeroInView(visible);
+        controllerRef.current?.setPaused(!visible);
+      },
+      { rootMargin: '240px 0px' },
+    );
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, []);
 
-    const controller = new CamryHeroController(canvas, reducedMotion);
+  // Persistent Warm 3D Stage Mount: instant 0ms re-attach on returning from sub-pages (0% idle GPU off-home!)
+  useEffect(() => {
+    const host = canvasHostRef.current;
+    if (!host) return;
+
+    const section = sectionRef.current;
+    let initialScroll = reducedMotion ? 1 : 0;
+    if (section && !reducedMotion) {
+      const rect = section.getBoundingClientRect();
+      const scrollable = Math.max(1, rect.height - window.innerHeight);
+      initialScroll = Math.min(1, Math.max(0, -rect.top / scrollable));
+    }
+
+    const controller = acquireCamryHeroController(host, reducedMotion, initialScroll);
     controllerRef.current = controller;
+    controller.setPaused(!heroInViewRef.current);
+    setActivePaint(controller.getActivePaint());
 
     const onResize = () => controller.resize();
     const ro = new ResizeObserver(onResize);
-    if (canvas.parentElement) ro.observe(canvas.parentElement);
+    ro.observe(host);
     window.addEventListener('resize', onResize);
 
     const onPointerMove = (e: PointerEvent) => {
+      if (!heroInViewRef.current) return;
       const nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
       const ny = -(e.clientY / Math.max(1, window.innerHeight)) * 2 + 1;
       controller.setPointerNormalized(nx, ny);
@@ -290,10 +327,67 @@ export function CamryHeroExperience() {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('pointermove', onPointerMove);
       ro.disconnect();
-      controller.dispose();
+      releaseCamryHeroController(controller);
       controllerRef.current = null;
     };
   }, [reducedMotion]);
+
+  useEffect(() => {
+    controllerRef.current?.setCanvasInteractive(freeOrbit);
+  }, [freeOrbit]);
+
+  const syncScrollNow = useCallback(() => {
+    const section = sectionRef.current;
+    if (!section) return;
+    const rect = section.getBoundingClientRect();
+    const scrollable = Math.max(1, rect.height - window.innerHeight);
+    const raw = reducedMotion ? 1 : Math.min(1, Math.max(0, -rect.top / scrollable));
+    controllerRef.current?.setScrollProgress(raw);
+    if (progressBarRef.current) {
+      progressBarRef.current.style.transform = `scaleX(${raw.toFixed(4)})`;
+    }
+    const pastHero = rect.bottom <= window.innerHeight * 0.25;
+    setActiveBeat(reducedMotion ? 5 : computeBeatIndex(raw));
+    setAtmosphere(reducedMotion || pastHero ? 'mist' : computeAtmosphere(raw));
+  }, [reducedMotion]);
+
+  const exitFreeOrbit = useCallback(() => {
+    if (!freeOrbitRef.current) return;
+    freeOrbitRef.current = false;
+    setFreeOrbit(false);
+    controllerRef.current?.setFreeOrbit(false);
+    syncScrollNow();
+  }, [syncScrollNow]);
+
+  // While 360° Free Orbit is active, wheel controls 3D zoom (via OrbitControls) instead of scrolling the page,
+  // and Escape exits cleanly — zero scrollbar layout shift!
+  useEffect(() => {
+    if (!freeOrbit) return;
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        exitFreeOrbit();
+        return;
+      }
+      const scrollKeys = ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'];
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (scrollKeys.includes(e.key) || (e.key === ' ' && tag !== 'BUTTON' && tag !== 'A')) {
+        e.preventDefault();
+      }
+    };
+
+    window.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('wheel', onWheel);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [freeOrbit, exitFreeOrbit]);
 
   useEffect(() => {
     const section = sectionRef.current;
@@ -301,8 +395,22 @@ export function CamryHeroExperience() {
 
     let lastBeat = -1;
     let lastAtmo: StageAtmosphere | null = null;
+    let rafId = 0;
 
     const updateFromScroll = () => {
+      rafId = 0;
+      // If user intentionally grabs the native browser scrollbar thumb while in 360°, exit 360° gracefully;
+      // otherwise freeze scroll progress completely so 360° inspection never glitches!
+      if (freeOrbitRef.current) {
+        if (Math.abs(window.scrollY - orbitEntryScrollYRef.current) > 48) {
+          freeOrbitRef.current = false;
+          setFreeOrbit(false);
+          controllerRef.current?.setFreeOrbit(false);
+        } else {
+          return;
+        }
+      }
+
       const rect = section.getBoundingClientRect();
       const scrollable = Math.max(1, rect.height - window.innerHeight);
       const raw = reducedMotion ? 1 : Math.min(1, Math.max(0, -rect.top / scrollable));
@@ -313,10 +421,14 @@ export function CamryHeroExperience() {
         progressBarRef.current.style.transform = `scaleX(${raw.toFixed(4)})`;
       }
 
-      if (watermarkRef.current && !reducedMotion) {
-        const shiftX = (0.5 - raw) * 32;
-        const shiftY = raw > 0.85 ? -32 : 0;
-        watermarkRef.current.style.transform = `translate3d(${shiftX.toFixed(1)}px, ${shiftY.toFixed(1)}px, 0)`;
+      if (watermarkRef.current) {
+        if (reducedMotion) {
+          watermarkRef.current.style.transform = '';
+        } else {
+          const shiftX = (0.5 - raw) * 32;
+          const shiftY = raw > 0.85 ? -32 : 0;
+          watermarkRef.current.style.transform = `translate3d(${shiftX.toFixed(1)}px, ${shiftY.toFixed(1)}px, 0)`;
+        }
       }
 
       const nextBeat = reducedMotion ? 5 : computeBeatIndex(raw);
@@ -333,21 +445,41 @@ export function CamryHeroExperience() {
       }
     };
 
+    const scheduleUpdate = () => {
+      if (rafId !== 0) return;
+      rafId = window.requestAnimationFrame(updateFromScroll);
+    };
+
     updateFromScroll();
-    window.addEventListener('scroll', updateFromScroll, { passive: true });
-    window.addEventListener('resize', updateFromScroll, { passive: true });
+    window.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', scheduleUpdate, { passive: true });
     return () => {
-      window.removeEventListener('scroll', updateFromScroll);
-      window.removeEventListener('resize', updateFromScroll);
+      window.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
     };
   }, [reducedMotion]);
 
   const handleToggleFreeOrbit = () => {
-    setFreeOrbit((prev) => {
-      const next = !prev;
-      controllerRef.current?.setFreeOrbit(next);
-      return next;
-    });
+    if (freeOrbitRef.current) {
+      exitFreeOrbit();
+    } else {
+      orbitEntryScrollYRef.current = window.scrollY;
+      freeOrbitRef.current = true;
+      setFreeOrbit(true);
+      const initialMode = controllerRef.current?.setFreeOrbit(true) ?? 'assembled';
+      setOrbitMode(initialMode);
+    }
+  };
+
+  const handleToggleOrbitAssembly = () => {
+    const next: 'exploded' | 'assembled' = orbitMode === 'exploded' ? 'assembled' : 'exploded';
+    setOrbitMode(next);
+    controllerRef.current?.setFreeOrbitAssembly(next);
+  };
+
+  const handleResetOrbitView = () => {
+    controllerRef.current?.resetFreeOrbitView();
   };
 
   const handleSelectPaint = (preset: CamryPaintPreset) => {
@@ -358,7 +490,8 @@ export function CamryHeroExperience() {
   const jumpToChapter = (targetProgress: number) => {
     const section = sectionRef.current;
     if (!section) return;
-    if (freeOrbit) {
+    if (freeOrbitRef.current) {
+      freeOrbitRef.current = false;
       setFreeOrbit(false);
       controllerRef.current?.setFreeOrbit(false);
     }
@@ -387,7 +520,7 @@ export function CamryHeroExperience() {
         )}
       >
         {/* ACT 1 BACKDROP (p = 0.00..0.55): Luminous Cobalt-Azure Sky with Drifting Volumetric White Clouds */}
-        <DriftingSkyClouds visible={atmosphere === 'sky'} />
+        <DriftingSkyClouds visible={atmosphere === 'sky'} animate={atmosphere === 'sky' && heroInView} />
 
         {/* ACT 2 BACKDROP (p = 0.50..0.84): Dramatic Obsidian Night Eclipse Right As LED Lights Ignite! */}
         <div
@@ -421,6 +554,7 @@ export function CamryHeroExperience() {
           className="pointer-events-none absolute inset-0 z-[1] flex items-center justify-center overflow-hidden select-none"
         >
           <div
+            key="watermark-upright"
             ref={watermarkRef}
             className={cn(
               'whitespace-nowrap font-extrabold tracking-[-0.045em] uppercase transition-[color,opacity] duration-700 will-change-transform',
@@ -435,14 +569,13 @@ export function CamryHeroExperience() {
           </div>
         </div>
 
-        {/* Midground Plane 2: Transparent Live 3D WebGL Canvas */}
-        <canvas
-          ref={canvasRef}
+        {/* Midground Plane 2: Persistent Warm 3D WebGL Stage Host */}
+        <div
+          ref={canvasHostRef}
           className={cn(
-            'absolute inset-0 z-[2] block size-full',
-            freeOrbit ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : 'pointer-events-none',
+            'absolute inset-0 block size-full',
+            freeOrbit ? 'pointer-events-auto z-[12]' : 'pointer-events-none z-[2]',
           )}
-          aria-label="Mô hình xe trưng bày 3D Mekong Auto"
         />
 
         {/* Subtle Directional Text-Zone Scrim ONLY during Dark Night Act */}
@@ -486,9 +619,10 @@ export function CamryHeroExperience() {
         {/* FOREGROUND PLANE 3: 6-CHAPTER MEKONG AUTO 3S CINEMATIC STORY     */}
         {/* ================================================================ */}
         <div
+          aria-hidden={freeOrbit}
           className={cn(
             'pointer-events-none relative z-10 mx-auto flex h-full w-full max-w-[1320px] flex-col justify-between px-5 pt-24 pb-6 transition-opacity duration-400 sm:px-8 sm:pt-28 sm:pb-8 lg:px-12',
-            freeOrbit ? 'opacity-0' : 'opacity-100',
+            freeOrbit ? 'invisible opacity-0 [&_*]:!pointer-events-none' : 'visible opacity-100',
           )}
         >
           {/* Top Brand Eyebrow */}
@@ -747,10 +881,10 @@ export function CamryHeroExperience() {
                 <button
                   type="button"
                   onClick={handleToggleFreeOrbit}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-white/90 px-3.5 py-2 text-[12px] font-semibold text-ink backdrop-blur-md transition-colors hover:bg-ink hover:text-white"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-ink/15 bg-white/90 px-4 py-2 text-[12px] font-semibold text-ink backdrop-blur-md transition-colors hover:bg-ink hover:text-white"
                 >
                   <Move3d size={14} />
-                  <span>360°</span>
+                  <span>Xoay 360°</span>
                 </button>
               </div>
             </div>
@@ -808,7 +942,7 @@ export function CamryHeroExperience() {
                           aria-selected={active}
                           onClick={() => jumpToChapter(ch.jumpProgress)}
                           className={cn(
-                            'rounded-full px-3 py-1 text-[11px] font-semibold transition-colors duration-200',
+                            'cursor-pointer rounded-full px-3 py-1 text-[11px] font-semibold transition-colors duration-200',
                             active
                               ? isNight
                                 ? 'bg-white !text-ink'
@@ -824,42 +958,100 @@ export function CamryHeroExperience() {
                     })}
                   </div>
                 )}
-
-                <button
-                  type="button"
-                  onClick={handleToggleFreeOrbit}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[11.5px] font-semibold backdrop-blur-md transition-colors',
-                    isNight
-                      ? 'border-white/22 bg-ink/50 text-white hover:bg-white hover:text-ink'
-                      : 'border-ink/15 bg-white/80 text-ink hover:bg-ink hover:text-white',
-                  )}
-                >
-                  <Move3d size={13.5} />
-                  <span>Xoay 360°</span>
-                </button>
               </div>
             </div>
           )}
         </div>
 
-        {/* Free 360° Interactive Orbit Banner */}
+        {/* Free 360° Interactive Orbit Dock */}
         {freeOrbit && (
-          <div className="pointer-events-auto absolute inset-x-0 bottom-7 z-20 flex justify-center px-4">
+          <div className="pointer-events-auto absolute inset-x-0 bottom-6 z-20 flex justify-center px-3 sm:bottom-7 sm:px-4">
             <div
               className={cn(
-                'flex items-center gap-3 rounded-full border px-4 py-2 text-[12.5px] font-semibold shadow-xl backdrop-blur-xl',
+                'flex flex-wrap items-center justify-center gap-2 rounded-3xl border px-3.5 py-2 text-[12px] font-semibold shadow-2xl backdrop-blur-xl sm:flex-nowrap sm:gap-2.5 sm:rounded-full sm:px-4',
                 isNight
-                  ? 'border-white/20 bg-ink/82 text-white'
-                  : 'border-ink/15 bg-white/92 text-ink',
+                  ? 'border-white/20 bg-ink/86 text-white'
+                  : 'border-ink/15 bg-white/94 text-ink',
               )}
             >
-              <Move3d size={15} className="text-brand-500" />
-              <span>Kéo chuột để xoay tự do quanh xe trưng bày</span>
+              <div className="flex items-center gap-2 pr-1">
+                <Move3d size={15} className="shrink-0 text-brand-500" />
+                <span className="hidden md:inline">Kéo xoay · Cuộn thu phóng</span>
+                <span className="md:hidden">Vuốt xoay · Thu phóng</span>
+              </div>
+
+              <span
+                aria-hidden="true"
+                className={cn('hidden h-4 w-px sm:block', isNight ? 'bg-white/15' : 'bg-ink/12')}
+              />
+
+              {/* Toggle Exploded Blueprint vs Flush Assembled right inside 360° mode */}
+              <button
+                type="button"
+                onClick={handleToggleOrbitAssembly}
+                className={cn(
+                  'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-bold transition-colors',
+                  isNight
+                    ? 'border-white/18 bg-white/10 text-white hover:bg-white hover:text-ink'
+                    : 'border-ink/12 bg-mist text-ink hover:bg-ink hover:text-white',
+                )}
+              >
+                <Layers size={13} />
+                <span>{orbitMode === 'exploded' ? 'Lắp hoàn chỉnh' : 'Tách chi tiết'}</span>
+              </button>
+
+              {/* Live paint color swatches inside 360° mode */}
+              <div
+                className="flex items-center gap-1.5 px-0.5"
+                role="radiogroup"
+                aria-label="Đổi màu sơn xe 360°"
+              >
+                {CAMRY_HERO_PAINTS.map((p) => {
+                  const selected = p.code === activePaint.code;
+                  return (
+                    <button
+                      key={p.code}
+                      type="button"
+                      onClick={() => handleSelectPaint(p)}
+                      aria-label={`Màu ${p.name}`}
+                      aria-checked={selected}
+                      role="radio"
+                      title={p.name}
+                      className={cn(
+                        'size-4 cursor-pointer rounded-full border transition-transform duration-200 hover:scale-115',
+                        selected
+                          ? isNight
+                            ? 'scale-115 border-white ring-2 ring-white/45 ring-offset-1 ring-offset-ink'
+                            : 'scale-115 border-brand-600 ring-2 ring-brand-600/35 ring-offset-1 ring-offset-white'
+                          : isNight
+                            ? 'border-white/30'
+                            : 'border-ink/20',
+                      )}
+                      style={{ backgroundColor: p.hex }}
+                    />
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleResetOrbitView}
+                title="Đặt lại góc nhìn 360°"
+                aria-label="Đặt lại góc nhìn 360°"
+                className={cn(
+                  'inline-flex size-7 cursor-pointer items-center justify-center rounded-full border transition-colors',
+                  isNight
+                    ? 'border-white/15 bg-white/10 text-white/85 hover:bg-white hover:text-ink'
+                    : 'border-ink/12 bg-mist text-ink/75 hover:bg-ink hover:text-white',
+                )}
+              >
+                <RotateCcw size={13} />
+              </button>
+
               <button
                 type="button"
                 onClick={handleToggleFreeOrbit}
-                className="inline-flex items-center gap-1 rounded-full bg-brand-600 px-3 py-1 text-[11.5px] font-bold text-white hover:bg-brand-700"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-brand-600 px-3 py-1 text-[11.5px] font-bold text-white transition-colors hover:bg-brand-700"
               >
                 <X size={13} />
                 Thoát 360°

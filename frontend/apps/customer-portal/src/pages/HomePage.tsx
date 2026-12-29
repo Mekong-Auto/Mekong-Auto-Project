@@ -3,15 +3,11 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   ArrowUpRight,
-  Check,
   Clock,
-  Package,
   Quote,
   ShieldCheck,
-  Sparkles,
-  Wrench,
 } from 'lucide-react';
-import { buyingJourney, pillars, serviceBenefits, testimonials } from '../data/content';
+import { buyingJourney, testimonials } from '../data/content';
 import { findModel, modelColors, vehicleModels, type VehicleModelDetail } from '../data/catalog';
 import { formatVND } from '../lib/format';
 import { Badge } from '../components/ui/Badge';
@@ -24,6 +20,8 @@ import { ColorSwatches } from '../components/vehicle/ColorSwatches';
 import { CamryHeroExperience } from '../components/home/CamryHeroExperience';
 import { VehicleShowcaseSection } from '../components/home/VehicleShowcaseSection';
 import { BrandFilmSection } from '../components/home/BrandFilmSection';
+import { PillarsSection } from '../components/home/PillarsSection';
+import { ServiceWorkshopSection } from '../components/home/ServiceWorkshopSection';
 
 export function HomePage() {
   const [selectedModel, setSelectedModel] = useState<VehicleModelDetail>(
@@ -37,7 +35,7 @@ export function HomePage() {
       <ConfiguratorTeaser model={selectedModel} />
       <BrandFilmSection model={selectedModel} />
       <PillarsSection />
-      <ServiceSection />
+      <ServiceWorkshopSection />
       <VinSection />
       <JourneySection />
       <TestimonialsSection />
@@ -132,6 +130,8 @@ function ConfiguratorTeaser({ model }: { model: VehicleModelDetail }) {
                     key={item.code}
                     src={item.image}
                     alt={`${model.name} màu ${item.name}`}
+                    loading="lazy"
+                    decoding="async"
                     className={`absolute inset-0 m-auto h-full w-full object-contain transition-all duration-500 sm:-translate-y-1.5 ${
                       item.code === color?.code
                         ? 'scale-[1.04] opacity-100 sm:scale-[1.06] group-hover:scale-[1.09]'
@@ -156,129 +156,6 @@ function ConfiguratorTeaser({ model }: { model: VehicleModelDetail }) {
   );
 }
 
-const pillarIcons = [Sparkles, Wrench, Package];
-
-function PillarsSection() {
-  return (
-    <section className="bg-white py-20 sm:py-28">
-      <Container>
-        <Reveal>
-          <SectionHeading
-            eyebrow="Vì sao chọn Mekong Auto"
-            title="Một điểm đến, trọn vẹn 3S"
-            description="Bán xe, dịch vụ và phụ tùng không còn là ba quầy riêng biệt. Chúng tôi vận hành chúng trên cùng một hồ sơ xe, để bạn không phải kể lại câu chuyện của mình mỗi lần quay lại."
-          />
-        </Reveal>
-
-        <div className="mt-12 grid gap-px overflow-hidden rounded-4xl bg-line sm:grid-cols-3">
-          {pillars.map((pillar, index) => {
-            const Icon = pillarIcons[index] ?? Sparkles;
-            return (
-              <Reveal key={pillar.key} delay={index * 90} className="bg-white">
-                <div className="group h-full p-7 transition-colors duration-300 hover:bg-mist/70 sm:p-9">
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex size-11 items-center justify-center rounded-2xl bg-mist text-ink transition-colors group-hover:bg-ink group-hover:text-white">
-                      <Icon size={19} />
-                    </span>
-                    <span className="text-[28px] font-extrabold tracking-tight text-ink/10">{pillar.no}</span>
-                  </div>
-                  <h3 className="mt-6 text-lg font-bold text-ink">{pillar.title}</h3>
-                  <p className="mt-2 text-[13.5px] leading-relaxed text-muted">{pillar.description}</p>
-                  <ul className="mt-5 space-y-2">
-                    {pillar.points.map((point) => (
-                      <li key={point} className="flex items-center gap-2 text-[13px] text-ink-2">
-                        <Check size={14} className="text-brand-600" />
-                        {point}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </Reveal>
-            );
-          })}
-        </div>
-      </Container>
-    </section>
-  );
-}
-
-function ServiceSection() {
-  return (
-    <section className="relative overflow-hidden bg-ink py-20 text-white sm:py-28">
-      <Container>
-        <div className="grid gap-12 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-16">
-          <Reveal>
-            <Eyebrow tone="light">Dịch vụ xưởng</Eyebrow>
-            <h2 className="mt-3 text-3xl leading-[1.06] font-extrabold tracking-[-0.03em] sm:text-4xl lg:text-[44px]">
-              25 khoang xưởng.
-              <br />
-              Không một phút mù mờ.
-            </h2>
-            <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-white/65">
-              Đặt hẹn trực tuyến, theo dõi từng hạng mục theo thời gian thực và chỉ thanh toán những gì đã
-              được bạn phê duyệt. Mọi lần vào xưởng đều được lưu vào sổ bảo hành điện tử theo VIN.
-            </p>
-
-            <div className="mt-8 grid gap-3 sm:grid-cols-2">
-              {serviceBenefits.map((benefit) => (
-                <div key={benefit.title} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-                  <div className="flex items-start gap-2.5">
-                    <Check size={16} className="mt-0.5 shrink-0 text-brand-300" />
-                    <div>
-                      <p className="text-[13px] font-bold text-white">{benefit.title}</p>
-                      <p className="mt-1 text-[12px] leading-relaxed text-white/55">{benefit.description}</p>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Link to="/customer/service-bookings" className={buttonStyles({ variant: 'light' })}>
-                Đặt lịch bảo dưỡng
-                <ArrowRight size={16} />
-              </Link>
-              <Link
-                to="/customer/repair-tracking"
-                className={buttonStyles({ variant: 'outlineLight' })}
-              >
-                Theo dõi xe đang sửa
-              </Link>
-            </div>
-          </Reveal>
-
-          <Reveal delay={120}>
-            <div className="relative overflow-hidden rounded-4xl border border-white/10">
-              <img
-                src="/images/catalog/hero-camry-night.webp"
-                alt="Khoang lái hiện đại"
-                className="aspect-[4/3] w-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-ink/80 via-transparent to-transparent" />
-
-              <div className="absolute inset-x-5 bottom-5 flex items-center justify-between gap-3 rounded-2xl bg-white/10 p-4 backdrop-blur-md">
-                <div className="flex items-center gap-3">
-                  <span className="relative flex size-2.5">
-                    <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-70" />
-                    <span className="relative inline-flex size-2.5 rounded-full bg-emerald-400" />
-                  </span>
-                  <div>
-                    <p className="text-[11px] tracking-[0.12em] text-white/60 uppercase">Đang cập nhật</p>
-                    <p className="text-[13px] font-bold text-white">JC-2026-0842 · BAY-07</p>
-                  </div>
-                </div>
-                <span className="rounded-full bg-emerald-400/15 px-3 py-1 text-[11px] font-bold text-emerald-300">
-                  Đang sửa chữa
-                </span>
-              </div>
-            </div>
-          </Reveal>
-        </div>
-      </Container>
-    </section>
-  );
-}
-
 function VinSection() {
   const navigate = useNavigate();
   const [vin, setVin] = useState('');
@@ -290,7 +167,7 @@ function VinSection() {
   };
 
   return (
-    <section className="bg-white py-20 sm:py-24">
+    <section className="bg-white py-20 [content-visibility:auto] [contain-intrinsic-size:auto_320px] sm:py-24">
       <Container>
         <Reveal>
           <div className="grid gap-8 rounded-4xl border border-line bg-mist/60 p-7 sm:p-10 lg:grid-cols-[1.1fr_1fr] lg:items-center lg:gap-16">
@@ -326,27 +203,140 @@ function VinSection() {
 }
 
 function JourneySection() {
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+
   return (
-    <section className="bg-white pb-20 sm:pb-28">
-      <Container>
+    <section className="relative overflow-x-clip bg-ink py-20 [content-visibility:auto] [contain-intrinsic-size:auto_560px] sm:py-28">
+      {/* Full-bleed twilight coastal journey backdrop so Apple VisionOS glass cards genuinely refract real light */}
+      <img
+        src="/images/vehicles/fortuner/hero/hero-fortuner.webp"
+        alt="Hành trình sở hữu xe Toyota tại Mekong Auto"
+        loading="lazy"
+        decoding="async"
+        className="pointer-events-none absolute inset-0 size-full scale-[1.03] object-cover object-[center_58%] opacity-90"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-ink/80 via-ink/35 to-ink/75"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-ink/55 via-ink/15 to-transparent"
+      />
+
+      <Container className="relative z-10">
         <Reveal>
           <SectionHeading
+            tone="dark"
             eyebrow="Hành trình sở hữu"
             title="Từ lần gặp đầu tiên đến ngày nhận xe"
             description="Bốn bước rõ ràng, mỗi bước đều có người chịu trách nhiệm và mốc thời gian cụ thể."
           />
         </Reveal>
 
-        <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {buyingJourney.map((step, index) => (
-            <Reveal key={step.step} delay={index * 80}>
-              <div className="relative h-full rounded-3xl border border-line p-6 transition-colors duration-300 hover:border-ink/20 hover:bg-mist/50">
-                <span className="text-[11px] font-bold tracking-[0.2em] text-brand-600">{step.step}</span>
-                <h3 className="mt-4 text-[15px] font-bold text-ink">{step.title}</h3>
-                <p className="mt-2 text-[13px] leading-relaxed text-muted">{step.description}</p>
-              </div>
-            </Reveal>
-          ))}
+        <div
+          onPointerLeave={(e) => {
+            if (e.pointerType === 'mouse') setHoveredIndex(null);
+          }}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setHoveredIndex(null);
+            }
+          }}
+          className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          {buyingJourney.map((step, index) => {
+            const isHovered = hoveredIndex === index;
+            const isDimmed = hoveredIndex !== null && !isHovered;
+            return (
+              <article
+                key={step.step}
+                tabIndex={0}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === 'mouse') setHoveredIndex(index);
+                }}
+                onPointerMove={(e) => {
+                  if (e.pointerType !== 'mouse') return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const x = ((e.clientX - rect.left) / rect.width) * 100;
+                  const y = ((e.clientY - rect.top) / rect.height) * 100;
+                  e.currentTarget.style.setProperty('--gx', `${x.toFixed(1)}%`);
+                  e.currentTarget.style.setProperty('--gy', `${y.toFixed(1)}%`);
+                }}
+                onFocus={() => setHoveredIndex(index)}
+                onClick={() => setHoveredIndex((prev) => (prev === index ? null : index))}
+                style={
+                  isHovered
+                    ? {
+                        backgroundImage:
+                          'linear-gradient(135deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.08) 48%, rgba(255,255,255,0.16) 100%)',
+                      }
+                    : undefined
+                }
+                className={`group relative h-full cursor-pointer overflow-hidden rounded-3xl border p-6 outline-none transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                  isHovered
+                    ? 'z-20 -translate-y-3 scale-[1.11] border-white/55 bg-transparent shadow-[0_32px_72px_-12px_rgba(0,0,0,0.55),0_12px_28px_-8px_rgba(0,0,0,0.32),inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_1px_0_1px_rgba(255,255,255,0.30),inset_0_-1px_2px_rgba(255,255,255,0.14)] backdrop-blur-[18px] backdrop-saturate-[180%]'
+                    : isDimmed
+                      ? 'z-10 scale-[0.97] border-white/10 bg-white/[0.04] opacity-55 backdrop-blur-[6px]'
+                      : 'z-10 scale-100 border-white/20 bg-white/[0.08] shadow-[0_12px_32px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.26)] backdrop-blur-[12px] backdrop-saturate-[145%] hover:border-white/35'
+                }`}
+              >
+                {/* Live cursor-tracking VisionOS specular glass glare */}
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 transition-opacity duration-500 ${
+                    isHovered ? 'opacity-100' : 'opacity-0'
+                  }`}
+                  style={{
+                    background:
+                      'radial-gradient(240px circle at var(--gx, 26%) var(--gy, 18%), rgba(255,255,255,0.30), rgba(255,255,255,0.08) 44%, transparent 72%)',
+                  }}
+                />
+
+                {/* Top optical crystal rim sheen */}
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-x-0 top-0 h-[38%] transition-opacity duration-500 ${
+                    isHovered ? 'opacity-100' : 'opacity-40'
+                  }`}
+                  style={{
+                    background:
+                      'linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.04) 55%, rgba(255,255,255,0) 100%)',
+                  }}
+                />
+
+                {/* Diagonal specular light sweep across crystal face on enter */}
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute -inset-y-8 -left-1/2 w-1/2 -skew-x-20 bg-gradient-to-r from-transparent via-white/35 to-transparent transition-transform duration-700 ease-out motion-reduce:hidden ${
+                    isHovered ? 'translate-x-[360%] opacity-100' : 'translate-x-0 opacity-0'
+                  }`}
+                />
+
+                <div className="relative z-10">
+                  <span
+                    className={`inline-flex items-center justify-center rounded-full border px-2.5 py-1 text-[11px] font-bold tracking-[0.18em] transition-all duration-300 ${
+                      isHovered
+                        ? 'border-white bg-white text-ink shadow-md'
+                        : 'border-white/25 bg-white/12 text-white'
+                    }`}
+                  >
+                    {step.step}
+                  </span>
+                  <h3 className="mt-4 text-[16px] font-bold tracking-[-0.01em] text-white">
+                    {step.title}
+                  </h3>
+                  <p
+                    className={`mt-2 text-[13px] leading-relaxed transition-colors duration-300 ${
+                      isHovered ? 'text-white/95' : 'text-white/75'
+                    }`}
+                  >
+                    {step.description}
+                  </p>
+                </div>
+              </article>
+            );
+          })}
         </div>
       </Container>
     </section>
@@ -355,7 +345,7 @@ function JourneySection() {
 
 function TestimonialsSection() {
   return (
-    <section className="bg-mist py-20 sm:py-28">
+    <section className="bg-mist py-20 [content-visibility:auto] [contain-intrinsic-size:auto_480px] sm:py-28">
       <Container>
         <Reveal>
           <SectionHeading
@@ -398,10 +388,12 @@ function TestimonialsSection() {
 
 function FinalCta() {
   return (
-    <section className="relative overflow-hidden bg-ink">
+    <section className="relative overflow-hidden bg-ink [content-visibility:auto] [contain-intrinsic-size:auto_460px]">
       <img
         src="/images/catalog/hero-hilux-rocks.webp"
         alt="Toyota Hilux trên địa hình đá"
+        loading="lazy"
+        decoding="async"
         className="absolute inset-0 size-full object-cover opacity-60"
       />
       <div className="absolute inset-0 bg-gradient-to-r from-ink via-ink/80 to-ink/30" />

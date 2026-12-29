@@ -1,30 +1,88 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, useRoutes, type RouteObject } from 'react-router-dom';
 import { PublicLayout } from '../layouts/PublicLayout';
 import { CustomerLayout } from '../layouts/CustomerLayout';
 import { HomePage } from '../pages/HomePage';
-import { VehicleCatalogPage } from '../pages/VehicleCatalogPage';
-import { VehicleDetailPage } from '../pages/VehicleDetailPage';
-import { TestDrivePage } from '../pages/TestDrivePage';
-import { ServiceBookingPage } from '../pages/ServiceBookingPage';
-import { ServicePricePage } from '../pages/ServicePricePage';
-import { VinLookupPage } from '../pages/VinLookupPage';
-import { PartsCatalogPage } from '../pages/PartsCatalogPage';
-import { RepairTrackingPage } from '../pages/RepairTrackingPage';
-import { MyBookingsPage } from '../pages/MyBookingsPage';
-import { InWorkshopPage } from '../pages/InWorkshopPage';
-import { WarrantyPage } from '../pages/WarrantyPage';
-import { ReviewPage } from '../pages/ReviewPage';
-import { GaragePage } from '../pages/GaragePage';
-import { MyContractsPage } from '../pages/MyContractsPage';
-import { CustomerContractProgressPage } from '../pages/CustomerContractProgressPage';
-import { PartOrdersPage } from '../pages/PartOrdersPage';
-import { WarrantyClaimsPage } from '../pages/WarrantyClaimsPage';
-import { LoginPage } from '../pages/LoginPage';
-import { RegisterPage } from '../pages/RegisterPage';
-import { ForgotPasswordPage } from '../pages/ForgotPasswordPage';
-import { AccountPage } from '../pages/AccountPage';
-import { NotFoundPage } from '../pages/NotFoundPage';
 import { RequireAuth } from '../components/auth/RequireAuth';
+
+// Code-split secondary routes so initial homepage JS bundle parses & boots noticeably faster
+const VehicleCatalogPage = lazy(() =>
+  import('../pages/VehicleCatalogPage').then((m) => ({ default: m.VehicleCatalogPage })),
+);
+const VehicleDetailPage = lazy(() =>
+  import('../pages/VehicleDetailPage').then((m) => ({ default: m.VehicleDetailPage })),
+);
+const TestDrivePage = lazy(() =>
+  import('../pages/TestDrivePage').then((m) => ({ default: m.TestDrivePage })),
+);
+const ServiceBookingPage = lazy(() =>
+  import('../pages/ServiceBookingPage').then((m) => ({ default: m.ServiceBookingPage })),
+);
+const ServicePricePage = lazy(() =>
+  import('../pages/ServicePricePage').then((m) => ({ default: m.ServicePricePage })),
+);
+const VinLookupPage = lazy(() =>
+  import('../pages/VinLookupPage').then((m) => ({ default: m.VinLookupPage })),
+);
+const PartsCatalogPage = lazy(() =>
+  import('../pages/PartsCatalogPage').then((m) => ({ default: m.PartsCatalogPage })),
+);
+const RepairTrackingPage = lazy(() =>
+  import('../pages/RepairTrackingPage').then((m) => ({ default: m.RepairTrackingPage })),
+);
+const MyBookingsPage = lazy(() =>
+  import('../pages/MyBookingsPage').then((m) => ({ default: m.MyBookingsPage })),
+);
+const InWorkshopPage = lazy(() =>
+  import('../pages/InWorkshopPage').then((m) => ({ default: m.InWorkshopPage })),
+);
+const WarrantyPage = lazy(() =>
+  import('../pages/WarrantyPage').then((m) => ({ default: m.WarrantyPage })),
+);
+const ReviewPage = lazy(() =>
+  import('../pages/ReviewPage').then((m) => ({ default: m.ReviewPage })),
+);
+const GaragePage = lazy(() =>
+  import('../pages/GaragePage').then((m) => ({ default: m.GaragePage })),
+);
+const MyContractsPage = lazy(() =>
+  import('../pages/MyContractsPage').then((m) => ({ default: m.MyContractsPage })),
+);
+const CustomerContractProgressPage = lazy(() =>
+  import('../pages/CustomerContractProgressPage').then((m) => ({
+    default: m.CustomerContractProgressPage,
+  })),
+);
+const PartOrdersPage = lazy(() =>
+  import('../pages/PartOrdersPage').then((m) => ({ default: m.PartOrdersPage })),
+);
+const WarrantyClaimsPage = lazy(() =>
+  import('../pages/WarrantyClaimsPage').then((m) => ({ default: m.WarrantyClaimsPage })),
+);
+const LoginPage = lazy(() => import('../pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const RegisterPage = lazy(() =>
+  import('../pages/RegisterPage').then((m) => ({ default: m.RegisterPage })),
+);
+const ForgotPasswordPage = lazy(() =>
+  import('../pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })),
+);
+const AccountPage = lazy(() =>
+  import('../pages/AccountPage').then((m) => ({ default: m.AccountPage })),
+);
+const NotFoundPage = lazy(() =>
+  import('../pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })),
+);
+
+function RouteFallback() {
+  return (
+    <div className="flex min-h-[60vh] items-center justify-center bg-white">
+      <span
+        aria-label="Đang tải trang"
+        className="size-6 animate-spin rounded-full border-2 border-ink/15 border-t-ink"
+      />
+    </div>
+  );
+}
 
 /** Toàn bộ route của Customer Portal — khớp bảng route trong FRONTEND_TEAM_CONVENTION §9. */
 export const customerRoutes: RouteObject[] = [
@@ -69,5 +127,6 @@ export const customerRoutes: RouteObject[] = [
 ];
 
 export function CustomerRoutes() {
-  return useRoutes(customerRoutes);
+  const element = useRoutes(customerRoutes);
+  return <Suspense fallback={<RouteFallback />}>{element}</Suspense>;
 }
