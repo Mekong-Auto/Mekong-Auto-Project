@@ -34,6 +34,7 @@ interface Vehicle3DStageProps {
   autoRotate: boolean;
   /** Khi false (đang ở chế độ Hình ảnh), model vẫn âm thầm tải/compile sẵn rồi dừng hẳn render loop để tiết kiệm 100% GPU. */
   active?: boolean;
+  onSwitchToPhoto?: () => void;
   className?: string;
 }
 
@@ -91,6 +92,8 @@ interface SharedConfiguratorPool {
   engineLight: THREE.PointLight;
   cabinLight: THREE.PointLight;
   parkHost: HTMLDivElement;
+  onContextLost: (event: Event) => void;
+  onActiveContextLost: (() => void) | null;
 }
 
 let sharedPool: SharedConfiguratorPool | null = null;
@@ -107,6 +110,18 @@ function yieldToPaint(): Promise<void> {
   });
 }
 
+function disposeSharedPool() {
+  if (!sharedPool) return;
+  const pool = sharedPool;
+  sharedPool = null;
+  pool.onActiveContextLost = null;
+  pool.renderer.setAnimationLoop(null);
+  pool.renderer.domElement.removeEventListener('webglcontextlost', pool.onContextLost);
+  pool.envRT.dispose();
+  pool.renderer.dispose();
+  pool.parkHost.remove();
+}
+
 function acquireSharedPool(): SharedConfiguratorPool {
   if (sharedPool) {
     try {
@@ -116,9 +131,7 @@ function acquireSharedPool(): SharedConfiguratorPool {
     } catch {
       // Recreate below if lost
     }
-    sharedPool.envRT.dispose();
-    sharedPool.renderer.dispose();
-    sharedPool = null;
+    disposeSharedPool();
   }
 
   const renderer = new THREE.WebGLRenderer({
@@ -188,6 +201,8 @@ function acquireSharedPool(): SharedConfiguratorPool {
   studioFloor.updateMatrix();
   scene.add(studioFloor);
 
+  // Bảo đảm không bị lặp DOM parkHost nếu tạo lại pool sau khi mất WebGL context
+  document.getElementById('mekong-configurator-webgl-park')?.remove();
   const parkHost = document.createElement('div');
   parkHost.id = 'mekong-configurator-webgl-park';
   parkHost.setAttribute('aria-hidden', 'true');
@@ -195,19 +210,33 @@ function acquireSharedPool(): SharedConfiguratorPool {
     'position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none;overflow:hidden;contain:strict;';
   document.body.appendChild(parkHost);
 
-  sharedPool = { renderer, scene, camera, envRT, engineLight, cabinLight, parkHost };
-  return sharedPool;
+  const onContextLost = (event: Event) => {
+    event.preventDefault();
+    const activeCb = pool.onActiveContextLost;
+    disposeSharedPool();
+    activeCb?.();
+  };
+
+  const pool: SharedConfiguratorPool = {
+    renderer,
+    scene,
+    camera,
+    envRT,
+    engineLight,
+    cabinLight,
+    parkHost,
+    onContextLost,
+    onActiveContextLost: null,
+  };
+  renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
+
+  sharedPool = pool;
+  return pool;
 }
 
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
-    if (sharedPool) {
-      sharedPool.renderer.setAnimationLoop(null);
-      sharedPool.envRT.dispose();
-      sharedPool.renderer.dispose();
-      sharedPool.parkHost.remove();
-      sharedPool = null;
-    }
+    disposeSharedPool();
   });
 }
 
@@ -903,7 +932,7 @@ function resolveCameraGoal(
 
 export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStageProps>(
   function Vehicle3DStage(
-    { modelCode, paintHex, paintFinish, autoRotate, active = true, className },
+    { modelCode, paintHex, paintFinish, autoRotate, active = true, onSwitchToPhoto, className },
     ref,
   ) {
     const hostRef = useRef<HTMLDivElement>(null);
@@ -959,9 +988,23 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
       setLoadError(false);
       setLoadingPct(8);
 
-      // Mượn WebGLRenderer & PMREM dùng chung (không tạo WebGL context mới khi đổi dòng xe!)
-      const pool = acquireSharedPool();
+      // Mượn WebGLRenderer & PMREM dùng chung; bọc try/catch để không bao giờ crash trang khi thiết bị tắt WebGL
+      let pool: SharedConfiguratorPool;
+      try {
+        pool = acquireSharedPool();
+      } catch {
+        setLoadError(true);
+        return;
+      }
       const { renderer, scene, camera, engineLight, cabinLight, parkHost } = pool;
+
+      const handlePoolContextLost = () => {
+        if (!disposed) {
+          disposed = true;
+          setLoadError(true);
+        }
+      };
+      pool.onActiveContextLost = handlePoolContextLost;
 
       renderer.setAnimationLoop(null);
       engineLight.intensity = 0;
@@ -1256,6 +1299,9 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
       return () => {
         disposed = true;
         apiRef.current = null;
+        if (pool.onActiveContextLost === handlePoolContextLost) {
+          pool.onActiveContextLost = null;
+        }
         renderer.setAnimationLoop(null);
         controls.removeEventListener('start', cancelCamAnim);
         controls.dispose();
@@ -1269,8 +1315,8 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
 
         engineLight.intensity = 0;
         cabinLight.intensity = 0;
-        // Đậu lại canvas dùng chung vào parkHost (giữ sống context, 0% GPU)
-        if (renderer.domElement.parentElement === container) {
+        // Đậu lại canvas dùng chung vào parkHost nếu pool vẫn còn sống (giữ context, 0% GPU)
+        if (sharedPool === pool && renderer.domElement.parentElement === container) {
           parkHost.appendChild(renderer.domElement);
         }
       };
@@ -1302,9 +1348,19 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
         {loadError ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
             <p className="text-[14px] font-bold text-ink">Không thể tải mô hình 3D lúc này</p>
-            <p className="mt-1 text-[12.5px] text-muted">
-              Bạn có thể chuyển sang chế độ Hình ảnh để tiếp tục xem màu sơn và phiên bản.
+            <p className="mt-1 max-w-xs text-[12.5px] leading-relaxed text-muted">
+              Thiết bị hoặc trình duyệt hiện tại chưa bật tăng tốc WebGL. Bạn có thể xem đầy đủ màu
+              sơn và phiên bản ở chế độ Hình ảnh.
             </p>
+            {onSwitchToPhoto ? (
+              <button
+                type="button"
+                onClick={onSwitchToPhoto}
+                className="mt-4 inline-flex cursor-pointer items-center justify-center rounded-full bg-ink px-4 py-2 text-[12px] font-bold text-white transition-colors hover:bg-ink-3"
+              >
+                Quay lại chế độ Hình ảnh
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>

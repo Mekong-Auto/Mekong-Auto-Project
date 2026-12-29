@@ -1,37 +1,15 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { cn } from '../../lib/cn';
 import {
+  isSitePreloaderRevealed,
+  notifySitePreloaderRevealed,
+} from '../../lib/sitePreloaderState';
+import {
   getHeroPreloadState,
   preloadCamryHeroAsset,
   subscribeHeroLoadState,
   warmCamryHeroController,
 } from '../home/camryHeroRig';
-
-let hasSiteRevealedOnce = false;
-const revealedListeners = new Set<() => void>();
-
-/** Trả về true ngay khi màn loading mở màn lần đầu (để các tải ngầm phụ không tranh CPU/GPU lúc loading). */
-export function isSitePreloaderRevealed(): boolean {
-  return hasSiteRevealedOnce;
-}
-
-export function subscribeSitePreloaderRevealed(fn: () => void): () => void {
-  if (hasSiteRevealedOnce) {
-    fn();
-    return () => {};
-  }
-  revealedListeners.add(fn);
-  return () => {
-    revealedListeners.delete(fn);
-  };
-}
-
-function notifySiteRevealed() {
-  if (hasSiteRevealedOnce) return;
-  hasSiteRevealedOnce = true;
-  revealedListeners.forEach((fn) => fn());
-  revealedListeners.clear();
-}
 
 const LOGO_URL = '/images/brand/logo-lockup.webp';
 
@@ -53,7 +31,7 @@ const LOGO_MASK_STYLE: CSSProperties = {
  * - Luôn tải và dựng sẵn xe 3D trang chủ vào pool ấm trên mọi route để quay về Trang chủ tức thì.
  */
 export function SitePreloader() {
-  const [visible, setVisible] = useState(!hasSiteRevealedOnce);
+  const [visible, setVisible] = useState(!isSitePreloaderRevealed());
   const [ignited, setIgnited] = useState(false);
   const [exiting, setExiting] = useState(false);
 
@@ -182,7 +160,7 @@ export function SitePreloader() {
     if (!visible || !ignited || exiting) return;
     const splitTimer = window.setTimeout(() => {
       setExiting(true);
-      notifySiteRevealed();
+      notifySitePreloaderRevealed();
     }, 240);
     return () => window.clearTimeout(splitTimer);
   }, [visible, ignited, exiting]);

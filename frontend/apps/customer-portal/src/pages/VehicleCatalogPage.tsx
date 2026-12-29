@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Car,
@@ -252,7 +252,21 @@ function FilterAccordion({
   );
 }
 
+const VALID_SEGMENTS: Segment[] = segments.filter(
+  (item): item is Segment => item !== 'Tất cả',
+);
+
+function parseSegmentParam(raw: string | null): Segment | null {
+  if (!raw) return null;
+  const normalized = raw.trim().toLowerCase();
+  return VALID_SEGMENTS.find((seg) => seg.toLowerCase() === normalized) ?? null;
+}
+
 export function VehicleCatalogPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedSegment = parseSegmentParam(searchParams.get('segment'));
+  const prevSegmentParamRef = useRef<Segment | null>(requestedSegment);
+
   const { data: models, isPending } = useQuery({ queryKey: ['models'], queryFn: getModels });
 
   const allListings = useMemo(() => buildCatalogListings(models ?? []), [models]);
@@ -276,7 +290,9 @@ export function VehicleCatalogPage() {
 
   // Filter & Sort State
   const [keyword, setKeyword] = useState('');
-  const [selectedSegments, setSelectedSegments] = useState<Segment[]>([]);
+  const [selectedSegments, setSelectedSegments] = useState<Segment[]>(() =>
+    requestedSegment ? [requestedSegment] : [],
+  );
   const [selectedModels, setSelectedModels] = useState<string[]>([]);
   const [selectedFuels, setSelectedFuels] = useState<FuelCategory[]>([]);
   const [selectedSeats, setSelectedSeats] = useState<SeatsCategory[]>([]);
@@ -385,6 +401,27 @@ export function VehicleCatalogPage() {
   const toggleArrayValue = <T,>(list: T[], value: T): T[] =>
     list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
 
+  // Đồng bộ bộ lọc phân khúc khi điều hướng từ liên kết `?segment=...` (VD: "Lọc SUV", "Lọc Sedan")
+  useEffect(() => {
+    if (requestedSegment !== prevSegmentParamRef.current) {
+      prevSegmentParamRef.current = requestedSegment;
+      setSelectedSegments(requestedSegment ? [requestedSegment] : []);
+    }
+  }, [requestedSegment]);
+
+  const updateSelectedSegments = (updater: (prev: Segment[]) => Segment[]) => {
+    const next = updater(selectedSegments);
+    setSelectedSegments(next);
+    const nextSingle = next.length === 1 ? next[0] : null;
+    prevSegmentParamRef.current = nextSingle;
+    if (nextSingle !== requestedSegment) {
+      const nextParams = new URLSearchParams(searchParams);
+      if (nextSingle) nextParams.set('segment', nextSingle);
+      else nextParams.delete('segment');
+      setSearchParams(nextParams, { replace: true });
+    }
+  };
+
   const resetAllFilters = () => {
     setKeyword('');
     setSelectedSegments([]);
@@ -395,6 +432,12 @@ export function VehicleCatalogPage() {
     setSelectedColorFamily(null);
     setMinPrice(MIN_PRICE);
     setMaxPrice(MAX_PRICE);
+    if (searchParams.has('segment')) {
+      prevSegmentParamRef.current = null;
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('segment');
+      setSearchParams(nextParams, { replace: true });
+    }
   };
 
   const activeFilterCount =
@@ -545,7 +588,7 @@ export function VehicleCatalogPage() {
                 <button
                   key={seg}
                   type="button"
-                  onClick={() => setSelectedSegments((prev) => toggleArrayValue(prev, seg))}
+                  onClick={() => updateSelectedSegments((prev) => toggleArrayValue(prev, seg))}
                   className={cn(
                     'flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2 text-[12.5px] font-semibold transition-all',
                     active
@@ -989,7 +1032,9 @@ export function VehicleCatalogPage() {
                     <button
                       key={`chip-seg-${seg}`}
                       type="button"
-                      onClick={() => setSelectedSegments((prev) => prev.filter((s) => s !== seg))}
+                      onClick={() =>
+                        updateSelectedSegments((prev) => prev.filter((s) => s !== seg))
+                      }
                       className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-ink/15 bg-mist px-3 py-1 text-[12px] font-semibold text-ink hover:bg-mist-2"
                     >
                       <span>{seg}</span>

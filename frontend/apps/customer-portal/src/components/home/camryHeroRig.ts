@@ -160,6 +160,12 @@ function markHeroSceneRendered() {
   emitLoadState();
 }
 
+function markHeroSceneFailed() {
+  loadState.failed = true;
+  loadState.progress = 100;
+  emitLoadState();
+}
+
 // Start fetching the full-res 8.79 MB GLB + Draco WASM immediately on module parse!
 if (typeof window !== 'undefined') {
   void preloadCamryHeroAsset().catch(() => {});
@@ -810,6 +816,9 @@ export class CamryHeroController {
   private readonly onContextLost = (e: Event) => {
     e.preventDefault();
     invalidateSharedHeroController(this);
+    if (!this.modelLoaded) {
+      markHeroSceneFailed();
+    }
   };
   private readonly onOrbitStart = () => {
     this.orbitIntroActive = false;
@@ -2186,6 +2195,7 @@ let heroParkHost: HTMLDivElement | null = null;
 function parkCanvasOffscreen(canvas: HTMLCanvasElement) {
   if (typeof document === 'undefined') return;
   if (!heroParkHost || !heroParkHost.isConnected) {
+    document.getElementById('mekong-hero-webgl-park')?.remove();
     heroParkHost = document.createElement('div');
     heroParkHost.id = 'mekong-hero-webgl-park';
     heroParkHost.setAttribute('aria-hidden', 'true');
@@ -2202,12 +2212,17 @@ function invalidateSharedHeroController(instance: CamryHeroController) {
   if (sharedHeroController === instance) {
     sharedHeroController = null;
   }
+  if (heroParkHost && heroParkHost.childElementCount === 0) {
+    heroParkHost.remove();
+    heroParkHost = null;
+  }
 }
 
 /**
  * Khởi tạo, tải GLB, dựng rig 20 cụm và biên dịch sẵn WebGL shaders cho xe 3D trang chủ
  * ngay trong lúc SitePreloader chạy — kể cả khi người dùng tải lại trang từ route con
- * (VD: /customer/vehicles/vios). Sau khi dựng xong sẽ đậu gọn trong park host (0% GPU) chờ gắn vào HomePage.
+ * (VD: /customer/vehicles/vios). Nếu thiết bị không hỗ trợ WebGL sẽ đánh dấu failed ngay
+ * để màn loading mở ra tức thì thay vì treo 15 giây.
  */
 export function warmCamryHeroController(): void {
   if (typeof window === 'undefined') return;
@@ -2218,26 +2233,38 @@ export function warmCamryHeroController(): void {
   }
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const canvas = document.createElement('canvas');
-  parkCanvasOffscreen(canvas);
-  sharedHeroController = new CamryHeroController(canvas, reduced);
-  sharedHeroController.resize();
+  try {
+    sharedHeroController = new CamryHeroController(canvas, reduced);
+    parkCanvasOffscreen(canvas);
+    sharedHeroController.resize();
+  } catch {
+    canvas.remove();
+    sharedHeroController = null;
+    markHeroSceneFailed();
+  }
 }
 
 export function acquireCamryHeroController(
   host: HTMLElement,
   reducedMotion: boolean,
   initialScroll: number,
-): CamryHeroController {
+): CamryHeroController | null {
   if (sharedHeroController && sharedHeroController.isContextLost()) {
     sharedHeroController.dispose();
     sharedHeroController = null;
   }
-  if (!sharedHeroController) {
-    const canvas = document.createElement('canvas');
-    sharedHeroController = new CamryHeroController(canvas, reducedMotion);
+  try {
+    if (!sharedHeroController) {
+      const canvas = document.createElement('canvas');
+      sharedHeroController = new CamryHeroController(canvas, reducedMotion);
+    }
+    sharedHeroController.attachTo(host, reducedMotion, initialScroll);
+    return sharedHeroController;
+  } catch {
+    sharedHeroController = null;
+    markHeroSceneFailed();
+    return null;
   }
-  sharedHeroController.attachTo(host, reducedMotion, initialScroll);
-  return sharedHeroController;
 }
 
 export function releaseCamryHeroController(controller: CamryHeroController) {
@@ -2254,5 +2281,7 @@ if (import.meta.hot) {
       sharedHeroController.dispose();
       sharedHeroController = null;
     }
+    heroParkHost?.remove();
+    heroParkHost = null;
   });
 }

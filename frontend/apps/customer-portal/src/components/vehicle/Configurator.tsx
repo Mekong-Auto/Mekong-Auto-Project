@@ -26,7 +26,7 @@ import { dealer } from '../../data/content';
 import {
   isSitePreloaderRevealed,
   subscribeSitePreloaderRevealed,
-} from '../site/SitePreloader';
+} from '../../lib/sitePreloaderState';
 import {
   DETAIL_CAMERA_PRESETS,
   EXTERIOR_CAMERA_PRESETS,
@@ -251,6 +251,7 @@ export function Configurator({
                 paintFinish={paintFinish}
                 autoRotate={autoRotate}
                 active={mode === '3d'}
+                onSwitchToPhoto={() => setMode('photo')}
               />
             </div>
           ) : null}

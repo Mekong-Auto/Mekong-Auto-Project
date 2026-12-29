@@ -264,6 +264,7 @@ export function CamryHeroExperience() {
   const [orbitMode, setOrbitMode] = useState<'exploded' | 'assembled'>('assembled');
   const [activePaint, setActivePaint] = useState<CamryPaintPreset>(CAMRY_HERO_PAINTS[0]);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
 
   const heroInViewRef = useRef(true);
   const freeOrbitRef = useRef(false);
@@ -329,6 +330,13 @@ export function CamryHeroExperience() {
     }
 
     const controller = acquireCamryHeroController(host, reducedMotion, initialScroll);
+    if (!controller) {
+      controllerRef.current = null;
+      setWebglUnavailable(true);
+      return;
+    }
+
+    setWebglUnavailable(false);
     controllerRef.current = controller;
     controller.setPaused(!heroInViewRef.current);
     setActivePaint(controller.getActivePaint());
@@ -602,14 +610,24 @@ export function CamryHeroExperience() {
           </div>
         </div>
 
-        {/* Midground Plane 2: Persistent Warm 3D WebGL Stage Host */}
+        {/* Midground Plane 2: Persistent Warm 3D WebGL Stage Host (hoặc ảnh studio dự phòng khi máy không hỗ trợ WebGL) */}
         <div
           ref={canvasHostRef}
           className={cn(
             'absolute inset-0 block size-full',
             freeOrbit ? 'pointer-events-auto z-[12]' : 'pointer-events-none z-[2]',
           )}
-        />
+        >
+          {webglUnavailable ? (
+            <div className="flex size-full items-center justify-center px-6 pt-16 pb-20 sm:px-14">
+              <img
+                src="/images/vehicles/camry/colors/3u5-red.webp"
+                alt="Toyota Camry trưng bày Mekong Auto"
+                className="max-h-[58vh] w-auto max-w-[78vw] object-contain drop-shadow-[0_24px_38px_rgba(10,12,16,0.22)]"
+              />
+            </div>
+          ) : null}
+        </div>
 
         {/* Subtle Directional Text-Zone Scrim ONLY during Dark Night Act */}
         <div
@@ -911,14 +929,16 @@ export function CamryHeroExperience() {
                     </div>
                   </div>
                 </StaggerItem>
-                <button
-                  type="button"
-                  onClick={handleToggleFreeOrbit}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-ink/15 bg-white/90 px-4 py-2 text-[12px] font-semibold text-ink backdrop-blur-md transition-colors hover:bg-ink hover:text-white"
-                >
-                  <Move3d size={14} />
-                  <span>Xoay 360°</span>
-                </button>
+                {!webglUnavailable ? (
+                  <button
+                    type="button"
+                    onClick={handleToggleFreeOrbit}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-ink/15 bg-white/90 px-4 py-2 text-[12px] font-semibold text-ink backdrop-blur-md transition-colors hover:bg-ink hover:text-white"
+                  >
+                    <Move3d size={14} />
+                    <span>Xoay 360°</span>
+                  </button>
+                ) : null}
               </div>
             </div>
           ) : (
