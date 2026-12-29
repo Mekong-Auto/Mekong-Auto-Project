@@ -8,7 +8,9 @@ import { cn } from '../../lib/cn';
 import {
   acquireCamryHeroController,
   CAMRY_HERO_PAINTS,
+  getHeroPreloadState,
   releaseCamryHeroController,
+  subscribeHeroLoadState,
   type CamryHeroController,
   type CamryPaintPreset,
 } from './camryHeroRig';
@@ -72,7 +74,11 @@ interface CloudPuff {
   opacity?: number;
 }
 
-/** Volumetric multi-lobe cumulus cloud silhouette with bright sunlit crown & cool sky underside. */
+/**
+ * Volumetric multi-lobe cumulus cloud silhouette with feathered radial-gradient falloff.
+ * Feathering is baked directly into gradient stops so clouds render soft & dreamy with
+ * 0 live CSS Gaussian blur passes on the GPU!
+ */
 function CumulusCloud({
   left,
   top,
@@ -95,42 +101,34 @@ function CumulusCloud({
     >
       {/* Cool sky-tinted soft base */}
       <span
-        className="absolute inset-x-[6%] bottom-[6%] h-[48%] rounded-full"
+        className="absolute inset-x-[4%] bottom-[2%] h-[54%] rounded-full"
         style={{
           background:
-            'radial-gradient(65% 85% at 50% 60%, rgba(218,233,252,0.88) 0%, rgba(235,244,255,0.52) 60%, rgba(255,255,255,0) 100%)',
+            'radial-gradient(62% 76% at 50% 58%, rgba(220,235,253,0.74) 0%, rgba(235,244,255,0.42) 44%, rgba(244,249,255,0.12) 74%, rgba(255,255,255,0) 100%)',
         }}
       />
       {/* Main snowy center dome */}
       <span
-        className="absolute top-[8%] left-[24%] h-[68%] w-[46%] rounded-full"
+        className="absolute top-[4%] left-[20%] h-[74%] w-[54%] rounded-full"
         style={{
           background:
-            'radial-gradient(60% 60% at 48% 42%, rgba(255,255,255,0.98) 0%, rgba(255,255,255,0.86) 54%, rgba(255,255,255,0) 100%)',
+            'radial-gradient(56% 58% at 48% 44%, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.68) 38%, rgba(255,255,255,0.22) 70%, rgba(255,255,255,0) 100%)',
         }}
       />
       {/* Left puffy lobe */}
       <span
-        className="absolute top-[24%] left-[4%] h-[58%] w-[42%] rounded-full"
+        className="absolute top-[20%] left-[0%] h-[62%] w-[48%] rounded-full"
         style={{
           background:
-            'radial-gradient(60% 60% at 50% 45%, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0.78) 55%, rgba(255,255,255,0) 100%)',
+            'radial-gradient(56% 56% at 50% 48%, rgba(255,255,255,0.88) 0%, rgba(255,255,255,0.56) 40%, rgba(255,255,255,0.16) 72%, rgba(255,255,255,0) 100%)',
         }}
       />
       {/* Right puffy lobe */}
       <span
-        className="absolute top-[20%] right-[4%] h-[60%] w-[44%] rounded-full"
+        className="absolute top-[16%] right-[0%] h-[64%] w-[48%] rounded-full"
         style={{
           background:
-            'radial-gradient(60% 60% at 50% 45%, rgba(255,255,255,0.96) 0%, rgba(255,255,255,0.8) 55%, rgba(255,255,255,0) 100%)',
-        }}
-      />
-      {/* Soft top sunlit ridge */}
-      <span
-        className="absolute top-0 left-[34%] h-[50%] w-[34%] rounded-full"
-        style={{
-          background:
-            'radial-gradient(58% 58% at 50% 40%, rgba(255,255,255,1) 0%, rgba(255,255,255,0.75) 55%, rgba(255,255,255,0) 100%)',
+            'radial-gradient(56% 56% at 50% 48%, rgba(255,255,255,0.89) 0%, rgba(255,255,255,0.58) 40%, rgba(255,255,255,0.18) 72%, rgba(255,255,255,0) 100%)',
         }}
       />
     </div>
@@ -138,22 +136,19 @@ function CumulusCloud({
 }
 
 const FAR_CLOUDS: CloudPuff[] = [
-  { left: '4%', top: '8%', w: '34vw', h: '15vw', opacity: 0.72 },
-  { left: '42%', top: '4%', w: '38vw', h: '16vw', opacity: 0.68 },
-  { left: '74%', top: '14%', w: '30vw', h: '14vw', opacity: 0.74 },
+  { left: '6%', top: '7%', w: '38vw', h: '16vw', opacity: 0.64 },
+  { left: '54%', top: '10%', w: '40vw', h: '17vw', opacity: 0.62 },
 ];
 
 const MID_CLOUDS: CloudPuff[] = [
-  { left: '6%', top: '20%', w: '29vw', h: '13vw', opacity: 0.96 },
-  { left: '36%', top: '32%', w: '36vw', h: '16vw', opacity: 0.94 },
-  { left: '68%', top: '18%', w: '32vw', h: '14.5vw', opacity: 0.96 },
-  { left: '84%', top: '44%', w: '28vw', h: '13vw', opacity: 0.9 },
+  { left: '4%', top: '20%', w: '32vw', h: '14vw', opacity: 0.9 },
+  { left: '37%', top: '31%', w: '38vw', h: '16.5vw', opacity: 0.88 },
+  { left: '70%', top: '19%', w: '34vw', h: '15vw', opacity: 0.9 },
 ];
 
 const NEAR_CLOUDS: CloudPuff[] = [
-  { left: '14%', top: '52%', w: '34vw', h: '15vw', opacity: 0.84 },
-  { left: '54%', top: '56%', w: '38vw', h: '16vw', opacity: 0.88 },
-  { left: '88%', top: '28%', w: '26vw', h: '12vw', opacity: 0.78 },
+  { left: '14%', top: '53%', w: '36vw', h: '15.5vw', opacity: 0.78 },
+  { left: '58%', top: '54%', w: '40vw', h: '16.5vw', opacity: 0.82 },
 ];
 
 function DriftingSkyClouds({ visible, animate }: { visible: boolean; animate: boolean }) {
@@ -162,7 +157,7 @@ function DriftingSkyClouds({ visible, animate }: { visible: boolean; animate: bo
     <div
       aria-hidden="true"
       className={cn(
-        'pointer-events-none absolute inset-0 z-0 overflow-hidden transition-opacity duration-700',
+        'pointer-events-none absolute inset-0 z-0 overflow-hidden transition-opacity duration-700 [contain:strict]',
         visible ? 'opacity-100' : 'opacity-0',
       )}
       style={{
@@ -179,8 +174,8 @@ function DriftingSkyClouds({ visible, animate }: { visible: boolean; animate: bo
         }}
       />
 
-      {/* Layer 1: High-altitude soft cloud banks (slowest parallax) */}
-      <div className={cn('hero-cloud-track-slow absolute inset-0 flex w-[200%] blur-[10px]', pauseClass)}>
+      {/* Layer 1: High-altitude soft cloud banks (slowest parallax — zero live CSS blur!) */}
+      <div className={cn('hero-cloud-track-slow absolute inset-0 flex w-[200%]', pauseClass)}>
         {[0, 1].map((tile) => (
           <div key={tile} className="relative h-full w-1/2 shrink-0">
             {FAR_CLOUDS.map((cloud, idx) => (
@@ -191,7 +186,7 @@ function DriftingSkyClouds({ visible, animate }: { visible: boolean; animate: bo
       </div>
 
       {/* Layer 2: Sculpted mid-sky white cumulus clouds */}
-      <div className={cn('hero-cloud-track-mid absolute inset-0 flex w-[200%] blur-[5px]', pauseClass)}>
+      <div className={cn('hero-cloud-track-mid absolute inset-0 flex w-[200%]', pauseClass)}>
         {[0, 1].map((tile) => (
           <div key={tile} className="relative h-full w-1/2 shrink-0">
             {MID_CLOUDS.map((cloud, idx) => (
@@ -202,7 +197,7 @@ function DriftingSkyClouds({ visible, animate }: { visible: boolean; animate: bo
       </div>
 
       {/* Layer 3: Foreground drifting cloud wisps (faster parallax) */}
-      <div className={cn('hero-cloud-track-near absolute inset-0 flex w-[200%] blur-[7px]', pauseClass)}>
+      <div className={cn('hero-cloud-track-near absolute inset-0 flex w-[200%]', pauseClass)}>
         {[0, 1].map((tile) => (
           <div key={tile} className="relative h-full w-1/2 shrink-0">
             {NEAR_CLOUDS.map((cloud, idx) => (
@@ -265,12 +260,22 @@ export function CamryHeroExperience() {
   const [activePaint, setActivePaint] = useState<CamryPaintPreset>(CAMRY_HERO_PAINTS[0]);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [heroReady, setHeroReady] = useState(() => getHeroPreloadState().sceneReady);
+  const [heroLoadPct, setHeroLoadPct] = useState(() => getHeroPreloadState().progress);
 
   const heroInViewRef = useRef(true);
   const freeOrbitRef = useRef(false);
   const orbitEntryScrollYRef = useRef(0);
 
   const isNight = atmosphere === 'night';
+
+  useEffect(() => {
+    return subscribeHeroLoadState((state) => {
+      setHeroReady(state.sceneReady);
+      setHeroLoadPct(state.progress);
+      if (state.failed) setWebglUnavailable(true);
+    });
+  }, []);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -610,11 +615,12 @@ export function CamryHeroExperience() {
           </div>
         </div>
 
-        {/* Midground Plane 2: Persistent Warm 3D WebGL Stage Host (hoặc ảnh studio dự phòng khi máy không hỗ trợ WebGL) */}
+        {/* Midground Plane 2: Persistent Warm 3D WebGL Stage Host + Seamless Full-Res Studio Poster Crossfade */}
         <div
           ref={canvasHostRef}
           className={cn(
-            'absolute inset-0 block size-full',
+            'absolute inset-0 block size-full transition-opacity duration-700 ease-out',
+            heroReady || webglUnavailable ? 'opacity-100' : 'opacity-0',
             freeOrbit ? 'pointer-events-auto z-[12]' : 'pointer-events-none z-[2]',
           )}
         >
@@ -628,6 +634,38 @@ export function CamryHeroExperience() {
             </div>
           ) : null}
         </div>
+
+        {/* Seamless HD Camry Studio Backdrop while full-res 3D GLB streams in background on cold visits */}
+        {!webglUnavailable ? (
+          <div
+            aria-hidden={heroReady}
+            className={cn(
+              'pointer-events-none absolute inset-0 z-[2] flex items-center justify-center px-6 pt-16 pb-20 transition-opacity duration-700 ease-out sm:px-14',
+              heroReady ? 'opacity-0' : 'opacity-100',
+            )}
+          >
+            <img
+              src="/images/vehicles/camry/colors/3u5-red.webp"
+              alt="Toyota Camry trưng bày Mekong Auto"
+              fetchPriority="high"
+              decoding="async"
+              className="max-h-[56vh] w-auto max-w-[74vw] object-contain drop-shadow-[0_24px_40px_rgba(10,12,16,0.20)] md:translate-x-[13%]"
+            />
+            {!heroReady ? (
+              <span
+                className={cn(
+                  'absolute right-6 bottom-20 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-semibold backdrop-blur-md sm:right-10 sm:bottom-24',
+                  isNight
+                    ? 'border-white/15 bg-ink/70 text-white/80'
+                    : 'border-ink/10 bg-white/82 text-ink/75',
+                )}
+              >
+                <span className="size-1.5 animate-pulse rounded-full bg-brand-600" aria-hidden />
+                <span>Đang hoàn thiện không gian 3D · {Math.max(12, heroLoadPct)}%</span>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
 
         {/* Subtle Directional Text-Zone Scrim ONLY during Dark Night Act */}
         <div
@@ -929,7 +967,7 @@ export function CamryHeroExperience() {
                     </div>
                   </div>
                 </StaggerItem>
-                {!webglUnavailable ? (
+                {!webglUnavailable && heroReady ? (
                   <button
                     type="button"
                     onClick={handleToggleFreeOrbit}

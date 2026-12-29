@@ -721,6 +721,8 @@ export class CamryHeroController {
   private lastShadowScroll = -1;
   private lastShadowExplode = -1;
   private lastShadowPanels = -1;
+  private lastShadowTs = -1;
+  private shadowWarmed = false;
 
   // Dynamic Vehicle Rig
   private modelRoot: THREE.Group | null = null;
@@ -1778,6 +1780,8 @@ export class CamryHeroController {
     this.smoothScroll = this.targetScroll;
     this.orbitExplodeCurrent = this.targetScroll;
     this.orbitExplodeTarget = this.targetScroll;
+    this.shadowWarmed = false;
+    this.lastShadowTs = -1;
     this.resize();
 
     if (this.modelLoaded) {
@@ -1789,6 +1793,10 @@ export class CamryHeroController {
       this.applyOrbitalCamera(p, this.timer.getElapsed(), 1);
       this.renderer.shadowMap.needsUpdate = true;
       this.renderer.render(this.scene, this.camera);
+      this.shadowWarmed = true;
+      this.lastShadowExplode = avgExplode;
+      this.lastShadowScroll = p;
+      this.lastShadowTs = 0;
       markHeroSceneRendered();
     }
 
@@ -2054,17 +2062,26 @@ export class CamryHeroController {
       }
     }
 
-    // Chỉ cập nhật shadow map khi hình học thân xe thực sự đang biến đổi (nổ, mở cửa/ca-pô, cuộn)
-    if (
-      avgExplode > 0.004 ||
-      Math.abs(avgExplode - this.lastShadowExplode) > 0.002 ||
-      Math.abs(panelSum - this.lastShadowPanels) > 0.002 ||
-      Math.abs(p - this.lastShadowScroll) > 0.002
-    ) {
-      this.renderer.shadowMap.needsUpdate = true;
-      this.lastShadowExplode = avgExplode;
-      this.lastShadowPanels = panelSum;
-      this.lastShadowScroll = p;
+    // Cập nhật shadow map thông minh: 1 lần ngay khi model lên khung, tối đa ~20Hz khi đang cuộn/mở cửa,
+    // ~6Hz lúc bồng bềnh đứng yên (giảm ~90% shadow pass GPU ở đoạn đầu trang), và 0Hz khi xe đã lắp kín!
+    if (this.modelLoaded) {
+      const sinceShadow = this.lastShadowTs < 0 ? Infinity : elapsed - this.lastShadowTs;
+      const geomChanging =
+        Math.abs(avgExplode - this.lastShadowExplode) > 0.0025 ||
+        Math.abs(panelSum - this.lastShadowPanels) > 0.0025 ||
+        Math.abs(p - this.lastShadowScroll) > 0.0025;
+      if (
+        !this.shadowWarmed ||
+        (geomChanging && sinceShadow >= 0.05) ||
+        (avgExplode > 0.04 && sinceShadow >= 0.16)
+      ) {
+        this.renderer.shadowMap.needsUpdate = true;
+        this.shadowWarmed = true;
+        this.lastShadowExplode = avgExplode;
+        this.lastShadowPanels = panelSum;
+        this.lastShadowScroll = p;
+        this.lastShadowTs = elapsed;
+      }
     }
 
     // 3. Concentric Wheel Slow Continuous Floating Spin -> Smooth Scroll Roll & Steering Sync

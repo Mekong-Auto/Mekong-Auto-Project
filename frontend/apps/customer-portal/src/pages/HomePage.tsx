@@ -52,10 +52,17 @@ function ConfiguratorTeaser({ model }: { model: VehicleModelDetail }) {
   }, [model.showcaseColorCode, swatches]);
 
   const [colorCode, setColorCode] = useState(defaultCode);
+  const [loadedCodes, setLoadedCodes] = useState<string[]>(() => (defaultCode ? [defaultCode] : []));
 
   useEffect(() => {
     setColorCode(defaultCode);
+    setLoadedCodes(defaultCode ? [defaultCode] : []);
   }, [defaultCode, model.modelCode]);
+
+  const handleSelectColor = (nextCode: string) => {
+    setColorCode(nextCode);
+    setLoadedCodes((prev) => (prev.includes(nextCode) ? prev : [...prev, nextCode]));
+  };
 
   const color = swatches.find((item) => item.code === colorCode) ?? swatches[0];
   const displayPrice = model.priceFrom + (color?.priceDelta ?? 0);
@@ -89,7 +96,7 @@ function ConfiguratorTeaser({ model }: { model: VehicleModelDetail }) {
                 <ColorSwatches
                   colors={swatches}
                   value={color?.code ?? ''}
-                  onChange={setColorCode}
+                  onChange={handleSelectColor}
                   tone="dark"
                 />
               </div>
@@ -125,20 +132,22 @@ function ConfiguratorTeaser({ model }: { model: VehicleModelDetail }) {
               </span>
 
               <div key={model.modelCode} className="relative aspect-[1.78/1] w-full sm:aspect-[1.82/1]">
-                {swatches.map((item) => (
-                  <img
-                    key={item.code}
-                    src={item.image}
-                    alt={`${model.name} màu ${item.name}`}
-                    loading="lazy"
-                    decoding="async"
-                    className={`absolute inset-0 m-auto h-full w-full object-contain transition-all duration-500 sm:-translate-y-1.5 ${
-                      item.code === color?.code
-                        ? 'scale-[1.04] opacity-100 sm:scale-[1.06] group-hover:scale-[1.09]'
-                        : 'pointer-events-none scale-[1.01] opacity-0'
-                    }`}
-                  />
-                ))}
+                {swatches
+                  .filter((item) => item.code === color?.code || loadedCodes.includes(item.code))
+                  .map((item) => (
+                    <img
+                      key={item.code}
+                      src={item.image}
+                      alt={`${model.name} màu ${item.name}`}
+                      loading="lazy"
+                      decoding="async"
+                      className={`absolute inset-0 m-auto h-full w-full object-contain transition-all duration-500 sm:-translate-y-1.5 ${
+                        item.code === color?.code
+                          ? 'scale-[1.04] opacity-100 sm:scale-[1.06] group-hover:scale-[1.09]'
+                          : 'pointer-events-none scale-[1.01] opacity-0'
+                      }`}
+                    />
+                  ))}
               </div>
               <div className="hidden rounded-2xl border border-white/12 bg-ink/75 px-4 py-2.5 backdrop-blur-md sm:absolute sm:right-5 sm:bottom-5 sm:block">
                 <p className="text-[10px] font-bold tracking-[0.16em] text-white/55 uppercase">
@@ -167,7 +176,7 @@ function VinSection() {
   };
 
   return (
-    <section className="bg-white py-20 [content-visibility:auto] [contain-intrinsic-size:auto_320px] sm:py-24">
+    <section className="bg-white py-20 sm:py-24">
       <Container>
         <Reveal>
           <div className="grid gap-8 rounded-4xl border border-line bg-mist/60 p-7 sm:p-10 lg:grid-cols-[1.1fr_1fr] lg:items-center lg:gap-16">
@@ -206,7 +215,7 @@ function JourneySection() {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
   return (
-    <section className="relative overflow-x-clip bg-ink py-20 [content-visibility:auto] [contain-intrinsic-size:auto_560px] sm:py-28">
+    <section className="relative overflow-x-clip bg-ink py-20 sm:py-28">
       {/* Full-bleed twilight coastal journey backdrop so Apple VisionOS glass cards genuinely refract real light */}
       <img
         src="/images/vehicles/fortuner/hero/hero-fortuner.webp"
@@ -345,7 +354,7 @@ function JourneySection() {
 
 function TestimonialsSection() {
   return (
-    <section className="bg-mist py-20 [content-visibility:auto] [contain-intrinsic-size:auto_480px] sm:py-28">
+    <section className="bg-mist py-20 sm:py-28">
       <Container>
         <Reveal>
           <SectionHeading
@@ -388,7 +397,7 @@ function TestimonialsSection() {
 
 function FinalCta() {
   return (
-    <section className="relative overflow-hidden bg-ink [content-visibility:auto] [contain-intrinsic-size:auto_460px]">
+    <section className="relative overflow-hidden bg-ink">
       <img
         src="/images/catalog/hero-hilux-rocks.webp"
         alt="Toyota Hilux trên địa hình đá"
