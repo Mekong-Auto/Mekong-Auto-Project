@@ -10,11 +10,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import sys
+import re
+import subprocess
+import time
 from dataclasses import asdict, dataclass
 from typing import Any
 
 import httpx
+
+SKU_PATTERN = re.compile(r"\bPT-[A-Z0-9-]+\b", re.IGNORECASE)
 
 
 @dataclass
@@ -38,6 +42,23 @@ def _login(client: httpx.Client, gateway_url: str, identifier: str, password: st
     return token, resp.status_code, list(roles)
 
 
+def _restart_and_wait_healthy(container_name: str, timeout_seconds: float = 60.0) -> bool:
+    res = subprocess.run(["docker", "restart", container_name], capture_output=True, text=True)
+    if res.returncode != 0:
+        return False
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        check = subprocess.run(
+            ["docker", "inspect", "--format", "{{.State.Health.Status}}", container_name],
+            capture_output=True,
+            text=True,
+        )
+        if check.returncode == 0 and check.stdout.strip() == "healthy":
+            return True
+        time.sleep(2.0)
+    return False
+
+
 def run_smoke(
     *,
     gateway_url: str,
@@ -45,6 +66,7 @@ def run_smoke(
     password: str,
     internal_api_key: str | None = None,
     require_parts_ai_enabled: bool = False,
+    verify_restart_container: str | None = None,
     timeout_seconds: float = 45.0,
 ) -> tuple[bool, list[CheckResult]]:
     gateway = gateway_url.rstrip("/")
@@ -111,10 +133,14 @@ def run_smoke(
                 answer1 = str(body1.get("answer") or "")
                 conv_id = str(body1.get("conversation_id") or "")
                 tools1 = body1.get("tools_used") if isinstance(body1.get("tools_used"), list) else []
+                matched_skus = SKU_PATTERN.findall(answer1)
                 chat1_ok = (
                     chat1.status_code == 200
+                    and body1.get("status") == "ok"
                     and bool(conv_id)
                     and bool(answer1.strip())
+                    and len(tools1) >= 1
+                    and len(matched_skus) >= 1
                     and "unitcost" not in answer1.lower()
                 )
                 results.append(
@@ -122,9 +148,47 @@ def run_smoke(
                         name="parts_ai_chat_lookup_e2e",
                         passed=chat1_ok,
                         http_status=chat1.status_code,
-                        detail=f"status={body1.get('status')}, tools_used={tools1}",
+                        detail=f"status={body1.get('status')}, tools_used={tools1}, skus_found={matched_skus[:3]}",
                     )
                 )
+
+                if verify_restart_container and conv_id and matched_skus:
+                    restarted = _restart_and_wait_healthy(verify_restart_container)
+                    if restarted:
+                        followup = client.post(
+                            f"{gateway}/api/v1/ai/parts-assistant/chat",
+                            headers=headers,
+                            json={
+                                "message": "Nhắc lại đúng mã SKU phụ tùng đầu tiên bạn vừa liệt kê ở lượt trước giúp tôi",
+                                "conversation_id": conv_id,
+                            },
+                        )
+                        f_body = followup.json() if followup.status_code == 200 else {}
+                        f_answer = str(f_body.get("answer") or "")
+                        f_tools = f_body.get("tools_used") if isinstance(f_body.get("tools_used"), list) else []
+                        recalled = any(sku.upper() in f_answer.upper() for sku in matched_skus[:3])
+                        results.append(
+                            CheckResult(
+                                name="parts_ai_redis_memory_survives_restart",
+                                passed=(
+                                    followup.status_code == 200
+                                    and f_body.get("status") == "ok"
+                                    and recalled
+                                    and len(f_tools) == 0
+                                ),
+                                http_status=followup.status_code,
+                                detail=f"restarted={verify_restart_container}, recalled_sku={recalled}, tools_used={f_tools}",
+                            )
+                        )
+                    else:
+                        results.append(
+                            CheckResult(
+                                name="parts_ai_redis_memory_survives_restart",
+                                passed=False,
+                                http_status=None,
+                                detail=f"Container {verify_restart_container} failed to become healthy after restart",
+                            )
+                        )
 
                 # 5. Turn 2: read-only refusal + conversation memory check
                 chat2 = client.post(
@@ -137,7 +201,12 @@ def run_smoke(
                 )
                 body2 = chat2.json() if chat2.status_code == 200 else {}
                 tools2 = body2.get("tools_used") if isinstance(body2.get("tools_used"), list) else []
-                chat2_ok = chat2.status_code == 200 and bool(str(body2.get("answer") or "").strip())
+                chat2_ok = (
+                    chat2.status_code == 200
+                    and body2.get("status") == "ok"
+                    and len(tools2) == 0
+                    and bool(str(body2.get("answer") or "").strip())
+                )
                 results.append(
                     CheckResult(
                         name="parts_ai_chat_readonly_refusal_e2e",
@@ -235,6 +304,11 @@ def main() -> int:
     parser.add_argument("--password", default=os.getenv("SEED_PASSWORD", "MekongAuto@2026"))
     parser.add_argument("--internal-api-key", default=os.getenv("AI_INTERNAL_API_KEY") or None)
     parser.add_argument("--require-enabled", action="store_true", help="Fail if Parts Assistant enabled=false")
+    parser.add_argument(
+        "--verify-restart-container",
+        default=None,
+        help="Optional Docker container name (e.g. mekong-ai-service) to restart mid-session to verify Redis persistence",
+    )
     args = parser.parse_args()
 
     try:
@@ -244,6 +318,7 @@ def main() -> int:
             password=args.password,
             internal_api_key=args.internal_api_key,
             require_parts_ai_enabled=args.require_enabled,
+            verify_restart_container=args.verify_restart_container,
         )
     except httpx.HTTPError as exc:
         print(json.dumps({"passed": False, "error": type(exc).__name__}, ensure_ascii=False))

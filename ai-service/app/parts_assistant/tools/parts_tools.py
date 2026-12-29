@@ -32,6 +32,8 @@ from app.parts_assistant.tools.sanitizer import (
 )
 
 MAX_PART_NUMBER_LENGTH = 64
+PAGE_FIELD_DESCRIPTION = "0-based page index (0 is the first page). Omit or pass 0 for the first page."
+SIZE_FIELD_DESCRIPTION = f"Number of items per page (1..{MAX_TOOL_PAGE_SIZE}, default {DEFAULT_TOOL_PAGE_SIZE})."
 
 READ_ONLY_PARTS_TOOLS: tuple[ToolDefinition, ...] = (
     ToolDefinition(
@@ -124,8 +126,8 @@ class _PartNumberArguments(_ToolArguments):
 class SearchPartsArguments(_ToolArguments):
     keyword: str | None = Field(default=None, max_length=MAX_TEXT_ARGUMENT_LENGTH)
     status: CommercialStatus | None = None
-    page: int | None = Field(default=None, ge=0)
-    size: int = Field(default=DEFAULT_TOOL_PAGE_SIZE, ge=1, le=MAX_TOOL_PAGE_SIZE)
+    page: int | None = Field(default=None, ge=0, description=PAGE_FIELD_DESCRIPTION)
+    size: int = Field(default=DEFAULT_TOOL_PAGE_SIZE, ge=1, le=MAX_TOOL_PAGE_SIZE, description=SIZE_FIELD_DESCRIPTION)
 
 
 class GetPartByCodeArguments(_PartNumberArguments):
@@ -140,23 +142,23 @@ class CheckInventoryArguments(_ToolArguments):
     keyword: str | None = Field(default=None, max_length=MAX_TEXT_ARGUMENT_LENGTH)
     status: InventoryStatus | None = None
     location: str | None = Field(default=None, max_length=MAX_TEXT_ARGUMENT_LENGTH)
-    page: int | None = Field(default=None, ge=0)
-    size: int = Field(default=DEFAULT_TOOL_PAGE_SIZE, ge=1, le=MAX_TOOL_PAGE_SIZE)
+    page: int | None = Field(default=None, ge=0, description=PAGE_FIELD_DESCRIPTION)
+    size: int = Field(default=DEFAULT_TOOL_PAGE_SIZE, ge=1, le=MAX_TOOL_PAGE_SIZE, description=SIZE_FIELD_DESCRIPTION)
 
 
 class ListLowStockPartsArguments(_ToolArguments):
     keyword: str | None = Field(default=None, max_length=MAX_TEXT_ARGUMENT_LENGTH)
     location: str | None = Field(default=None, max_length=MAX_TEXT_ARGUMENT_LENGTH)
-    page: int | None = Field(default=None, ge=0)
-    size: int = Field(default=DEFAULT_TOOL_PAGE_SIZE, ge=1, le=MAX_TOOL_PAGE_SIZE)
+    page: int | None = Field(default=None, ge=0, description=PAGE_FIELD_DESCRIPTION)
+    size: int = Field(default=DEFAULT_TOOL_PAGE_SIZE, ge=1, le=MAX_TOOL_PAGE_SIZE, description=SIZE_FIELD_DESCRIPTION)
 
 
 class ListReorderSuggestionsArguments(_ToolArguments):
     keyword: str | None = Field(default=None, max_length=MAX_TEXT_ARGUMENT_LENGTH)
     location: str | None = Field(default=None, max_length=MAX_TEXT_ARGUMENT_LENGTH)
     only_suggested: bool = True
-    page: int | None = Field(default=None, ge=0)
-    size: int = Field(default=DEFAULT_TOOL_PAGE_SIZE, ge=1, le=MAX_TOOL_PAGE_SIZE)
+    page: int | None = Field(default=None, ge=0, description=PAGE_FIELD_DESCRIPTION)
+    size: int = Field(default=DEFAULT_TOOL_PAGE_SIZE, ge=1, le=MAX_TOOL_PAGE_SIZE, description=SIZE_FIELD_DESCRIPTION)
 
 
 class ListSubstitutesByIdArguments(_ToolArguments):

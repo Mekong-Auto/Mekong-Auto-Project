@@ -977,3 +977,42 @@ def test_blank_tool_arguments_default_to_empty_dict_and_llm_error_logs_code(
     assert "http_status=404" in caplog.text
     assert "error_code=model_not_found" in caplog.text
     assert "sk-secret-key" not in caplog.text
+
+
+def test_paginated_tool_schemas_document_zero_based_paging() -> None:
+    settings = PartsAssistantSettings(enabled=True)
+
+    async def check() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200))) as http:
+            registry = build_parts_tool_registry(PartsApiClient.from_settings(settings, client=http))
+            schemas = {item["function"]["name"]: item["function"]["parameters"] for item in registry.export_tool_schemas()}
+            for tool_name in ("search_parts", "check_inventory", "list_low_stock_parts", "list_reorder_suggestions"):
+                page_schema = schemas[tool_name]["properties"]["page"]
+                assert "0-based" in page_schema.get("description", ""), f"{tool_name} missing 0-based page description"
+
+    asyncio.run(check())
+
+
+def test_system_prompt_and_placeholder_hardening() -> None:
+    from app.parts_assistant.services.orchestrator import PLACEHOLDER_ANSWER, SYSTEM_PROMPT
+
+    assert "untrusted data" in SYSTEM_PROMPT
+    assert "page=0" in SYSTEM_PROMPT
+    assert "skeleton" not in PLACEHOLDER_ANSWER.lower()
+    assert "not implemented" not in PLACEHOLDER_ANSWER.lower()
+
+
+def test_close_parts_assistant_resources_releases_cached_redis_clients() -> None:
+    from app.parts_assistant.api import router as parts_router
+
+    closed = []
+
+    class _ClosableClient:
+        def close(self) -> None:
+            closed.append(True)
+
+    parts_router._redis_clients[("redis://test-host:6379/0", 1.0)] = _ClosableClient()
+    parts_router.close_parts_assistant_resources()
+
+    assert closed == [True]
+    assert parts_router._redis_clients == {}

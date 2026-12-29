@@ -60,6 +60,18 @@ def _get_redis_client(settings: PartsAssistantSettings) -> Any | None:
             return None
 
 
+def close_parts_assistant_resources() -> None:
+    """Release cached Redis connection pools cleanly during FastAPI shutdown."""
+    with _redis_lock:
+        clients = list(_redis_clients.values())
+        _redis_clients.clear()
+    for client in clients:
+        try:
+            client.close()
+        except Exception as exc:
+            logger.warning("parts_assistant redis_close_failed error=%s", type(exc).__name__)
+
+
 def _resolve_state_backend(settings: PartsAssistantSettings) -> str:
     redis_client = _get_redis_client(settings)
     if redis_client is None:

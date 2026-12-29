@@ -29,7 +29,10 @@ from app.config import (
     get_internal_api_key,
     level_from_probability,
 )
-from app.parts_assistant.api.router import router as parts_assistant_router
+from app.parts_assistant.api.router import (
+    close_parts_assistant_resources,
+    router as parts_assistant_router,
+)
 from app.services.lead_scoring_service import LeadScoringService
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -42,7 +45,10 @@ async def lifespan(app: FastAPI):
         app.state.lead_scoring_service = LeadScoringService(str(MODEL_PATH))
     except RuntimeError as exc:
         raise RuntimeError(f"Failed to load model at startup: {exc}") from exc
-    yield
+    try:
+        yield
+    finally:
+        close_parts_assistant_resources()
 
 
 app = FastAPI(

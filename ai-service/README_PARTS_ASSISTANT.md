@@ -204,7 +204,7 @@ cd ai-service
 .\.venv312\Scripts\python.exe -m compileall -q app/parts_assistant tests
 .\.venv312\Scripts\pytest.exe tests/ -v
 ```
-*(Kết quả đã xác minh: **266/266 passed** — gồm cả Lead Scoring v2 `rf-clean-v2`, 11 tool AI Parts Assistant và Redis/fallback.)*
+*(Kết quả đã xác minh: **269/269 passed** — gồm cả Lead Scoring v2 `rf-clean-v2`, 11 tool AI Parts Assistant và Redis/fallback.)*
 
 ### Chạy kiểm thử & build Frontend (`frontend`)
 ```powershell
