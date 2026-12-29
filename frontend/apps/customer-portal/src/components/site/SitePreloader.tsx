@@ -1,13 +1,37 @@
-import { useEffect, useState, type CSSProperties } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { cn } from '../../lib/cn';
 import {
   getHeroPreloadState,
   preloadCamryHeroAsset,
   subscribeHeroLoadState,
+  warmCamryHeroController,
 } from '../home/camryHeroRig';
 
 let hasSiteRevealedOnce = false;
+const revealedListeners = new Set<() => void>();
+
+/** Trả về true ngay khi màn loading mở màn lần đầu (để các tải ngầm phụ không tranh CPU/GPU lúc loading). */
+export function isSitePreloaderRevealed(): boolean {
+  return hasSiteRevealedOnce;
+}
+
+export function subscribeSitePreloaderRevealed(fn: () => void): () => void {
+  if (hasSiteRevealedOnce) {
+    fn();
+    return () => {};
+  }
+  revealedListeners.add(fn);
+  return () => {
+    revealedListeners.delete(fn);
+  };
+}
+
+function notifySiteRevealed() {
+  if (hasSiteRevealedOnce) return;
+  hasSiteRevealedOnce = true;
+  revealedListeners.forEach((fn) => fn());
+  revealedListeners.clear();
+}
 
 const LOGO_URL = '/images/brand/logo-lockup.webp';
 
@@ -23,77 +47,125 @@ const LOGO_MASK_STYLE: CSSProperties = {
 };
 
 /**
- * Bespoke Mekong Auto Logo Preloader:
- * - Zero percentage bar or numerical clutter — the real Mekong Auto logo itself illuminates
- *   organically from left to right with a liquid chrome-cobalt light sweep masked to its exact silhouette
- * - Subtle dark-floor reflection seated right along the glowing 50% horizon seam
- * - Signature Top & Bottom architectural split-shutter reveal straight into the 3D showroom
+ * Bespoke Mekong Auto Logo Preloader (60fps Zero-React-Rerender Edition):
+ * - Toàn bộ tiến trình sáng logo, phản chiếu sàn và đường chân trời được cập nhật trực tiếp qua DOM ref
+ *   (0 lần re-render React trong suốt quá trình tải) + hoàn toàn bỏ filter `blur-3xl` đắt GPU.
+ * - Luôn tải và dựng sẵn xe 3D trang chủ vào pool ấm trên mọi route để quay về Trang chủ tức thì.
  */
 export function SitePreloader() {
-  const { pathname } = useLocation();
-  const isHomeEntry = pathname === '/' || pathname === '/customer';
-
   const [visible, setVisible] = useState(!hasSiteRevealedOnce);
   const [ignited, setIgnited] = useState(false);
   const [exiting, setExiting] = useState(false);
-  const [progress, setProgress] = useState(() => Math.max(8, getHeroPreloadState().progress));
-  const [fontsReady, setFontsReady] = useState(false);
-  const [heroState, setHeroState] = useState(getHeroPreloadState);
+
+  const seamRef = useRef<HTMLDivElement>(null);
+  const logoFillRef = useRef<HTMLImageElement>(null);
+  const reflectionRef = useRef<HTMLImageElement>(null);
+
+  const targetProgressRef = useRef(Math.max(12, getHeroPreloadState().progress));
+  const currentProgressRef = useRef(Math.max(8, getHeroPreloadState().progress));
+  const allReadyRef = useRef(false);
+  const ignitedTriggeredRef = useRef(false);
 
   useEffect(() => {
     if (!visible) return;
-    void preloadCamryHeroAsset().catch(() => {});
 
     let cancelled = false;
+    let fontsReady = false;
+    let heroState = getHeroPreloadState();
+
+    const syncTarget = () => {
+      const ready = (heroState.sceneReady || heroState.failed) && fontsReady;
+      allReadyRef.current = ready;
+      targetProgressRef.current = ready ? 100 : Math.min(92, Math.max(14, heroState.progress));
+    };
+
+    syncTarget();
+
+    // Bắt đầu tải & dựng sẵn xe 3D trang chủ sau 1 frame để trình duyệt vẽ màn loading mượt ngay tức thì
+    const kickTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      void preloadCamryHeroAsset().catch(() => {});
+      warmCamryHeroController();
+    }, 32);
+
     const unsub = subscribeHeroLoadState((s) => {
-      if (!cancelled) setHeroState(s);
+      if (cancelled) return;
+      heroState = s;
+      syncTarget();
     });
 
     if (document.fonts?.ready) {
       document.fonts.ready.then(() => {
-        if (!cancelled) setFontsReady(true);
+        if (cancelled) return;
+        fontsReady = true;
+        syncTarget();
       });
     } else {
-      setFontsReady(true);
+      fontsReady = true;
+      syncTarget();
     }
 
-    // Fail-open safety guard so a slow network can never lock the visitor out
+    // Fail-open safety guard để mạng cực chậm không bao giờ khóa khách ở màn loading
     const safetyTimer = window.setTimeout(() => {
-      if (!cancelled) {
-        setFontsReady(true);
-        setHeroState((prev) => ({ ...prev, assetLoaded: true, sceneReady: true, progress: 100 }));
-      }
+      if (cancelled) return;
+      fontsReady = true;
+      heroState = { ...heroState, assetLoaded: true, sceneReady: true, progress: 100 };
+      syncTarget();
     }, 15000);
+
+    // Vòng lặp rAF thuần DOM (0 React setState/giây) -> mượt 60fps ngay cả khi đang giải mã GLB
+    let rafId = 0;
+    let lastTs = performance.now();
+    const paintProgress = (value: number) => {
+      const fill = Math.min(100, Math.max(8, value));
+      const insetStr = `inset(0 ${(100 - fill).toFixed(2)}% 0 0)`;
+      if (seamRef.current) {
+        seamRef.current.style.transform = `scaleX(${(fill / 100).toFixed(4)})`;
+      }
+      if (logoFillRef.current) {
+        logoFillRef.current.style.clipPath = insetStr;
+      }
+      if (reflectionRef.current) {
+        reflectionRef.current.style.clipPath = insetStr;
+      }
+    };
+
+    paintProgress(currentProgressRef.current);
+
+    const tick = (now: number) => {
+      if (cancelled) return;
+      const dt = Math.min(0.05, Math.max(0.004, (now - lastTs) / 1000));
+      lastTs = now;
+
+      const target = targetProgressRef.current;
+      const curr = currentProgressRef.current;
+      const rate = allReadyRef.current ? 10.5 : 4.2;
+      const next =
+        Math.abs(target - curr) < 0.25 ? target : curr + (target - curr) * (1 - Math.exp(-rate * dt));
+
+      currentProgressRef.current = next;
+      paintProgress(next);
+
+      if (allReadyRef.current && next >= 99.2 && !ignitedTriggeredRef.current) {
+        ignitedTriggeredRef.current = true;
+        paintProgress(100);
+        setIgnited(true);
+        return;
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
 
     return () => {
       cancelled = true;
-      unsub();
+      window.clearTimeout(kickTimer);
       window.clearTimeout(safetyTimer);
+      cancelAnimationFrame(rafId);
+      unsub();
     };
   }, [visible]);
-
-  const allReady = isHomeEntry
-    ? (heroState.sceneReady || heroState.failed) && fontsReady
-    : (heroState.assetLoaded || heroState.failed) && fontsReady;
-
-  // Smooth organic illumination progress driving the logo light fill & horizon seam
-  useEffect(() => {
-    if (!visible) return;
-    const target = allReady ? 100 : Math.min(92, Math.max(12, heroState.progress));
-
-    let rafId = 0;
-    const tick = () => {
-      setProgress((curr) => {
-        const diff = target - curr;
-        if (Math.abs(diff) < 0.35) return target;
-        const speed = allReady ? 0.14 : 0.085;
-        return curr + diff * speed;
-      });
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [visible, heroState.progress, allReady]);
 
   // Lock body scroll cleanly until split curtains start opening
   useEffect(() => {
@@ -105,30 +177,25 @@ export function SitePreloader() {
     };
   }, [visible, exiting]);
 
-  const reachedEnd = allReady && progress >= 99.2;
-
   // Brief crystalline logo flash at full illumination, then theatrical top/bottom shutter split!
   useEffect(() => {
-    if (!visible || !reachedEnd || exiting) return;
-    setIgnited(true);
+    if (!visible || !ignited || exiting) return;
     const splitTimer = window.setTimeout(() => {
       setExiting(true);
-      hasSiteRevealedOnce = true;
-    }, 280);
+      notifySiteRevealed();
+    }, 240);
     return () => window.clearTimeout(splitTimer);
-  }, [visible, reachedEnd, exiting]);
+  }, [visible, ignited, exiting]);
 
   useEffect(() => {
     if (!exiting) return;
     const unmountTimer = window.setTimeout(() => {
       setVisible(false);
-    }, 920);
+    }, 900);
     return () => window.clearTimeout(unmountTimer);
   }, [exiting]);
 
   if (!visible) return null;
-
-  const fill = Math.min(100, Math.max(8, progress));
 
   return (
     <div
@@ -144,16 +211,16 @@ export function SitePreloader() {
       <div
         aria-hidden="true"
         className={cn(
-          'absolute inset-x-0 top-0 h-1/2 overflow-hidden bg-[#06080c] transition-transform duration-[880ms] ease-[cubic-bezier(0.76,0,0.24,1)] will-change-transform motion-reduce:transition-opacity',
+          'absolute inset-x-0 top-0 h-1/2 overflow-hidden bg-[#06080c] transition-transform duration-[860ms] ease-[cubic-bezier(0.76,0,0.24,1)] will-change-transform motion-reduce:transition-opacity',
           exiting ? '-translate-y-full motion-reduce:translate-y-0 motion-reduce:opacity-0' : 'translate-y-0',
         )}
       >
-        {/* Soft breathing cobalt studio light pooling behind the emblem */}
+        {/* Pure radial-gradient halo (0px CSS blur pass -> mượt hoàn toàn trên compositor) */}
         <div
-          className="preloader-halo-breathe absolute top-full left-1/2 h-[340px] w-[580px] rounded-full blur-3xl"
+          className="preloader-halo-breathe absolute top-full left-1/2 h-[420px] w-[720px] rounded-full"
           style={{
             background:
-              'radial-gradient(50% 50% at 50% 50%, rgba(59,109,246,0.24) 0%, rgba(36,85,235,0.08) 54%, rgba(6,8,12,0) 100%)',
+              'radial-gradient(50% 50% at 50% 50%, rgba(59,109,246,0.22) 0%, rgba(36,85,235,0.08) 44%, rgba(6,8,12,0) 74%)',
           }}
         />
       </div>
@@ -162,23 +229,23 @@ export function SitePreloader() {
       <div
         aria-hidden="true"
         className={cn(
-          'absolute inset-x-0 bottom-0 h-1/2 overflow-hidden bg-[#06080c] transition-transform duration-[880ms] ease-[cubic-bezier(0.76,0,0.24,1)] will-change-transform motion-reduce:transition-opacity',
+          'absolute inset-x-0 bottom-0 h-1/2 overflow-hidden bg-[#06080c] transition-transform duration-[860ms] ease-[cubic-bezier(0.76,0,0.24,1)] will-change-transform motion-reduce:transition-opacity',
           exiting ? 'translate-y-full motion-reduce:translate-y-0 motion-reduce:opacity-0' : 'translate-y-0',
         )}
       >
-        {/* Subtle floor ambient glow */}
         <div
-          className="preloader-halo-breathe absolute top-0 left-1/2 h-[260px] w-[520px] rounded-full blur-3xl"
+          className="preloader-halo-breathe absolute top-0 left-1/2 h-[320px] w-[640px] rounded-full"
           style={{
             background:
-              'radial-gradient(50% 50% at 50% 50%, rgba(59,109,246,0.16) 0%, rgba(6,8,12,0) 72%)',
+              'radial-gradient(50% 50% at 50% 50%, rgba(59,109,246,0.14) 0%, rgba(6,8,12,0) 70%)',
           }}
         />
 
         {/* Glossy obsidian showroom floor reflection of the Mekong Auto logo */}
         <div className="flex justify-center pt-5 sm:pt-6">
-          <div className="relative aspect-[900/222] w-[228px] -scale-y-100 opacity-[0.14] blur-[1.4px] sm:w-[296px]">
+          <div className="relative aspect-[900/222] w-[228px] -scale-y-100 opacity-[0.13] sm:w-[296px]">
             <img
+              ref={reflectionRef}
               src={LOGO_URL}
               alt=""
               loading="eager"
@@ -186,16 +253,16 @@ export function SitePreloader() {
               draggable={false}
               className="size-full object-contain brightness-0 invert"
               style={{
-                clipPath: `inset(0 ${(100 - fill).toFixed(2)}% 0 0)`,
-                maskImage: 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0) 78%)',
-                WebkitMaskImage: 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0) 78%)',
+                clipPath: 'inset(0 92% 0 0)',
+                maskImage: 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0) 76%)',
+                WebkitMaskImage: 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0) 76%)',
               }}
             />
           </div>
         </div>
       </div>
 
-      {/* RAZOR-THIN LUMINOUS HORIZON SPLIT SEAM (Expands smoothly with load, flares, then parts!) */}
+      {/* RAZOR-THIN LUMINOUS HORIZON SPLIT SEAM (GPU scaleX driven directly by ref) */}
       <div
         aria-hidden="true"
         className={cn(
@@ -204,9 +271,10 @@ export function SitePreloader() {
         )}
       >
         <div
+          ref={seamRef}
           className="mx-auto h-full w-full origin-center will-change-transform"
           style={{
-            transform: `scaleX(${(fill / 100).toFixed(4)})`,
+            transform: 'scaleX(0.08)',
             background: ignited
               ? 'linear-gradient(90deg, transparent 0%, rgba(96,145,250,0.75) 22%, rgba(255,255,255,0.98) 50%, rgba(96,145,250,0.75) 78%, transparent 100%)'
               : 'linear-gradient(90deg, transparent 0%, rgba(59,109,246,0.22) 26%, rgba(147,183,253,0.58) 50%, rgba(59,109,246,0.22) 74%, transparent 100%)',
@@ -214,14 +282,14 @@ export function SitePreloader() {
         />
       </div>
 
-      {/* CENTERPIECE: MEKONG AUTO LOGO ILLUMINATION & LIQUID CHROME SHEEN (Clipped cleanly at 50% horizon!) */}
+      {/* CENTERPIECE: MEKONG AUTO LOGO ILLUMINATION & LIQUID CHROME SHEEN */}
       <div
         className={cn(
           'pointer-events-none absolute inset-x-0 top-0 bottom-1/2 z-20 flex flex-col items-center justify-end overflow-hidden pb-5 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:pb-6',
           exiting ? '-translate-y-7 scale-[1.03] opacity-0' : 'translate-y-0 scale-100 opacity-100',
         )}
       >
-        {/* Whisper-thin rising orbital light arc seated cleanly on the horizon behind the logo */}
+        {/* Whisper-thin rising orbital light arc */}
         <div
           aria-hidden="true"
           className={cn(
@@ -253,11 +321,11 @@ export function SitePreloader() {
         {/* Exact Aspect-Locked Logo Container (900x222 -> 0.0px mask alignment!) */}
         <div
           className={cn(
-            'relative aspect-[900/222] w-[228px] transition-all duration-500 sm:w-[296px]',
+            'relative aspect-[900/222] w-[228px] transition-transform duration-500 sm:w-[296px]',
             ignited && 'scale-[1.025]',
           )}
         >
-          {/* Layer 1: Quiet dark-chrome ghost outline always seated cleanly */}
+          {/* Layer 1: Quiet dark-chrome ghost outline */}
           <img
             src={LOGO_URL}
             alt="Mekong Auto"
@@ -267,8 +335,9 @@ export function SitePreloader() {
             className="absolute inset-0 size-full object-contain brightness-0 invert opacity-[0.18]"
           />
 
-          {/* Layer 2: Progressive luminous white logo awakening smoothly from left to right */}
+          {/* Layer 2: Progressive luminous white logo awakening left to right via direct ref */}
           <img
+            ref={logoFillRef}
             src={LOGO_URL}
             alt=""
             aria-hidden="true"
@@ -277,15 +346,11 @@ export function SitePreloader() {
             draggable={false}
             className="absolute inset-0 size-full object-contain brightness-0 invert"
             style={{
-              clipPath: `inset(0 ${(100 - fill).toFixed(2)}% 0 0)`,
-              filter: ignited
-                ? 'brightness(0) invert(1) drop-shadow(0 0 18px rgba(147, 183, 253, 0.85))'
-                : 'brightness(0) invert(1) drop-shadow(0 0 10px rgba(59, 109, 246, 0.42))',
-              transition: 'filter 320ms ease-out',
+              clipPath: 'inset(0 92% 0 0)',
             }}
           />
 
-          {/* Layer 3: Liquid chrome-cobalt light beam gliding strictly inside the logo's exact silhouette */}
+          {/* Layer 3: Liquid chrome-cobalt light beam gliding strictly inside logo silhouette */}
           <div
             aria-hidden="true"
             className="absolute inset-0 overflow-hidden"
@@ -302,7 +367,7 @@ export function SitePreloader() {
         </div>
       </div>
 
-      {/* Quiet minimal brand signature far below the reflection (zero progress bar, zero %) */}
+      {/* Quiet minimal brand signature far below the reflection */}
       <div
         aria-hidden="true"
         className={cn(

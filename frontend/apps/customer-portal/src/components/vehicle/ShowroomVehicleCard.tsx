@@ -207,7 +207,7 @@ export function ShowroomVehicleCard({
       }}
       className={cn(
         'group relative h-full',
-        priceInfoOpen ? 'z-40' : elevated ? 'z-30' : 'z-10',
+        priceInfoOpen ? 'z-40' : drawerOpen ? 'z-30' : elevated ? 'z-20' : 'z-10',
       )}
     >
       <article

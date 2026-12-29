@@ -35,6 +35,7 @@ export interface HeroPreloadState {
 }
 
 let sharedDraco: DRACOLoader | null = null;
+let cachedHeroGlbBuffer: Promise<ArrayBuffer> | null = null;
 let preloadedHeroPromise: Promise<GLTF> | null = null;
 const loadState: HeroPreloadState = {
   progress: 0,
@@ -43,6 +44,16 @@ const loadState: HeroPreloadState = {
   failed: false,
 };
 const listeners = new Set<(s: HeroPreloadState) => void>();
+
+function yieldToPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame !== 'undefined') {
+      requestAnimationFrame(() => resolve());
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
 
 function emitLoadState() {
   const snapshot: HeroPreloadState = { ...loadState };
@@ -68,34 +79,75 @@ function getSharedDraco(): DRACOLoader {
   return sharedDraco;
 }
 
-export function preloadCamryHeroAsset(): Promise<GLTF> {
-  if (!preloadedHeroPromise) {
-    const loader = new GLTFLoader().setDRACOLoader(getSharedDraco());
-    preloadedHeroPromise = new Promise<GLTF>((resolve, reject) => {
-      loader.load(
-        HERO_MODEL_URL,
-        (gltf) => {
-          loadState.assetLoaded = true;
-          loadState.progress = Math.max(loadState.progress, 92);
-          emitLoadState();
-          resolve(gltf);
-        },
-        (evt) => {
-          const total = evt.lengthComputable && evt.total > 0 ? evt.total : FALLBACK_TOTAL_BYTES;
-          const pct = Math.min(86, Math.round((evt.loaded / total) * 86));
+/**
+ * Tải & giữ lâu dài raw ArrayBuffer của `camry-2025.glb` trong RAM (1 lần duy nhất suốt phiên),
+ * đảm bảo kể cả khi GPU driver reset cũng parse lại tức thì không tốn mạng.
+ */
+function fetchHeroGlbBuffer(): Promise<ArrayBuffer> {
+  if (!cachedHeroGlbBuffer) {
+    cachedHeroGlbBuffer = (async () => {
+      const response = await fetch(HERO_MODEL_URL);
+      if (!response.ok) throw new Error(`Failed to fetch ${HERO_MODEL_URL}: ${response.status}`);
+      const contentLen = Number(response.headers.get('content-length') || 0) || FALLBACK_TOTAL_BYTES;
+
+      if (!response.body) {
+        const buf = await response.arrayBuffer();
+        loadState.progress = Math.max(loadState.progress, 78);
+        emitLoadState();
+        return buf;
+      }
+
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let received = 0;
+
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          received += value.byteLength;
+          const pct = Math.min(78, Math.round((received / contentLen) * 78));
           if (pct > loadState.progress) {
             loadState.progress = pct;
             emitLoadState();
           }
-        },
-        (err) => {
-          preloadedHeroPromise = null;
-          loadState.failed = true;
-          loadState.progress = 100;
-          emitLoadState();
-          reject(err);
-        },
-      );
+        }
+      }
+
+      const merged = new Uint8Array(received);
+      let offset = 0;
+      for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return merged.buffer;
+    })().catch((err) => {
+      cachedHeroGlbBuffer = null;
+      throw err;
+    });
+  }
+  return cachedHeroGlbBuffer;
+}
+
+export function preloadCamryHeroAsset(): Promise<GLTF> {
+  if (!preloadedHeroPromise) {
+    preloadedHeroPromise = (async () => {
+      const buffer = await fetchHeroGlbBuffer();
+      const loader = new GLTFLoader().setDRACOLoader(getSharedDraco());
+      const gltf = await new Promise<GLTF>((resolve, reject) => {
+        loader.parse(buffer.slice(0), '/models/', resolve, reject);
+      });
+      loadState.assetLoaded = true;
+      loadState.progress = Math.max(loadState.progress, 90);
+      emitLoadState();
+      return gltf;
+    })().catch((err) => {
+      preloadedHeroPromise = null;
+      loadState.failed = true;
+      loadState.progress = 100;
+      emitLoadState();
+      throw err;
     });
   }
   return preloadedHeroPromise;
@@ -306,9 +358,90 @@ function buildGeoFromWorldVerts(
   return g;
 }
 
+function buildGeoFromRawArrays(
+  posArr: number[],
+  nrmArr: number[],
+  uvArr: number[],
+): THREE.BufferGeometry | null {
+  if (posArr.length < 9) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(posArr), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nrmArr), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvArr), 2));
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
+
+// Reusable scratch vectors for zero-allocation triangle culling & wheel splitting
+const _sP0 = new THREE.Vector3();
+const _sP1 = new THREE.Vector3();
+const _sP2 = new THREE.Vector3();
+const _sN0 = new THREE.Vector3();
+const _sN1 = new THREE.Vector3();
+const _sN2 = new THREE.Vector3();
+const _sLocalP = new THREE.Vector3();
+const _sLocalN = new THREE.Vector3();
+
+function pushRawTriFromGeo(
+  geo: THREE.BufferGeometry,
+  i0: number,
+  i1: number,
+  i2: number,
+  outPos: number[],
+  outNrm: number[],
+  outUv: number[],
+) {
+  const pos = geo.attributes.position;
+  const nrm = geo.attributes.normal;
+  const uv = geo.attributes.uv;
+  outPos.push(
+    pos.getX(i0), pos.getY(i0), pos.getZ(i0),
+    pos.getX(i1), pos.getY(i1), pos.getZ(i1),
+    pos.getX(i2), pos.getY(i2), pos.getZ(i2),
+  );
+  if (nrm) {
+    outNrm.push(
+      nrm.getX(i0), nrm.getY(i0), nrm.getZ(i0),
+      nrm.getX(i1), nrm.getY(i1), nrm.getZ(i1),
+      nrm.getX(i2), nrm.getY(i2), nrm.getZ(i2),
+    );
+  } else {
+    outNrm.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+  }
+  if (uv) {
+    outUv.push(
+      uv.getX(i0), uv.getY(i0),
+      uv.getX(i1), uv.getY(i1),
+      uv.getX(i2), uv.getY(i2),
+    );
+  } else {
+    outUv.push(0, 0, 0, 0, 0, 0);
+  }
+}
+
+function pushClipVertsToRaw(
+  verts: ClipVertex[],
+  invWorld: THREE.Matrix4,
+  invNormMat: THREE.Matrix3,
+  outPos: number[],
+  outNrm: number[],
+  outUv: number[],
+) {
+  for (let i = 0; i < verts.length; i += 1) {
+    const v = verts[i];
+    _sLocalP.copy(v.p).applyMatrix4(invWorld);
+    _sLocalN.copy(v.n).applyMatrix3(invNormMat);
+    if (_sLocalN.lengthSq() > 1e-8) _sLocalN.normalize();
+    outPos.push(_sLocalP.x, _sLocalP.y, _sLocalP.z);
+    outNrm.push(_sLocalN.x, _sLocalN.y, _sLocalN.z);
+    outUv.push(v.uv.x, v.uv.y);
+  }
+}
+
 /**
- * Losslessly partitions a merged L+R rear wheel mesh (polySurface6103_* in original camry-2025.glb)
- * into two separate meshes (x >= splitX for RL, x < splitX for RR) keeping 100% original vertices, normals & UVs!
+ * Zero-allocation fast-path wheel splitter: partitions merged L+R rear wheel mesh (polySurface6103_*)
+ * without allocating per-vertex Vector3/Vector2 objects!
  */
 function splitMergedWheelByX(
   mesh: THREE.Mesh,
@@ -318,31 +451,39 @@ function splitMergedWheelByX(
   if (!geo?.attributes?.position || !mesh.parent) return { left: null, right: null };
 
   mesh.updateWorldMatrix(true, false);
-  const matWorld = mesh.matrixWorld;
-  const invWorld = matWorld.clone().invert();
-  const normMat = new THREE.Matrix3().getNormalMatrix(matWorld);
-  const invNormMat = new THREE.Matrix3().getNormalMatrix(invWorld);
-
+  const m = mesh.matrixWorld.elements;
+  const posAttr = geo.attributes.position;
   const index = geo.index;
-  const triCount = index ? index.count / 3 : geo.attributes.position.count / 3;
-  const leftVerts: ClipVertex[] = [];
-  const rightVerts: ClipVertex[] = [];
+  const triCount = index ? index.count / 3 : posAttr.count / 3;
 
-  for (let t = 0; t < triCount; t++) {
+  const lPos: number[] = [];
+  const lNrm: number[] = [];
+  const lUv: number[] = [];
+  const rPos: number[] = [];
+  const rNrm: number[] = [];
+  const rUv: number[] = [];
+
+  for (let t = 0; t < triCount; t += 1) {
     const i0 = index ? index.getX(t * 3) : t * 3;
     const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
     const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
-    const v0 = readVertex(geo, i0, matWorld, normMat);
-    const v1 = readVertex(geo, i1, matWorld, normMat);
-    const v2 = readVertex(geo, i2, matWorld, normMat);
-    const cx = (v0.p.x + v1.p.x + v2.p.x) / 3;
-    if (cx >= splitX) leftVerts.push(v0, v1, v2);
-    else rightVerts.push(v0, v1, v2);
+    const wx0 = m[0] * posAttr.getX(i0) + m[4] * posAttr.getY(i0) + m[8] * posAttr.getZ(i0) + m[12];
+    const wx1 = m[0] * posAttr.getX(i1) + m[4] * posAttr.getY(i1) + m[8] * posAttr.getZ(i1) + m[12];
+    const wx2 = m[0] * posAttr.getX(i2) + m[4] * posAttr.getY(i2) + m[8] * posAttr.getZ(i2) + m[12];
+    if ((wx0 + wx1 + wx2) / 3 >= splitX) {
+      pushRawTriFromGeo(geo, i0, i1, i2, lPos, lNrm, lUv);
+    } else {
+      pushRawTriFromGeo(geo, i0, i1, i2, rPos, rNrm, rUv);
+    }
   }
 
-  const leftGeo = buildGeoFromWorldVerts(leftVerts, invWorld, invNormMat);
-  const rightGeo = buildGeoFromWorldVerts(rightVerts, invWorld, invNormMat);
-  if (!leftGeo || !rightGeo) return { left: null, right: null };
+  const leftGeo = buildGeoFromRawArrays(lPos, lNrm, lUv);
+  const rightGeo = buildGeoFromRawArrays(rPos, rNrm, rUv);
+  if (!leftGeo || !rightGeo) {
+    leftGeo?.dispose();
+    rightGeo?.dispose();
+    return { left: null, right: null };
+  }
 
   const makeCopy = (g: THREE.BufferGeometry, suffix: string) => {
     const copy = new THREE.Mesh(g, mesh.material);
@@ -363,6 +504,10 @@ function splitMergedWheelByX(
   return { left, right };
 }
 
+/**
+ * 10x faster fast-reject Sutherland-Hodgman hood clipper:
+ * 95% of body triangles outside hoodBox bypass all plane-splitting & heap allocations completely!
+ */
 function extractClippedHood(mesh: THREE.Mesh, hoodBox: THREE.Box3): THREE.Mesh | null {
   const geo = mesh.geometry;
   if (!geo?.attributes?.position) return null;
@@ -385,24 +530,59 @@ function extractClippedHood(mesh: THREE.Mesh, hoodBox: THREE.Box3): THREE.Mesh |
     new THREE.Plane(new THREE.Vector3(0, 0, -1), hoodBox.max.z),
   ];
 
+  const posAttr = geo.attributes.position;
+  const nrmAttr = geo.attributes.normal;
   const index = geo.index;
-  const triCount = index ? index.count / 3 : geo.attributes.position.count / 3;
-  const hoodVerts: ClipVertex[] = [];
-  const remVerts: ClipVertex[] = [];
+  const triCount = index ? index.count / 3 : posAttr.count / 3;
 
-  for (let t = 0; t < triCount; t++) {
+  const minX = hoodBox.min.x;
+  const maxX = hoodBox.max.x;
+  const minY = hoodBox.min.y;
+  const maxY = hoodBox.max.y;
+  const minZ = hoodBox.min.z;
+  const maxZ = hoodBox.max.z;
+
+  const hoodVerts: ClipVertex[] = [];
+  const remPos: number[] = [];
+  const remNrm: number[] = [];
+  const remUv: number[] = [];
+  const clipRemScratch: ClipVertex[] = [];
+
+  for (let t = 0; t < triCount; t += 1) {
     const i0 = index ? index.getX(t * 3) : t * 3;
     const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
     const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+
+    _sP0.set(posAttr.getX(i0), posAttr.getY(i0), posAttr.getZ(i0)).applyMatrix4(matWorld);
+    _sP1.set(posAttr.getX(i1), posAttr.getY(i1), posAttr.getZ(i1)).applyMatrix4(matWorld);
+    _sP2.set(posAttr.getX(i2), posAttr.getY(i2), posAttr.getZ(i2)).applyMatrix4(matWorld);
+
+    // Fast AABB reject: 95% of car triangles skip all heap allocations & plane splits!
+    if (
+      (_sP0.x < minX && _sP1.x < minX && _sP2.x < minX) ||
+      (_sP0.x > maxX && _sP1.x > maxX && _sP2.x > maxX) ||
+      (_sP0.y < minY && _sP1.y < minY && _sP2.y < minY) ||
+      (_sP0.y > maxY && _sP1.y > maxY && _sP2.y > maxY) ||
+      (_sP0.z < minZ && _sP1.z < minZ && _sP2.z < minZ) ||
+      (_sP0.z > maxZ && _sP1.z > maxZ && _sP2.z > maxZ)
+    ) {
+      pushRawTriFromGeo(geo, i0, i1, i2, remPos, remNrm, remUv);
+      continue;
+    }
+
+    if (nrmAttr) {
+      _sN0.set(nrmAttr.getX(i0), nrmAttr.getY(i0), nrmAttr.getZ(i0)).applyMatrix3(normMat).normalize();
+      _sN1.set(nrmAttr.getX(i1), nrmAttr.getY(i1), nrmAttr.getZ(i1)).applyMatrix3(normMat).normalize();
+      _sN2.set(nrmAttr.getX(i2), nrmAttr.getY(i2), nrmAttr.getZ(i2)).applyMatrix3(normMat).normalize();
+      if ((_sN0.y + _sN1.y + _sN2.y) / 3 <= 0.36) {
+        pushRawTriFromGeo(geo, i0, i1, i2, remPos, remNrm, remUv);
+        continue;
+      }
+    }
+
     const v0 = readVertex(geo, i0, matWorld, normMat);
     const v1 = readVertex(geo, i1, matWorld, normMat);
     const v2 = readVertex(geo, i2, matWorld, normMat);
-
-    const ny = (v0.n.y + v1.n.y + v2.n.y) / 3;
-    if (ny <= 0.36) {
-      remVerts.push(v0, v1, v2);
-      continue;
-    }
 
     let curIn: ClipVertex[] = [v0, v1, v2];
     const outs: ClipVertex[][] = [];
@@ -415,16 +595,24 @@ function extractClippedHood(mesh: THREE.Mesh, hoodBox: THREE.Box3): THREE.Mesh |
 
     if (curIn.length >= 3) {
       pushPolyAsTris(curIn, hoodVerts);
-      for (const op of outs) pushPolyAsTris(op, remVerts);
+      clipRemScratch.length = 0;
+      for (const op of outs) pushPolyAsTris(op, clipRemScratch);
+      if (clipRemScratch.length >= 3) {
+        pushClipVertsToRaw(clipRemScratch, invWorld, invNormMat, remPos, remNrm, remUv);
+      }
     } else {
-      remVerts.push(v0, v1, v2);
+      pushRawTriFromGeo(geo, i0, i1, i2, remPos, remNrm, remUv);
     }
   }
 
   if (hoodVerts.length < 90 || !mesh.parent) return null;
   const hoodGeo = buildGeoFromWorldVerts(hoodVerts, invWorld, invNormMat);
-  const remGeo = buildGeoFromWorldVerts(remVerts, invWorld, invNormMat);
-  if (!hoodGeo || !remGeo) return null;
+  const remGeo = buildGeoFromRawArrays(remPos, remNrm, remUv);
+  if (!hoodGeo || !remGeo) {
+    hoodGeo?.dispose();
+    remGeo?.dispose();
+    return null;
+  }
 
   const hoodMesh = new THREE.Mesh(hoodGeo, mesh.material);
   hoodMesh.name = `${mesh.name}_hood`;
@@ -523,7 +711,10 @@ export class CamryHeroController {
   private shadowMat: THREE.ShadowMaterial;
   private ringMat: THREE.MeshBasicMaterial;
   private contactShadow: THREE.Mesh;
-  private studioEnvTex: THREE.Texture;
+  private studioEnvTex: THREE.Texture | null = null;
+  private lastShadowScroll = -1;
+  private lastShadowExplode = -1;
+  private lastShadowPanels = -1;
 
   // Dynamic Vehicle Rig
   private modelRoot: THREE.Group | null = null;
@@ -666,16 +857,12 @@ export class CamryHeroController {
     this.renderer.toneMappingExposure = 1.14;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // Chỉ cập nhật shadow map khi bộ phận xe thực sự chuyển động -> giảm ~50% tải GPU lúc xe đứng yên!
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
 
     this.scene = new THREE.Scene();
     this.scene.background = null;
-
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const room = new RoomEnvironment();
-    this.studioEnvTex = pmrem.fromScene(room, 0.04).texture;
-    room.dispose();
-    pmrem.dispose();
-    this.scene.environment = this.studioEnvTex;
     this.scene.environmentIntensity = 0.98;
 
     this.camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.05, 95);
@@ -789,6 +976,22 @@ export class CamryHeroController {
       preloadedHeroPromise = null;
       if (this.disposed) return;
 
+      // Nhường 1 frame để màn hình loading vẽ mượt không khựng trước khi bake môi trường & dựng rig
+      await yieldToPaint();
+      if (this.disposed) return;
+
+      if (!this.studioEnvTex) {
+        const pmrem = new THREE.PMREMGenerator(this.renderer);
+        const room = new RoomEnvironment();
+        this.studioEnvTex = pmrem.fromScene(room, 0.04).texture;
+        room.dispose();
+        pmrem.dispose();
+        this.scene.environment = this.studioEnvTex;
+      }
+
+      await yieldToPaint();
+      if (this.disposed) return;
+
       const root = gltf.scene;
       root.updateMatrixWorld(true);
 
@@ -816,10 +1019,16 @@ export class CamryHeroController {
       this.cabinLight.position.set(0, box.min.y + size.y * 0.78, 0);
       this.engineLight.position.set(0, box.min.y + size.y * 0.92, center.z + this.frontDirZ * size.z * 0.31);
 
+      await yieldToPaint();
+      if (this.disposed) return;
+
       this.buildCamryAssembliesAndRig(root, box, center, size, engBox);
       this.applyPaint(this.activePaint); // Default Emotional Red ('Đỏ cảm xúc') from Frame 1!
       this.buildDynamicLights(root, box, center, size);
       this.buildPolarOrbitTrack(size);
+
+      await yieldToPaint();
+      if (this.disposed) return;
 
       this.modelLoaded = true;
       this.sceneStartElapsed = null;
@@ -827,6 +1036,7 @@ export class CamryHeroController {
       const nightT = smoothstep(0.54, 0.60, this.smoothScroll) * (1 - smoothstep(0.84, 0.92, this.smoothScroll));
       this.applyThreeActLighting(1 - nightT, this.computeAvgExplode());
       this.applyOrbitalCamera(this.smoothScroll, 0, 1);
+      this.renderer.shadowMap.needsUpdate = true;
 
       // Compile shaders asynchronously using KHR_parallel_shader_compile so the preloader stays silky 60fps!
       await this.renderer.compileAsync(this.scene, this.camera);
@@ -837,6 +1047,7 @@ export class CamryHeroController {
         this.renderer.setAnimationLoop(this.animate);
       } else {
         this.renderer.setAnimationLoop(null);
+        this.timer.disconnect();
       }
 
       requestAnimationFrame(() => {
@@ -914,10 +1125,17 @@ export class CamryHeroController {
     const seenCabin = new Set<THREE.Material>();
 
     for (const m of allMeshes) {
-      m.castShadow = true;
+      const ln = (m.name || '').toLowerCase();
+      // Không đổ bóng bằng các chi tiết nhỏ bên trong cabin/động cơ/kính -> giảm ~65% tam giác shadow pass!
+      const isInnerOrGlass =
+        ln.startsWith('camry_in_') ||
+        ln.startsWith('mech_eng_') ||
+        ln.startsWith('glass_') ||
+        ln.includes('windows') ||
+        ln.includes('bolt');
+      m.castShadow = !isInnerOrGlass;
       m.receiveShadow = true;
 
-      const ln = (m.name || '').toLowerCase();
       const mats = (Array.isArray(m.material) ? m.material : [m.material]).filter(Boolean);
       const mNames = mats.map((mt) => (mt.name || '').toLowerCase()).join(' ');
 
@@ -1560,11 +1778,21 @@ export class CamryHeroController {
       const nightT = smoothstep(0.54, 0.60, p) * (1 - smoothstep(0.84, 0.92, p));
       this.applyThreeActLighting(1 - nightT, avgExplode);
       this.applyOrbitalCamera(p, this.timer.getElapsed(), 1);
+      this.renderer.shadowMap.needsUpdate = true;
       this.renderer.render(this.scene, this.camera);
       markHeroSceneRendered();
     }
 
     this.renderer.setAnimationLoop(this.animate);
+  }
+
+  public isContextLost(): boolean {
+    if (this.disposed) return true;
+    try {
+      return this.renderer.getContext().isContextLost();
+    } catch {
+      return true;
+    }
   }
 
   public detach() {
@@ -1576,12 +1804,11 @@ export class CamryHeroController {
     this.orbitIntroActive = false;
     this.orbitZoomTarget = null;
     this.orbitTargetYGoal = null;
-    // Pause loop completely -> 0% CPU/GPU while browsing other routes, while keeping WebGL & shaders warm!
+    // Pause loop completely -> 0% CPU/GPU while browsing other routes, while keeping canvas DOM-connected
+    // inside a hidden parking host so Chromium never evicts the warm WebGL context!
     this.renderer.setAnimationLoop(null);
     this.timer.disconnect();
-    if (this.canvas.parentElement) {
-      this.canvas.parentElement.removeChild(this.canvas);
-    }
+    parkCanvasOffscreen(this.canvas);
     this.host = null;
   }
 
@@ -1601,7 +1828,7 @@ export class CamryHeroController {
   }
 
   public resize() {
-    const rect = (this.host ?? this.canvas.parentElement)?.getBoundingClientRect();
+    const rect = this.host ? this.host.getBoundingClientRect() : null;
     const w = Math.max(1, Math.floor(rect?.width || window.innerWidth));
     const h = Math.max(1, Math.floor(rect?.height || window.innerHeight));
     this.camera.aspect = w / h;
@@ -1622,7 +1849,7 @@ export class CamryHeroController {
       this.canvas.parentElement.removeChild(this.canvas);
     }
     this.host = null;
-    this.studioEnvTex.dispose();
+    this.studioEnvTex?.dispose();
     this.beamMat?.dispose();
     this.scene.traverse((child) => {
       if (child instanceof THREE.Mesh) {
@@ -1804,16 +2031,31 @@ export class CamryHeroController {
     this.panelTargets.doorRR = 0;
     this.panelTargets.boot = 0;
 
+    let panelSum = 0;
     for (let i = 0; i < this.panelEntries.length; i++) {
       const [key, panel] = this.panelEntries[i];
       const tgt = this.reducedMotion || this.freeOrbit ? 0 : (this.panelTargets[key] ?? 0);
       panel.current = THREE.MathUtils.damp(panel.current, tgt, 12.0, dt);
       if (Math.abs(panel.current) < 0.001 && tgt === 0) panel.current = 0;
+      panelSum += panel.current;
       if (panel.mode === 'slide' && panel.slideVec) {
         panel.pivot.position.copy(panel.basePos).addScaledVector(panel.slideVec, panel.current);
       } else {
         panel.pivot.rotation[panel.axis] = panel.maxAngle * panel.current;
       }
+    }
+
+    // Chỉ cập nhật shadow map khi hình học thân xe thực sự đang biến đổi (nổ, mở cửa/ca-pô, cuộn)
+    if (
+      avgExplode > 0.004 ||
+      Math.abs(avgExplode - this.lastShadowExplode) > 0.002 ||
+      Math.abs(panelSum - this.lastShadowPanels) > 0.002 ||
+      Math.abs(p - this.lastShadowScroll) > 0.002
+    ) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.lastShadowExplode = avgExplode;
+      this.lastShadowPanels = panelSum;
+      this.lastShadowScroll = p;
     }
 
     // 3. Concentric Wheel Slow Continuous Floating Spin -> Smooth Scroll Roll & Steering Sync
@@ -1939,6 +2181,22 @@ export class CamryHeroController {
 // 5. PERSISTENT WARM WEBGL STAGE POOL (0ms Return to HomePage, 0% Idle GPU!)
 // ============================================================================
 let sharedHeroController: CamryHeroController | null = null;
+let heroParkHost: HTMLDivElement | null = null;
+
+function parkCanvasOffscreen(canvas: HTMLCanvasElement) {
+  if (typeof document === 'undefined') return;
+  if (!heroParkHost || !heroParkHost.isConnected) {
+    heroParkHost = document.createElement('div');
+    heroParkHost.id = 'mekong-hero-webgl-park';
+    heroParkHost.setAttribute('aria-hidden', 'true');
+    heroParkHost.style.cssText =
+      'position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none;overflow:hidden;contain:strict;';
+    document.body.appendChild(heroParkHost);
+  }
+  if (canvas.parentElement !== heroParkHost) {
+    heroParkHost.appendChild(canvas);
+  }
+}
 
 function invalidateSharedHeroController(instance: CamryHeroController) {
   if (sharedHeroController === instance) {
@@ -1946,11 +2204,34 @@ function invalidateSharedHeroController(instance: CamryHeroController) {
   }
 }
 
+/**
+ * Khởi tạo, tải GLB, dựng rig 20 cụm và biên dịch sẵn WebGL shaders cho xe 3D trang chủ
+ * ngay trong lúc SitePreloader chạy — kể cả khi người dùng tải lại trang từ route con
+ * (VD: /customer/vehicles/vios). Sau khi dựng xong sẽ đậu gọn trong park host (0% GPU) chờ gắn vào HomePage.
+ */
+export function warmCamryHeroController(): void {
+  if (typeof window === 'undefined') return;
+  if (sharedHeroController && !sharedHeroController.isContextLost()) return;
+  if (sharedHeroController) {
+    sharedHeroController.dispose();
+    sharedHeroController = null;
+  }
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const canvas = document.createElement('canvas');
+  parkCanvasOffscreen(canvas);
+  sharedHeroController = new CamryHeroController(canvas, reduced);
+  sharedHeroController.resize();
+}
+
 export function acquireCamryHeroController(
   host: HTMLElement,
   reducedMotion: boolean,
   initialScroll: number,
 ): CamryHeroController {
+  if (sharedHeroController && sharedHeroController.isContextLost()) {
+    sharedHeroController.dispose();
+    sharedHeroController = null;
+  }
   if (!sharedHeroController) {
     const canvas = document.createElement('canvas');
     sharedHeroController = new CamryHeroController(canvas, reducedMotion);

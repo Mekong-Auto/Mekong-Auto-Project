@@ -45,6 +45,24 @@ function computeAtmosphere(p: number): StageAtmosphere {
   return 'mist';
 }
 
+/**
+ * Điều khiển vị trí & tỷ lệ chữ watermark MEKONG AUTO hoàn toàn bằng GPU transform liên tục
+ * (smoothstep qua đoạn chuyển nền tối -> sáng p = 0.78..0.90, không nhảy bậc translate-y hay đổi font-size).
+ */
+function applyWatermarkTransform(el: HTMLDivElement | null, raw: number, reducedMotion: boolean) {
+  if (!el) return;
+  if (reducedMotion) {
+    el.style.transform = 'translate3d(0px, -3.5vh, 0) scale(1.04)';
+    return;
+  }
+  const t = Math.min(1, Math.max(0, (raw - 0.78) / 0.12));
+  const ease = t * t * (3 - 2 * t);
+  const shiftX = (0.5 - raw) * 32;
+  const shiftYVh = 18 * (1 - ease) - 3.5 * ease;
+  const scale = 0.98 + 0.06 * ease;
+  el.style.transform = `translate3d(${shiftX.toFixed(1)}px, ${shiftYVh.toFixed(2)}vh, 0) scale(${scale.toFixed(4)})`;
+}
+
 interface CloudPuff {
   left: string;
   top: string;
@@ -303,12 +321,28 @@ export function CamryHeroExperience() {
       const rect = section.getBoundingClientRect();
       const scrollable = Math.max(1, rect.height - window.innerHeight);
       initialScroll = Math.min(1, Math.max(0, -rect.top / scrollable));
+      // Khi vừa điều hướng về Trang chủ ở đầu trang, đảm bảo luôn mở render ngay không chờ IO callback
+      if (rect.bottom > 0 && rect.top < window.innerHeight) {
+        heroInViewRef.current = true;
+        setHeroInView(true);
+      }
     }
 
     const controller = acquireCamryHeroController(host, reducedMotion, initialScroll);
     controllerRef.current = controller;
     controller.setPaused(!heroInViewRef.current);
     setActivePaint(controller.getActivePaint());
+
+    // Bảo đảm đồng bộ kích thước & cuộn sau 1 frame khi ScrollToTop của router vừa chạy xong
+    const postMountRaf = window.requestAnimationFrame(() => {
+      if (!controllerRef.current) return;
+      controllerRef.current.resize();
+      if (window.scrollY < window.innerHeight) {
+        heroInViewRef.current = true;
+        setHeroInView(true);
+        controllerRef.current.setPaused(false);
+      }
+    });
 
     const onResize = () => controller.resize();
     const ro = new ResizeObserver(onResize);
@@ -324,6 +358,7 @@ export function CamryHeroExperience() {
     window.addEventListener('pointermove', onPointerMove, { passive: true });
 
     return () => {
+      window.cancelAnimationFrame(postMountRaf);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('pointermove', onPointerMove);
       ro.disconnect();
@@ -346,6 +381,7 @@ export function CamryHeroExperience() {
     if (progressBarRef.current) {
       progressBarRef.current.style.transform = `scaleX(${raw.toFixed(4)})`;
     }
+    applyWatermarkTransform(watermarkRef.current, raw, reducedMotion);
     const pastHero = rect.bottom <= window.innerHeight * 0.25;
     setActiveBeat(reducedMotion ? 5 : computeBeatIndex(raw));
     setAtmosphere(reducedMotion || pastHero ? 'mist' : computeAtmosphere(raw));
@@ -421,15 +457,7 @@ export function CamryHeroExperience() {
         progressBarRef.current.style.transform = `scaleX(${raw.toFixed(4)})`;
       }
 
-      if (watermarkRef.current) {
-        if (reducedMotion) {
-          watermarkRef.current.style.transform = '';
-        } else {
-          const shiftX = (0.5 - raw) * 32;
-          const shiftY = raw > 0.85 ? -32 : 0;
-          watermarkRef.current.style.transform = `translate3d(${shiftX.toFixed(1)}px, ${shiftY.toFixed(1)}px, 0)`;
-        }
-      }
+      applyWatermarkTransform(watermarkRef.current, raw, reducedMotion);
 
       const nextBeat = reducedMotion ? 5 : computeBeatIndex(raw);
       if (nextBeat !== lastBeat) {
@@ -556,13 +584,18 @@ export function CamryHeroExperience() {
           <div
             key="watermark-upright"
             ref={watermarkRef}
+            style={{
+              transform: reducedMotion
+                ? 'translate3d(0px, -3.5vh, 0) scale(1.04)'
+                : 'translate3d(16.0px, 18.00vh, 0) scale(0.9800)',
+            }}
             className={cn(
-              'whitespace-nowrap font-extrabold tracking-[-0.045em] uppercase transition-[color,opacity] duration-700 will-change-transform',
+              'whitespace-nowrap text-[clamp(5.2rem,14vw,13rem)] font-extrabold tracking-[-0.045em] uppercase transition-[color,opacity] duration-700 will-change-transform',
               atmosphere === 'mist'
-                ? 'text-[clamp(5.5rem,14.5vw,13.5rem)] text-ink/[0.065]'
+                ? 'text-ink/[0.065]'
                 : atmosphere === 'sky'
-                  ? 'translate-y-[18vh] text-[clamp(5.2rem,14vw,13rem)] text-white/65'
-                  : 'translate-y-[18vh] text-[clamp(5rem,13.5vw,12.5rem)] text-white/[0.045]',
+                  ? 'text-white/65'
+                  : 'text-white/[0.045]',
             )}
           >
             MEKONG AUTO
