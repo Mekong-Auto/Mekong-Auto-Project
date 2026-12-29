@@ -20,6 +20,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from src.evaluation.evaluate import (
+    bootstrap_metric_ci,
     calibration_bin_table,
     compute_metrics,
     rule_based_scorecard_proba,
@@ -315,6 +316,25 @@ def main() -> None:
 
     print("\n=== Time-Based 80/20 Split Comparison ===")
     print(pd.DataFrame(evaluate_time_split(frame, feature_columns))[display_cols].to_string(index=False))
+
+    print("\n=== 95% Bootstrap Confidence Intervals (n_bootstrap=1000, Held-out n=300) ===")
+    ci_rows = []
+    for label, probs in [
+        ("Rule-based Scorecard", rule_prob),
+        ("LogisticRegression (balanced + Calibrated)", lr_cal_prob),
+        ("RandomForest (balanced + tuned CV)", rf_prob),
+        ("RandomForest (balanced + Calibrated)", rf_cal_prob),
+    ]:
+        ci = bootstrap_metric_ci(y_test, probs, n_bootstrap=1000, confidence=0.95, random_state=42)
+        ci_rows.append(
+            {
+                "model": label,
+                "roc_auc_95ci": f"{ci['roc_auc']['point']:.4f} [{ci['roc_auc']['ci_low']:.4f}, {ci['roc_auc']['ci_high']:.4f}]",
+                "pr_auc_95ci": f"{ci['pr_auc']['point']:.4f} [{ci['pr_auc']['ci_low']:.4f}, {ci['pr_auc']['ci_high']:.4f}]",
+                "brier_95ci": f"{ci['brier_score']['point']:.4f} [{ci['brier_score']['ci_low']:.4f}, {ci['brier_score']['ci_high']:.4f}]",
+            }
+        )
+    print(pd.DataFrame(ci_rows).to_string(index=False))
 
 
 if __name__ == "__main__":

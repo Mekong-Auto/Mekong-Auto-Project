@@ -602,3 +602,24 @@ def test_cli_predict_lead_uses_same_default_artifact_as_api() -> None:
     )
     assert isinstance(prob, float)
     assert 0.0 <= prob <= 1.0
+
+
+def test_bootstrap_metric_ci_and_sql_timestamp_clamp() -> None:
+    import numpy as np
+    import pandas as pd
+    from src.data.extract_sales_db import SALES_LEAD_SNAPSHOT_SQL
+    from src.evaluation.evaluate import bootstrap_metric_ci
+
+    assert "GREATEST(" in SALES_LEAD_SNAPSHOT_SQL
+
+    y_true = pd.Series([1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0])
+    y_prob = np.array([0.85, 0.78, 0.72, 0.65, 0.55, 0.15, 0.22, 0.30, 0.12, 0.40, 0.80, 0.25, 0.68, 0.18, 0.28, 0.35, 0.74, 0.10, 0.20, 0.32])
+    ci = bootstrap_metric_ci(y_true, y_prob, n_bootstrap=200, confidence=0.95, random_state=42)
+
+    for metric in ("roc_auc", "pr_auc", "brier_score"):
+        assert ci[metric]["ci_low"] <= ci[metric]["point"] <= ci[metric]["ci_high"]
+
+    with pytest.raises(ValueError):
+        bootstrap_metric_ci(y_true, y_prob, n_bootstrap=5)
+    with pytest.raises(ValueError):
+        bootstrap_metric_ci(y_true, y_prob, confidence=1.5)
