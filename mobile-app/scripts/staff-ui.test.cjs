@@ -959,7 +959,10 @@ test('WelcomeVideoBackdrop caches HTTP video to local file:// once and recovers 
   }
 
   const videoMod = load('components/WelcomeVideoBackdrop.tsx', (name) => {
-    if (name === 'react') return {};
+    if (name === 'react') {
+      class Component {}
+      return { default: { Component }, Component };
+    }
     if (name === 'react/jsx-runtime') return { jsx: () => null, jsxs: () => null, Fragment: 'Fragment' };
     if (name === 'react-native') return { AppState: { currentState: 'active' }, Image: {}, Platform: { OS: 'ios' }, StyleSheet: { create: (s) => s, absoluteFill: {} }, View: 'View' };
     if (name === 'expo-file-system') return { File: FakeFile, Paths: { cache: 'cache' } };
@@ -994,4 +997,74 @@ test('WelcomeVideoBackdrop caches HTTP video to local file:// once and recovers 
   assert.equal(redownloaded, firstUri);
   assert.equal(deletedCount, 1);
   assert.equal(downloadCalls, 2);
+});
+
+test('Android stability guards: WelcomeVideoBackdrop omits videoChangeFrameRateStrategy and moodSounds avoids eager Android ExoPlayer bursts', async () => {
+  const welcomeSrc = readFileSync(
+    join(__dirname, '../src/components/WelcomeVideoBackdrop.tsx'),
+    'utf8',
+  );
+  // expo-video@58.0.14 calls ExoPlayer.setVideoChangeFrameRateStrategy off main thread in Constructor -> fatal crash on Android
+  assert.equal(welcomeSrc.includes('videoChangeFrameRateStrategy'), false);
+
+  const authSrc = readFileSync(join(__dirname, '../src/app/index.tsx'), 'utf8');
+  assert.match(authSrc, /setShowIntro\(false\);\s*setStep\('welcome'\);/);
+
+  const created = [];
+  const soundsMod = load(
+    'utils/moodSounds.ts',
+    (name) => {
+      if (name === 'react-native') return { Platform: { OS: 'android' } };
+      if (name.endsWith('.wav')) return name;
+      if (name === '../services/staffPreferences') {
+        return { getStaffPreferencesSnapshot: () => ({ hapticAndSoundEnabled: true }) };
+      }
+      if (name === './haptics') {
+        return { hapticLight() {}, hapticSelection() {}, hapticMedium() {} };
+      }
+      if (name === 'expo-audio') {
+        return {
+          setAudioModeAsync: async () => {},
+          setIsAudioActiveAsync: async () => {},
+          createAudioPlayer: (source, options) => {
+            const player = {
+              source,
+              options,
+              volume: 1,
+              muted: false,
+              playing: false,
+              isLoaded: true,
+              play() {
+                this.playing = true;
+              },
+              pause() {
+                this.playing = false;
+              },
+              async seekTo() {},
+            };
+            created.push(player);
+            return player;
+          },
+        };
+      }
+      return {};
+    },
+    { setTimeout, clearTimeout },
+  );
+
+  // On Android, preloadMoodSounds refreshes audio mode without eagerly constructing 3 ExoPlayers
+  soundsMod.preloadMoodSounds();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(created.length, 0);
+
+  // First mood tap lazily creates 1 player with downloadFirst: false for bundled raw assets
+  soundsMod.playMoodFeedback('dusk');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(created.length, 1);
+  assert.equal(created[0].options?.downloadFirst, false);
+  assert.equal(created[0].playing, true);
+
+  // stopAllMoodSounds cleanly pauses active chimes before sign-out/quick-lock
+  soundsMod.stopAllMoodSounds();
+  assert.equal(created[0].playing, false);
 });

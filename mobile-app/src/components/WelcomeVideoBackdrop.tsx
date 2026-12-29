@@ -152,10 +152,6 @@ function WelcomeAmbientVideoPlayer({
       instance.showNowPlayingNotification = false;
       instance.play();
     },
-    {
-      // Keep 120Hz Android UI smooth instead of clamping display refresh rate to 30fps video
-      videoChangeFrameRateStrategy: 'off',
-    },
   );
 
   const ensurePlaying = useCallback(() => {
@@ -273,6 +269,26 @@ function WelcomeAmbientVideoPlayer({
   );
 }
 
+class WelcomeVideoErrorBoundary extends React.Component<
+  { children: React.ReactNode; onError?: () => void },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(): void {
+    this.props.onError?.();
+  }
+
+  render() {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
+}
+
 export interface WelcomeVideoBackdropProps {
   posterSource: ImageSource;
   videoSource?: VideoSource | null;
@@ -333,11 +349,12 @@ export function WelcomeVideoBackdrop({
     };
   }, [canPlayVideo, rawUri, retryCount, syncLocalUri]);
 
+  const isRemoteHttpUri = Boolean(rawUri && /^https?:\/\//i.test(rawUri));
   const resolvedSource: VideoSource | null = !canPlayVideo || !videoSource
     ? null
     : Platform.OS === 'web'
     ? videoSource
-    : !rawUri
+    : !rawUri || !isRemoteHttpUri
     ? videoSource
     : syncLocalUri
     ? { uri: syncLocalUri }
@@ -410,15 +427,17 @@ export function WelcomeVideoBackdrop({
 
       {/* Real ambient video crossfading smoothly over poster on first rendered frame */}
       {canPlayVideo && resolvedSource ? (
-        <Animated.View style={[styles.mediaLayer, videoFadeStyle]}>
-          <WelcomeAmbientVideoPlayer
-            key={`welcome-video-${retryCount}`}
-            source={resolvedSource}
-            playbackRate={playbackRate}
-            onReady={handleVideoReady}
-            onPlaybackError={handlePlaybackError}
-          />
-        </Animated.View>
+        <WelcomeVideoErrorBoundary>
+          <Animated.View style={[styles.mediaLayer, videoFadeStyle]}>
+            <WelcomeAmbientVideoPlayer
+              key={`welcome-video-${retryCount}`}
+              source={resolvedSource}
+              playbackRate={playbackRate}
+              onReady={handleVideoReady}
+              onPlaybackError={handlePlaybackError}
+            />
+          </Animated.View>
+        </WelcomeVideoErrorBoundary>
       ) : null}
 
       {/* Kiểu phủ Kính tối (Dark Cinematic Glass) — preserves clear center showcase + >12:1 text contrast */}

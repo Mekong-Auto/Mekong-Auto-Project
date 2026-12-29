@@ -1,6 +1,6 @@
 // src/components/StaffSecuritySettingsModal.tsx
 import Ionicons from '@expo/vector-icons/Ionicons';
-import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   type LayoutChangeEvent,
@@ -53,7 +53,7 @@ import {
 import { useRoleTheme, useStaffPreferences } from '../theme/RoleThemeContext';
 import { COLORS, FONTS, MOTION, RADIUS, ROLE_THEMES_BY_MODE, SHADOWS, SPACING } from '../theme/tokens';
 import { hapticError, hapticSelection, hapticSuccess } from '../utils/haptics';
-import { playSwitchTick, preloadMoodSounds } from '../utils/moodSounds';
+import { playSwitchTick, preloadMoodSounds, stopAllMoodSounds } from '../utils/moodSounds';
 import { copyOrShareStaffText, dialCustomerPhone, staffInitials } from '../utils/staffQuickActions';
 import { useToast } from './LiquidToast';
 import { MoodThemeSwitch } from './MoodThemeSwitch';
@@ -226,6 +226,8 @@ export function StaffSecuritySettingsModal({
   const [loading, setLoading] = useState(false);
   const [prevVisible, setPrevVisible] = useState(visible);
   const [working, setWorking] = useState(false);
+  const exitingRef = useRef(false);
+  const exitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [hiddenForAndroidPrompt, setHiddenForAndroidPrompt] = useState(false);
   const [capability, setCapability] = useState<BiometricCapability | null>(null);
   const [enrolledProfile, setEnrolledProfile] = useState<
@@ -241,6 +243,7 @@ export function StaffSecuritySettingsModal({
     setPrevVisible(visible);
     if (visible) {
       setLoading(true);
+      setWorking(false);
       setFeedback(null);
       setHiddenForAndroidPrompt(false);
       setOpenDrawer(null);
@@ -281,6 +284,21 @@ export function StaffSecuritySettingsModal({
     }
     return combined;
   }, [localDrafts, pendingWorkItems, role]);
+
+  useEffect(() => {
+    if (visible) {
+      exitingRef.current = false;
+    }
+  }, [visible]);
+
+  useEffect(() => {
+    return () => {
+      if (exitTimerRef.current) {
+        clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!visible) return;
@@ -561,17 +579,43 @@ export function StaffSecuritySettingsModal({
     }
   };
 
+  const runAfterModalDetach = (task: () => void | Promise<void>) => {
+    if (exitingRef.current) return;
+    exitingRef.current = true;
+    setWorking(true);
+    stopAllMoodSounds();
+    onClose();
+
+    const execute = () => {
+      exitTimerRef.current = null;
+      Promise.resolve()
+        .then(() => task())
+        .catch(() => {
+          exitingRef.current = false;
+          setWorking(false);
+        });
+    };
+
+    // On Android (especially Xiaomi/MIUI with Fabric + react-native-screens),
+    // wait briefly for the native Modal Dialog window to detach before router.replace
+    // destroys the parent screen fragment, preventing rapid sign-out crashes.
+    if (Platform.OS === 'android') {
+      if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
+      exitTimerRef.current = setTimeout(execute, 160);
+    } else {
+      execute();
+    }
+  };
+
   const handleQuickLockPress = () => {
     hapticSelection();
-    onClose();
-    onQuickLock();
+    runAfterModalDetach(() => onQuickLock());
   };
 
   const handleConfirmSignOutPress = () => {
     hapticSelection();
     handleStaffSignOutPreferences();
-    onClose();
-    void onSignOut();
+    runAfterModalDetach(() => onSignOut());
   };
 
   const isNarrow = width < 380;
@@ -682,22 +726,9 @@ export function StaffSecuritySettingsModal({
           {/* 1. Header: "Cài đặt" + "Khóa nhanh" (when biometric enrolled) + 44px Close */}
           <View style={styles.headerRow}>
             <View style={styles.headerLeft}>
-              <View
-                style={[
-                  styles.headerIcon,
-                  { backgroundColor: theme.soft, borderColor: theme.border },
-                ]}
-              >
-                <Ionicons
-                  name="options-outline"
-                  size={18}
-                  color={theme.interactiveAccent}
-                  accessible={false}
-                />
-              </View>
               <Text
                 accessibilityRole="header"
-                style={[styles.title, { color: theme.ink, fontSize: fs(17) }]}
+                style={[styles.title, { color: theme.ink, fontSize: fs(18) }]}
                 numberOfLines={1}
                 maxFontSizeMultiplier={MOTION.maxFontScale}
               >
@@ -1821,6 +1852,7 @@ export function StaffSecuritySettingsModal({
                   <View style={styles.signOutConfirmRow}>
                     <TouchableOpacity
                       accessibilityRole="button"
+                      disabled={working}
                       activeOpacity={0.82}
                       style={[
                         styles.signOutCancelBtn,
@@ -1840,6 +1872,7 @@ export function StaffSecuritySettingsModal({
                     </TouchableOpacity>
                     <TouchableOpacity
                       accessibilityRole="button"
+                      disabled={working}
                       activeOpacity={0.82}
                       style={[
                         styles.signOutProceedBtn,
@@ -1929,19 +1962,11 @@ const styles = StyleSheet.create({
     gap: 8,
     flexShrink: 0,
   },
-  headerIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   title: {
     flex: 1,
     fontFamily: FONTS.extraBold,
-    fontSize: 17,
-    lineHeight: 22,
+    fontSize: 18,
+    lineHeight: 23,
   },
   headerQuickLockBtn: {
     minHeight: 44,

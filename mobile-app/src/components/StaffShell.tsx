@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -81,10 +81,11 @@ export function StaffHeader({
     staffInitials?.trim().slice(0, 2).toUpperCase() ||
     (theme.key === 'TECHNICIAN' ? 'KT' : theme.key === 'CAR_SALES_STAFF' ? 'SB' : 'CV');
 
-  // Pre-download and silently warm the 3 mood chimes as soon as any staff dashboard mounts
+  // Pre-download and silently warm the 3 mood chimes on iOS as soon as any staff dashboard mounts
   // (after Welcome video unmounts) so tap #1 on every stop in Settings plays immediately.
+  // On Android, skip eager ExoPlayer/MediaSession creation on login to keep dashboard transitions fast.
   useEffect(() => {
-    if (onOpenSecurity && getStaffPreferencesSnapshot().hapticAndSoundEnabled) {
+    if (Platform.OS === 'ios' && onOpenSecurity && getStaffPreferencesSnapshot().hapticAndSoundEnabled) {
       preloadMoodSounds();
     }
   }, [onOpenSecurity]);

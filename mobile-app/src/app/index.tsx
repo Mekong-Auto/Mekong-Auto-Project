@@ -1088,6 +1088,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
         setSelectedRole((prev) => prev ?? profile.role);
         if (initialStep === 'welcome') {
           hasVisitedAuth = true;
+          setShowIntro(false);
           setStep('login');
         }
         return;
@@ -1598,6 +1599,7 @@ function StaffAuthScreen({ initialStep }: { initialStep: Step }) {
               onPress={() => {
                 Keyboard.dismiss();
                 hapticSelection();
+                setShowIntro(false);
                 setStep('welcome');
               }}
             >
