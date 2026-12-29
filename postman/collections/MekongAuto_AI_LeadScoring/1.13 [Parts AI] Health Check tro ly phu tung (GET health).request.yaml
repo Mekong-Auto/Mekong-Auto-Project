@@ -1,0 +1,20 @@
+$kind: http-request
+name: '1.13 [Parts AI] Health Check tro ly phu tung (GET /api/v1/ai/parts-assistant/health)'
+description: 'Kiểm tra trạng thái sức khỏe, feature flag enabled và llm_configured của AI Parts Assistant.'
+url: '{{ai_base_url}}/api/v1/ai/parts-assistant/health'
+method: GET
+headers:
+  Accept: application/json
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_AI_01.13 - Parts Assistant health trả trạng thái hợp lệ (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var json = pm.response.json();
+          pm.expect(json.status).to.eql('UP');
+          pm.expect(json.enabled).to.be.a('boolean');
+          pm.expect(json.llm_configured).to.be.a('boolean');
+          pm.collectionVariables.set('parts_assistant_enabled', String(json.enabled));
+      });
+    language: text/javascript
+order: 13000

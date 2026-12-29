@@ -1,0 +1,16 @@
+$kind: http-request
+name: '07. [RBAC] WARRANTY_SPECIALIST được tra cứu mã thay thế qua Gateway (không bị 403)'
+description: 'Xác minh SecurityConfig của parts-service cho phép ROLE_WARRANTY_SPECIALIST đọc GET /api/v1/parts/code/{partNumber}/substitutes.'
+url: '{{gateway_base_url}}/api/v1/parts/code/PT-000001/substitutes'
+method: GET
+headers:
+  Accept: application/json
+  Authorization: 'Bearer {{warranty_token}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('E2E_AI_PA_07 - WARRANTY_SPECIALIST không bị 401/403 khi đọc substitutes (HTTP 200 hoặc 404)', function () {
+          pm.expect([200, 404]).to.include(pm.response.code);
+      });
+    language: text/javascript
+order: 7000
