@@ -23,6 +23,7 @@ import type { ColorOption, VehicleModelDetail } from '../../data/catalog';
 import { cn } from '../../lib/cn';
 import { formatPriceShort, formatVND, monthlyEstimate } from '../../lib/format';
 import { dealer } from '../../data/content';
+import { getDevice3DProfile } from '../../lib/deviceTier';
 import {
   isSitePreloaderRevealed,
   subscribeSitePreloaderRevealed,
@@ -83,8 +84,10 @@ export function Configurator({
   const requestedColor = searchParams.get('color');
   const trim = model.trims.find((item) => item.id === trimId) ?? model.trims[0];
   const has3DModel = Boolean(MODEL_3D_PROFILES[model.modelCode]);
+  const deviceProfile = useMemo(() => getDevice3DProfile(), []);
 
-  // Chế độ mặc định ban đầu là Hình ảnh; âm thầm khởi tạo sẵn Model 3D ngay sau khi trang vẽ xong để bấm là vào liền.
+  // Chế độ mặc định là Hình ảnh; chỉ tự khởi tạo ngầm Model 3D trên Desktop cấu hình cao,
+  // máy tầm trung tải khi rê/tập trung vào nút Model 3D, máy yếu/Mobile tải đúng lúc khách bấm!
   const [mode, setMode] = useState<ViewerMode>('photo');
   const [mount3D, setMount3D] = useState(false);
   const [paintFinish, setPaintFinish] = useState<PaintFinishId>('gloss');
@@ -98,6 +101,7 @@ export function Configurator({
       setMount3D(true);
       return;
     }
+    if (!deviceProfile.autoWarmConfigurator3D) return;
 
     let timerId = 0;
     const scheduleMount = () => {
@@ -115,7 +119,13 @@ export function Configurator({
       unsub();
       window.clearTimeout(timerId);
     };
-  }, [has3DModel, mode]);
+  }, [deviceProfile.autoWarmConfigurator3D, has3DModel, mode]);
+
+  const handleIntent3D = () => {
+    if (has3DModel && deviceProfile.tier === 'mid') {
+      setMount3D(true);
+    }
+  };
 
   const stageContainerRef = useRef<HTMLDivElement>(null);
   const stage3DRef = useRef<Vehicle3DStageHandle>(null);
@@ -337,6 +347,8 @@ export function Configurator({
                   type="button"
                   role="radio"
                   aria-checked={mode === '3d'}
+                  onMouseEnter={handleIntent3D}
+                  onFocus={handleIntent3D}
                   onClick={() => setMode('3d')}
                   className={cn(
                     'inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-bold transition-all duration-200',

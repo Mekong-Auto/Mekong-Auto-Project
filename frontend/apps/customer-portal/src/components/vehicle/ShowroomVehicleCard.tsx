@@ -31,6 +31,7 @@ interface ShowroomVehicleCardProps {
 }
 
 const RETRACT_MS = 500;
+const HOVER_OPEN_DELAY_MS = 140;
 
 export function ShowroomVehicleCard({
   item,
@@ -50,6 +51,7 @@ export function ShowroomVehicleCard({
   const [elevated, setElevated] = useState(false);
   const [galleryWarm, setGalleryWarm] = useState(false);
   const retractTimerRef = useRef<number | null>(null);
+  const openTimerRef = useRef<number | null>(null);
   const infoRef = useRef<HTMLDivElement>(null);
 
   const activeColor = useMemo(() => {
@@ -86,6 +88,9 @@ export function ShowroomVehicleCard({
       if (retractTimerRef.current !== null) {
         window.clearTimeout(retractTimerRef.current);
       }
+      if (openTimerRef.current !== null) {
+        window.clearTimeout(openTimerRef.current);
+      }
     };
   }, []);
 
@@ -107,7 +112,11 @@ export function ShowroomVehicleCard({
     };
   }, [priceInfoOpen]);
 
-  const openDrawer = () => {
+  const openDrawerNow = () => {
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
     if (retractTimerRef.current !== null) {
       window.clearTimeout(retractTimerRef.current);
       retractTimerRef.current = null;
@@ -117,7 +126,26 @@ export function ShowroomVehicleCard({
     setDrawerOpen(true);
   };
 
+  const scheduleOpenDrawer = () => {
+    if (retractTimerRef.current !== null) {
+      window.clearTimeout(retractTimerRef.current);
+      retractTimerRef.current = null;
+    }
+    if (drawerOpen) return;
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current);
+    }
+    openTimerRef.current = window.setTimeout(() => {
+      openTimerRef.current = null;
+      openDrawerNow();
+    }, HOVER_OPEN_DELAY_MS);
+  };
+
   const closeDrawer = () => {
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
     setDrawerOpen(false);
     if (retractTimerRef.current !== null) {
       window.clearTimeout(retractTimerRef.current);
@@ -197,9 +225,9 @@ export function ShowroomVehicleCard({
 
   return (
     <div
-      onMouseEnter={openDrawer}
+      onMouseEnter={scheduleOpenDrawer}
       onMouseLeave={closeDrawer}
-      onFocus={openDrawer}
+      onFocus={openDrawerNow}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
           closeDrawer();
