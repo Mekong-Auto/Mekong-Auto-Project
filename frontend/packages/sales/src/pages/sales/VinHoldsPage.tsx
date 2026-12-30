@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { normalizeRole, useAuth } from '@mekong/auth';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useSalesBasePath } from './sales-navigation';
-import { isCurrentApprovedQuotation, isLockedReservation, newContractPath } from './sales-contract-links';
+import { isCurrentApprovedQuotation, newContractPath } from './sales-contract-links';
 import {
   Ban,
   CarFront,
@@ -35,6 +35,7 @@ import type {
 } from '../../features/sales/types';
 import { listAllLeads, listLeadAssignees } from '../../features/sales/services/leads';
 import { listAllSalesContracts } from '../../features/sales/services/customer-sales';
+import { isContractDraftReservation } from '../../features/sales/services/contracts';
 import { listQuotations } from '../../features/sales/services/quotations';
 import { SalesApiError } from '../../features/sales/services/sales-api';
 import {
@@ -99,7 +100,7 @@ function isAwaitingDeposit(hold: VinReservationResponse, now: number): boolean {
 function DepositGuidance() {
   return (
     <p className="mt-1 text-[10px] leading-4 text-amber-800">
-      Chờ Thu ngân thu cọc tại <code>/staff/finance/sales</code> để khóa xe trước khi lập hợp đồng.
+      Có thể lập hợp đồng nháp. Chờ Thu ngân xác nhận cọc tại <code>/staff/finance/sales</code> trước khi xác minh ký.
     </p>
   );
 }
@@ -552,7 +553,7 @@ export function VinHoldsPage() {
   const contractsQuery = useQuery({
     queryKey: ['sales', 'contracts', 'quotation-links', user?.id],
     queryFn: () => listAllSalesContracts(accessToken),
-    enabled: apiReady && canWrite && holds.some((hold) => hold.status === 'LOCKED'),
+    enabled: apiReady && canWrite && holds.some((hold) => isContractDraftReservation(hold, now)),
   });
   const usedReservations = new Set(contractsQuery.data?.items.map((contract) => contract.reservationId) ?? []);
   const selectedHold = holds.find((hold) => hold.id === selectedHoldId) ?? null;
@@ -568,7 +569,7 @@ export function VinHoldsPage() {
   );
 
   const linkedHolds = requestedQuotationId ? holds.filter((hold) => hold.quotationId === requestedQuotationId) : [];
-  const linkedHold = linkedHolds.find((hold) => isLockedReservation(hold, now))
+  const linkedHold = linkedHolds.find((hold) => hold.status === 'LOCKED' && isContractDraftReservation(hold, now))
     ?? linkedHolds.find((hold) => isAwaitingDeposit(hold, now))
     ?? linkedHolds.find((hold) => hold.status === 'LOCKED' || hold.status === 'CONVERTED_CONTRACT');
   const linkedQuotation = requestedQuotationId ? quotations.find((quote) => quote.id === requestedQuotationId && (
@@ -789,7 +790,9 @@ export function VinHoldsPage() {
     isManager && isActive(hold, now) && new Date(hold.expiresAt).getTime() > now;
 
   const contractPathFor = (hold: VinReservationResponse) => (
-    canWrite && (isManager || hold.salesStaffId === user?.id) && isLockedReservation(hold, now)
+    canWrite && (isManager || hold.salesStaffId === user?.id) && isContractDraftReservation(hold, now)
+      && quotations.some((quote) => quote.id === hold.quotationId && quote.leadId === hold.leadId
+        && isCurrentApprovedQuotation(quote, now))
       && contractsQuery.isSuccess && !usedReservations.has(hold.id)
       ? newContractPath(salesBasePath, hold)
       : undefined

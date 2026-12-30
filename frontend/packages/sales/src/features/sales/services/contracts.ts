@@ -407,22 +407,6 @@ async function listReservationPage(
   return validatePage(payload.data, payload.meta, isReservation, 'giữ VIN');
 }
 
-async function listActiveReservations(
-  accessToken: string,
-  status: Extract<VinReservationStatus, 'PENDING_DEPOSIT' | 'LOCKED'>,
-): Promise<VinReservation[]> {
-  const filters = { status, expired: false };
-  const firstPage = await listReservationPage(accessToken, 1, filters);
-  if (firstPage.meta.totalPages <= 1) return firstPage.items;
-
-  const otherPages = await Promise.all(
-    Array.from({ length: firstPage.meta.totalPages - 1 }, (_, index) =>
-      listReservationPage(accessToken, index + 2, filters),
-    ),
-  );
-  return [...firstPage.items, ...otherPages.flatMap((page) => page.items)];
-}
-
 export async function listAllVinReservations(
   accessToken: string,
   filters: VinReservationFilters = {},
@@ -481,10 +465,18 @@ export async function cancelVinReservation(
   return payload.data;
 }
 
+export function isContractDraftReservation(
+  reservation: Pick<VinReservation, 'status' | 'expiresAt'>,
+  now: number,
+): boolean {
+  return (reservation.status === 'PENDING_DEPOSIT' || reservation.status === 'LOCKED')
+    && Date.parse(reservation.expiresAt) > now;
+}
+
 export async function listContractCandidates(accessToken: string): Promise<ContractCandidate[]> {
   const [pendingDeposit, locked, quotations, contracts] = await Promise.all([
-    listActiveReservations(accessToken, 'PENDING_DEPOSIT'),
-    listActiveReservations(accessToken, 'LOCKED'),
+    listAllVinReservations(accessToken, { status: 'PENDING_DEPOSIT', expired: false }),
+    listAllVinReservations(accessToken, { status: 'LOCKED', expired: false }),
     listQuotations(accessToken),
     listAllContracts(accessToken),
   ]);
@@ -505,7 +497,7 @@ export async function listContractCandidates(accessToken: string): Promise<Contr
   return [...pendingDeposit, ...locked]
     .filter(
       (reservation) =>
-        new Date(reservation.expiresAt).getTime() > now &&
+        isContractDraftReservation(reservation, now) &&
         reservation.quotationId !== null &&
         !reservationsWithContracts.has(reservation.id),
     )

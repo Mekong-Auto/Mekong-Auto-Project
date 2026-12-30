@@ -14,9 +14,11 @@ import com.mekong.sales.entity.ContractSignedDocumentStatus;
 import com.mekong.sales.entity.ContractStatus;
 import com.mekong.sales.entity.ContractWorkflowAction;
 import com.mekong.sales.entity.ContractWorkflowStatus;
+import com.mekong.sales.entity.QuotationApprovalStatus;
 import com.mekong.sales.entity.SalesContract;
 import com.mekong.sales.exception.ContractException;
 import com.mekong.sales.repository.ContractRepository;
+import com.mekong.sales.repository.QuotationRepository;
 import com.mekong.sales.security.CurrentActor;
 import com.mekong.sales.security.CurrentActorProvider;
 import java.time.OffsetDateTime;
@@ -40,6 +42,8 @@ public class ContractWorkflowService {
     private static final Logger LOGGER = LoggerFactory.getLogger(ContractWorkflowService.class);
 
     private final ContractRepository contracts;
+    private final QuotationRepository quotations;
+    private final ContractPricingPolicy pricing;
     private final CurrentActorProvider actors;
     private final ContractSignedDocumentValidationPolicy validationPolicy;
     private final ObjectProvider<ContractDocumentStorage> storageProvider;
@@ -49,6 +53,8 @@ public class ContractWorkflowService {
 
     public ContractWorkflowService(
             ContractRepository contracts,
+            QuotationRepository quotations,
+            ContractPricingPolicy pricing,
             CurrentActorProvider actors,
             ContractSignedDocumentValidationPolicy validationPolicy,
             ObjectProvider<ContractDocumentStorage> storageProvider,
@@ -56,6 +62,8 @@ public class ContractWorkflowService {
             JdbcTemplate jdbc,
             PlatformTransactionManager transactions) {
         this.contracts = contracts;
+        this.quotations = quotations;
+        this.pricing = pricing;
         this.actors = actors;
         this.validationPolicy = validationPolicy;
         this.storageProvider = storageProvider;
@@ -124,9 +132,31 @@ public class ContractWorkflowService {
         if (current != ContractWorkflowStatus.DRAFT && current != ContractWorkflowStatus.CHANGES_REQUESTED) {
             throw new ContractException(422, "CONTRACT_NOT_SUBMITTABLE");
         }
-        transition(contract, current, ContractWorkflowStatus.PENDING_REVIEW,
-                ContractWorkflowAction.SUBMITTED_FOR_REVIEW, actor.userId(), null);
+        // A resubmission still needs the manager who requested changes to review the corrections.
+        if (current == ContractWorkflowStatus.DRAFT && matchesApprovedQuotation(contract)) {
+            transition(contract, current, ContractWorkflowStatus.APPROVED,
+                    ContractWorkflowAction.APPROVED, actor.userId(),
+                    "Hệ thống chốt bản in tự động vì tổng tiền khớp với báo giá đã duyệt.");
+        } else {
+            transition(contract, current, ContractWorkflowStatus.PENDING_REVIEW,
+                    ContractWorkflowAction.SUBMITTED_FOR_REVIEW, actor.userId(), null);
+        }
         return workflow(contract);
+    }
+
+    private boolean matchesApprovedQuotation(SalesContract contract) {
+        if (contract.getQuotationId() == null) return false;
+        var quotation = quotations.findById(contract.getQuotationId()).orElse(null);
+        if (quotation == null || quotation.getApprovalStatus() != QuotationApprovalStatus.APPROVED
+                || !contract.getLeadId().equals(quotation.getLeadId())) {
+            return false;
+        }
+        try {
+            return pricing.fromQuotation(quotation).compareTo(contract.getTotalPrice()) == 0;
+        } catch (ContractException exception) {
+            if ("CONTRACT_AMOUNT_INCONSISTENT".equals(exception.getCode())) return false;
+            throw exception;
+        }
     }
 
     @Transactional

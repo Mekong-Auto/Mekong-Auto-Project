@@ -1,5 +1,5 @@
 import { useSalesBasePath } from './sales-navigation';
-import { isCurrentApprovedQuotation, isLockedReservation, newContractPath } from './sales-contract-links';
+import { isCurrentApprovedQuotation, newContractPath } from './sales-contract-links';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { normalizeRole, useAuth } from '@mekong/auth';
@@ -8,7 +8,7 @@ import { Ban, Check, Eye, FilePlus2, Send, TrendingUp, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { listAllLeads, listLeadAssignees } from '../../features/sales/services/leads';
 import { listAllSalesContracts } from '../../features/sales/services/customer-sales';
-import { quotationDiscountBreakdown } from '../../features/sales/services/contracts';
+import { isContractDraftReservation, quotationDiscountBreakdown } from '../../features/sales/services/contracts';
 import { listVinReservations, type VinReservationResponse } from '../../features/sales/services/vin-reservations';
 import {
   approveQuotation,
@@ -664,12 +664,15 @@ export function QuotesPage() {
     }
   }
   const now = Date.now();
-  const lockedByQuotation = new Map<string, VinReservationResponse>();
+  const draftHoldsByQuotation = new Map<string, VinReservationResponse>();
   const reservationStatusByQuotation = new Map<string, VinReservationResponse['status']>();
   for (const hold of reservationsQuery.data?.items ?? []) {
     if (!hold.quotationId) continue;
-    if (isLockedReservation(hold, now) && !usedReservations.has(hold.id) && !lockedByQuotation.has(hold.quotationId)) {
-      lockedByQuotation.set(hold.quotationId, hold);
+    if (isContractDraftReservation(hold, now) && !usedReservations.has(hold.id)) {
+      const current = draftHoldsByQuotation.get(hold.quotationId);
+      if (!current || (current.status === 'PENDING_DEPOSIT' && hold.status === 'LOCKED')) {
+        draftHoldsByQuotation.set(hold.quotationId, hold);
+      }
     }
     if (hold.status === 'LOCKED' || hold.status === 'CONVERTED_CONTRACT') {
       reservationStatusByQuotation.set(hold.quotationId, hold.status);
@@ -687,9 +690,11 @@ export function QuotesPage() {
       || !contractsQuery.isSuccess || !reservationsQuery.isSuccess
       || contractsQuery.isFetching || reservationsQuery.isFetching) return null;
 
-    const hold = lockedByQuotation.get(quote.id);
+    const hold = draftHoldsByQuotation.get(quote.id);
     const quoteIsCurrent = isCurrentApprovedQuotation(quote, now);
-    if (hold && quoteIsCurrent) return { label: 'Tạo hợp đồng', to: newContractPath(salesBasePath, hold) };
+    if (hold && hold.leadId === quote.leadId && quoteIsCurrent) {
+      return { label: 'Tạo hợp đồng', to: newContractPath(salesBasePath, hold) };
+    }
     const reservationStatus = reservationStatusByQuotation.get(quote.id);
     if (!quoteIsCurrent && !reservationStatus) return null;
     return {

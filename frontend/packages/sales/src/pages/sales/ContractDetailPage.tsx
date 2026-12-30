@@ -8,6 +8,7 @@ import { ContractRegistrationExpense } from './ContractRegistrationExpense';
 import { ContractVehicleHandover } from './ContractVehicleHandover';
 import { ContractReviewActions, ContractScanDownload } from './ContractReviewActions';
 import { ContractCancellation } from './ContractCancellation';
+import { ContractDepositNotice } from './ContractDepositNotice';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useParams } from 'react-router-dom';
@@ -36,12 +37,13 @@ import {
   getContract,
   getContractLead,
   getContractWorkflow,
+  getVinReservation,
   quotationDiscountBreakdown,
   submitContractForReview,
   uploadSignedContractDocument,
   updateContractPaymentMethod,
   updateContractPrintSupplement,
-  type ContractWorkflowAction,
+  type ContractWorkflowEvent,
   type ContractWorkflowStatus,
   type SalesContract,
   type SalesContractPaymentMethod,
@@ -117,8 +119,9 @@ function paymentState(contract: SalesContract): { label: string; tone: string } 
   return { label: 'Đã thanh toán một phần', tone: 'bg-blue-50 text-blue-700' };
 }
 
-function workflowActionLabel(action: ContractWorkflowAction): string {
-  const labels: Record<ContractWorkflowAction, string> = {
+function workflowActionLabel({ action, previousStatus }: ContractWorkflowEvent): string {
+  if (action === 'APPROVED' && previousStatus === 'DRAFT') return 'Hệ thống chốt bản in tự động';
+  const labels: Record<ContractWorkflowEvent['action'], string> = {
     CONTRACT_CREATED: 'Lưu hợp đồng nháp',
     SUBMITTED_FOR_REVIEW: 'Gửi quản lý kiểm tra',
     APPROVED: 'Quản lý duyệt hợp đồng',
@@ -156,6 +159,17 @@ export function ContractDetailPage() {
     },
   });
   const contract = contractQuery.data;
+  const reservationId = contract?.reservationId;
+  const canLoadReservation = Boolean(accessToken && !accessToken.startsWith('demo.') && reservationId
+    && contract?.contractStatus !== 'CANCELLED');
+  const reservationQuery = useQuery({
+    queryKey: ['sales', 'vin-reservation', user?.id, reservationId],
+    enabled: canLoadReservation,
+    queryFn: () => {
+      if (!accessToken || !reservationId) throw new Error('Thiếu thông tin giữ VIN của hợp đồng.');
+      return getVinReservation(reservationId, accessToken);
+    },
+  });
   const watchReview = canWrite && !canReview && Boolean(accessToken && !accessToken.startsWith('demo.')
     && contract?.salesStaffId === user?.id && contract?.contractStatus !== 'CANCELLED');
   const signedFile = signedFileSelection?.contractId === contract?.id ? signedFileSelection?.file : undefined;
@@ -244,7 +258,7 @@ export function ContractDetailPage() {
   });
   const submitMutation = useMutation({
     mutationFn: () => {
-      if (!accessToken || !contract) throw new Error('Không có thông tin hợp đồng để gửi duyệt.');
+      if (!accessToken || !contract) throw new Error('Không có thông tin hợp đồng để chốt bản in.');
       return submitContractForReview(contract.id, accessToken);
     },
     onSuccess: (workflow) => refreshContractWorkflow(queryClient, workflow),
@@ -316,22 +330,21 @@ export function ContractDetailPage() {
     DRAFT: 'Nháp',
     PENDING_REVIEW: 'Chờ quản lý kiểm tra',
     CHANGES_REQUESTED: 'Cần chỉnh sửa',
-    APPROVED: 'Đã duyệt · chờ ký với khách',
+    APPROVED: 'Đã chốt bản in · chờ ký với khách',
     PENDING_SIGNATURE_VERIFICATION: 'Chờ quản lý xác minh bản ký',
     VERIFIED: 'Đã xác minh bản ký',
   };
   const workflowSteps = [
-    { label: 'Sale gửi quản lý kiểm tra', detail: 'Lưu hợp đồng và gửi hồ sơ để bắt đầu quy trình duyệt.' },
-    { label: 'Quản lý kiểm tra', detail: 'Người có thẩm quyền kiểm tra thông tin và quyết định duyệt.' },
-    { label: 'Sale ký với khách hàng', detail: 'Sau khi được duyệt, in hợp đồng để hai bên ký.' },
-    { label: 'Quản lý xác minh bản ký', detail: 'Sale tải bản scan; quản lý xác minh trước khi ghi nhận đã ký.' },
-    { label: 'Hoàn tất xác minh', detail: 'Bản ký đã được xác minh và lưu trong hồ sơ hợp đồng.' },
+    { label: 'Chốt bản in', detail: 'Bản nháp khớp báo giá đã duyệt được chốt tự động. Hồ sơ cần kiểm tra được chuyển cho quản lý.' },
+    { label: 'In và ký với khách', detail: 'In hợp đồng 3 trang để hai bên ký tươi.' },
+    { label: 'Nộp bản scan', detail: 'Tải bản đã ký lên và gửi cho quản lý bán hàng.' },
+    { label: 'Quản lý xác minh chữ ký', detail: 'Thu ngân xác nhận cọc trước khi quản lý xác minh và hệ thống ghi nhận ngày ký.' },
   ];
   const workflowStepIndex: Record<ContractWorkflowStatus, number> = {
     DRAFT: 0,
     CHANGES_REQUESTED: 0,
-    PENDING_REVIEW: 1,
-    APPROVED: 2,
+    PENDING_REVIEW: 0,
+    APPROVED: 1,
     PENDING_SIGNATURE_VERIFICATION: 3,
     VERIFIED: 4,
   };
@@ -731,10 +744,17 @@ export function ContractDetailPage() {
           <Card className="overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3.5">
               <h2 className="text-[13px] font-extrabold text-ink">Quy trình duyệt & ký</h2>
-              <Button variant="outline" size="sm" disabled={contractQuery.isFetching || workflowQuery.isFetching}
-                onClick={() => void Promise.all([contractQuery.refetch(), workflowQuery.refetch()])}>Tải lại tiến độ</Button>
+              <Button variant="outline" size="sm" disabled={contractQuery.isFetching || workflowQuery.isFetching || reservationQuery.isFetching}
+                onClick={() => {
+                  void contractQuery.refetch();
+                  void workflowQuery.refetch();
+                  if (canLoadReservation) void reservationQuery.refetch();
+                }}>Tải lại tiến độ</Button>
             </div>
             <div className="space-y-3 p-4">
+              {canLoadReservation && reservationQuery.data?.status === 'PENDING_DEPOSIT' && (
+                <ContractDepositNotice cashierReservationId={cashier ? reservationId ?? undefined : undefined} />
+              )}
               <ol className="space-y-3 border-l border-line pl-3">
                 {workflowSteps.map((step, index) => {
                   const activeIndex = workflowStatus ? workflowStepIndex[workflowStatus] : -1;
@@ -808,7 +828,9 @@ export function ContractDetailPage() {
                       onClick={() => submitMutation.mutate()}
                     >
                       <FileCheck2 size={15} />
-                      {submitMutation.isPending ? 'Đang gửi…' : 'Gửi quản lý kiểm tra'}
+                      {submitMutation.isPending
+                        ? 'Đang xử lý…'
+                        : workflowStatus === 'DRAFT' ? 'Chốt bản in' : 'Gửi lại quản lý kiểm tra'}
                     </Button>
                   ) : null}
                   {workflowStatus === 'PENDING_REVIEW' && !canReview ? (
@@ -902,7 +924,7 @@ export function ContractDetailPage() {
                     event.action === 'SIGNATURE_VERIFIED' ? 'bg-emerald-500' : 'bg-brand-600'
                   }`} />
                   <div className="min-w-0">
-                    <p className="text-[11px] font-bold text-ink">{workflowActionLabel(event.action)}</p>
+                    <p className="text-[11px] font-bold text-ink">{workflowActionLabel(event)}</p>
                     <p className="mt-0.5 text-[10px] text-muted">{dateTime(event.createdAt)} · Người xử lý {event.actorId}</p>
                     {event.note ? <p className="mt-1 break-words text-[10px] text-amber-800">{event.note}</p> : null}
                   </div>

@@ -5,18 +5,27 @@ import com.mekong.sales.client.ContractDocumentStorage.DocumentNotFoundException
 import com.mekong.sales.client.ContractDocumentStorage.Metadata;
 import com.mekong.sales.client.ContractDocumentStorage.StorageUnavailableException;
 import com.mekong.sales.client.ContractDocumentStorage.StoredContent;
+import com.mekong.sales.entity.ContractPaymentMethod;
 import com.mekong.sales.entity.ContractStatus;
 import com.mekong.sales.entity.ContractWorkflowStatus;
+import com.mekong.sales.entity.QuotationApprovalStatus;
 import com.mekong.sales.entity.SalesContract;
+import com.mekong.sales.entity.SalesQuotation;
+import com.mekong.sales.entity.VinHoldType;
+import com.mekong.sales.entity.VinReservation;
+import com.mekong.sales.entity.VinReservationStatus;
 import com.mekong.sales.exception.ContractException;
 import com.mekong.sales.repository.ContractRepository;
+import com.mekong.sales.repository.QuotationRepository;
 import com.mekong.sales.security.CurrentActor;
 import com.mekong.sales.security.CurrentActorProvider;
 import com.mekong.sales.service.ContractService;
+import com.mekong.sales.service.ContractPricingPolicy;
 import com.mekong.sales.service.ContractSignedDocumentValidationPolicy;
 import com.mekong.sales.service.ContractWorkflowService;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -24,14 +33,19 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -40,6 +54,7 @@ import static org.mockito.Mockito.when;
 
 class ContractWorkflowServiceTest {
     private final ContractRepository contracts = mock(ContractRepository.class);
+    private final QuotationRepository quotations = mock(QuotationRepository.class);
     private final CurrentActorProvider actors = mock(CurrentActorProvider.class);
     private final ContractSignedDocumentValidationPolicy validationPolicy = mock(ContractSignedDocumentValidationPolicy.class);
     private final ObjectProvider<ContractDocumentStorage> storageProvider = mock(ObjectProvider.class);
@@ -47,7 +62,8 @@ class ContractWorkflowServiceTest {
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final ContractWorkflowService service = new ContractWorkflowService(
-            contracts, actors, validationPolicy, storageProvider, contractService, jdbc, transactions);
+            contracts, quotations, new ContractPricingPolicy(), actors, validationPolicy, storageProvider,
+            contractService, jdbc, transactions);
     private final UUID contractId = UUID.randomUUID();
     private final UUID staffId = UUID.randomUUID();
 
@@ -58,6 +74,69 @@ class ContractWorkflowServiceTest {
     }
 
     private SalesContract currentContract;
+
+    @Test
+    void autoApprovesMatchingDraftForPrintBeforeDepositWithoutSigning() {
+        SalesQuotation quotation = quotation(QuotationApprovalStatus.APPROVED, "1080.00");
+        UUID quotationId = UUID.randomUUID();
+        var reservation = new VinReservation("RKLBA0BE4N1004344", quotation.getLeadId(), quotationId, staffId,
+                VinHoldType.STOCK_HOLD, OffsetDateTime.now().plusDays(1));
+        currentContract = new SalesContract("HDMB-2026-0001", reservation, UUID.randomUUID(),
+                ContractPaymentMethod.CASH, new BigDecimal("980.00"));
+        ReflectionTestUtils.setField(currentContract, "id", contractId);
+        when(actors.current()).thenReturn(new CurrentActor(staffId, Set.of("CAR_SALES_STAFF")));
+        when(quotations.findById(quotationId)).thenReturn(Optional.of(quotation));
+
+        var response = service.submit(contractId);
+
+        assertThat(response.status()).isEqualTo(ContractWorkflowStatus.APPROVED);
+        assertThat(currentContract.getSignedAt()).isNull();
+        assertThat(currentContract.getContractStatus()).isEqualTo(ContractStatus.DRAFT);
+        assertThat(currentContract.getPaidAmount()).isZero();
+        assertThat(reservation.getStatus()).isEqualTo(VinReservationStatus.PENDING_DEPOSIT);
+        verify(jdbc).update(contains("sales_contract_workflow_events"), eq(contractId), eq("APPROVED"),
+                eq("DRAFT"), eq("APPROVED"), eq(staffId), contains("tự động"));
+        verifyNoInteractions(contractService, storageProvider);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "DRAFT, APPROVED, 979.99, 1080.00",
+            "DRAFT, PENDING, 980.00, 1080.00",
+            "DRAFT, APPROVED, 980.00, 1081.00",
+            "CHANGES_REQUESTED, APPROVED, 980.00, 1080.00"
+    })
+    void keepsManagerReviewForIneligibleDraftsAndCorrections(ContractWorkflowStatus current,
+            QuotationApprovalStatus approval, String contractTotal, String quotationTotal) {
+        var quotation = quotation(approval, quotationTotal);
+        UUID quotationId = UUID.randomUUID();
+        var reservation = new VinReservation("RKLBA0BE4N1004344", quotation.getLeadId(), quotationId, staffId,
+                VinHoldType.STOCK_HOLD, OffsetDateTime.now().plusDays(1));
+        currentContract = new SalesContract("HDMB-2026-0001", reservation, UUID.randomUUID(),
+                ContractPaymentMethod.CASH, new BigDecimal(contractTotal));
+        ReflectionTestUtils.setField(currentContract, "id", contractId);
+        currentContract.setWorkflowStatus(current);
+        when(actors.current()).thenReturn(new CurrentActor(staffId, Set.of("CAR_SALES_STAFF")));
+        when(quotations.findById(quotationId)).thenReturn(Optional.of(quotation));
+
+        assertThat(service.submit(contractId).status()).isEqualTo(ContractWorkflowStatus.PENDING_REVIEW);
+        verify(jdbc).update(contains("sales_contract_workflow_events"), eq(contractId), eq("SUBMITTED_FOR_REVIEW"),
+                eq(current.name()), eq("PENDING_REVIEW"), eq(staffId), org.mockito.ArgumentMatchers.isNull());
+        verifyNoInteractions(contractService, storageProvider);
+    }
+
+    private static SalesQuotation quotation(QuotationApprovalStatus status, String totalAmount) {
+        var quotation = new SalesQuotation();
+        quotation.setLeadId(UUID.randomUUID());
+        quotation.setApprovalStatus(status);
+        quotation.setBasePrice(new BigDecimal("1000"));
+        quotation.setDiscountAmount(new BigDecimal("50"));
+        quotation.setAccessoriesAmount(new BigDecimal("20"));
+        quotation.setInsuranceEstimated(new BigDecimal("10"));
+        quotation.setRegistrationFeeEstimated(new BigDecimal("100"));
+        quotation.setTotalAmount(new BigDecimal(totalAmount));
+        return quotation;
+    }
 
     @Test
     void doesNotSubmitAlreadySignedContract() {
@@ -150,6 +229,28 @@ class ContractWorkflowServiceTest {
         verify(storage).openRead(contractId, docId);
         verify(contractService).sign(contractId);
         verify(currentContract).setWorkflowStatus(ContractWorkflowStatus.VERIFIED);
+    }
+
+    @Test
+    void verifySignatureLeavesDocumentPendingWhenDepositIsNotConfirmed() throws Exception {
+        UUID docId = UUID.randomUUID();
+        var storage = mock(ContractDocumentStorage.class);
+        when(storageProvider.getIfAvailable()).thenReturn(storage);
+        when(storage.openRead(contractId, docId)).thenReturn(mock(StoredContent.class));
+        currentContract = pendingVerificationContract(docId);
+        when(actors.current()).thenReturn(new CurrentActor(staffId, Set.of("SALES_MANAGER")));
+        when(contractService.sign(contractId)).thenThrow(new ContractException(422, "DEPOSIT_NOT_CONFIRMED"));
+
+        assertThatThrownBy(() -> service.verifySignature(contractId))
+                .isInstanceOfSatisfying(ContractException.class, exception -> {
+                    assertThat(exception.getStatus()).isEqualTo(422);
+                    assertThat(exception.getCode()).isEqualTo("DEPOSIT_NOT_CONFIRMED");
+                });
+
+        assertThat(currentContract.getWorkflowStatus()).isEqualTo(ContractWorkflowStatus.PENDING_SIGNATURE_VERIFICATION);
+        assertThat(currentContract.getSignedAt()).isNull();
+        verify(jdbc, never()).update(anyString(), any(), any(), any());
+        verify(jdbc, never()).update(anyString(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
