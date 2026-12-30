@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { ChevronDown, LogIn, Menu, Phone, UserRound, X } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { cn } from '../../lib/cn';
 import { dealer } from '../../data/content';
+import { getDevice3DProfile } from '../../lib/deviceTier';
 import { buttonStyles } from '../ui/Button';
 import { Logo } from './Logo';
 
@@ -34,26 +35,47 @@ export function Navbar() {
   const { pathname } = useLocation();
   const { isAuthenticated, user } = useAuth();
   const [scrolled, setScrolled] = useState(false);
+  const [heroTheme, setHeroTheme] = useState<'dark' | 'light'>('dark');
   const [open, setOpen] = useState(false);
   const [servicesOpen, setServicesOpen] = useState(false);
   const [mobileServicesOpen, setMobileServicesOpen] = useState(false);
   const servicesRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
 
   const overHero = pathname === '/customer' || pathname === '/';
   const servicesActive =
     pathname.startsWith('/customer/service-bookings') || pathname.startsWith('/customer/service-prices');
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 16);
-    onScroll();
+    let lastScrolled = window.scrollY > 16;
+    setScrolled(lastScrolled);
+    const onScroll = () => {
+      const next = window.scrollY > 16;
+      if (next !== lastScrolled) {
+        lastScrolled = next;
+        setScrolled(next);
+      }
+    };
+    const onHeroTheme = (e: Event) => {
+      const detail = (e as CustomEvent<'dark' | 'light'>).detail;
+      if (detail === 'dark' || detail === 'light') setHeroTheme(detail);
+    };
+    if (document.documentElement.dataset.heroTheme === 'light') setHeroTheme('light');
+    else setHeroTheme('dark');
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+    window.addEventListener('mekong:hero-theme', onHeroTheme);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('mekong:hero-theme', onHeroTheme);
+    };
+  }, [pathname]);
 
   useEffect(() => {
     setOpen(false);
     setServicesOpen(false);
     setMobileServicesOpen(false);
+    headerRef.current?.style.removeProperty('--navbar-push-y');
+    document.documentElement.style.removeProperty('--navbar-push-y');
   }, [pathname]);
 
   useEffect(() => {
@@ -81,20 +103,58 @@ export function Navbar() {
     };
   }, [open]);
 
-  const solid = scrolled || !overHero;
+  const onDarkHero = overHero && heroTheme === 'dark';
+  const solid = !onDarkHero;
+  const transparentTopLight = overHero && !onDarkHero && !scrolled;
+
+  const handleHomeClick = () => {
+    setOpen(false);
+    if (overHero) {
+      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, left: 0, behavior: prefersReduced ? 'instant' : 'smooth' });
+    }
+  };
+
+  // Khi đang ở trang con và khách rê chuột / focus vào Logo hoặc "Trang chủ",
+  // kích hoạt tải & biên dịch sẵn 3D Camry ngay trước cả cú click!
+  const warmHome3DOnIntent = useCallback(() => {
+    if (overHero) return;
+    if (!getDevice3DProfile().autoStartHero3D) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    void import('../home/camryHeroRig').then(({ getHeroPreloadState, preloadCamryHeroAsset, warmCamryHeroController }) => {
+      const st = getHeroPreloadState();
+      if (st.sceneReady || st.failed) return;
+      void preloadCamryHeroAsset().catch(() => {});
+      warmCamryHeroController();
+    });
+  }, [overHero]);
 
   return (
     <>
       <header
+        ref={headerRef}
+        data-site-navbar
+        style={{ transform: 'translate3d(0, var(--navbar-push-y, 0px), 0)' }}
         className={cn(
-          'print-hide fixed inset-x-0 top-0 z-50 py-3 transition-colors duration-300',
-          solid
-            ? 'border-b border-line/80 bg-white/85 backdrop-blur-xl'
-            : 'border-b border-transparent bg-transparent',
+          'print-hide fixed inset-x-0 top-0 z-50 py-3 transition-[background-color,border-color,backdrop-filter] duration-300 will-change-transform',
+          transparentTopLight
+            ? 'border-b border-transparent bg-transparent'
+            : solid
+              ? 'border-b border-line/80 bg-white/88 backdrop-blur-md'
+              : scrolled
+                ? 'border-b border-white/10 bg-ink/75 backdrop-blur-md'
+                : 'border-b border-transparent bg-transparent',
         )}
       >
         <div className="mx-auto flex w-full max-w-[1320px] items-center justify-between gap-6 px-5 sm:px-8 lg:px-12">
-          <Link to="/customer" className="flex items-center" aria-label="Mekong Auto — trang chủ">
+          <Link
+            to="/customer"
+            onClick={handleHomeClick}
+            onMouseEnter={warmHome3DOnIntent}
+            onFocus={warmHome3DOnIntent}
+            className="flex items-center"
+            aria-label="Mekong Auto — trang chủ"
+          >
             <Logo
               mono={!solid}
               className="h-8 transition-opacity duration-300"
@@ -112,8 +172,12 @@ export function Navbar() {
                     aria-haspopup="true"
                     className={cn(
                       'relative flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-semibold transition-colors duration-200',
-                      solid ? 'text-ink-2 hover:text-brand-600' : 'text-white/85 hover:text-white',
-                      servicesActive && (solid ? 'text-brand-600' : 'text-white'),
+                      transparentTopLight
+                        ? 'text-ink hover:text-brand-800'
+                        : solid
+                          ? 'text-ink-2 hover:text-brand-600'
+                          : 'text-white/85 hover:text-white',
+                      servicesActive && (transparentTopLight ? 'text-ink' : solid ? 'text-brand-600' : 'text-white'),
                     )}
                   >
                     {link.label}
@@ -153,11 +217,18 @@ export function Navbar() {
                   key={link.to}
                   to={link.to}
                   end={link.end}
+                  onClick={link.to === '/customer' ? handleHomeClick : undefined}
+                  onMouseEnter={link.to === '/customer' ? warmHome3DOnIntent : undefined}
+                  onFocus={link.to === '/customer' ? warmHome3DOnIntent : undefined}
                   className={({ isActive }) =>
                     cn(
                       'relative rounded-full px-4 py-2 text-[13px] font-semibold transition-colors duration-200',
-                      solid ? 'text-ink-2 hover:text-brand-600' : 'text-white/85 hover:text-white',
-                      isActive && (solid ? 'text-brand-600' : 'text-white'),
+                      transparentTopLight
+                        ? 'text-ink hover:text-brand-800'
+                        : solid
+                          ? 'text-ink-2 hover:text-brand-600'
+                          : 'text-white/85 hover:text-white',
+                      isActive && (transparentTopLight ? 'text-ink' : solid ? 'text-brand-600' : 'text-white'),
                     )
                   }
                 >
@@ -182,7 +253,11 @@ export function Navbar() {
               href={dealer.hotlineHref}
               className={cn(
                 'hidden items-center gap-2 rounded-full px-3 py-2 text-[13px] font-semibold transition-colors xl:flex',
-                solid ? 'text-ink-2 hover:text-brand-600' : 'text-white/80 hover:text-white',
+                transparentTopLight
+                  ? 'text-ink hover:text-brand-800'
+                  : solid
+                    ? 'text-ink-2 hover:text-brand-600'
+                    : 'text-white/80 hover:text-white',
               )}
             >
               <Phone size={15} />
@@ -193,9 +268,11 @@ export function Navbar() {
               to={isAuthenticated ? '/customer/repair-tracking' : '/login'}
               className={cn(
                 'hidden h-10 items-center gap-2 rounded-full px-4 text-[13px] font-semibold transition-all sm:inline-flex',
-                solid
-                  ? 'border border-ink/15 text-ink hover:border-ink hover:bg-ink hover:text-white'
-                  : 'border border-white/40 text-white hover:bg-white hover:text-ink',
+                transparentTopLight
+                  ? 'border border-ink/20 bg-white/35 text-ink backdrop-blur-md hover:border-ink hover:bg-ink hover:text-white'
+                  : solid
+                    ? 'border border-ink/15 text-ink hover:border-ink hover:bg-ink hover:text-white'
+                    : 'border border-white/40 text-white hover:bg-white hover:text-ink',
               )}
             >
               {isAuthenticated ? <UserRound size={15} /> : <LogIn size={15} />}
@@ -269,6 +346,9 @@ export function Navbar() {
                   key={link.to}
                   to={link.to}
                   end={link.end}
+                  onClick={link.to === '/customer' ? handleHomeClick : undefined}
+                  onMouseEnter={link.to === '/customer' ? warmHome3DOnIntent : undefined}
+                  onFocus={link.to === '/customer' ? warmHome3DOnIntent : undefined}
                   className={({ isActive }) =>
                     cn(
                       'border-b border-white/10 py-4 text-2xl font-bold tracking-tight transition-colors',

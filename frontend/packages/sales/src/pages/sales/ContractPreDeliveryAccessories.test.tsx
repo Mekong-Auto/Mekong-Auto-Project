@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ContractPreDeliveryAccessories } from './ContractPreDeliveryAccessories';
 import type { PreDeliveryAccessoryResponse } from '../../features/sales/services/pre-delivery-accessories';
@@ -85,6 +85,104 @@ describe('ContractPreDeliveryAccessories', () => {
     cleanup();
     sessionStorage.clear();
     vi.unstubAllGlobals();
+  });
+
+  it('chỉ tải danh mục khi mở form, tìm theo tên hoặc SKU và lưu đúng phụ kiện của từng dòng', async () => {
+    const camera = { partId: 'camera', partNumber: 'PK-CAM-01', partName: 'Camera hành trình', quantityAvailable: 0 };
+    const film = { partId: 'film', partNumber: 'PK-FILM-02', partName: 'Phim cách nhiệt', quantityAvailable: 2 };
+    const keywords: string[] = [];
+    let savedItems: unknown;
+
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/parts') {
+        expect(url.searchParams.get('status')).toBe('ACTIVE');
+        const keyword = url.searchParams.get('keyword') ?? '';
+        keywords.push(keyword);
+        const content = [camera, film].filter((part) =>
+          part.partName.includes(keyword) || part.partNumber.includes(keyword),
+        );
+        return Response.json({ data: { content } });
+      }
+      if (init?.method === 'POST') {
+        savedItems = JSON.parse(String(init.body)).items;
+        return Response.json({ data: makeRecord() }, { status: 201 });
+      }
+      return Response.json({ data: [] });
+    }));
+
+    renderComponent();
+    const createButton = await screen.findByRole('button', { name: /Tạo yêu cầu phụ kiện/i });
+    expect(keywords).toEqual([]);
+    fireEvent.click(createButton);
+    await screen.findByRole('option', { name: 'Camera hành trình · PK-CAM-01' });
+    expect(keywords).toEqual(['']);
+
+    const firstSearch = screen.getByRole('searchbox', { name: /SKU dòng 1/ });
+    const firstPicker = screen.getByRole('combobox', { name: /danh mục dòng 1/ });
+    fireEvent.change(firstSearch, { target: { value: 'Camera' } });
+    fireEvent.keyDown(firstSearch, { key: 'Enter' });
+    await waitFor(() => expect(keywords).toContain('Camera'));
+    await waitFor(() => expect(within(firstPicker).queryByRole('option', { name: /Phim cách nhiệt/ })).toBeNull());
+    await within(firstPicker).findByRole('option', { name: 'Camera hành trình · PK-CAM-01' });
+    fireEvent.change(firstPicker, { target: { value: camera.partId } });
+    expect(screen.getByLabelText('Mã SKU dòng 1')).toHaveProperty('value', camera.partNumber);
+    expect(screen.getByLabelText('Tên phụ kiện dòng 1')).toHaveProperty('value', camera.partName);
+    expect(savedItems).toBeUndefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm dòng' }));
+    const secondSearch = screen.getByRole('searchbox', { name: /SKU dòng 2/ });
+    const secondPicker = screen.getByRole('combobox', { name: /danh mục dòng 2/ });
+    fireEvent.change(secondSearch, { target: { value: 'PK-KHONG-CO' } });
+    await screen.findByText('Không tìm thấy phụ kiện phù hợp trong danh mục.');
+    fireEvent.change(secondSearch, { target: { value: 'PK-FILM' } });
+    await waitFor(() => expect(keywords).toContain('PK-FILM'));
+    await within(secondPicker).findByRole('option', { name: 'Phim cách nhiệt · PK-FILM-02' });
+    fireEvent.change(secondPicker, { target: { value: film.partId } });
+    fireEvent.change(screen.getByLabelText('Số lượng dòng 2'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+
+    await screen.findByText('Đã tạo nháp yêu cầu lắp phụ kiện.');
+    expect(savedItems).toEqual([
+      { partNumber: camera.partNumber, itemName: camera.partName, quantityRequested: 1, mandatoryBeforeHandover: true },
+      { partNumber: film.partNumber, itemName: film.partName, quantityRequested: 2, mandatoryBeforeHandover: true },
+    ]);
+  });
+
+  it('báo lỗi danh mục trong form sửa, thử tải lại và giữ được mã nhập tay khi lưu', async () => {
+    let catalogCalls = 0;
+    let savedItems: unknown;
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/parts') {
+        catalogCalls += 1;
+        if (catalogCalls === 1) return Response.json({ message: 'Unavailable' }, { status: 503 });
+        return Response.json({ data: { content: [] } });
+      }
+      if (init?.method === 'PATCH') {
+        savedItems = JSON.parse(String(init.body)).items;
+        return Response.json({ data: makeRecord({ revision: 1 }) });
+      }
+      return Response.json({ data: [makeRecord()] });
+    }));
+
+    renderComponent();
+    const editButton = await screen.findByRole('button', { name: 'Sửa nháp' });
+    expect(catalogCalls).toBe(0);
+    fireEvent.click(editButton);
+    expect((await screen.findByRole('alert')).textContent).toContain('Không tải được danh mục phụ kiện.');
+    expect(screen.getByLabelText('Mã SKU dòng 1')).toHaveProperty('value', 'PK-CAM-01');
+    fireEvent.change(screen.getByLabelText('Mã SKU dòng 1'), { target: { value: 'PK-DAC-BIET' } });
+    fireEvent.change(screen.getByLabelText('Tên phụ kiện dòng 1'), { target: { value: 'Phụ kiện đặt riêng' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Thử tải lại danh mục' }));
+    await screen.findByText('Không tìm thấy phụ kiện phù hợp trong danh mục.');
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+
+    await screen.findByText('Đã cập nhật nháp yêu cầu phụ kiện.');
+    expect(catalogCalls).toBe(2);
+    expect(savedItems).toEqual([
+      { partNumber: 'PK-DAC-BIET', itemName: 'Phụ kiện đặt riêng', quantityRequested: 1, mandatoryBeforeHandover: true },
+    ]);
   });
 
   it('tạo nháp giữ nguyên dữ liệu khi API lỗi, cho thử lại và sửa nháp kèm expectedRevision', async () => {

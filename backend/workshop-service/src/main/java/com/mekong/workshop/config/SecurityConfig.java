@@ -244,7 +244,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/quotations", "/api/v1/services/job-cards/*/quotations/**").hasRole("SERVICE_ADVISOR")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/quotations")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/quotations", "/api/v1/services/job-cards/*/quotations/**")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/quotations")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST", "FINANCE_CASHIER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/quotations/**")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/quotations/*")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST")
@@ -302,6 +304,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/job-cards/*/cancel").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/status").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/assignment").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/settlement-queue").hasRole("FINANCE_CASHIER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/{id:[A-Fa-f0-9-]+}")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "TECHNICIAN", "FOREMAN_QC", "WARRANTY_SPECIALIST",
+                                        "MANAGER", "GM", "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER", "SERVICE_MANAGER", "FINANCE_CASHIER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/**")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "TECHNICIAN", "FOREMAN_QC",
                                         "WARRANTY_SPECIALIST", "MANAGER", "GM", "ADMIN", "SYSTEM_ADMIN",

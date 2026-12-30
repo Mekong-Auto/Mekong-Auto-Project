@@ -33,9 +33,9 @@ import {
 } from '../../features/sales/services/contracts';
 import { getVehicleModels, getVehicleVariants } from '../../features/sales/services/vehicle-models';
 import { listVinInventory } from '../../features/sales/services/vin-reservations';
-import { EMPTY_PRINT_DRAFT, contractPrintDraftKey, customerPrintFields, leadPrintFields, quotedAccessories, type ContractLegalPrintDraft, type ContractPrintDraftPatch } from '../../features/sales/lib/contract-print-draft';
+import { EMPTY_PRINT_DRAFT, contractPrintDraftKey, customerPrintFields, leadPrintFields, pickPrintSupplement, quotedAccessories, type ContractLegalPrintDraft, type ContractPrintDraftPatch } from '../../features/sales/lib/contract-print-draft';
 import { formatVietnameseMoney, vietnameseMoneyWords } from '../../features/sales/lib/vietnamese-money-words';
-import { saveStoredContractPrintDraft } from './contract-print-storage';
+import { saveSessionPrintFields } from './contract-print-storage';
 import { isCurrentApprovedQuotation, isLockedReservation } from './sales-contract-links';
 
 const fieldClass =
@@ -542,19 +542,21 @@ export function CreateContractPage() {
     || (vinInventoryQuery.isFetching && !vinInventoryQuery.data) || vehicleVariantQuery.isFetching;
 
   const createMutation = useMutation({
-    mutationFn: (_printSnapshot: ContractLegalPrintDraft) => {
+    mutationFn: (printSnapshot: ContractLegalPrintDraft) => {
       if (!accessToken || !selectedCandidate) throw new Error('Chưa chọn lượt giữ VIN hợp lệ.');
       if (!lead || !canCreateForLead(lead)) throw new Error('Lead chưa đủ điều kiện lập hợp đồng.');
       if (new Date(selectedCandidate.reservation.expiresAt).getTime() <= Date.now()) {
         throw new Error('Lượt giữ VIN đã hết hạn. Hãy tạo hợp đồng từ một VIN đang được giữ hợp lệ.');
       }
+      const printSupplement = Object.fromEntries(Object.entries(pickPrintSupplement(printSnapshot))
+        .filter(([, value]) => value.trim().length > 0));
       return createContract(
-        { reservationId: selectedCandidate.reservation.id, paymentMethodExpected: paymentMethod },
+        { reservationId: selectedCandidate.reservation.id, paymentMethodExpected: paymentMethod, printSupplement },
         accessToken,
       );
     },
     onSuccess: async (contract, printSnapshot) => {
-      saveStoredContractPrintDraft(contractPrintDraftKey(user?.id, contract.id), printSnapshot);
+      saveSessionPrintFields(contractPrintDraftKey(user?.id, contract.id), printSnapshot);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['sales', 'contracts'] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'contract-candidates', user?.id] }),
@@ -881,7 +883,7 @@ export function CreateContractPage() {
               </summary>
               <div className="space-y-4 border-t border-line p-5">
                 <p className="text-xs text-muted">
-                  Thông tin bổ sung được lưu tạm trên trình duyệt hiện tại để in. Khi tạo hợp đồng, các trường này không được gửi lên máy chủ.
+                  Pháp nhân, lịch thanh toán và điều kiện bàn giao được lưu cùng hợp đồng để người có quyền truy cập cùng xem.
                 </p>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   <SupplementalInput label="Ngày lập hợp đồng" type="date" value={signingDate} onChange={setSigningDate} />

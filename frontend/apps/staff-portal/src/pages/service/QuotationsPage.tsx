@@ -31,7 +31,7 @@ import { statusOf } from '../../shared/lib/status';
 import { FilterBar } from '../../shared/components/filter-bar';
 import { PaginationBar, useClientPagination } from '../../shared/components/pagination';
 import { DatePicker } from '../../shared/components/date-picker';
-import { Can } from '../../app/guards';
+import { hasStaffRole } from '../../shared/lib/roles';
 import { QuotationComposer } from '../../features/service/quotation/QuotationComposer';
 import { QuotationDetailContent } from '../../features/service/quotation/QuotationDetailContent';
 
@@ -42,7 +42,7 @@ const CLOSED_JOB_STATUSES = ['COMPLETED', 'CLOSED', 'CANCELLED'];
 export function QuotationsPage() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const canQuote = user?.permissions.includes('QUOTE_CREATE') ?? false;
+  const canQuote = hasStaffRole(user?.roles, 'SERVICE_ADVISOR') && Boolean(user?.permissions.includes('QUOTE_CREATE'));
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
   const [fromDay, setFromDay] = useState('');
@@ -189,11 +189,11 @@ export function QuotationsPage() {
             >
               <RefreshCw size={15} className={loading ? 'animate-spin' : undefined} /> Làm mới
             </Button>
-            <Can permission="QUOTE_CREATE">
+            {canQuote && (
               <Button onClick={() => setComposerOpen(true)} disabled={openJobs.length === 0}>
                 <Plus size={15} /> Tạo báo giá
               </Button>
-            </Can>
+            )}
           </>
         }
       />
@@ -358,19 +358,17 @@ export function QuotationsPage() {
                 header: '',
                 align: 'right',
                 render: (row) =>
-                  row.status === 'DRAFT' ? (
-                    <Can permission="QUOTE_CREATE">
-                      <Button
-                        size="sm"
-                        disabled={sendMutation.isPending}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          sendMutation.mutate(row);
-                        }}
-                      >
-                        <Send size={12} /> Gửi khách
-                      </Button>
-                    </Can>
+                  canQuote && row.status === 'DRAFT' ? (
+                    <Button
+                      size="sm"
+                      disabled={sendMutation.isPending}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        sendMutation.mutate(row);
+                      }}
+                    >
+                      <Send size={12} /> Gửi khách
+                    </Button>
                   ) : (
                     <span className="text-[10.5px] text-muted">
                       {row.customerApprovedAt
@@ -428,31 +426,29 @@ export function QuotationsPage() {
         title={selected ? `Báo giá v${selected.quotationVersion} · ${selected.jobCardNumber}` : ''}
         sub={selected ? statusOf(selected.status).label : undefined}
         footer={
-          selected?.status === 'DRAFT' ? (
-            <Can permission="QUOTE_CREATE">
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  className="flex-1"
-                  disabled={!selectedDetail}
-                  onClick={() => {
-                    if (!selectedDetail) return;
-                    setEditingQuotation(selectedDetail);
-                    setSelectedId(null);
-                    setComposerOpen(true);
-                  }}
-                >
-                  <Pencil size={15} /> Chỉnh sửa nháp
-                </Button>
-                <Button
-                  className="flex-1"
-                  disabled={sendMutation.isPending}
-                  onClick={() => sendMutation.mutate(selected)}
-                >
-                  <Send size={15} /> Gửi khách duyệt
-                </Button>
-              </div>
-            </Can>
+          canQuote && selected?.status === 'DRAFT' ? (
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                className="flex-1"
+                disabled={!selectedDetail}
+                onClick={() => {
+                  if (!selectedDetail) return;
+                  setEditingQuotation(selectedDetail);
+                  setSelectedId(null);
+                  setComposerOpen(true);
+                }}
+              >
+                <Pencil size={15} /> Chỉnh sửa nháp
+              </Button>
+              <Button
+                className="flex-1"
+                disabled={sendMutation.isPending}
+                onClick={() => sendMutation.mutate(selected)}
+              >
+                <Send size={15} /> Gửi khách duyệt
+              </Button>
+            </div>
           ) : null
         }
       >

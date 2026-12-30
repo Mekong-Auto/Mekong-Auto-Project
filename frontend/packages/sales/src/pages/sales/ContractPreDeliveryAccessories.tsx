@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, Plus, RefreshCw, Send, Trash2, Wrench } from 'lucide-react';
+import { fetchParts } from '@mekong/api-client';
 import { Button, Card, formatVND } from '@mekong/ui';
 import {
   accessoryErrorMessage,
@@ -22,6 +23,7 @@ import {
 } from '../../features/sales/services/pre-delivery-accessories';
 
 interface DraftItemForm {
+  rowId: string;
   partNumber: string;
   itemName: string;
   quantityRequested: string;
@@ -72,6 +74,7 @@ function toIsoOffsetString(localValue: string): string | null {
 
 function emptyDraftItem(): DraftItemForm {
   return {
+    rowId: generateUuid(),
     partNumber: '',
     itemName: '',
     quantityRequested: '1',
@@ -94,6 +97,7 @@ function initialDraftForm(contractNumber: string, existing?: PreDeliveryAccessor
     notes: existing.notes ?? '',
     items: existing.items.length
       ? existing.items.map((item) => ({
+          rowId: item.salesItemId,
           partNumber: item.partNumber,
           itemName: item.itemName ?? '',
           quantityRequested: String(item.quantityRequested),
@@ -101,6 +105,96 @@ function initialDraftForm(contractNumber: string, existing?: PreDeliveryAccessor
         }))
       : [emptyDraftItem()],
   };
+}
+
+function AccessoryCatalogPicker({
+  rowNumber,
+  disabled,
+  onSelect,
+}: {
+  rowNumber: number;
+  disabled: boolean;
+  onSelect: (fields: Pick<DraftItemForm, 'partNumber' | 'itemName'>) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const [keyword, setKeyword] = useState('');
+  const searchTerm = search.trim();
+
+  useEffect(() => {
+    const timer = setTimeout(() => setKeyword(searchTerm), 250);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  const catalogQuery = useQuery({
+    queryKey: ['pre-delivery-parts-catalog', keyword],
+    queryFn: () => fetchParts({ keyword, status: 'ACTIVE' }),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const loading = keyword !== searchTerm || catalogQuery.isPending;
+  const catalogError = !loading && catalogQuery.isError;
+  const parts = loading || catalogError ? [] : catalogQuery.data?.content ?? [];
+  const fieldClass = 'h-8 w-full rounded-lg border border-line bg-white px-2 text-[11px] text-ink disabled:bg-slate-50';
+
+  return (
+    <div className="space-y-1 sm:col-span-12">
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="space-y-1">
+          <span className="block text-[10px] font-medium text-ink">Tìm trong danh mục</span>
+          <input
+            type="search"
+            aria-label={`Tìm phụ kiện theo tên hoặc SKU dòng ${rowNumber}`}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.preventDefault();
+            }}
+            placeholder="Nhập tên phụ kiện hoặc mã SKU"
+            autoComplete="off"
+            disabled={disabled}
+            className={fieldClass}
+          />
+        </label>
+        <label className="space-y-1">
+          <span className="block text-[10px] font-medium text-ink">Kết quả danh mục</span>
+          <select
+            aria-label={`Chọn phụ kiện từ danh mục dòng ${rowNumber}`}
+            value=""
+            disabled={disabled || !parts.length}
+            onChange={(event) => {
+              const part = parts.find((entry) => entry.partId === event.target.value);
+              if (part) onSelect({ partNumber: part.partNumber, itemName: part.partName });
+            }}
+            className={fieldClass}
+          >
+            <option value="" disabled>Chọn phụ kiện</option>
+            {parts.map((part) => (
+              <option key={part.partId} value={part.partId}>
+                {part.partName} · {part.partNumber}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {loading ? (
+        <p role="status" className="text-[10px] text-muted">Đang tải danh mục phụ kiện…</p>
+      ) : catalogError ? (
+        <div className="flex flex-wrap items-baseline gap-x-2 text-[10px] text-red-700">
+          <p role="alert">Không tải được danh mục phụ kiện. Bạn vẫn có thể nhập mã SKU và tên phụ kiện.</p>
+          <button
+            type="button"
+            className="font-bold underline"
+            disabled={disabled || catalogQuery.isFetching}
+            onClick={() => void catalogQuery.refetch()}
+          >
+            Thử tải lại danh mục
+          </button>
+        </div>
+      ) : !parts.length ? (
+        <p role="status" className="text-[10px] text-muted">Không tìm thấy phụ kiện phù hợp trong danh mục.</p>
+      ) : null}
+    </div>
+  );
 }
 
 export function ContractPreDeliveryAccessories({
@@ -263,7 +357,7 @@ export function ContractPreDeliveryAccessories({
 
   const handleSaveDraft = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (saveDraftMutation.isPending) return;
+    if (!editable || saveDraftMutation.isPending) return;
 
     const agreementReference = formState.agreementReference.trim();
     if (!agreementReference) {
@@ -435,7 +529,7 @@ export function ContractPreDeliveryAccessories({
           </div>
         ) : null}
 
-        {formMode !== null ? (
+        {editable && formMode !== null ? (
           <form onSubmit={handleSaveDraft} className="space-y-3 rounded-xl border border-line bg-slate-50/70 p-3.5">
             <div className="flex items-center justify-between gap-2">
               <p className="text-[12px] font-extrabold text-ink">
@@ -513,7 +607,17 @@ export function ContractPreDeliveryAccessories({
               </div>
 
               {formState.items.map((item, index) => (
-                <div key={index} className="grid gap-2 rounded-lg border border-line bg-white p-2.5 sm:grid-cols-12 sm:items-end">
+                <div key={item.rowId} className="grid gap-2 rounded-lg border border-line bg-white p-2.5 sm:grid-cols-12 sm:items-end">
+                  <AccessoryCatalogPicker
+                    rowNumber={index + 1}
+                    disabled={saveDraftMutation.isPending}
+                    onSelect={(fields) =>
+                      setFormState((prev) => ({
+                        ...prev,
+                        items: prev.items.map((row) => row.rowId === item.rowId ? { ...row, ...fields } : row),
+                      }))
+                    }
+                  />
                   <label className="space-y-1 sm:col-span-3">
                     <span className="block text-[10px] text-muted">Mã SKU *</span>
                     <input

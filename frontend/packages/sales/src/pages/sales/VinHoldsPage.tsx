@@ -34,6 +34,7 @@ import type {
   LeadResponse,
 } from '../../features/sales/types';
 import { listAllLeads, listLeadAssignees } from '../../features/sales/services/leads';
+import { listAllSalesContracts } from '../../features/sales/services/customer-sales';
 import { listQuotations } from '../../features/sales/services/quotations';
 import { SalesApiError } from '../../features/sales/services/sales-api';
 import {
@@ -548,6 +549,12 @@ export function VinHoldsPage() {
     [inventory],
   );
   const holds = useMemo(() => reservationsQuery.data?.items ?? [], [reservationsQuery.data]);
+  const contractsQuery = useQuery({
+    queryKey: ['sales', 'contracts', 'quotation-links', user?.id],
+    queryFn: () => listAllSalesContracts(accessToken),
+    enabled: apiReady && canWrite && holds.some((hold) => hold.status === 'LOCKED'),
+  });
+  const usedReservations = new Set(contractsQuery.data?.items.map((contract) => contract.reservationId) ?? []);
   const selectedHold = holds.find((hold) => hold.id === selectedHoldId) ?? null;
   const cancelingHold = holds.find((hold) => hold.id === cancelingHoldId) ?? null;
   const extendingHold = holds.find((hold) => hold.id === extendingHoldId) ?? null;
@@ -783,6 +790,7 @@ export function VinHoldsPage() {
 
   const contractPathFor = (hold: VinReservationResponse) => (
     canWrite && (isManager || hold.salesStaffId === user?.id) && isLockedReservation(hold, now)
+      && contractsQuery.isSuccess && !usedReservations.has(hold.id)
       ? newContractPath(salesBasePath, hold)
       : undefined
   );
@@ -1010,6 +1018,12 @@ export function VinHoldsPage() {
           <Button size="sm" variant="outline" onClick={() => void reservationsQuery.refetch()}>Thử lại</Button>
         </div>
       ) : null}
+      {tab === 'RESERVATIONS' && contractsQuery.isError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          Chưa kiểm tra được hợp đồng của các lượt giữ VIN. Vui lòng tải lại trước khi lập hợp đồng.
+          <Button size="sm" variant="outline" onClick={() => void contractsQuery.refetch()}>Tải lại hợp đồng</Button>
+        </div>
+      )}
 
       <Segmented
         value={tab}

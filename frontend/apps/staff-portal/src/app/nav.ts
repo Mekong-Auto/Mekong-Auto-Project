@@ -40,6 +40,7 @@ export interface NavItem {
   /** Ẩn mục này khỏi các vai trò được liệt kê (dùng khi có nhóm menu riêng cho vai trò đó). */
   excludeRoles?: string[];
   hint?: string;
+  showSalesApprovalCount?: boolean;
   /** Các route con vẫn thuộc mục menu này (ví dụ trang hồ sơ mở từ trong trang chính). */
   activePaths?: string[];
 }
@@ -52,6 +53,24 @@ export interface NavGroup {
   /** Chỉ hiển thị cả nhóm cho các vai trò này; bỏ trống = mọi vai trò. */
   roles?: string[];
   items: NavItem[];
+}
+
+export const SERVICE_QUOTATION_ROLES = ['SERVICE_ADVISOR', 'FOREMAN_QC'];
+const CASHIER_ROLE = 'FINANCE_CASHIER';
+export const SALES_CASHIER_PATH = '/staff/finance/sales';
+
+export function salesCashierKind(search: string) {
+  const kind = new URLSearchParams(search).get('kind');
+  return kind === 'payment' || kind === 'registration-collect' || kind === 'registration-spent' ? kind : 'deposit';
+}
+
+export function isNavItemActive(item: NavItem, pathname: string, search: string) {
+  const [path, query] = item.path.split('?');
+  if (path === SALES_CASHIER_PATH && query) {
+    return pathname === path && salesCashierKind(search) === salesCashierKind(query);
+  }
+  return pathname === path || (path !== '/staff' && pathname.startsWith(`${path}/`))
+    || Boolean(item.activePaths?.includes(pathname));
 }
 
 export const NAV: NavGroup[] = [
@@ -111,13 +130,14 @@ export const NAV: NavGroup[] = [
         permission: 'LEAD_VIEW',
         roles: ['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER'],
       },
-      { id: 'vin-holds', label: 'Giữ VIN', path: '/staff/sales/vin-holds', icon: CarFront, permission: 'VIN_HOLD' },
+      { id: 'vin-holds', label: 'Giữ VIN', path: '/staff/sales/vin-holds', icon: CarFront, permission: 'VIN_HOLD', excludeRoles: [CASHIER_ROLE] },
       {
         id: 'contracts',
         label: 'Hợp đồng mua bán',
         path: '/staff/sales/contracts',
         icon: FileCheck2,
         roles: ['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER', 'FINANCE_CASHIER'],
+        excludeRoles: [CASHIER_ROLE],
       },
       {
         id: 'sales-vehicle-handovers',
@@ -154,9 +174,9 @@ export const NAV: NavGroup[] = [
         path: '/staff/service/job-cards',
         icon: ClipboardList,
         permission: 'JOB_CARD_VIEW',
-        excludeRoles: ['TECHNICIAN'],
+        excludeRoles: ['TECHNICIAN', CASHIER_ROLE],
       },
-      { id: 'quotations', label: 'Báo giá dịch vụ', path: '/staff/service/quotations', icon: FileText, permission: 'QUOTE_CREATE' },
+      { id: 'quotations', label: 'Báo giá dịch vụ', path: '/staff/service/quotations', icon: FileText, roles: SERVICE_QUOTATION_ROLES },
       { id: 'maintenance', label: 'Bảo dưỡng mốc km', path: '/staff/service/maintenance', icon: Gauge, permission: 'MAINTENANCE_VIEW' },
       {
         id: 'kanban',
@@ -164,7 +184,7 @@ export const NAV: NavGroup[] = [
         path: '/staff/service/kanban',
         icon: LayoutGrid,
         permission: 'JOB_CARD_VIEW',
-        excludeRoles: ['TECHNICIAN'],
+        excludeRoles: ['TECHNICIAN', CASHIER_ROLE],
       },
       {
         id: 'tasks',
@@ -282,9 +302,12 @@ export const NAV: NavGroup[] = [
     id: 'finance',
     label: 'Tài chính',
     items: [
-      { id: 'sales-cashier', label: 'Thu tiền bán xe', path: '/staff/finance/sales', icon: Wallet, permission: 'PAYMENT_CONFIRM' },
-      { id: 'cashier', label: 'Quyết toán dịch vụ', path: '/staff/finance/service-queue', icon: Wallet, permission: 'PAYMENT_CONFIRM' },
-    ],
+      { id: 'cashier-deposit', label: 'Thu cọc giữ VIN', path: `${SALES_CASHIER_PATH}?kind=deposit`, icon: Wallet },
+      { id: 'cashier-payment', label: 'Thu tiền hợp đồng', path: `${SALES_CASHIER_PATH}?kind=payment`, icon: FileCheck2 },
+      { id: 'cashier-registration-collect', label: 'Thu hộ đăng ký', path: `${SALES_CASHIER_PATH}?kind=registration-collect`, icon: ArrowDownToLine },
+      { id: 'cashier-registration-spent', label: 'Chi thực tế đăng ký', path: `${SALES_CASHIER_PATH}?kind=registration-spent`, icon: ClipboardList },
+      { id: 'cashier', label: 'Quyết toán dịch vụ', path: '/staff/finance/service-queue', icon: Handshake },
+    ].map((item): NavItem => ({ ...item, permission: 'PAYMENT_CONFIRM', roles: [CASHIER_ROLE] })),
   },
   {
     id: 'management',
@@ -292,6 +315,7 @@ export const NAV: NavGroup[] = [
     items: [
       {
         id: 'approvals',
+        showSalesApprovalCount: true,
         label: 'Hàng chờ duyệt',
         path: '/staff/sales/approvals',
         icon: BadgeCheck,

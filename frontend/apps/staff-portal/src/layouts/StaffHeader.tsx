@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronRight, Menu, Search } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
-import { ALL_NAV_ITEMS, NAV } from '../app/nav';
+import { ALL_NAV_ITEMS, isNavItemActive, NAV } from '../app/nav';
 import { useSidebarMode } from '../app/sidebar-theme';
 import { staff } from '../data/mock';
 import { WorkshopSlaBell } from '../features/service/components/WorkshopSlaBell';
@@ -11,7 +11,7 @@ import { cn } from '@mekong/ui';
 import { Kbd, Avatar } from '@mekong/ui';
 
 function useCrumbs(userRoles?: string[]) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const viewerRoles = new Set((userRoles ?? []).map(normalizeStaffRole));
   const matchesRoles = (roles?: string[]) =>
     !roles || viewerRoles.size === 0 || roles.some((role) => viewerRoles.has(normalizeStaffRole(role)));
@@ -29,7 +29,8 @@ function useCrumbs(userRoles?: string[]) {
   );
 
   const exactMatch =
-    visibleItems.find(({ item }) => pathname === item.path || item.activePaths?.includes(pathname)) ??
+    visibleItems.find(({ item }) => (pathname === item.path.split('?')[0] && isNavItemActive(item, pathname, search))
+      || item.activePaths?.includes(pathname)) ??
     (() => {
       const item = ALL_NAV_ITEMS.find((entry) => pathname === entry.path);
       const group = NAV.find((entry) => entry.items.some((navItem) => navItem.path === pathname));

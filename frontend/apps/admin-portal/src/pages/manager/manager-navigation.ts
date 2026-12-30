@@ -11,6 +11,6 @@ export const MANAGER_NAV = [
   { to: `${MANAGER_BASE_PATH}/vin-holds`, label: 'Giữ VIN', icon: CarFront },
   { to: `${MANAGER_BASE_PATH}/contracts`, label: 'Hợp đồng mua bán', icon: FileCheck2 },
   { to: `${MANAGER_BASE_PATH}/vehicle-handovers`, label: 'Bàn giao xe', icon: Handshake },
-  { to: `${MANAGER_BASE_PATH}/approvals`, label: 'Duyệt báo giá & giữ VIN', icon: BadgeCheck },
+  { to: `${MANAGER_BASE_PATH}/approvals`, label: 'Hàng chờ duyệt', icon: BadgeCheck, showSalesApprovalCount: true },
   { to: `${MANAGER_BASE_PATH}/reports`, label: 'Báo cáo theo nhân viên', icon: BarChart3 },
 ];

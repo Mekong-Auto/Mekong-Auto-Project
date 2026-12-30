@@ -244,6 +244,8 @@ export interface QuotationResponse {
   approvedByManagerId: string | null;
   approvedAt: string | null;
   rejectionReason: string | null;
+  revisionNote?: string | null;
+  promotionId?: string | null;
   promotionCodeSnapshot?: string | null;
   promotionDiscountAmount?: number | string | null;
   promotionAppliedAt?: string | null;

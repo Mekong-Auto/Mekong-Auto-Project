@@ -26,16 +26,21 @@ export function ColorSwatches({
             aria-pressed={active}
             title={color.name}
             className={cn(
-              'relative inline-flex size-9 shrink-0 items-center justify-center rounded-full transition-all duration-300',
+              'relative inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-all duration-300',
               active
-                ? 'ring-2 ring-ink ring-offset-2 ring-offset-white'
+                ? tone === 'dark'
+                  ? 'ring-2 ring-white ring-offset-2 ring-offset-ink'
+                  : 'ring-2 ring-ink ring-offset-2 ring-offset-white'
                 : tone === 'dark'
-                  ? 'ring-1 ring-white/30 hover:ring-white/70'
+                  ? 'ring-1 ring-white/30 hover:ring-white/75'
                   : 'ring-1 ring-ink/15 hover:ring-ink/40',
             )}
           >
             <span
-              className="size-7 rounded-full ring-1 ring-inset ring-ink/15"
+              className={cn(
+                'size-7 rounded-full ring-1 ring-inset',
+                tone === 'dark' ? 'ring-white/20' : 'ring-ink/15',
+              )}
               style={{ backgroundColor: color.hex }}
             />
             {active ? (
