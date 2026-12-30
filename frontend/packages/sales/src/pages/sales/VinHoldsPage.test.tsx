@@ -21,8 +21,11 @@ const quotation = {
   approvalStatus: 'APPROVED', totalAmount: 800000000, validUntil: '2099-12-31',
 };
 const vin = 'RLLAB12C3S0000001';
+const blackVin = 'RLLAB12C3S0000002';
+const silverVin = 'RKLBB0BE7P0046008';
+const orangeVin = 'RLLAB12C3S0000004';
 const inventory = {
-  vin, modelId: 1, modelName: 'Yaris Cross', variantId: 2, variantName: 'HEV', color: 'Trắng',
+  vin, modelId: 2, modelName: 'Toyota Corolla Altis', variantId: 2, variantName: 'HEV', color: 'Trắng ngọc trai (089)',
   status: 'IN_WAREHOUSE', pdiStatus: 'PASSED', location: 'Biên Hòa', hasActiveReservation: false, hasContract: false,
   canReserveStockHold: true, canReservePreOrder: false,
 };
@@ -37,7 +40,12 @@ vi.mock('../../features/sales/services/quotations', () => ({
 }));
 vi.mock('../../features/sales/services/customer-sales', () => ({ listAllSalesContracts: vi.fn() }));
 vi.mock('../../features/sales/services/vin-reservations', () => ({
-  listVinInventory: async () => [inventory, { ...inventory, vin: 'RLLAB12C3S0000002', variantId: 3 }],
+  listVinInventory: async () => [
+    inventory,
+    { ...inventory, vin: blackVin, variantId: 3, color: 'Đen ánh kim (218)' },
+    { ...inventory, vin: silverVin, variantId: 8, color: 'Bạc Ánh Kim (1F7)', status: 'DELIVERED', canReserveStockHold: false },
+    { ...inventory, vin: orangeVin, variantId: 9, color: 'Cam (ZZZ)', status: 'DELIVERED', canReserveStockHold: false },
+  ],
   listVinReservations: vi.fn(), createVinReservation: vi.fn(), cancelVinReservation: vi.fn(), extendVinReservation: vi.fn(),
 }));
 
@@ -69,6 +77,55 @@ afterEach(() => {
 });
 
 describe('Chuyển bước trên màn giữ VIN', () => {
+  it('mặc định chỉ hiện danh sách, mở đúng một chi tiết và đóng khi bấm lại cùng VIN', async () => {
+    renderHolds('/admin/sales-manager/vin-holds');
+    const first = await screen.findByRole('button', { name: `Chi tiết xe ${vin}` });
+    const second = screen.getByRole('button', { name: `Chi tiết xe ${blackVin}` });
+    expect(first.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('region', { name: `Chi tiết xe ${vin}` })).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+
+    fireEvent.click(first);
+    const preview = screen.getByRole('region', { name: `Chi tiết xe ${vin}` });
+    const details = within(preview);
+    expect(first.getAttribute('aria-expanded')).toBe('true');
+    expect(first.getAttribute('aria-controls')).toBe(preview.id);
+    expect(preview.closest('table')).toBeNull();
+    expect(details.getByRole('heading', { name: 'Toyota Corolla Altis' })).toBeDefined();
+    expect(details.queryByText(vin)).toBeNull();
+    expect(details.queryByText('HEV')).toBeNull();
+    expect(details.getByText('Trắng ngọc trai (089)')).toBeDefined();
+    expect(details.getByRole('img').getAttribute('src')).toMatch(/\/vin-color-photos\/corolla-altis\/089\.webp$/);
+    expect(screen.queryByRole('dialog', { name: 'Tạo giữ VIN cho khách' })).toBeNull();
+
+    fireEvent.click(second);
+    expect(screen.queryByRole('region', { name: `Chi tiết xe ${vin}` })).toBeNull();
+    const nextDetails = within(screen.getByRole('region', { name: `Chi tiết xe ${blackVin}` }));
+    expect(nextDetails.getByText('Đen ánh kim (218)')).toBeDefined();
+    expect(nextDetails.getByRole('img').getAttribute('src')).toMatch(/\/vin-color-photos\/corolla-altis\/218\.webp$/);
+    fireEvent.click(second);
+    expect(second.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('region', { name: `Chi tiết xe ${blackVin}` })).toBeNull();
+  });
+
+  it('dùng ảnh minh họa cùng dòng xe và nhóm màu khi thiếu ảnh đúng mã sơn', async () => {
+    renderHolds('/admin/sales-manager/vin-holds');
+    fireEvent.click(await screen.findByRole('button', { name: `Chi tiết xe ${silverVin}` }));
+    const details = within(screen.getByRole('region', { name: `Chi tiết xe ${silverVin}` }));
+    expect(details.getByText('Bạc Ánh Kim (1F7)')).toBeDefined();
+    expect(details.getByText('Ảnh minh họa cùng nhóm màu')).toBeDefined();
+    expect(details.getByRole('img').getAttribute('src')).toMatch(/\/vin-color-photos\/corolla-altis\/1d4\.webp$/);
+  });
+
+  it('giữ tên màu và báo thiếu ảnh khi chưa có ảnh đúng nhóm màu', async () => {
+    renderHolds('/admin/sales-manager/vin-holds');
+    fireEvent.click(await screen.findByRole('button', { name: `Chi tiết xe ${orangeVin}` }));
+    const details = within(screen.getByRole('region', { name: `Chi tiết xe ${orangeVin}` }));
+    expect(details.getByText('Cam (ZZZ)')).toBeDefined();
+    expect(details.getByText('Chưa có ảnh danh mục cho màu xe này.')).toBeDefined();
+    expect(details.queryByRole('img')).toBeNull();
+  });
+
   it('điền báo giá và Lead từ URL, chỉ cho chọn VIN đúng phiên bản', async () => {
     renderHolds('/admin/sales-manager/vin-holds?quotationId=quote-1');
     const form = within(await screen.findByRole('dialog', { name: 'Tạo giữ VIN cho khách' }));
@@ -88,6 +145,9 @@ describe('Chuyển bước trên màn giữ VIN', () => {
     const locked = { ...hold('locked-1', 'LOCKED'), quotationId: 'quote-2' };
     renderHolds('/admin/sales-manager/vin-holds?quotationId=quote-1', [pending, locked]);
     const details = within(await screen.findByRole('dialog', { name: 'Chi tiết giữ VIN' }));
+    expect((await details.findByRole('img', { name: 'Toyota Corolla Altis · Trắng ngọc trai (089)' }))
+      .getAttribute('src')).toMatch(/\/vin-color-photos\/corolla-altis\/089\.webp$/);
+    expect(details.getByText(vin)).toBeDefined();
     expect(details.getByText(/Có thể lập hợp đồng nháp/)).toBeDefined();
     expect(details.getByText('/staff/finance/sales')).toBeDefined();
     expect((await details.findByRole('link', { name: 'Tạo hợp đồng' })).getAttribute('href'))

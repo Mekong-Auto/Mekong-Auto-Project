@@ -3,11 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { normalizeRole, useAuth } from '@mekong/auth';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useSalesBasePath } from './sales-navigation';
+import { VinVehiclePhoto } from './VinVehiclePhoto';
 import { isCurrentApprovedQuotation, newContractPath } from './sales-contract-links';
 import {
   Ban,
   CarFront,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock3,
@@ -194,6 +196,42 @@ function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
+function VinVehicleSummary({ vehicle }: { vehicle: VinInventoryItem }) {
+  const state = inventoryState(vehicle);
+  return (
+    <div className="grid items-start gap-4 md:grid-cols-[minmax(180px,1fr)_minmax(0,1.3fr)]">
+      <VinVehiclePhoto vehicle={vehicle} />
+      <div>
+        <Badge tone={state.tone}>{state.label}</Badge>
+        <h3 className="mt-2 text-base font-extrabold text-ink">{vehicle.modelName}</h3>
+        <p className="text-xs text-muted">{vehicle.variantName}</p>
+        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
+          <div>
+            <dt className="text-muted">VIN</dt>
+            <dd className="mt-1 break-all font-mono font-bold text-ink">{vehicle.vin}</dd>
+          </div>
+          <div>
+            <dt className="text-muted">Màu ngoại thất</dt>
+            <dd className="mt-1 font-semibold text-ink">{vehicle.color}</dd>
+          </div>
+          <div>
+            <dt className="text-muted">Trạng thái kho</dt>
+            <dd className="mt-1 font-semibold text-ink">{inventoryStatusLabel(vehicle.status)}</dd>
+          </div>
+          <div>
+            <dt className="text-muted">PDI</dt>
+            <dd className="mt-1 font-semibold text-ink">{vehicle.pdiStatus}</dd>
+          </div>
+          <div className="col-span-2">
+            <dt className="text-muted">Vị trí</dt>
+            <dd className="mt-1 font-semibold text-ink">{vehicle.location}</dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+  );
+}
+
 function ReservationDetails({
   hold,
   lead,
@@ -226,7 +264,7 @@ function ReservationDetails({
         role="dialog"
         aria-modal="true"
         aria-labelledby="vin-reservation-detail-title"
-        className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-line bg-white shadow-2xl"
+        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line bg-white shadow-2xl"
       >
         <header className="flex items-center justify-between border-b border-line px-5 py-4">
           <div>
@@ -242,10 +280,12 @@ function ReservationDetails({
           </button>
         </header>
         <div className="space-y-4 p-5">
+          {vehicle && <VinVehicleSummary vehicle={vehicle} />}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4">
             <div>
-              <p className="font-mono text-[13px] font-extrabold tracking-wide text-ink">{hold.vin}</p>
-              <p className="mt-1 text-[10px] text-muted">{holdTypeLabel(hold.holdType)}</p>
+              {!vehicle && <p className="break-all font-mono text-[13px] font-extrabold text-ink">{hold.vin}</p>}
+              <p className="text-xs font-semibold text-ink">{holdTypeLabel(hold.holdType)}</p>
+              {!vehicle && <p className="mt-1 text-[10px] text-muted">Chưa tải được thông tin xe từ kho.</p>}
             </div>
             <Badge tone={status.tone}>{status.label}</Badge>
           </div>
@@ -259,18 +299,6 @@ function ReservationDetails({
               <dt className="text-[10px] font-semibold text-muted">Nhân viên giữ</dt>
               <dd className="mt-1 text-[12px] font-bold text-ink">{staffName}</dd>
             </div>
-            <div>
-              <dt className="text-[10px] font-semibold text-muted">Dòng xe / phiên bản</dt>
-              <dd className="mt-1 text-[12px] font-bold text-ink">
-                {vehicle ? `${vehicle.modelName} · ${vehicle.variantName}` : 'Chưa có thông tin xe'}
-              </dd>
-            </div>
-            {vehicle ? (
-              <div>
-                <dt className="text-[10px] font-semibold text-muted">Màu / vị trí</dt>
-                <dd className="mt-1 text-[11px] text-ink">{vehicle.color} · {vehicle.location}</dd>
-              </div>
-            ) : null}
             <div>
               <dt className="text-[10px] font-semibold text-muted">Bắt đầu giữ</dt>
               <dd className="mt-1 text-[11px] text-ink">{formatDateTime(hold.createdAt)}</dd>
@@ -493,6 +521,7 @@ export function VinHoldsPage() {
   const [variantFilter, setVariantFilter] = useState('');
   const [inventoryStatusFilter, setInventoryStatusFilter] = useState<InventoryStatusFilter>('ALL');
   const [inventoryPage, setInventoryPage] = useState(1);
+  const [expandedVin, setExpandedVin] = useState<string | null>(null);
   const [selectedVin, setSelectedVin] = useState('');
   const [selectedLeadId, setSelectedLeadId] = useState('');
   const [selectedQuotationId, setSelectedQuotationId] = useState('');
@@ -659,6 +688,7 @@ export function VinHoldsPage() {
     (safeInventoryPage - 1) * INVENTORY_PAGE_SIZE,
     safeInventoryPage * INVENTORY_PAGE_SIZE,
   );
+  const expandedVehicle = visibleInventory.find((vehicle) => vehicle.vin === expandedVin);
   const selectedVehicle = inventory.find((vehicle) => vehicle.vin === selectedVin);
   const selectedLead = leads.find((lead) => lead.id === selectedLeadId);
   const approvedQuotesForSelection = quotations.filter((quotation) => {
@@ -824,7 +854,23 @@ export function VinHoldsPage() {
       return hold.status === 'CANCELLED';
     }).length;
 
-  const resetInventoryPage = () => setInventoryPage(1);
+  const resetInventoryPage = () => {
+    setInventoryPage(1);
+    setExpandedVin(null);
+  };
+
+  const openCreateReservation = (vin = '') => {
+    handledQuotationLink.current = locationKey;
+    setSelectedVin(vin);
+    setSelectedLeadId('');
+    setSelectedQuotationId('');
+    setCreatedHold(null);
+    setNote('');
+    setActionError('');
+    setActionMessage('');
+    createMutation.reset();
+    setCreateDialogOpen(true);
+  };
 
   const submitHold = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -880,17 +926,7 @@ export function VinHoldsPage() {
             ) : canWrite ? (
               <Button
                 type="button"
-                onClick={() => {
-                  handledQuotationLink.current = locationKey;
-                  setSelectedVin('');
-                  setSelectedLeadId('');
-                  setSelectedQuotationId('');
-                  setNote('');
-                  setActionError('');
-                  setActionMessage('');
-                  createMutation.reset();
-                  setCreateDialogOpen(true);
-                }}
+                onClick={() => openCreateReservation()}
               >
                 <CarFront size={15} /> Giữ VIN cho khách
               </Button>
@@ -900,6 +936,7 @@ export function VinHoldsPage() {
               variant="outline"
               onClick={() => {
                 setTab('RESERVATIONS');
+                setExpandedVin(null);
                 setActionError('');
               }}
             >
@@ -1030,7 +1067,10 @@ export function VinHoldsPage() {
 
       <Segmented
         value={tab}
-        onChange={setTab}
+        onChange={(nextTab) => {
+          setTab(nextTab);
+          setExpandedVin(null);
+        }}
         items={[
           { id: 'INVENTORY', label: 'Tìm xe', count: inventoryQuery.isError ? undefined : inventory.length },
           { id: 'RESERVATIONS', label: isManager ? 'Đội ngũ đang giữ' : 'VIN đã giữ', count: reservationsQuery.isError ? undefined : holds.length },
@@ -1038,8 +1078,11 @@ export function VinHoldsPage() {
       />
 
       {tab === 'INVENTORY' ? (
-        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.08fr)_minmax(390px,0.92fr)]">
-          <div className="flex flex-col gap-4">
+        <section
+          aria-label="Tìm xe và giữ VIN"
+          className={`grid items-start gap-4 ${expandedVehicle ? 'xl:grid-cols-[minmax(0,1fr)_minmax(280px,0.48fr)]' : 'grid-cols-1'}`}
+        >
+          <div className="flex min-w-0 flex-col gap-4">
             <Card className="p-4">
               <div className="mb-3 flex items-center gap-2">
                 <Search size={16} className="text-brand-700" />
@@ -1128,15 +1171,16 @@ export function VinHoldsPage() {
                           <th className="px-3 py-3">Phiên bản</th>
                           <th className="px-3 py-3">Màu</th>
                           <th className="px-3 py-3">Trạng thái</th>
-                          <th className="px-3 py-3 text-right">Thao tác</th>
+                          <th className="sticky right-0 z-10 bg-slate-50 px-3 py-3 text-right">Thao tác</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-line">
                         {visibleInventory.map((vehicle) => {
                           const state = inventoryState(vehicle);
                           const canHold = vehicle.canReserveStockHold || vehicle.canReservePreOrder;
+                          const expanded = expandedVin === vehicle.vin;
                           return (
-                            <tr key={vehicle.vin} className={selectedVin === vehicle.vin ? 'bg-brand-50/60' : undefined}>
+                            <tr key={vehicle.vin} className={expanded ? 'bg-brand-50/60' : undefined}>
                               <td className="px-3 py-3 font-mono text-[10px] font-semibold text-ink">{vehicle.vin}</td>
                               <td className="px-3 py-3 font-semibold text-ink">{vehicle.modelName}</td>
                               <td className="px-3 py-3 text-muted">{vehicle.variantName}</td>
@@ -1144,26 +1188,24 @@ export function VinHoldsPage() {
                               <td className="px-3 py-3">
                                 <Badge tone={state.tone}>{state.label}</Badge>
                               </td>
-                              <td className="px-3 py-3 text-right">
-                                <Button
-                                  size="sm"
-                                  variant={canHold ? 'outline' : 'ghost'}
-                                  onClick={() => {
-                                    handledQuotationLink.current = locationKey;
-                                    setSelectedVin(vehicle.vin);
-                                    setSelectedLeadId('');
-                                    setSelectedQuotationId('');
-                                    setCreatedHold(null);
-                                    setActionError('');
-                                    if (canHold && canWrite) {
-                                      setNote('');
-                                      createMutation.reset();
-                                      setCreateDialogOpen(true);
-                                    }
-                                  }}
-                                >
-                                  {canHold && canWrite ? 'Giữ VIN' : 'Chi tiết'}
-                                </Button>
+                              <td className={`sticky right-0 z-10 px-3 py-3 ${expanded ? 'bg-brand-50' : 'bg-white'}`}>
+                                <div className="flex flex-wrap justify-end gap-1.5">
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    aria-label={`Chi tiết xe ${vehicle.vin}`}
+                                    aria-expanded={expanded}
+                                    aria-controls={expanded ? 'vin-inventory-preview' : undefined}
+                                    onClick={() => setExpandedVin((current) => current === vehicle.vin ? null : vehicle.vin)}
+                                  >
+                                    Chi tiết <ChevronDown size={13} className={expanded ? 'rotate-180' : undefined} />
+                                  </Button>
+                                  {canHold && canWrite && (
+                                    <Button size="sm" variant="outline" onClick={() => openCreateReservation(vehicle.vin)}>
+                                      Giữ VIN
+                                    </Button>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );
@@ -1182,7 +1224,10 @@ export function VinHoldsPage() {
                         variant="outline"
                         aria-label="Trang trước"
                         disabled={safeInventoryPage <= 1}
-                        onClick={() => setInventoryPage((page) => Math.max(1, page - 1))}
+                        onClick={() => {
+                          setExpandedVin(null);
+                          setInventoryPage(safeInventoryPage - 1);
+                        }}
                       >
                         <ChevronLeft size={14} />
                       </Button>
@@ -1194,7 +1239,10 @@ export function VinHoldsPage() {
                         variant="outline"
                         aria-label="Trang sau"
                         disabled={safeInventoryPage >= Math.ceil(filteredInventory.length / INVENTORY_PAGE_SIZE)}
-                        onClick={() => setInventoryPage((page) => page + 1)}
+                        onClick={() => {
+                          setExpandedVin(null);
+                          setInventoryPage(safeInventoryPage + 1);
+                        }}
                       >
                         <ChevronRight size={14} />
                       </Button>
@@ -1210,96 +1258,22 @@ export function VinHoldsPage() {
               )}
             </Card>
           </div>
-
-          <Card className="overflow-hidden">
-            <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-              <CarFront size={16} className="text-brand-700" />
-              <h2 className="text-[13px] font-extrabold text-ink">Chi tiết xe được chọn</h2>
-            </div>
-            {!selectedVehicle ? (
-              <div className="grid min-h-64 place-items-center p-8 text-center">
-                <EmptyState
-                  icon={<CarFront size={20} />}
-                  title="Chưa chọn VIN"
-                  sub="Chọn một xe trong danh sách để xem thông tin và kiểm tra điều kiện giữ."
-                />
-              </div>
-            ) : (
-              <div className="space-y-4 p-4">
-                <div className="flex items-center gap-4 rounded-xl bg-slate-50 p-4">
-                  <div className="grid size-24 shrink-0 place-items-center rounded-xl bg-white text-brand-700 ring-1 ring-line">
-                    <CarFront size={46} strokeWidth={1.4} />
-                  </div>
-                  <div className="min-w-0">
-                    <Badge tone={inventoryState(selectedVehicle).tone}>
-                      {inventoryState(selectedVehicle).label}
-                    </Badge>
-                    <h3 className="mt-2 truncate text-[15px] font-extrabold text-ink">
-                      {selectedVehicle.modelName}
-                    </h3>
-                    <p className="mt-0.5 text-[11px] text-muted">{selectedVehicle.variantName}</p>
-                  </div>
+          {expandedVehicle && (
+            <section
+              id="vin-inventory-preview"
+              aria-label={`Chi tiết xe ${expandedVehicle.vin}`}
+              className="min-w-0 xl:sticky xl:top-4"
+            >
+              <Card className="grid items-center gap-4 p-4 sm:grid-cols-2">
+                <VinVehiclePhoto key={expandedVehicle.vin} vehicle={expandedVehicle} />
+                <div>
+                  <h2 className="text-base font-extrabold text-ink">{expandedVehicle.modelName}</h2>
+                  <p className="mt-1 text-xs text-muted">{expandedVehicle.color}</p>
                 </div>
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-[11px]">
-                  <div>
-                    <dt className="text-muted">VIN</dt>
-                    <dd className="mt-1 break-all font-mono font-bold text-ink">{selectedVehicle.vin}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted">Màu ngoại thất</dt>
-                    <dd className="mt-1 font-semibold text-ink">{selectedVehicle.color}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted">Trạng thái kho</dt>
-                    <dd className="mt-1 font-semibold text-ink">{inventoryStatusLabel(selectedVehicle.status)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted">PDI</dt>
-                    <dd className="mt-1 font-semibold text-ink">{selectedVehicle.pdiStatus}</dd>
-                  </div>
-                  <div className="col-span-2">
-                    <dt className="text-muted">Vị trí</dt>
-                    <dd className="mt-1 font-semibold text-ink">{selectedVehicle.location}</dd>
-                  </div>
-                </dl>
-
-                {selectedVehicle.canReserveStockHold || selectedVehicle.canReservePreOrder ? (
-                  canWrite ? (
-                    <div className="space-y-3 border-t border-line pt-4">
-                      <p className="text-[12px] font-extrabold text-ink">VIN đủ điều kiện giữ</p>
-                      <p className="text-[11px] leading-5 text-muted">
-                        Mở biểu mẫu để chọn khách hàng/Lead và báo giá đã duyệt phù hợp với phiên bản xe.
-                      </p>
-                      <Button
-                        type="button"
-                        className="w-full justify-center"
-                        onClick={() => {
-                          handledQuotationLink.current = locationKey;
-                          setSelectedLeadId('');
-                          setSelectedQuotationId('');
-                          setNote('');
-                          setActionError('');
-                          createMutation.reset();
-                          setCreateDialogOpen(true);
-                        }}
-                      >
-                        <CarFront size={15} /> Tạo giữ VIN cho khách
-                      </Button>
-                    </div>
-                  ) : (
-                    <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900">
-                      Tài khoản hiện tại chỉ có quyền xem, không thể tạo lượt giữ VIN.
-                    </p>
-                  )
-                ) : (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-muted">
-                    VIN này không đủ điều kiện giữ theo trạng thái kho và các lượt giữ/hợp đồng hiện có.
-                  </div>
-                )}
-              </div>
-            )}
-          </Card>
-        </div>
+              </Card>
+            </section>
+          )}
+        </section>
       ) : (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2">
