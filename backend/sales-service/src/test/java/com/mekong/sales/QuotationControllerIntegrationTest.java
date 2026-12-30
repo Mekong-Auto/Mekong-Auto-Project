@@ -63,7 +63,7 @@ class QuotationControllerIntegrationTest {
     private final String create="{\"leadId\":\""+ID+"\",\"variantId\":1,\"basePrice\":100}";
     @BeforeEach void setup() {
         BigDecimal max=new BigDecimal("9999999999999.99"),zero=new BigDecimal("0.00");
-        var response=new QuotationResponse(ID,ID,UUID.fromString(USER),1,max,zero,zero,zero,max,false,QuotationApprovalStatus.DRAFT,null,null,"BG-2026-0202",1,zero,null,null,null,null,null,null,null,null,null);
+        var response=new QuotationResponse(ID,ID,UUID.fromString(USER),1,max,zero,zero,zero,max,false,QuotationApprovalStatus.DRAFT,null,null,"BG-2026-0202",1,zero,null,null,null,null,null,null,null,null,null,null);
         when(service.create(any())).thenReturn(response);when(service.get(any())).thenReturn(response);when(service.patch(any(),any())).thenReturn(response);
         when(service.submit(any())).thenReturn(response);when(service.approve(any())).thenReturn(response);when(service.reject(any(),any())).thenReturn(response);
         when(service.list(any())).thenReturn(new ApiResponse<>(List.of(response),null,new PaginationMeta(1,20,1,1)));
@@ -90,6 +90,16 @@ class QuotationControllerIntegrationTest {
         assertThat(response).contains("\"basePrice\":9999999999999.99","\"totalAmount\":9999999999999.99","\"discountAmount\":0.00")
                 .doesNotContain("E+","E-");
         assertThat(mapper.writer().writeValueAsString(new BigDecimal("1E2"))).isEqualTo("100");
+    }
+    @Test void requestQuoteChangesIsManagerOnlyAndRequiresNote() throws Exception {
+        String path = BASE + "/" + ID + "/request-changes";
+        for (String role : com.mekong.sales.security.CurrentActor.ALLOWED_ROLES) {
+            mvc.perform(auth(post(path), role).contentType("application/json").content("{\"reason\":\"  Kiểm tra phí  \"}"))
+                    .andExpect(status().is(role.equals("SALES_MANAGER") ? 200 : 403));
+        }
+        mvc.perform(auth(post(path), "SALES_MANAGER").contentType("application/json").content("{\"reason\":\"   \"}"))
+                .andExpect(status().isBadRequest());
+        verify(service).requestChanges(ID, "Kiểm tra phí");
     }
     @Test void validationRejectsNullForbiddenScaleAndQueryAndOwnerFilter() throws Exception {
         for(String field:List.of("salesStaffId","totalAmount","requiresManagerApproval","approvalStatus","versionNo","quotationCode")) {

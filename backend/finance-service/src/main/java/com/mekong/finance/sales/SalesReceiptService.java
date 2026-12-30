@@ -21,6 +21,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.OffsetDateTime;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -42,6 +43,19 @@ public class SalesReceiptService {
         writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
     public record Result(SalesReceipt receipt, boolean replayed) { }
+    public enum Kind { DEPOSIT, CONTRACT_PAYMENT }
+    public enum SyncStatus { APPLIED, PENDING }
+    public record ReceiptPage(List<SalesReceipt> items, int page, int pageSize, boolean hasNext) { }
+
+    public ReceiptPage list(Kind kind, UUID sourceId, SyncStatus syncStatus, int page, int pageSize, Authentication actor) {
+        authorize(actor);
+        if (page < 1 || pageSize < 1 || pageSize > 100) {
+            throw new FinanceException(HttpStatus.BAD_REQUEST, "INVALID_PAGINATION", "Trang phải từ 1 và kích thước trang từ 1 đến 100.");
+        }
+        var rows = store.list(kind, sourceId, syncStatus, pageSize + 1, (page - 1L) * pageSize);
+        boolean hasNext = rows.size() > pageSize;
+        return new ReceiptPage(hasNext ? List.copyOf(rows.subList(0, pageSize)) : rows, page, pageSize, hasNext);
+    }
 
     public Result deposit(UUID id, String key, SalesReceiptRequest request, Authentication actor) {
         return receive("DEPOSIT", id, key, request, actor);

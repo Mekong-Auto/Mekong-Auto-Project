@@ -290,6 +290,43 @@ class QuotationServiceTest {
         verify(quotations,atLeast(4)).lockById(id);
     }
 
+    @Test void managerReturnsPendingQuoteToDraftAndCorrectedQuoteGoesBackToReview() {
+        quotation.setApprovalStatus(QuotationApprovalStatus.PENDING);
+        var manager = UUID.randomUUID();
+        when(actors.current()).thenReturn(new CurrentActor(manager, Set.of("SALES_MANAGER")));
+        when(quotations.lockById(id)).thenReturn(Optional.of(quotation));
+
+        var returned = service.requestChanges(id, "  Xác nhận lại phí đăng ký  ");
+        assertThat(returned.approvalStatus()).isEqualTo(QuotationApprovalStatus.DRAFT);
+        assertThat(returned.revisionNote()).isEqualTo("Xác nhận lại phí đăng ký");
+        assertThat(returned.rejectionReason()).isNull();
+        assertThat(returned.requiresManagerApproval()).isTrue();
+
+        when(actors.current()).thenReturn(new CurrentActor(owner, Set.of("CAR_SALES_STAFF")));
+        var corrections = new PatchQuotationRequest();
+        corrections.setDiscountAmount(BigDecimal.ZERO);
+        assertThat(service.patch(id, corrections).requiresManagerApproval()).isTrue();
+        var resubmitted = service.submit(id);
+        assertThat(resubmitted.approvalStatus()).isEqualTo(QuotationApprovalStatus.PENDING);
+        assertThat(resubmitted.revisionNote()).isEqualTo(returned.revisionNote());
+    }
+
+    @Test void revisionRequiresManagerDifferentFromOwnerAndNonBlankNote() {
+        quotation.setApprovalStatus(QuotationApprovalStatus.PENDING);
+        assertThatThrownBy(() -> service.requestChanges(id, "Điều chỉnh"))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        when(actors.current()).thenReturn(new CurrentActor(owner, Set.of("SALES_MANAGER")));
+        when(quotations.lockById(id)).thenReturn(Optional.of(quotation));
+        assertThatThrownBy(() -> service.requestChanges(id, "Điều chỉnh"))
+                .isInstanceOfSatisfying(QuotationException.class, error ->
+                        assertThat(error.getCode()).isEqualTo("QUOTATION_SELF_APPROVAL_NOT_ALLOWED"));
+        assertThatThrownBy(() -> service.requestChanges(id, "  "))
+                .isInstanceOfSatisfying(QuotationException.class, error ->
+                        assertThat(error.getCode()).isEqualTo("QUOTATION_REVISION_NOTE_REQUIRED"));
+        assertThat(quotation.getApprovalStatus()).isEqualTo(QuotationApprovalStatus.PENDING);
+        verify(quotations, never()).saveAndFlush(any());
+    }
+
     @Test void applyPromotionSetsAllFiveFieldsAndReplaySkipsPromotionLockAndVehicle() {
         UUID promoId = UUID.randomUUID();
         quotation.setDiscountAmount(new BigDecimal("0.00"));

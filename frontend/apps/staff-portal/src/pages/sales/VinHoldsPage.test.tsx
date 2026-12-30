@@ -52,6 +52,9 @@ vi.mock('@mekong/sales/features/services/leads', () => ({
 vi.mock('@mekong/sales/features/services/quotations', () => ({
   listQuotations: vi.fn().mockImplementation(async () => ({ items: pageMocks.quotations })),
 }));
+vi.mock('@mekong/sales/features/services/customer-sales', () => ({
+  listAllSalesContracts: vi.fn().mockResolvedValue({ items: [], meta: { page: 1, pageSize: 100, total: 0, totalPages: 0 } }),
+}));
 vi.mock('@mekong/sales/features/services/vin-reservations', () => ({
   cancelVinReservation: vi.fn(),
   createVinReservation: vi.fn(),

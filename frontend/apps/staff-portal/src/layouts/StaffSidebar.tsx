@@ -2,15 +2,16 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, LogOut, MapPin, X } from 'lucide-react';
 import { getDefaultRouteForRoles, getRoleLabel, ROLE_DEFAULT_ROUTE, useAuth } from '@mekong/auth';
-import { NAV } from '../app/nav';
+import { isNavItemActive, NAV } from '../app/nav';
 import { useSidebarMode } from '../app/sidebar-theme';
 import { normalizeStaffRole } from '../shared/lib/roles';
 import { cn, Avatar } from '@mekong/ui';
+import { useSalesApprovalCount } from '@mekong/sales/features/hooks/use-sales-approval-count';
 
 export function StaffSidebar({ onClose }: { onClose?: () => void }) {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [sidebarMode] = useSidebarMode();
 
@@ -37,6 +38,7 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
       ),
     }))
     .filter((group) => group.items.length > 0 && !(isPartsStaff && group.id === 'overview'));
+  const approvalCount = useSalesApprovalCount(groups.some((group) => group.items.some((item) => item.showSalesApprovalCount)));
 
   if (isPartsStaff) {
     const parts = groups.find((group) => group.id === 'parts');
@@ -113,11 +115,7 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
 
               {!isCollapsed &&
                 group.items.map((item) => {
-                  const exact = item.path === '/staff';
-                  const active =
-                    pathname === item.path ||
-                    (!exact && pathname.startsWith(`${item.path}/`)) ||
-                    Boolean(item.activePaths?.includes(pathname));
+                  const active = isNavItemActive(item, pathname, search);
                   return (
                     <Link
                       key={item.id}
@@ -132,6 +130,11 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
                     >
                       <item.icon size={15} />
                       <span className="truncate">{item.label}</span>
+                      {item.showSalesApprovalCount && Boolean(approvalCount) && (
+                        <span aria-label={`${approvalCount} hồ sơ chờ duyệt`} className="ml-auto shrink-0 rounded-full bg-amber-100 px-1.5 text-[10px] font-bold text-amber-900">
+                          {approvalCount}
+                        </span>
+                      )}
                     </Link>
                   );
                 })}

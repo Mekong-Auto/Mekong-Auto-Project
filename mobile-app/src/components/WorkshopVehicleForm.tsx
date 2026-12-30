@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import type { WorkshopVehicleDraft } from '../services/workshopIntakeService';
-import { COLORS, FONTS, RADIUS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { FONTS, RADIUS, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { useThemedColors, useThemedStyles, type ThemedColors } from '../theme/RoleThemeContext';
 import { MotionPressable } from './MotionPrimitives';
 import { WorkshopCustomerPicker } from './WorkshopCustomerPicker';
 
@@ -37,6 +38,8 @@ export function WorkshopVehicleForm({
   onCreate: (draft: WorkshopVehicleDraft) => Promise<void>;
   onCancel: () => void;
 }) {
+  const COLORS = useThemedColors();
+  const styles = useThemedStyles(createStyles);
   const [values, setValues] = useState(emptyFields);
   const [selectedCustomerMeta, setSelectedCustomerMeta] = useState<{
     fullName?: string | null;
@@ -60,7 +63,7 @@ export function WorkshopVehicleForm({
 
   return (
     <View style={styles.card}>
-      <Text style={TYPOGRAPHY.h2} accessibilityRole="header">Tạo hồ sơ xe mới</Text>
+      <Text style={[TYPOGRAPHY.h2, { color: COLORS.ink }]} accessibilityRole="header">Tạo hồ sơ xe mới</Text>
       <Text style={styles.description}>Workshop chưa có hồ sơ cho VIN {vin}. Chọn chủ xe và điền thông tin phương tiện để tiếp tục tiếp nhận.</Text>
       <WorkshopCustomerPicker
         customerId={values.customerId}
@@ -116,14 +119,14 @@ export function WorkshopVehicleForm({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemedColors) => StyleSheet.create({
   card: {
     padding: SPACING.lg,
     marginBottom: SPACING.lg,
     borderWidth: 1,
     borderColor: COLORS.line,
     borderRadius: RADIUS.card,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
   },
   description: { ...TYPOGRAPHY.body, color: COLORS.muted, marginTop: SPACING.xs, marginBottom: SPACING.sm },
   field: { marginTop: SPACING.md, gap: SPACING.xs },

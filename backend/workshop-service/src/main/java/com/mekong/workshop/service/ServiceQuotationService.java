@@ -165,6 +165,14 @@ public class ServiceQuotationService {
                 .toList();
     }
 
+    public List<ServiceQuotation> getForSettlement(UUID jobCardId) {
+        if (jobCardRepository.findById(jobCardId).filter(row -> "PAYMENT_PENDING".equals(row.getStatus())).isEmpty()) {
+            throw new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND", "Không tìm thấy phiếu chờ quyết toán.");
+        }
+        return quotationRepository.findByJobCardId(jobCardId).stream()
+                .filter(quotation -> "APPROVED".equals(quotation.getStatus())).toList();
+    }
+
     public ServiceQuotation getById(UUID quotationId, UUID customerId) {
         ServiceQuotation quotation = quotationRepository.findById(quotationId)
                 .orElseThrow(this::quotationNotFound);

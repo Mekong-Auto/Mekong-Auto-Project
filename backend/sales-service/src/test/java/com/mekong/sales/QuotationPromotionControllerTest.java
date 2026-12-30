@@ -70,7 +70,7 @@ class QuotationPromotionControllerTest {
         BigDecimal base = new BigDecimal("100.00"), zero = new BigDecimal("0.00");
         var res = new QuotationResponse(QID, QID, UUID.fromString(USER), 1, base, zero, zero, zero, base,
                 false, QuotationApprovalStatus.DRAFT, null, null, "BG-2026-0202", 1, zero, null, null, null, null,
-                PID, "PROMO-1", zero, null, null);
+                PID, "PROMO-1", zero, null, null, null);
         when(quotationService.applyPromotion(eq(QID), eq(PID))).thenReturn(res);
         when(quotationService.removePromotion(eq(QID))).thenReturn(res);
     }

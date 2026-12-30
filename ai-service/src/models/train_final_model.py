@@ -13,7 +13,8 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import GridSearchCV, train_test_split
 from sklearn.pipeline import Pipeline
 
-from src.evaluation.final_evaluation import build_preprocessor, compute_metrics
+from src.evaluation.evaluate import compute_metrics
+from src.evaluation.final_evaluation import build_preprocessor
 from src.features.build_features import build_training_frame, get_model_feature_columns
 
 DATA_DIR = PROJECT_ROOT / "data" / "processed"

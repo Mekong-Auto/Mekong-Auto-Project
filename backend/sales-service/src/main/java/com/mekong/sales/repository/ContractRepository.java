@@ -29,7 +29,6 @@ public interface ContractRepository extends JpaRepository<SalesContract, UUID>, 
     long countByCustomerIdAndContractStatus(UUID customerId, ContractStatus contractStatus);
     boolean existsByReservationId(UUID reservationId);
     boolean existsByReservationIdAndContractStatusNot(UUID reservationId, ContractStatus status);
-    boolean existsByVin(String vin);
 
     @Query(value = """
             SELECT coalesce(max(CAST(right(contract_number, 4) AS integer)), 0)

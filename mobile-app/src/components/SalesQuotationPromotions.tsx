@@ -45,7 +45,7 @@ export function SalesQuotationPromotions({ quote, disabled, onChange }: Props) {
   const changePromotion = async (id: string | null) => {
     if (saving || disabled) return;
     if (quote.valid_until && Date.parse(quote.valid_until) <= Date.now()) {
-      setWriteError('Báo giá đã hết hiệu lực. Hãy kiểm tra lại bản nháp trên Sales.');
+      setWriteError('Báo giá đã hết hiệu lực. Vui lòng kiểm tra lại bản nháp.');
       return;
     }
     setSaving(true);
@@ -56,14 +56,14 @@ export function SalesQuotationPromotions({ quote, disabled, onChange }: Props) {
     } catch (error) {
       const serverMessage = error instanceof Error ? error.message : 'Chưa cập nhật được khuyến mãi.';
       setWriteError(error instanceof ApiRequestError && error.status === 422
-        ? `Sales chưa cho áp dụng thay đổi này. ${serverMessage}` : serverMessage);
+        ? `Không thể áp dụng thay đổi này. ${serverMessage}` : serverMessage);
     } finally {
       setSaving(false);
     }
   };
 
   if (!quote.promotion_id && quote.discount_amount > 0) {
-    return <Text style={styles.note}>Báo giá có chiết khấu nhập tay. Sales chỉ áp khuyến mãi khi không có chiết khấu nhập tay.</Text>;
+    return <Text style={[styles.note, { color: theme.muted }]}>Báo giá đang có chiết khấu nhập tay nên chưa áp dụng thêm khuyến mãi.</Text>;
   }
 
   const busy = disabled || saving;
@@ -77,14 +77,14 @@ export function SalesQuotationPromotions({ quote, disabled, onChange }: Props) {
       <View style={styles.actions}>
         <Pressable style={styles.button} accessibilityRole="button" accessibilityState={{ expanded: open, disabled: busy }}
           disabled={busy} onPress={() => { setWriteError(''); showPage(open ? 0 : 1); }}>
-          <Text style={[styles.link, { color: theme.primary }]}>{open ? 'Đóng danh sách' : quote.promotion_id ? 'Đổi khuyến mãi' : 'Chọn khuyến mãi'}</Text>
+          <Text style={[styles.link, { color: theme.interactiveAccent }]}>{open ? 'Đóng danh sách' : quote.promotion_id ? 'Đổi khuyến mãi' : 'Chọn khuyến mãi'}</Text>
         </Pressable>
         {quote.promotion_id && (
           <Pressable style={styles.button} accessibilityRole="button" disabled={busy} onPress={() => void changePromotion(null)}>
-            <Text style={[styles.link, { color: theme.primary }]}>Gỡ khuyến mãi</Text>
+            <Text style={[styles.link, { color: theme.interactiveAccent }]}>Gỡ khuyến mãi</Text>
           </Pressable>
         )}
-        {saving && <ActivityIndicator accessibilityLabel="Đang cập nhật báo giá" color={theme.primary} />}
+        {saving && <ActivityIndicator accessibilityLabel="Đang cập nhật báo giá" color={theme.interactiveAccent} />}
       </View>
       {writeError !== '' && <Text style={[styles.note, { color: theme.muted }]} accessibilityLiveRegion="polite">{writeError}</Text>}
       {open && (
@@ -93,10 +93,10 @@ export function SalesQuotationPromotions({ quote, disabled, onChange }: Props) {
             <>
               <Text style={[styles.note, { color: theme.muted }]} accessibilityLiveRegion="polite">{listError}</Text>
               <Pressable style={styles.button} accessibilityRole="button" onPress={() => showPage(page)}>
-                <Text style={[styles.link, { color: theme.primary }]}>Tải lại khuyến mãi</Text>
+                <Text style={[styles.link, { color: theme.interactiveAccent }]}>Tải lại khuyến mãi</Text>
               </Pressable>
             </>
-          ) : !result ? <ActivityIndicator accessibilityLabel="Đang tải khuyến mãi" color={theme.primary} /> : (
+          ) : !result ? <ActivityIndicator accessibilityLabel="Đang tải khuyến mãi" color={theme.interactiveAccent} /> : (
             <>
               {result.items.length === 0 && <Text style={[styles.note, { color: theme.muted }]}>Trang này không có chương trình đang hiệu lực.</Text>}
               {result.items.map((item) => {
@@ -105,7 +105,7 @@ export function SalesQuotationPromotions({ quote, disabled, onChange }: Props) {
                   <Pressable key={item.id} style={[styles.option, { borderColor: theme.border }]} accessibilityRole="button"
                     accessibilityLabel={`Áp dụng ${item.promotionName}`} accessibilityState={{ disabled: busy || applied }}
                     disabled={busy || applied} onPress={() => void changePromotion(item.id)}>
-                    <Text style={[styles.link, { color: theme.primary }]}>{item.promotionName}</Text>
+                    <Text style={[styles.link, { color: theme.interactiveAccent }]}>{item.promotionName}</Text>
                     <Text style={[styles.note, { color: theme.muted }]}>{item.promotionCode} · {applied ? 'Đang áp dụng' : value(item)}</Text>
                   </Pressable>
                 );

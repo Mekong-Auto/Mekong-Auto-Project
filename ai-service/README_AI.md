@@ -3,6 +3,8 @@
 ## 1. Tổng quan
 AI Service thuộc vai trò **SV09 – Data/AI** của dự án Mekong Auto 3S. Mục tiêu chính là hỗ trợ Sales đánh giá Lead tiềm năng theo xác suất chuyển đổi thành hợp đồng mua xe (`0–1`, lưu DB theo thang `0–100`) và phân loại `HOT` / `WARM` / `COLD`, chạy độc lập mà không phụ thuộc vào PostgreSQL hay Backend Java để inference.
 
+> **Phạm vi mở rộng của SV09:** Ngoài **AI Lead Scoring** (đã tích hợp vào `develop`), chức năng **AI Parts Assistant** (trợ lý AI tra cứu phụ tùng chỉ đọc qua tool calling) được phát triển song song trên nhánh `feature/ai-parts-assistant` (thay thế hướng dự báo nhu cầu phụ tùng cũ).
+
 Nền tảng chính thức:
 - **Backend hệ thống:** Java 21 LTS + Spring Boot 3.5.16 (`sales-service`)
 - **Database nghiệp vụ:** PostgreSQL 17 (`mekong_sales`)
@@ -42,10 +44,13 @@ Cấu trúc mã nguồn:
 - [app/services/lead_scoring_service.py](app/services/lead_scoring_service.py): chuẩn hóa `source` (hỗ trợ cả `WEB_PORTAL`, `SHOWROOM_DIRECT`, `HOTLINE`, `FACEBOOK`), chuẩn hóa `interested_model_id` (`1`–`8`), tự tính feature dẫn xuất (`budget_ratio`, `is_recent_contact`, `is_follow_up_soon`, `has_test_drive`, `has_quotation`) và gọi `predict_proba`.
 - [app/config.py](app/config.py): đường dẫn model, `MODEL_VERSION`, ngưỡng `HOT_THRESHOLD` (`0.70`), `WARM_THRESHOLD` (`0.40`).
 - [src/data/generate_mock_data.py](src/data/generate_mock_data.py): tạo bộ dữ liệu mock sạch, không leakage.
-- [src/features/build_features.py](src/features/build_features.py): tạo feature trước thời điểm chấm điểm và nhãn `converted` theo `signed_at`.
-- [src/models/train_final_model.py](src/models/train_final_model.py): huấn luyện Random Forest Pipeline và lưu artifact.
-- [src/models/train_pipeline.py](src/models/train_pipeline.py): huấn luyện Logistic Regression Pipeline tham chiếu.
-- [src/evaluation/final_evaluation.py](src/evaluation/final_evaluation.py): so sánh baseline, Logistic Regression, Random Forest và time-based split.
+- [src/data/extract_sales_db.py](src/data/extract_sales_db.py): trích xuất dữ liệu **read-only point-in-time** từ PostgreSQL `mekong_sales` (không PII, không leakage, nhãn `converted` theo `signed_at IS NOT NULL`) cho tái huấn luyện offline.
+- [src/features/build_features.py](src/features/build_features.py): tạo feature trước thời điểm chấm điểm và nhãn `converted` theo `signed_at` (giữ `NaN` khi lịch follow-up quá hạn hoặc liên hệ tương lai, khớp `LeadRescoringService.java`).
+- [src/models/train.py](src/models/train.py): CLI huấn luyện thống nhất (`--model random_forest|logistic_regression`, `--source mock|csv|db`, `--calibrated`).
+- [src/models/train_final_model.py](src/models/train_final_model.py): huấn luyện Random Forest Pipeline với GridSearchCV và lưu artifact mặc định.
+- [src/models/train_pipeline.py](src/models/train_pipeline.py): xây dựng pipeline Logistic Regression / Random Forest hỗ trợ hiệu chuẩn xác suất (`CalibratedClassifierCV`).
+- [src/models/predict.py](src/models/predict.py): tiện ích suy luận CLI dùng chung `MODEL_PATH` mặc định với API.
+- [src/evaluation/evaluate.py](src/evaluation/evaluate.py) & [src/evaluation/final_evaluation.py](src/evaluation/final_evaluation.py): so sánh Majority Baseline, Rule-based Scorecard, Logistic Regression, Random Forest (gốc & Calibrated), bảng Calibration 5-bin và Time-based split.
 - [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb) → [notebooks/05_evaluation.ipynb](notebooks/05_evaluation.ipynb): bộ 5 notebook khám phá dữ liệu, baseline, huấn luyện Logistic Regression / Random Forest và tổng kết đánh giá đồng bộ 100% với pipeline `rf-clean-v2` (chạy trên dữ liệu mock).
 - [tests/test_api.py](tests/test_api.py), [tests/test_week9.py](tests/test_week9.py), [tests/test_lead_scoring.py](tests/test_lead_scoring.py): bộ test hồi quy API & chống leakage.
 
@@ -116,6 +121,8 @@ Swagger UI: `http://localhost:8000/docs`
 ```
 
 ### Endpoints khác
+- `POST /api/ai/lead-score/explain?top_k=5` : trả về xác suất, phân loại kèm `base_probability` và `top_factors` giải thích các yếu tố đóng góp chính (`positive`/`negative`/`neutral`)
+- `POST /api/v1/ai/lead-scoring` : endpoint legacy heuristic (trả `model_version: "legacy-heuristic-v0"`)
 - `GET /` : thông tin service & phiên bản model
 - `GET /health/live` : liveness (`{"status": "UP"}`)
 - `GET /health/ready` : readiness (`{"status": "READY", "model_version": ...}`)
@@ -124,9 +131,11 @@ Swagger UI: `http://localhost:8000/docs`
 - `PORT`: cổng uvicorn, mặc định `8000`
 - `MODEL_PATH`: đường dẫn model `.joblib`
 - `MODEL_VERSION`: phiên bản model, mặc định `rf-clean-v2`
-- `HOT_THRESHOLD`: ngưỡng HOT, mặc định `0.70` (giả định tạm, chờ chốt chính thức với Sales)
-- `WARM_THRESHOLD`: ngưỡng WARM, mặc định `0.40` (giả định tạm, chờ chốt chính thức với Sales)
-- `LOG_LEVEL`: mức log, mặc định `INFO`
+- `HOT_THRESHOLD`: ngưỡng HOT, mặc định `0.70` (giả định tạm cho `rf-clean-v2`, xem đề xuất ngưỡng sau hiệu chuẩn trong [model_evaluation_summary.md](model_evaluation_summary.md))
+- `WARM_THRESHOLD`: ngưỡng WARM, mặc định `0.40` (bắt buộc `<= HOT_THRESHOLD`)
+- `AI_INTERNAL_API_KEY`: khóa xác thực nội bộ tùy chọn qua header `X-AI-Api-Key` (bỏ trống = tắt để tương thích local/Docker hiện tại; khi bật sẽ bắt buộc cho toàn bộ endpoint chấm điểm/giải thích)
+- `SALES_DB_DSN`: chuỗi kết nối PostgreSQL `mekong_sales` chỉ dùng cho script tái huấn luyện offline (`src/data/extract_sales_db.py` / `src/models/train.py --source db`), tuyệt đối không dùng trong runtime API
+- `LOG_LEVEL`: mức log, mặc định `INFO` (ghi structured `ai_prediction_audit` không chứa PII phục vụ đối soát drift)
 
 ---
 
@@ -163,7 +172,7 @@ cd ai-service
 .\.venv312\Scripts\python.exe -m compileall -q app src tests
 .\.venv312\Scripts\pytest.exe tests/ -q
 ```
-Kỳ vọng: **74 passed** (phủ health/readiness, 7 nguồn gồm `FACEBOOK`, 8 dòng xe `1–8`, trường hợp thiếu budget/dates `null`, chống leakage khi gửi payload v1, validation chặt kiểu boolean/`budget_ratio`/cận tràn số/ký tự điều khiển/legacy và mã lỗi `400`/`422`).
+Kỳ vọng: **80 passed** (phủ health/readiness, 7 nguồn gồm `FACEBOOK`, 8 dòng xe `1–8`, trường hợp thiếu budget/dates `null`, chống leakage, giải thích dự đoán `/explain`, khóa nội bộ `X-AI-Api-Key`, trích xuất SQL read-only không PII, validation chặt biên/legacy và mã lỗi `400`/`401`/`422`).
 
 ### 8.2 Test tay local với PowerShell
 Khởi động `ai-service` theo Mục 5.3 (cổng `8000`), sau đó chạy ở terminal khác:

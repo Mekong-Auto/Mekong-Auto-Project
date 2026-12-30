@@ -152,7 +152,7 @@ export function SalesLeadCreateModal({
       onRequestClose={handleClose}
     >
       <View style={[styles.screen, { backgroundColor: theme.canvas }]} accessibilityViewIsModal>
-        <View style={[styles.header, { paddingTop: insets.top + SPACING.md, borderBottomColor: theme.border }]}>
+        <View style={[styles.header, { paddingTop: insets.top + SPACING.md, backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Đóng biểu mẫu tạo Lead"
@@ -164,7 +164,7 @@ export function SalesLeadCreateModal({
           </Pressable>
           <View style={styles.headerText}>
             <Text accessibilityRole="header" style={[styles.title, { color: theme.ink }]}>Thêm khách tiềm năng</Text>
-            <Text style={[styles.secondary, { color: theme.muted }]}>Hệ thống sẽ tự động chấm điểm AI khi tạo Lead</Text>
+            <Text style={[styles.secondary, { color: theme.muted }]}>Tự động chấm điểm AI khi tạo</Text>
           </View>
         </View>
 
@@ -177,7 +177,7 @@ export function SalesLeadCreateModal({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <View style={[styles.panel, { borderColor: theme.border }]}>
+            <View style={[styles.panel, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <Text style={[styles.sectionTitle, { color: theme.ink }]}>Thông tin liên hệ</Text>
 
               <Text style={[styles.label, { color: theme.ink }]}>Họ và tên khách hàng *</Text>
@@ -233,13 +233,10 @@ export function SalesLeadCreateModal({
               />
             </View>
 
-            <View style={[styles.panel, { borderColor: theme.border }]}>
-              <Text style={[styles.sectionTitle, { color: theme.ink }]}>Nhu cầu & Chấm điểm AI</Text>
+            <View style={[styles.panel, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <Text style={[styles.sectionTitle, { color: theme.ink }]}>Nhu cầu mua xe</Text>
 
               <Text style={[styles.label, { color: theme.ink }]}>Dòng xe quan tâm *</Text>
-              <Text style={[styles.helper, { color: theme.muted }]}>
-                Cả 8 dòng xe Toyota đều hỗ trợ chấm điểm AI tự động theo nguồn khách và ngân sách.
-              </Text>
               <View style={styles.chipWrap}>
                 {MODEL_ENTRIES.map((model) => {
                   const selected = modelId === model.id;
@@ -317,15 +314,12 @@ export function SalesLeadCreateModal({
                   />
                 </View>
               </View>
-              <Text style={[styles.helper, { color: theme.muted }]}>
-                Nhập ngân sách dự kiến giúp mô hình AI đánh giá khả năng chốt hợp đồng chính xác hơn.
-              </Text>
             </View>
 
             {error !== '' && (
-              <View style={styles.errorBox} accessibilityRole="alert" accessibilityLiveRegion="polite">
-                <Ionicons name="alert-circle-outline" size={16} color={COLORS.error} />
-                <Text style={styles.errorText}>{error}</Text>
+              <View style={[styles.errorBox, { backgroundColor: theme.errorSoft, borderColor: theme.errorBg }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
+                <Ionicons name="alert-circle-outline" size={16} color={theme.error} />
+                <Text style={[styles.errorText, { color: theme.error }]}>{error}</Text>
               </View>
             )}
 
@@ -390,7 +384,6 @@ const styles = StyleSheet.create({
   },
   sectionTitle: { ...TYPOGRAPHY.h3, color: AUTOMOTIVE.midnight, marginBottom: SPACING.xs },
   label: { ...TYPOGRAPHY.bodyBold, color: COLORS.text, marginTop: SPACING.sm },
-  helper: { ...TYPOGRAPHY.caption, color: COLORS.muted, marginBottom: SPACING.xs },
   input: {
     minHeight: 48,
     borderWidth: 1,

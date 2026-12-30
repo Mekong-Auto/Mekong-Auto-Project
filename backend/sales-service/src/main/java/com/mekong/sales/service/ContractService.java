@@ -18,6 +18,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.HashMap;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -39,6 +40,18 @@ public class ContractService {
                 WHERE contract_id = ? AND document_status = 'PENDING'
             )
             """;
+    private static final String HAS_REGISTRATION_EXPENSE_PAYMENTS = """
+            SELECT EXISTS (
+                SELECT 1 FROM public.registration_expenses
+                WHERE contract_id = ? AND (total_collected > 0 OR total_actual_spent > 0)
+            )
+            """;
+    private static final String HAS_WORKSHOP_REQUEST = """
+            SELECT EXISTS (
+                SELECT 1 FROM public.pre_delivery_accessory_requests
+                WHERE contract_id = ? AND control_state IN ('SUBMIT_PENDING', 'SUBMITTED', 'CANCEL_PENDING')
+            )
+            """;
 
     private final ContractRepository contracts;
     private final ContractItemRepository items;
@@ -56,7 +69,7 @@ public class ContractService {
     private final EntityManager entityManager;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate createAttempt;
-    private final TransactionTemplate signWrites;
+    private final TransactionTemplate workflowWrites;
 
     public ContractService(ContractRepository contracts, ContractItemRepository items, QuotationRepository quotations,
             LeadRepository leads, VinReservationRepository reservations, CustomerRepository customers, CurrentActorProvider actors, ContractMapper mapper,
@@ -81,8 +94,8 @@ public class ContractService {
         this.createAttempt = new TransactionTemplate(transactions);
         createAttempt.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         createAttempt.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
-        this.signWrites = new TransactionTemplate(transactions);
-        signWrites.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        this.workflowWrites = new TransactionTemplate(transactions);
+        workflowWrites.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     public ContractResponse create(CreateContractRequest request) {
@@ -99,7 +112,7 @@ public class ContractService {
                 return createAttempt.execute(status -> insert(request, actor, quotationId, attemptedNumber));
             } catch (RuntimeException exception) {
                 String constraint = uniqueConstraint(exception);
-                if ("sales_contracts_vin_key".equals(constraint)) {
+                if ("sales_contracts_vin_key".equals(constraint) || "uq_sales_contracts_active_vin".equals(constraint)) {
                     throw new ContractException(409, "CONTRACT_VIN_ALREADY_USED");
                 }
                 if (!"sales_contracts_contract_number_key".equals(constraint)) throw exception;
@@ -120,7 +133,7 @@ public class ContractService {
         if (contracts.existsByReservationId(reservation.getId())) {
             throw new ContractException(409, "CONTRACT_ALREADY_EXISTS_FOR_RESERVATION");
         }
-        if (contracts.existsByVin(reservation.getVin())) {
+        if (contracts.existsByVinAndContractStatusNot(reservation.getVin(), ContractStatus.CANCELLED)) {
             throw new ContractException(409, "CONTRACT_VIN_ALREADY_USED");
         }
         OffsetDateTime now = databaseTime();
@@ -150,8 +163,9 @@ public class ContractService {
         now = databaseTime();
         requireActiveReservation(reservation, now);
         requireUnexpiredQuotation(quotation, now);
-        SalesContract contract = contracts.saveAndFlush(new SalesContract(number.value(), reservation,
-                lead.getCustomerId(), request.getPaymentMethodExpected(), total));
+        SalesContract draft = new SalesContract(number.value(), reservation, lead.getCustomerId(), request.getPaymentMethodExpected(), total);
+        draft.setPrintSupplement(request.getPrintSupplement());
+        SalesContract contract = contracts.saveAndFlush(draft);
         List<SalesContractItem> snapshot = ContractItemSnapshotPolicy.createSnapshot(
                 contract.getId(), quotation, contract.getTotalPrice());
         items.saveAllAndFlush(snapshot);
@@ -209,16 +223,28 @@ public class ContractService {
             throw new ContractException(422, "CONTRACT_NOT_EDITABLE");
         }
         var method = request.getPaymentMethodExpected();
-        if (method != null && method != contract.getPaymentMethodExpected()) {
+        boolean methodChanged = method != null && method != contract.getPaymentMethodExpected();
+        Map<String, String> supplement = contract.getPrintSupplement();
+        if (request.getPrintSupplement() != null && !request.getPrintSupplement().isEmpty()) {
+            var actor = actors.current();
+            if (!actor.roles().contains("SALES_MANAGER") && !contract.getSalesStaffId().equals(actor.userId())) {
+                throw new ContractException(404, "CONTRACT_NOT_FOUND");
+            }
+            supplement = new HashMap<>(supplement == null ? Map.of() : supplement);
+            supplement.putAll(request.getPrintSupplement());
+        }
+        boolean supplementChanged = !Objects.equals(supplement, contract.getPrintSupplement());
+        if (methodChanged || supplementChanged) {
             if (contract.getSignedAt() != null) {
                 throw new ContractException(422, "CONTRACT_ALREADY_SIGNED");
             }
-            if (contract.getPaymentMethodExpected() == ContractPaymentMethod.FINANCING
+            if (methodChanged && contract.getPaymentMethodExpected() == ContractPaymentMethod.FINANCING
                     && bankLoanDossiers.existsByContractIdAndStatusNotIn(id,
                             List.of(BankLoanDossierStatus.REJECTED, BankLoanDossierStatus.CANCELLED))) {
                 throw new ContractException(422, "LOAN_DOSSIER_EXISTS");
             }
-            contract.changePaymentMethodExpected(method);
+            if (methodChanged) contract.changePaymentMethodExpected(method);
+            if (supplementChanged) contract.setPrintSupplement(supplement);
             contracts.flush();
             entityManager.refresh(contract);
         }
@@ -231,10 +257,80 @@ public class ContractService {
             throw new AccessDeniedException("Contract verification requires SALES_MANAGER");
         }
         try {
-            return signWrites.execute(status -> signLocked(id, actor));
+            return workflowWrites.execute(status -> signLocked(id, actor));
         } catch (RuntimeException failure) {
             throw translateLockTimeout(failure);
         }
+    }
+
+    public CancelContractResponse cancel(UUID id, String reason) {
+        var actor = actors.current();
+        boolean manager = actor.roles().contains("SALES_MANAGER");
+        if (!manager && !actor.roles().contains("CAR_SALES_STAFF")) {
+            throw new AccessDeniedException("Contract cancellation requires Sales write permission");
+        }
+        if (reason == null || reason.isBlank() || reason.strip().length() > 500 || reason.indexOf(0) >= 0) {
+            throw new ContractException(400, "CONTRACT_CANCEL_REASON_REQUIRED");
+        }
+        try {
+            return workflowWrites.execute(status -> cancelLocked(id, reason.strip(), actor, manager));
+        } catch (RuntimeException failure) {
+            throw translateLockTimeout(failure);
+        }
+    }
+
+    private CancelContractResponse cancelLocked(UUID id, String reason, CurrentActor actor, boolean manager) {
+        locks.configureTimeout();
+        var contract = (manager ? contracts.lockById(id) : contracts.lockByIdAndOwner(id, actor.userId()))
+                .orElseThrow(() -> new ContractException(404, "CONTRACT_NOT_FOUND"));
+        if (contract.getContractStatus() == ContractStatus.CANCELLED) {
+            throw new ContractException(422, "CONTRACT_CANCELLED");
+        }
+        if (handovers.lockByContractId(id).filter(row -> row.getStatus() == HandoverStatus.COMPLETED).isPresent()) {
+            throw new ContractException(422, "HANDOVER_ALREADY_COMPLETED");
+        }
+        var workflowStatus = contract.getWorkflowStatus();
+        if (contract.getSignedAt() != null || workflowStatus == ContractWorkflowStatus.VERIFIED) {
+            throw new ContractException(422, "CONTRACT_ALREADY_SIGNED");
+        }
+        if (contract.getContractStatus() != ContractStatus.DRAFT || contract.getPaidAmount().signum() > 0
+                || Boolean.TRUE.equals(jdbc.queryForObject(HAS_REGISTRATION_EXPENSE_PAYMENTS, Boolean.class, id))) {
+            throw new ContractException(422, "CONTRACT_PAYMENT_EXISTS");
+        }
+        if (bankLoanDossiers.existsByContractIdAndStatusNotIn(id,
+                List.of(BankLoanDossierStatus.REJECTED, BankLoanDossierStatus.CANCELLED))) {
+            throw new ContractException(422, "LOAN_DOSSIER_EXISTS");
+        }
+        if (Boolean.TRUE.equals(jdbc.queryForObject(HAS_WORKSHOP_REQUEST, Boolean.class, id))) {
+            throw new ContractException(422, "CONTRACT_ACCESSORY_REQUEST_ACTIVE");
+        }
+
+        var reservationStatus = cancelLinkedReservation(contract, actor, manager, reason);
+        contract.cancel();
+        contracts.flush();
+        jdbc.update("""
+                INSERT INTO public.sales_contract_workflow_events
+                    (contract_id, action, previous_status, next_status, actor_id, note)
+                VALUES (?, 'CONTRACT_CANCELLED', ?, ?, ?, ?)
+                """, id, workflowStatus.name(), workflowStatus.name(), actor.userId(), reason);
+        entityManager.refresh(contract);
+        return new CancelContractResponse(detail(contract), reservationStatus);
+    }
+
+    private VinReservationStatus cancelLinkedReservation(SalesContract contract, CurrentActor actor,
+            boolean manager, String reason) {
+        if (contract.getReservationId() == null) return null;
+        var reservation = reservations.lockById(contract.getReservationId())
+                .orElseThrow(() -> new ContractException(422, "CONTRACT_RESERVATION_MISMATCH"));
+        var status = reservation.getStatus();
+        if (!contract.getVin().equals(reservation.getVin()) || !contract.getLeadId().equals(reservation.getLeadId())
+                || status == VinReservationStatus.CONVERTED_CONTRACT) {
+            throw new ContractException(422, "CONTRACT_RESERVATION_MISMATCH");
+        }
+        if (!status.isActive() || (status == VinReservationStatus.LOCKED && !manager)) return status;
+        VinReservationPolicy.requireCancellable(status, manager);
+        reservation.cancel(reason, manager ? actor.userId() : null);
+        return reservation.getStatus();
     }
 
     private ContractResponse signLocked(UUID id, CurrentActor actor) {

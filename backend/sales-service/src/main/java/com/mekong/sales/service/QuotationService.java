@@ -278,7 +278,8 @@ public class QuotationService {
                     : null;
             QuotationResponse result = writes.execute(tx -> {
                 SalesQuotation quotation = find(id, true);
-                boolean requiresApproval = pricing.requiresManagerApproval(quotation.getBasePrice(), quotation.getDiscountAmount());
+                boolean requiresApproval = quotation.getRevisionNote() != null
+                        || pricing.requiresManagerApproval(quotation.getBasePrice(), quotation.getDiscountAmount());
                 QuotationApprovalStatus target = QuotationApprovalPolicy.submit(quotation.getApprovalStatus(), requiresApproval);
                 if (quotation.getPromotionSnapshot() != null) {
                     if (variant == null || !quotation.getVariantId().equals(variant.variantId())) {
@@ -319,6 +320,26 @@ public class QuotationService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public QuotationResponse reject(UUID id, String reason) {
         return decide(id, QuotationApprovalStatus.REJECTED, reason.strip());
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public QuotationResponse requestChanges(UUID id, String reason) {
+        var actor = actors.current();
+        if (!actor.roles().contains("SALES_MANAGER")) {
+            throw new AccessDeniedException("Quotation revision requires SALES_MANAGER");
+        }
+        if (reason == null || reason.isBlank() || reason.strip().length() > 500 || reason.indexOf(0) >= 0) {
+            throw new QuotationException(400, "QUOTATION_REVISION_NOTE_REQUIRED");
+        }
+        var quotation = find(id, true);
+        QuotationApprovalPolicy.decide(quotation.getApprovalStatus(), QuotationApprovalStatus.DRAFT,
+                quotation.getSalesStaffId(), actor.userId());
+        quotation.setApprovalStatus(QuotationApprovalStatus.DRAFT);
+        quotation.setRevisionNote(reason.strip());
+        quotation.setRequiresManagerApproval(true);
+        quotation.setApprovedByManagerId(null);
+        quotation.setApprovedAt(null);
+        return save(quotation);
     }
 
     private QuotationResponse decide(UUID id, QuotationApprovalStatus target, String reason) {
@@ -427,6 +448,7 @@ public class QuotationService {
         quotation.setBasePrice(amounts.basePrice()); quotation.setDiscountAmount(amounts.discountAmount());
         quotation.setRegistrationFeeEstimated(amounts.registrationFeeEstimated()); quotation.setInsuranceEstimated(amounts.insuranceEstimated());
         quotation.setAccessoriesAmount(amounts.accessoriesAmount());
-        quotation.setTotalAmount(amounts.totalAmount()); quotation.setRequiresManagerApproval(amounts.requiresManagerApproval());
+        quotation.setTotalAmount(amounts.totalAmount());
+        quotation.setRequiresManagerApproval(quotation.getRevisionNote() != null || amounts.requiresManagerApproval());
     }
 }

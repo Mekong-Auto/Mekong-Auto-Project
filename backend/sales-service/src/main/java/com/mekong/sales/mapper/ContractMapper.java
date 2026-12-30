@@ -19,7 +19,7 @@ public class ContractMapper {
                 contract.getLeadId(), contract.getCustomerId(), summary, contract.getSalesStaffId(), contract.getVin(),
                 money(contract.getTotalPrice()), money(contract.getPaidAmount()), contract.getContractStatus(),
                 contract.getPaymentMethodExpected(), utc(contract.getSignedAt()), contract.isPdiPassedSnapshot(),
-                itemResponses, utc(contract.getCreatedAt()), utc(contract.getUpdatedAt()));
+                itemResponses, utc(contract.getCreatedAt()), utc(contract.getUpdatedAt()), items == null ? null : contract.getPrintSupplement());
     }
 
     private static BigDecimal money(BigDecimal value) { return value.setScale(2); }

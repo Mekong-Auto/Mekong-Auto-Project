@@ -8,11 +8,13 @@ import { Ban, Check, Eye, FilePlus2, Send, TrendingUp, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { listAllLeads, listLeadAssignees } from '../../features/sales/services/leads';
 import { listAllSalesContracts } from '../../features/sales/services/customer-sales';
+import { quotationDiscountBreakdown } from '../../features/sales/services/contracts';
 import { listVinReservations, type VinReservationResponse } from '../../features/sales/services/vin-reservations';
 import {
   approveQuotation,
   listQuotations,
   rejectQuotation,
+  requestQuotationChanges,
   submitQuotation,
 } from '../../features/sales/services/quotations';
 import { getVehicleModels, getVehicleVariants } from '../../features/sales/services/vehicle-models';
@@ -324,6 +326,7 @@ function QuoteDetails({
   actionError,
   onApprove,
   onReject,
+  onRequestChanges,
   onClose,
 }: {
   quote: QuotationResponse;
@@ -337,12 +340,15 @@ function QuoteDetails({
   actionError: string;
   onApprove: () => void;
   onReject: () => void;
+  onRequestChanges: () => void;
   onClose: () => void;
 }) {
   const status = quoteStatus(quote.approvalStatus);
+  const { approvedDiscount, promotionDiscount } = quotationDiscountBreakdown(quote);
   const lines = [
     ['Giá niêm yết', amount(quote.basePrice)],
-    ['Chiết khấu', -amount(quote.discountAmount)],
+    ['Chiết khấu', -approvedDiscount],
+    [quote.promotionCodeSnapshot ? `Khuyến mãi ${quote.promotionCodeSnapshot}` : 'Khuyến mãi', -promotionDiscount],
     ['Phụ tùng', amount(quote.accessoriesAmount)],
     ['Bảo hiểm dự kiến', amount(quote.insuranceEstimated)],
     ['Lệ phí đăng ký dự kiến', amount(quote.registrationFeeEstimated)],
@@ -446,6 +452,9 @@ function QuoteDetails({
               Lý do từ chối: {quote.rejectionReason}
             </div>
           ) : null}
+          {quote.revisionNote && <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
+            Yêu cầu điều chỉnh: {quote.revisionNote}
+          </p>}
           <div className="rounded-xl border border-line p-4">
             <h3 className="text-[11px] font-extrabold uppercase tracking-wide text-ink">Lịch sử báo giá</h3>
             <p className="mt-2 text-[11px] text-muted">Tạo lúc {formatDate(quote.createdAt)}</p>
@@ -458,7 +467,7 @@ function QuoteDetails({
           </div>
           {canApprove && quote.approvalStatus === 'PENDING' ? (
             <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
-              <Button size="sm" variant="outline" disabled>
+              <Button size="sm" variant="outline" disabled={!canDecide || decisionPending} onClick={onRequestChanges}>
                 Yêu cầu điều chỉnh
               </Button>
               <Button size="sm" variant="outline" disabled={!canDecide || decisionPending} onClick={onReject}>
@@ -475,14 +484,16 @@ function QuoteDetails({
   );
 }
 
-function RejectDialog({
+function QuoteDecisionDialog({
   quote,
+  revision,
   isPending,
   error,
   onClose,
   onSubmit,
 }: {
   quote: QuotationResponse;
+  revision: boolean;
   isPending: boolean;
   error: string;
   onClose: () => void;
@@ -507,7 +518,7 @@ function RejectDialog({
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wide text-brand-700">{quote.quotationCode}</p>
               <h2 id="quotation-reject-title" className="mt-1 text-[16px] font-extrabold text-ink">
-                Từ chối báo giá
+                {revision ? 'Yêu cầu điều chỉnh báo giá' : 'Từ chối báo giá'}
               </h2>
             </div>
             <button type="button" aria-label="Đóng" onClick={onClose} className="rounded-lg p-2 text-muted hover:bg-slate-100">
@@ -521,7 +532,7 @@ function RejectDialog({
               </p>
             ) : null}
             <label className="block text-[11px] font-bold text-ink">
-              Lý do từ chối <span className="text-red-600">*</span>
+              {revision ? 'Ghi chú điều chỉnh' : 'Lý do từ chối'} <span className="text-red-600">*</span>
               <textarea
                 autoFocus
                 required
@@ -534,13 +545,13 @@ function RejectDialog({
               />
             </label>
             <p className="text-[10px] leading-4 text-muted">
-              Lý do này sẽ được lưu cùng trạng thái từ chối của báo giá.
+              {revision ? 'Báo giá trở về Nháp để nhân viên sửa và gửi duyệt lại.' : 'Lý do này được lưu cùng báo giá đã từ chối.'}
             </p>
           </div>
           <footer className="flex justify-end gap-2 border-t border-line px-5 py-4">
             <Button type="button" size="sm" variant="outline" onClick={onClose}>Hủy</Button>
             <Button type="submit" size="sm" disabled={!reason.trim() || isPending}>
-              {isPending ? 'Đang lưu…' : 'Xác nhận từ chối'}
+              {isPending ? 'Đang lưu…' : revision ? 'Gửi yêu cầu điều chỉnh' : 'Xác nhận từ chối'}
             </Button>
           </footer>
         </form>
@@ -559,6 +570,7 @@ export function QuotesPage() {
   const canViewTeam = roles.some((role) => role === 'SALES_MANAGER' || role === 'GENERAL_MANAGER');
   const canApprove = roles.includes('SALES_MANAGER');
   const canCreate = roles.some((role) => role === 'CAR_SALES_STAFF' || role === 'SALES_MANAGER');
+  const watchReview = apiReady && !canViewTeam && roles.includes('CAR_SALES_STAFF');
   const [filter, setFilter] = useState<QuoteFilter>('ALL');
   const [query, setQuery] = useState('');
   const [selectedStaffId, setSelectedStaffId] = useState('');
@@ -568,11 +580,15 @@ export function QuotesPage() {
   const [actionError, setActionError] = useState('');
   const [detailsError, setDetailsError] = useState('');
   const [rejectError, setRejectError] = useState('');
+  const [revisionRequested, setRevisionRequested] = useState(false);
 
   const quotationsQuery = useQuery({
     queryKey: ['sales', 'quotations', user?.id],
     queryFn: ({ signal }) => listQuotations(accessToken, signal),
     enabled: apiReady,
+    refetchInterval: ({ state }) => watchReview && state.data?.items.some((quote) => quote.approvalStatus === 'PENDING')
+      ? 30_000
+      : false,
   });
   const quotations = useMemo(() => quotationsQuery.data?.items ?? [], [quotationsQuery.data]);
   const hasApprovedQuotes = quotations.some((quote) => quote.approvalStatus === 'APPROVED');
@@ -640,8 +656,10 @@ export function QuotesPage() {
   );
 
   const contractsByQuotation = new Map<string, string>();
+  const usedReservations = new Set<string>();
   for (const contract of contractsQuery.data?.items ?? []) {
-    if (contract.quotationId && !contractsByQuotation.has(contract.quotationId)) {
+    if (contract.reservationId) usedReservations.add(contract.reservationId);
+    if (contract.contractStatus !== 'CANCELLED' && contract.quotationId && !contractsByQuotation.has(contract.quotationId)) {
       contractsByQuotation.set(contract.quotationId, contract.id);
     }
   }
@@ -650,7 +668,7 @@ export function QuotesPage() {
   const reservationStatusByQuotation = new Map<string, VinReservationResponse['status']>();
   for (const hold of reservationsQuery.data?.items ?? []) {
     if (!hold.quotationId) continue;
-    if (isLockedReservation(hold, now) && !lockedByQuotation.has(hold.quotationId)) {
+    if (isLockedReservation(hold, now) && !usedReservations.has(hold.id) && !lockedByQuotation.has(hold.quotationId)) {
       lockedByQuotation.set(hold.quotationId, hold);
     }
     if (hold.status === 'LOCKED' || hold.status === 'CONVERTED_CONTRACT') {
@@ -723,14 +741,15 @@ export function QuotesPage() {
   });
 
   const rejectMutation = useMutation({
-    mutationFn: ({ quotationId, reason }: { quotationId: string; reason: string }) => {
-      if (!apiReady || !canApprove) throw new Error('Chỉ trưởng phòng kinh doanh mới được từ chối báo giá.');
-      return rejectQuotation(quotationId, reason, accessToken);
+    mutationFn: ({ quotationId, reason, revision }: { quotationId: string; reason: string; revision: boolean }) => {
+      if (!apiReady || !canApprove) throw new Error('Chỉ trưởng phòng kinh doanh được xử lý báo giá.');
+      return revision ? requestQuotationChanges(quotationId, reason, accessToken) : rejectQuotation(quotationId, reason, accessToken);
     },
-    onSuccess: async (quotation) => {
+    onSuccess: async (quotation, { revision }) => {
       setActionError('');
       setRejectError('');
-      setActionMessage(`Đã từ chối báo giá ${quotation.quotationCode} và lưu lý do.`);
+      setActionMessage(revision ? `Đã gửi yêu cầu điều chỉnh báo giá ${quotation.quotationCode}.`
+        : `Đã từ chối báo giá ${quotation.quotationCode} và lưu lý do.`);
       setRejectingQuoteId(null);
       setSelectedQuoteId(null);
       await Promise.all([
@@ -740,6 +759,16 @@ export function QuotesPage() {
       ]);
     },
   });
+
+  const openDecisionDialog = (id: string, revision: boolean) => {
+    setActionError('');
+    setActionMessage('');
+    setDetailsError('');
+    setRejectError('');
+    rejectMutation.reset();
+    setRevisionRequested(revision);
+    setRejectingQuoteId(id);
+  };
 
   const closeRejectDialog = () => {
     setRejectingQuoteId(null);
@@ -970,7 +999,17 @@ export function QuotesPage() {
                 header: 'Trạng thái',
                 render: (row) => {
                   const status = quoteStatus(row.approvalStatus);
-                  return <Badge tone={status.tone}>{status.label}</Badge>;
+                  return (
+                    <div className="space-y-1">
+                      <Badge tone={status.tone}>{status.label}</Badge>
+                      {row.approvalStatus === 'REJECTED' && row.rejectionReason && (
+                        <p className="max-w-52 break-words text-[11px] text-rose-700">Lý do: {row.rejectionReason}</p>
+                      )}
+                      {row.approvalStatus === 'DRAFT' && row.revisionNote && (
+                        <p className="max-w-52 break-words text-[11px] text-amber-800">Cần điều chỉnh: {row.revisionNote}</p>
+                      )}
+                    </div>
+                  );
                 },
               },
               {
@@ -988,9 +1027,8 @@ export function QuotesPage() {
                   const canDecide = canApprove &&
                     row.approvalStatus === 'PENDING' &&
                     row.salesStaffId !== user?.id;
-                  const canSubmit = row.approvalStatus === 'DRAFT' &&
-                    row.salesStaffId === user?.id &&
-                    canCreate;
+                  const canRevise = canCreate && (canApprove || row.salesStaffId === user?.id);
+                  const canSubmit = row.approvalStatus === 'DRAFT' && canRevise;
                   const nextStep = nextQuotationStep(row);
                   return (
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -1006,6 +1044,16 @@ export function QuotesPage() {
                         <Eye size={14} /> Xem
                       </Button>
                       {nextStep && <Link className={buttonClass('outline', 'sm')} to={nextStep.to}>{nextStep.label}</Link>}
+                      {canSubmit && (
+                        <Link className={buttonClass('outline', 'sm')} to={`${salesBasePath}/quotes/new?${new URLSearchParams({ quotationId: row.id })}`}>
+                          Chỉnh sửa
+                        </Link>
+                      )}
+                      {canRevise && row.approvalStatus === 'REJECTED' && (
+                        <Link className={buttonClass('outline', 'sm')} to={`${salesBasePath}/quotes/new?${new URLSearchParams({ copyFrom: row.id })}`}>
+                          Tạo lại từ báo giá này
+                        </Link>
+                      )}
                       {canSubmit ? (
                         <Button
                           size="sm"
@@ -1030,13 +1078,7 @@ export function QuotesPage() {
                             aria-label={`Từ chối báo giá ${row.quotationCode}`}
                             disabled={!canDecide || rejectMutation.isPending}
                             title={!canDecide ? 'Không thể tự duyệt hoặc từ chối báo giá do chính bạn lập.' : undefined}
-                            onClick={() => {
-                              setActionError('');
-                              setActionMessage('');
-                              setRejectError('');
-                              rejectMutation.reset();
-                              setRejectingQuoteId(row.id);
-                            }}
+                            onClick={() => openDecisionDialog(row.id, false)}
                           >
                             <Ban size={14} /> Từ chối
                           </Button>
@@ -1086,7 +1128,7 @@ export function QuotesPage() {
         </Card>
       )}
 
-      {selectedQuote ? (
+      {selectedQuote && !rejectingQuote ? (
         <QuoteDetails
           quote={selectedQuote}
           lead={leadsById.get(selectedQuote.leadId)}
@@ -1106,14 +1148,8 @@ export function QuotesPage() {
               },
             })
           }
-          onReject={() => {
-            setActionError('');
-            setActionMessage('');
-            setDetailsError('');
-            setRejectError('');
-            rejectMutation.reset();
-            setRejectingQuoteId(selectedQuote.id);
-          }}
+          onReject={() => openDecisionDialog(selectedQuote.id, false)}
+          onRequestChanges={() => openDecisionDialog(selectedQuote.id, true)}
           onClose={() => {
             setSelectedQuoteId(null);
             setDetailsError('');
@@ -1121,16 +1157,17 @@ export function QuotesPage() {
         />
       ) : null}
       {rejectingQuote ? (
-        <RejectDialog
+        <QuoteDecisionDialog
           key={rejectingQuote.id}
           quote={rejectingQuote}
+          revision={revisionRequested}
           isPending={rejectMutation.isPending}
           error={rejectError}
           onClose={closeRejectDialog}
           onSubmit={(reason) => {
             setRejectError('');
             rejectMutation.mutate(
-              { quotationId: rejectingQuote.id, reason },
+              { quotationId: rejectingQuote.id, reason, revision: revisionRequested },
               {
                 onError: (error) => {
                   setRejectError(

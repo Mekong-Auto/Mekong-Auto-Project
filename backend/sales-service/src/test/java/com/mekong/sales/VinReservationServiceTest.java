@@ -5,6 +5,7 @@ import com.mekong.sales.client.VehicleInventoryInfo;
 import com.mekong.sales.client.VehicleInfo;
 import com.mekong.sales.config.VinReservationProperties;
 import com.mekong.sales.dto.request.CreateVinReservationRequest;
+import com.mekong.sales.dto.request.VinReservationListRequest;
 import com.mekong.sales.entity.*;
 import com.mekong.sales.exception.TestDriveException;
 import com.mekong.sales.exception.VinReservationException;
@@ -28,6 +29,9 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -106,6 +110,33 @@ class VinReservationServiceTest {
         order.verify(expiry).expirePendingForVin(VIN, appNow);
         order.verify(reservations).saveAndFlush(any());
         order.verify(em).refresh(any());
+    }
+
+    @Test void servesMinimalCustomerContextForCashierWithOneQueryPerPage() {
+        var id = UUID.randomUUID();
+        var row = new VinReservation(VIN, leadId, quoteId, staff, VinHoldType.STOCK_HOLD, t0.plusDays(1));
+        ReflectionTestUtils.setField(row, "id", id);
+        var context = mock(VinReservationRepository.CashierContextRow.class);
+        when(context.getReservationId()).thenReturn(id);
+        when(context.getCustomerName()).thenReturn("Nguyễn Văn An");
+        when(context.getCustomerPhone()).thenReturn("0900000001");
+        when(context.getQuotationCode()).thenReturn("BG-001");
+        when(reservations.findCashierContexts(List.of(id))).thenReturn(List.of(context));
+        when(reservations.findAll(org.mockito.ArgumentMatchers.<Specification<VinReservation>>any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(row)));
+        when(reservations.findById(id)).thenReturn(Optional.of(row));
+
+        var request = new VinReservationListRequest();
+        assertThat(service.list(request).data().getFirst().cashierContext()).isNull();
+        verify(reservations, never()).findCashierContexts(any());
+
+        when(actors.current()).thenReturn(new CurrentActor(manager, Set.of("FINANCE_CASHIER")));
+        var result = service.list(request).data().getFirst().cashierContext();
+        assertThat(result.customerName()).isEqualTo("Nguyễn Văn An");
+        assertThat(result.customerPhone()).isEqualTo("0900000001");
+        assertThat(result.quotationCode()).isEqualTo("BG-001");
+        verify(reservations).findCashierContexts(List.of(id));
+        assertThat(service.get(id).cashierContext()).isEqualTo(result);
     }
 
     @Test void rejectsContractedVinBeforeAnyExpiryOrInsert() {

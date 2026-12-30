@@ -18,6 +18,27 @@ public interface VinReservationRepository extends JpaRepository<VinReservation, 
 
     boolean existsByDepositIdAndIdNot(UUID depositId, UUID id);
 
+    interface CashierContextRow {
+        UUID getReservationId();
+        String getCustomerName();
+        String getCustomerPhone();
+        String getLeadCode();
+        String getQuotationCode();
+    }
+
+    @Query(value = """
+            SELECT r.reservation_id AS "reservationId",
+                   COALESCE(NULLIF(c.full_name, ''), l.contact_full_name) AS "customerName",
+                   COALESCE(NULLIF(c.phone, ''), l.contact_phone) AS "customerPhone",
+                   l.lead_code AS "leadCode", q.quotation_code AS "quotationCode"
+            FROM public.vin_reservations r
+            LEFT JOIN public.leads l ON l.lead_id = r.lead_id
+            LEFT JOIN public.customers c ON c.customer_id = l.customer_id
+            LEFT JOIN public.sales_quotations q ON q.quotation_id = r.quotation_id
+            WHERE r.reservation_id IN (:reservationIds)
+            """, nativeQuery = true)
+    List<CashierContextRow> findCashierContexts(@Param("reservationIds") Collection<UUID> reservationIds);
+
     @Query("""
             select count(r) > 0 from VinReservation r
             where r.vin = :vin and r.status = com.mekong.sales.entity.VinReservationStatus.PENDING_DEPOSIT

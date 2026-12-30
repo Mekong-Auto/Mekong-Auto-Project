@@ -22,6 +22,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -137,14 +138,35 @@ public class JobCardController {
         return result.getContent();
     }
 
+    public record SettlementJob(UUID id, String jobCardNumber, String vin, String customerName) { }
+    public record SettlementPage(List<SettlementJob> items, boolean hasNext) { }
+    public record SettlementSource(UUID id, String jobCardNumber, UUID customerId, String status, UUID currentQuotationId) { }
+
+    @GetMapping("/settlement-queue")
+    @PreAuthorize("hasRole('FINANCE_CASHIER')")
+    public SettlementPage settlementQueue(@RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "20") int size, HttpServletResponse response) {
+        Pageable bounds = listPage(page, size);
+        var jobs = jobCardService.listForSettlement(PageRequest.of(bounds.getPageNumber(), bounds.getPageSize(),
+                Sort.by(Sort.Direction.DESC, "createdAt", "id")));
+        var result = jobCardResponseMapper.toListResponses(jobs);
+        response.setHeader("Cache-Control", "no-store");
+        return new SettlementPage(result.map(row -> new SettlementJob(row.id(), row.jobCardNumber(), row.vin(), row.customerName()))
+                .getContent(), result.hasNext());
+    }
+
     @GetMapping("/{id}")
-    public JobCardResponse get(@PathVariable UUID id, Authentication authentication,
+    public Object get(@PathVariable UUID id, Authentication authentication,
                                HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
         UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
         JobCard jobCard = customerId == null
                 ? jobCardService.getVisibleToStaff(id, authentication) : jobCardService.get(id, customerId);
-        return jobCardResponseMapper.toResponse(jobCard);
+        JobCardResponse result = jobCardResponseMapper.toResponse(jobCard);
+        if (authentication.getAuthorities().stream().anyMatch(role -> "ROLE_FINANCE_CASHIER".equals(role.getAuthority()))) {
+            return new SettlementSource(result.id(), result.jobCardNumber(), result.customerId(), result.status(), result.currentQuotationId());
+        }
+        return result;
     }
 
     @PatchMapping("/{id}")

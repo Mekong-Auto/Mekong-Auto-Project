@@ -9,6 +9,7 @@ export interface CustomerSalesContract {
   id: string;
   contractNumber: string;
   quotationId?: string | null;
+  reservationId?: string | null;
   customerId: string;
   leadId: string;
   salesStaffId: string;

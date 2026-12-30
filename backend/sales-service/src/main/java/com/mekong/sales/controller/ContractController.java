@@ -64,6 +64,12 @@ public class ContractController {
         return ApiResponse.of(service.patch(parseId(id), request));
     }
 
+    @PostMapping("/{id}/cancel") @PreAuthorize(WRITE)
+    public ApiResponse<CancelContractResponse> cancel(@PathVariable("id") String id,
+            @Valid @RequestBody CancelContractRequest request) {
+        return ApiResponse.of(service.cancel(parseId(id), request.getReason()));
+    }
+
     @GetMapping("/review-queue") @PreAuthorize(MANAGER)
     public ApiResponse<List<ContractReviewQueueItem>> reviewQueue() {
         return ApiResponse.of(workflowService.reviewQueue());

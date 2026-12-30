@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { useAuth } from '@mekong/auth';
 import {
   Badge,
@@ -11,6 +12,7 @@ import {
   PageHeader,
   Segmented,
   Textarea,
+  buttonClass,
   formatDateTime,
   formatVND,
 } from '@mekong/ui';
@@ -23,13 +25,18 @@ import {
 } from '../../features/sales/services/quotations';
 import {
   cancelVinReservation,
+  contractErrorMessage,
   extendVinReservation,
   listAllVinReservations,
+  listContractReviewQueue,
   type VinReservation,
 } from '../../features/sales/services/contracts';
 import type { LeadListFilters, LeadResponse, QuotationResponse } from '../../features/sales/types';
+import { ContractReviewActions } from './ContractReviewActions';
+import { contractReviewQueueKey } from '../../features/sales/hooks/use-sales-approval-count';
+import { useSalesBasePath } from './sales-navigation';
 
-type Tab = 'DISCOUNT' | 'VIN';
+type Tab = 'DISCOUNT' | 'VIN' | 'CONTRACT';
 
 const EMPTY_QUOTATIONS: QuotationResponse[] = [];
 const EMPTY_RESERVATIONS: VinReservation[] = [];
@@ -58,6 +65,7 @@ function activeHold(reservation: VinReservation): boolean {
 }
 
 export function SalesApprovalsView() {
+  const salesBasePath = useSalesBasePath();
   const { session, user } = useAuth();
   const queryClient = useQueryClient();
   const accessToken = session?.accessToken ?? '';
@@ -71,6 +79,13 @@ export function SalesApprovalsView() {
   const [actionMessage, setActionMessage] = useState('');
   const [actionError, setActionError] = useState('');
 
+  const reviewQueue = useQuery({
+    queryKey: contractReviewQueueKey(user?.id),
+    queryFn: ({ signal }) => listContractReviewQueue(accessToken, signal),
+    enabled: apiReady && canApprove,
+  });
+  const reviewItems = apiReady && canApprove ? reviewQueue.data ?? [] : [];
+  const activeTab = tab === 'CONTRACT' && !canApprove ? 'DISCOUNT' : tab;
   const quotationsQuery = useQuery({
     queryKey: ['sales', 'quotations', user?.id],
     queryFn: ({ signal }) => listQuotations(accessToken, signal),
@@ -204,7 +219,7 @@ export function SalesApprovalsView() {
         eyebrow="Quản lý · Phê duyệt"
         title="Hàng chờ duyệt"
         sub="Danh sách và thao tác được đồng bộ trực tiếp với Sales API; hạn mức được backend áp dụng."
-        actions={<Badge tone="warn" className="px-3 py-1.5 text-[11px]">{pendingQuotes.length + activeReservations.length} hồ sơ</Badge>}
+        actions={<Badge tone="warn" className="px-3 py-1.5 text-[11px]">{pendingQuotes.length + activeReservations.length + reviewItems.length} hồ sơ</Badge>}
       />
 
       {!apiReady ? (
@@ -217,7 +232,7 @@ export function SalesApprovalsView() {
           Tài khoản không có quyền xem hàng chờ phê duyệt.
         </p>
       ) : null}
-      {loadError ? (
+      {activeTab !== 'CONTRACT' && loadError ? (
         <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
           Không tải được hàng chờ: {messageOf(loadError, 'Lỗi không xác định.')}
         </p>
@@ -229,23 +244,24 @@ export function SalesApprovalsView() {
         <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12px] font-semibold text-emerald-800">{actionMessage}</p>
       ) : null}
 
-      <Card>
+      {activeTab !== 'CONTRACT' && <Card>
         <div className="p-4 text-[12px] text-muted">
           Chỉ báo giá ở trạng thái <strong className="text-ink">Chờ duyệt</strong> mới xuất hiện tại đây.
           Thời hạn giữ VIN đã hết không được gia hạn; chỉ các phiếu đang còn hiệu lực mới nằm trong hàng chờ xử lý.
         </div>
-      </Card>
+      </Card>}
 
-      <Segmented
-        value={tab}
+      <Segmented<Tab>
+        value={activeTab}
         onChange={setTab}
         items={[
           { id: 'DISCOUNT', label: 'Báo giá chờ duyệt', count: pendingQuotes.length },
           { id: 'VIN', label: 'Giữ VIN đang hiệu lực', count: activeReservations.length },
+          ...(canApprove ? [{ id: 'CONTRACT' as const, label: 'Hợp đồng chờ duyệt', count: reviewItems.length }] : []),
         ]}
       />
 
-      {tab === 'DISCOUNT' ? (
+      {activeTab === 'DISCOUNT' ? (
         <Card>
           <DataTable
             rows={pendingQuotes}
@@ -299,7 +315,7 @@ export function SalesApprovalsView() {
             ]}
           />
         </Card>
-      ) : (
+      ) : activeTab === 'VIN' ? (
         <Card>
           <DataTable
             rows={activeReservations}
@@ -358,6 +374,53 @@ export function SalesApprovalsView() {
               },
             ]}
           />
+        </Card>
+      ) : apiReady && (
+        <Card>
+          {reviewQueue.isError ? (
+            <div className="space-y-2 p-4">
+              <p role="alert" className="text-xs text-red-800">Không tải được hàng chờ hợp đồng. {contractErrorMessage(reviewQueue.error)}</p>
+              <Button size="sm" variant="outline" disabled={reviewQueue.isFetching}
+                onClick={() => void reviewQueue.refetch()}>Tải lại hàng chờ hợp đồng</Button>
+            </div>
+          ) : (
+            <DataTable
+              rows={reviewItems}
+              rowKey={(row) => row.contractId}
+              empty={<p className="px-4 py-10 text-center text-xs text-muted">{reviewQueue.isLoading
+                ? 'Đang tải hàng chờ hợp đồng…' : 'Không có hợp đồng chờ duyệt hoặc xác minh chữ ký.'}</p>}
+              columns={[
+                { key: 'contract', header: 'Hợp đồng', render: (row) => (
+                  <div>
+                    <p className="font-bold text-ink">{row.contractNumber}</p>
+                    <p className="font-mono text-[11px] text-muted">{row.vin}</p>
+                  </div>
+                ) },
+                { key: 'customer', header: 'Khách hàng', render: (row) => row.customerName },
+                { key: 'total', header: 'Giá trị hợp đồng', align: 'right', render: (row) => formatVND(Number(row.totalPrice)) },
+                { key: 'status', header: 'Trạng thái', render: (row) => (
+                  <Badge tone={row.workflowStatus === 'PENDING_REVIEW' ? 'warn' : 'brand'}>
+                    {row.workflowStatus === 'PENDING_REVIEW' ? 'Chờ duyệt' : 'Chờ xác minh chữ ký'}
+                  </Badge>
+                ) },
+                { key: 'action', header: 'Thao tác', render: (row) => (
+                  <div className="space-y-2">
+                    <Link className={buttonClass('ghost', 'sm')} to={`${salesBasePath}/contracts/${encodeURIComponent(row.contractId)}`}>
+                      Xem chi tiết hợp đồng
+                    </Link>
+                    <ContractReviewActions
+                      key={`${row.contractId}:${row.workflowStatus}:${row.latestSignedDocument?.id ?? ''}`}
+                      contractId={row.contractId} contractNumber={row.contractNumber} accessToken={accessToken}
+                      status={row.workflowStatus} scan={row.latestSignedDocument} onSuccess={(message) => {
+                        setActionError('');
+                        setActionMessage(message);
+                      }}
+                    />
+                  </div>
+                ) },
+              ]}
+            />
+          )}
         </Card>
       )}
 

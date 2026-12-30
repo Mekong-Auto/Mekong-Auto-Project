@@ -24,6 +24,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -123,7 +124,8 @@ public class VinReservationService {
         CurrentActor actor = actors.current();
         Optional<VinReservation> result = staffOnly(actor)
                 ? reservations.findByIdAndSalesStaffId(id, actor.userId()) : reservations.findById(id);
-        return mapper.response(result.orElseThrow(VinReservationService::notFound));
+        var reservation = result.orElseThrow(VinReservationService::notFound);
+        return mapper.response(reservation, cashierContexts(actor, List.of(reservation)).get(reservation.getId()));
     }
 
     @Transactional(readOnly = true)
@@ -132,8 +134,17 @@ public class VinReservationService {
         UUID owner = staffOnly(actor) ? actor.userId() : null;
         if (owner != null && request.getSalesStaffId() != null) throw new AccessDeniedException("Staff filter not allowed");
         var page = reservations.findAll(VinReservationSpecifications.filter(request, owner, now()), request.pageable());
-        return new ApiResponse<>(page.getContent().stream().map(mapper::response).toList(), null,
+        var contexts = cashierContexts(actor, page.getContent());
+        return new ApiResponse<>(page.getContent().stream().map(row -> mapper.response(row, contexts.get(row.getId()))).toList(), null,
                 new PaginationMeta(page.getNumber() + 1, page.getSize(), page.getTotalElements(), page.getTotalPages()));
+    }
+
+    private Map<UUID, VinReservationResponse.CashierContext> cashierContexts(CurrentActor actor, List<VinReservation> rows) {
+        if (!actor.roles().contains("FINANCE_CASHIER") || rows.isEmpty()) return Map.of();
+        return reservations.findCashierContexts(rows.stream().map(VinReservation::getId).toList()).stream()
+                .collect(Collectors.toMap(VinReservationRepository.CashierContextRow::getReservationId,
+                        row -> new VinReservationResponse.CashierContext(row.getCustomerName(), row.getCustomerPhone(),
+                                row.getLeadCode(), row.getQuotationCode())));
     }
 
     @Transactional(readOnly = true)

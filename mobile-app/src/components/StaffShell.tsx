@@ -3,8 +3,8 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import type { ReactNode } from 'react';
-import { useCallback, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -12,14 +12,17 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { getStaffPreferencesSnapshot } from '../services/staffPreferences';
 import { AUTOMOTIVE, COLORS, FONTS, HIT_SLOP, MOTION, RADIUS, SPACING, STAFF_CONTENT } from '../theme/tokens';
 import { useRoleTheme } from '../theme/RoleThemeContext';
 import { hapticLight } from '../utils/haptics';
+import { preloadMoodSounds } from '../utils/moodSounds';
 import type { DockScrollSlackBridge } from './AutomotiveSurface';
 
 const logoLight = require('../../assets/images/brand/logo-lockup.webp');
 const logoDark = require('../../assets/images/brand/logo-lockup-dark.webp');
 const emblemLight = require('../../assets/images/brand/emblem-light.webp');
+const emblemDark = require('../../assets/images/brand/emblem-dark.webp');
 
 export function MekongBrand({
   width = 146,
@@ -48,6 +51,10 @@ export function MekongBrand({
  */
 export function StaffHeader({
   onLogout,
+  onOpenSecurity,
+  staffInitials,
+  online = true,
+  biometricActive = false,
   disabled = false,
   scrollY,
   canopyHeight,
@@ -55,7 +62,11 @@ export function StaffHeader({
   compactSubtitle,
   rightAction,
 }: {
-  onLogout: () => void;
+  onLogout?: () => void;
+  onOpenSecurity?: () => void;
+  staffInitials?: string;
+  online?: boolean;
+  biometricActive?: boolean;
   disabled?: boolean;
   scrollY?: SharedValue<number>;
   canopyHeight?: SharedValue<number>;
@@ -66,6 +77,18 @@ export function StaffHeader({
   const theme = useRoleTheme();
   const insets = useSafeAreaInsets();
   const hasCollapsible = Boolean(scrollY && compactTitle);
+  const avatarText =
+    staffInitials?.trim().slice(0, 2).toUpperCase() ||
+    (theme.key === 'TECHNICIAN' ? 'KT' : theme.key === 'CAR_SALES_STAFF' ? 'SB' : 'CV');
+
+  // Pre-download and silently warm the 3 mood chimes on iOS as soon as any staff dashboard mounts
+  // (after Welcome video unmounts) so tap #1 on every stop in Settings plays immediately.
+  // On Android, skip eager ExoPlayer/MediaSession creation on login to keep dashboard transitions fast.
+  useEffect(() => {
+    if (Platform.OS === 'ios' && onOpenSecurity && getStaffPreferencesSnapshot().hapticAndSoundEnabled) {
+      preloadMoodSounds();
+    }
+  }, [onOpenSecurity]);
 
   const fullLogoStyle = useAnimatedStyle(() => {
     if (!scrollY || !hasCollapsible) return { opacity: 1 };
@@ -121,18 +144,23 @@ export function StaffHeader({
 
   return (
     <Animated.View style={[styles.header, { paddingTop: insets.top }, collapsedShellStyle]}>
-      <StatusBar style="dark" />
+      <StatusBar style={theme.statusBarStyle} />
       <Animated.View pointerEvents="none" style={[styles.headerFrostedBg, { backgroundColor: theme.headerFrosted }, headerFrostedStyle]} />
       <View style={styles.headerInner}>
-        {/* Left slot: Full on-light logo crossfades into compact Mekong Emblem when collapsed */}
+        {/* Left slot: Full logo crossfades into compact Mekong Emblem when collapsed */}
         <View style={styles.leftSlot}>
           <Animated.View style={fullLogoStyle}>
-            <MekongBrand width={128} variant="light" />
+            <MekongBrand width={128} variant={theme.logoVariant} />
           </Animated.View>
           {hasCollapsible && (
             <Animated.View style={[styles.compactEmblemWrap, compactEmblemStyle]} pointerEvents="none">
               <View style={[styles.compactEmblemCircle, { backgroundColor: theme.soft, borderColor: theme.border }]}>
-                <Image source={emblemLight} style={styles.compactEmblemImg} contentFit="contain" accessible={false} />
+                <Image
+                  source={theme.logoVariant === 'dark' ? emblemDark : emblemLight}
+                  style={styles.compactEmblemImg}
+                  contentFit="contain"
+                  accessible={false}
+                />
               </View>
             </Animated.View>
           )}
@@ -140,7 +168,13 @@ export function StaffHeader({
 
         {/* Center slot: Collapses in cleanly with crisp Title + tabular KPI readout */}
         {hasCollapsible && (
-          <Animated.View style={[styles.compactCenter, compactCenterStyle]} pointerEvents="none">
+          <Animated.View
+            style={[
+              styles.compactCenter,
+              compactCenterStyle,
+            ]}
+            pointerEvents="none"
+          >
             <Text style={[styles.compactTitle, { color: theme.ink }]} numberOfLines={1} maxFontSizeMultiplier={1.15}>
               {compactTitle}
             </Text>
@@ -152,30 +186,70 @@ export function StaffHeader({
           </Animated.View>
         )}
 
-        {/* Right slot: Optional quick action + clean Porcelain Logout pill */}
+        {/* Right slot: Optional quick action + Clean Staff Avatar Settings Pill (replaces duplicate Settings + Logout) */}
         <View style={styles.rightSlot}>
           {rightAction}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Đăng xuất"
-            accessibilityState={{ disabled }}
-            disabled={disabled}
-            hitSlop={HIT_SLOP}
-            onPress={() => {
-              hapticLight();
-              onLogout();
-            }}
-            style={({ pressed }) => [
-              styles.logout,
-              { backgroundColor: theme.glassSoft, borderColor: theme.glassBorder },
-              (pressed || disabled) && styles.dimmed,
-            ]}
-          >
-            <Ionicons name="log-out-outline" size={15} color={theme.primaryDark} accessible={false} />
-            <Text style={[styles.logoutText, { color: theme.primaryDark }]} maxFontSizeMultiplier={1.2}>
-              Thoát
-            </Text>
-          </Pressable>
+          {onOpenSecurity ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={biometricActive ? 'Cài đặt tài khoản (Mở khóa nhanh đang bật)' : 'Cài đặt tài khoản'}
+              accessibilityState={{ disabled }}
+              disabled={disabled}
+              hitSlop={HIT_SLOP}
+              onPress={() => {
+                hapticLight();
+                onOpenSecurity();
+              }}
+              style={({ pressed }) => [
+                styles.avatarSettingsBtn,
+                { backgroundColor: theme.glassSoft, borderColor: theme.glassBorder },
+                (pressed || disabled) && styles.dimmed,
+              ]}
+            >
+              <View style={[styles.avatarCircle, { backgroundColor: theme.badgeBg }]}>
+                <Text style={[styles.avatarInitials, { color: theme.badgeInk }]} maxFontSizeMultiplier={1.1}>
+                  {avatarText}
+                </Text>
+                <View
+                  style={[
+                    styles.avatarStatusDot,
+                    {
+                      backgroundColor: online ? theme.success : theme.warning,
+                      borderColor: theme.surface,
+                    },
+                  ]}
+                />
+              </View>
+              <Ionicons
+                name="settings-outline"
+                size={18}
+                color={biometricActive ? theme.interactiveAccent : theme.ink3}
+                accessible={false}
+              />
+            </Pressable>
+          ) : onLogout ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Đăng xuất"
+              accessibilityState={{ disabled }}
+              disabled={disabled}
+              hitSlop={HIT_SLOP}
+              onPress={() => {
+                hapticLight();
+                onLogout();
+              }}
+              style={({ pressed }) => [
+                styles.logout,
+                { backgroundColor: theme.glassSoft, borderColor: theme.glassBorder },
+                (pressed || disabled) && styles.dimmed,
+              ]}
+            >
+              <Ionicons name="log-out-outline" size={15} color={theme.primaryDark} accessible={false} />
+              <Text style={[styles.logoutText, { color: theme.primaryDark }]} maxFontSizeMultiplier={1.2}>
+                Thoát
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
       <Animated.View pointerEvents="none" style={[styles.collapsedRim, { backgroundColor: theme.canopyBorder }, collapsedRimStyle]} />
@@ -325,19 +399,21 @@ export function StaffOverview({
             <View
               style={[
                 styles.statusPill,
-                isWarningStatus ? styles.statusPillWarning : styles.statusPillLive,
+                isWarningStatus
+                  ? { backgroundColor: theme.warningSoft, borderColor: theme.warningBg }
+                  : { backgroundColor: theme.successSoft, borderColor: theme.successBg },
               ]}
             >
               <View
                 style={[
                   styles.statusDot,
-                  { backgroundColor: isWarningStatus ? COLORS.warningBright : COLORS.success },
+                  { backgroundColor: isWarningStatus ? theme.warningBright : theme.success },
                 ]}
               />
               <Text
                 style={[
                   styles.statusText,
-                  { color: isWarningStatus ? COLORS.warning : COLORS.success },
+                  { color: isWarningStatus ? theme.warning : theme.success },
                 ]}
                 maxFontSizeMultiplier={MOTION.maxFontScale}
               >
@@ -409,8 +485,8 @@ const styles = StyleSheet.create({
   },
   compactCenter: {
     position: 'absolute',
-    left: 60,
-    right: 98,
+    left: 56,
+    right: 90,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -446,6 +522,39 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceGlassSoft,
     borderWidth: 1,
     borderColor: COLORS.surfaceGlassBorder,
+  },
+  avatarSettingsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    minHeight: 42,
+    paddingLeft: 5,
+    paddingRight: 11,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+  },
+  avatarCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  avatarInitials: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 11.5,
+    letterSpacing: 0.2,
+  },
+  avatarStatusDot: {
+    position: 'absolute',
+    bottom: -1,
+    right: -1,
+    width: 9,
+    height: 9,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1.5,
   },
   dimmed: { opacity: 0.58 },
   logoutText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.peacockDark },
@@ -488,8 +597,8 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontFamily: FONTS.extraBold,
     fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -0.9,
+    lineHeight: 35,
+    letterSpacing: -0.45,
     color: COLORS.ink,
   },
   context: {
