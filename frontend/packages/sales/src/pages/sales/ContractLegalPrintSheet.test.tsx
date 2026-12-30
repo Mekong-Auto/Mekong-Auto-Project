@@ -242,7 +242,7 @@ it('lưu chỉnh sửa và nhập thông tin cũ vào DB bằng PATCH có chủ 
 
 describe('Duyệt và nộp bản scan hợp đồng', () => {
   it.each([
-    ['DRAFT', 'Bản in chính thức mở sau khi quản lý duyệt hợp đồng.'],
+    ['DRAFT', 'Chốt bản in để mở chức năng in hợp đồng.'],
     ['PENDING_REVIEW', 'Bản in chính thức mở sau khi quản lý duyệt hợp đồng.'],
     ['CHANGES_REQUESTED', 'Bản in chính thức mở sau khi quản lý duyệt hợp đồng.'],
     ['PENDING_SIGNATURE_VERIFICATION', 'Bản scan đang chờ quản lý xác minh.'],

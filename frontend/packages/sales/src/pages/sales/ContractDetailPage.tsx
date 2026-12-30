@@ -279,7 +279,7 @@ export function ContractDetailPage() {
   const uploadMutation = useMutation({
     mutationFn: () => {
       if (!accessToken || !contract || !signedFile) throw new Error('Chọn bản scan hợp đồng đã ký trước.');
-      if (!canUploadSignedDocument) throw new Error('Chỉ nộp bản scan khi hợp đồng đã được duyệt và đang chờ ký.');
+      if (!canUploadSignedDocument) throw new Error('Chỉ nộp bản scan khi bản in đã được chốt và hợp đồng đang chờ ký.');
       if (signedFileError) throw new Error(signedFileError);
       return uploadSignedContractDocument(contract.id, signedFile, accessToken);
     },
@@ -399,6 +399,7 @@ export function ContractDetailPage() {
     : workflowQuery.isPending ? 'Đang kiểm tra trạng thái duyệt.'
     : workflowQuery.isError ? 'Chưa xác nhận được trạng thái duyệt. Vui lòng tải lại tiến độ.'
     : workflowStatus === 'PENDING_SIGNATURE_VERIFICATION' ? 'Bản scan đang chờ quản lý xác minh.'
+    : workflowStatus === 'DRAFT' ? 'Chốt bản in để mở chức năng in hợp đồng.'
     : 'Bản in chính thức mở sau khi quản lý duyệt hợp đồng.';
 
   return (

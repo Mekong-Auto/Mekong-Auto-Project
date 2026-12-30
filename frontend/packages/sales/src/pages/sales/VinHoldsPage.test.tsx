@@ -30,7 +30,11 @@ const inventory = {
 vi.mock('../../features/sales/services/leads', () => ({
   listAllLeads: async () => ({ items: [lead], meta }), listLeadAssignees: async () => [],
 }));
-vi.mock('../../features/sales/services/quotations', () => ({ listQuotations: async () => ({ items: [quotation], meta }) }));
+vi.mock('../../features/sales/services/quotations', () => ({
+  listQuotations: async () => ({
+    items: [quotation, { ...quotation, id: 'quote-2', quotationCode: 'BG-02' }], meta,
+  }),
+}));
 vi.mock('../../features/sales/services/customer-sales', () => ({ listAllSalesContracts: vi.fn() }));
 vi.mock('../../features/sales/services/vin-reservations', () => ({
   listVinInventory: async () => [inventory, { ...inventory, vin: 'RLLAB12C3S0000002', variantId: 3 }],
@@ -79,17 +83,19 @@ describe('Chuyển bước trên màn giữ VIN', () => {
     expect(quoteSelect.value).toBe('quote-1');
   });
 
-  it('mở đúng lượt đang chờ cọc và hiện đường dẫn lập hợp đồng cho lượt đã khóa', async () => {
+  it('mở đúng lượt đang chờ cọc và cho lập nháp từ cả lượt chờ cọc và lượt đã khóa còn hạn', async () => {
     const pending = hold('pending-1', 'PENDING_DEPOSIT');
     const locked = { ...hold('locked-1', 'LOCKED'), quotationId: 'quote-2' };
     renderHolds('/admin/sales-manager/vin-holds?quotationId=quote-1', [pending, locked]);
     const details = within(await screen.findByRole('dialog', { name: 'Chi tiết giữ VIN' }));
-    expect(details.getByText(/Chờ Thu ngân thu cọc tại/)).toBeDefined();
+    expect(details.getByText(/Có thể lập hợp đồng nháp/)).toBeDefined();
     expect(details.getByText('/staff/finance/sales')).toBeDefined();
-    expect(details.queryByRole('link', { name: 'Tạo hợp đồng' })).toBeNull();
+    expect((await details.findByRole('link', { name: 'Tạo hợp đồng' })).getAttribute('href'))
+      .toBe('/admin/sales-manager/contracts/new?reservationId=pending-1&quotationId=quote-1');
     expect(screen.queryByRole('dialog', { name: 'Tạo giữ VIN cho khách' })).toBeNull();
-    const contractLink = await screen.findByRole('link', { name: 'Tạo hợp đồng' });
-    expect(contractLink.getAttribute('href')).toBe('/admin/sales-manager/contracts/new?reservationId=locked-1&quotationId=quote-2');
+    const lockedRow = within(await screen.findByRole('row', { name: /locked-1/ }));
+    expect(lockedRow.getByRole('link', { name: 'Tạo hợp đồng' }).getAttribute('href'))
+      .toBe('/admin/sales-manager/contracts/new?reservationId=locked-1&quotationId=quote-2');
   });
 
   it('giữ chế độ chỉ xem với giám đốc, kể cả khi có lượt giữ đã khóa', async () => {

@@ -123,7 +123,7 @@ describe('Tạo hợp đồng và chuẩn bị bản in', () => {
   it('bỏ qua liên kết không khớp và giữ lựa chọn đã nhập tay khi URL thay đổi', async () => {
     mockLinkedCandidates();
     renderForm('/staff/sales/contracts/new?quotationId=quotation-1&reservationId=reservation-2');
-    expect(await screen.findByText(/Không tìm thấy lượt giữ đã khóa còn hiệu lực khớp với liên kết/)).toBeDefined();
+    expect(await screen.findByText(/Không tìm thấy lượt giữ VIN còn hiệu lực khớp với liên kết/)).toBeDefined();
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^1\. Chọn khách hàng/ }).value).toBe('');
 
     change(/^1\. Chọn khách hàng/, 'customer-2');
@@ -137,15 +137,32 @@ describe('Tạo hợp đồng và chuẩn bị bản in', () => {
     expect(fieldValue('Phụ kiện ghi trên hợp đồng')).toBe('Thảm đã nhập tay');
   });
 
-  it('không điền lượt chờ cọc dù các mã trong liên kết khớp', async () => {
+  it('điền lượt giữ chờ cọc còn hạn, cảnh báo nhưng cho tạo hợp đồng nháp', async () => {
     mockLinkedCandidates();
     vi.mocked(listContractCandidates).mockResolvedValue([
-      alternateCandidate,
       { ...candidate, reservation: { ...candidate.reservation, status: 'PENDING_DEPOSIT' } },
+    ]);
+    vi.mocked(createContract).mockResolvedValue({ id: 'new-contract' } as Awaited<ReturnType<typeof createContract>>);
+    renderForm('/staff/sales/contracts/new?quotationId=quotation-1&reservationId=reservation-1');
+
+    expect(await screen.findByText('Giữ VIN chưa khóa cọc.')).toBeDefined();
+    expect(screen.queryByRole('link', { name: '/staff/finance/sales' })).toBeNull();
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^3\. Chọn xe/ }).value).toBe('reservation-1');
+    const create = screen.getByRole<HTMLButtonElement>('button', { name: 'Tạo hợp đồng' });
+    await waitFor(() => expect(create.disabled).toBe(false));
+    fireEvent.click(create);
+    expect(await screen.findByRole('heading', { name: 'Chi tiết hợp đồng đã tạo' })).toBeDefined();
+    expect(createContract).toHaveBeenCalledWith(expect.objectContaining({ reservationId: 'reservation-1' }), 'sales-token');
+  });
+
+  it('bỏ qua liên kết lượt giữ chờ cọc đã hết hạn', async () => {
+    mockLinkedCandidates();
+    vi.mocked(listContractCandidates).mockResolvedValue([
+      { ...candidate, reservation: { ...candidate.reservation, status: 'PENDING_DEPOSIT', expiresAt: '2000-01-01' } },
     ]);
     renderForm('/staff/sales/contracts/new?quotationId=quotation-1&reservationId=reservation-1');
 
-    expect(await screen.findByText(/Không tìm thấy lượt giữ đã khóa còn hiệu lực khớp với liên kết/)).toBeDefined();
+    expect(await screen.findByText(/Không tìm thấy lượt giữ VIN còn hiệu lực khớp với liên kết/)).toBeDefined();
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^1\. Chọn khách hàng/ }).value).toBe('');
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Tạo hợp đồng' }).disabled).toBe(true);
     expect(createContract).not.toHaveBeenCalled();
