@@ -25,7 +25,8 @@ import Animated, {
 import type { CustomerVehicle, RecallAlert } from '../types/database';
 import { recallRemedyLabel } from '../utils/workshopDisplay';
 import { hapticSelection, hapticWarning } from '../utils/haptics';
-import { COLORS, FONTS, MOTION, RADIUS, SHADOWS, SPACING } from '../theme/tokens';
+import { FONTS, MOTION, RADIUS, SHADOWS, SPACING, type RoleThemePalette } from '../theme/tokens';
+import { useThemedColors, useThemedStyles, type ThemedColors } from '../theme/RoleThemeContext';
 
 export type RecallPanelItem = Pick<
   RecallAlert,
@@ -35,6 +36,7 @@ export type RecallPanelItem = Pick<
 type ScrollViewHandle = React.ComponentRef<typeof ScrollView>;
 
 function RecallDot({ active }: { active: boolean }) {
+  const styles = useThemedStyles(createStyles);
   const reducedMotion = useReducedMotion();
   const dotStyle = useAnimatedStyle(() => {
     const targetWidth = active ? 20 : 6;
@@ -58,11 +60,15 @@ export function WorkshopRecallCarousel({
   alerts,
   autoAttachedInDemo,
   onInspect,
+  onStartIntake,
 }: {
   alerts: RecallPanelItem[];
   autoAttachedInDemo: boolean;
   onInspect: (index: number) => void;
+  onStartIntake?: () => void;
 }) {
+  const COLORS = useThemedColors();
+  const styles = useThemedStyles(createStyles);
   const reducedMotion = useReducedMotion();
   const pagerRef = useRef<ScrollViewHandle>(null);
   const [cardWidth, setCardWidth] = useState(0);
@@ -166,18 +172,37 @@ export function WorkshopRecallCarousel({
             )}
 
             <View style={styles.bannerFooterRow}>
-              {autoAttachedInDemo ? (
-                <View style={styles.autoTagWrap}>
-                  <Ionicons name="checkmark-circle" size={14} color={COLORS.success} />
-                  <Text style={styles.autoTagText} numberOfLines={1}>
-                    Đã gắn tự động vào Lệnh sửa chữa
+              <View style={styles.bannerFooterLeft}>
+                {autoAttachedInDemo ? (
+                  <View style={styles.autoTagWrap}>
+                    <Ionicons name="checkmark-circle" size={14} color={COLORS.success} />
+                    <Text style={styles.autoTagText} numberOfLines={1}>
+                      Đã gắn tự động vào lệnh
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.inspectHintRow}>
+                    <Text style={styles.inspectHintText}>Xem chi tiết</Text>
+                    <Ionicons name="chevron-forward" size={14} color={COLORS.warning} />
+                  </View>
+                )}
+              </View>
+              {onStartIntake && (
+                <TouchableOpacity
+                  style={styles.quickIntakeBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Chuyển sang tiếp nhận kèm triệu hồi"
+                  onPress={(event) => {
+                    event.stopPropagation?.();
+                    hapticSelection();
+                    onStartIntake();
+                  }}
+                >
+                  <Text style={styles.quickIntakeBtnText} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                    Tiếp nhận
                   </Text>
-                </View>
-              ) : (
-                <View style={styles.inspectHintRow}>
-                  <Text style={styles.inspectHintText}>Chạm xem chi tiết đầy đủ</Text>
-                  <Ionicons name="chevron-forward" size={14} color={COLORS.warning} />
-                </View>
+                  <Ionicons name="arrow-forward" size={13} color={COLORS.white} accessible={false} />
+                </TouchableOpacity>
               )}
             </View>
           </Pressable>
@@ -261,6 +286,8 @@ export function WorkshopRecallModal({
   onClose: () => void;
   onStartIntake: () => void;
 }) {
+  const COLORS = useThemedColors();
+  const styles = useThemedStyles(createStyles);
   const reducedMotion = useReducedMotion();
   const { width, height } = useWindowDimensions();
   const pagerRef = useRef<ScrollViewHandle>(null);
@@ -638,7 +665,7 @@ export function WorkshopRecallModal({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleSheet.create({
   carouselShell: {
     backgroundColor: COLORS.warningSoft,
     borderWidth: 1,
@@ -691,7 +718,7 @@ const styles = StyleSheet.create({
     marginTop: 7,
   },
   bannerDesc: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     color: COLORS.muted,
     fontSize: 12.5,
     lineHeight: 18,
@@ -709,6 +736,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
+  },
+  bannerFooterLeft: {
+    flex: 1,
+    minWidth: 0,
+  },
+  quickIntakeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 34,
+    paddingHorizontal: 11,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.warning,
+  },
+  quickIntakeBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.white,
   },
   autoTagWrap: {
     flexDirection: 'row',
@@ -740,7 +786,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderTopWidth: 1,
     borderTopColor: COLORS.warningBg,
-    backgroundColor: 'rgba(230, 207, 175, 0.34)',
+    backgroundColor: theme.isDark ? 'rgba(86, 64, 31, 0.34)' : 'rgba(230, 207, 175, 0.34)',
   },
   arrowBtn: {
     width: 36,
@@ -748,7 +794,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.warningBg,
   },
@@ -786,8 +832,10 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.backdrop,
   },
   modalCard: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderRadius: 24,
+    borderWidth: 1,
+    borderColor: COLORS.line,
     padding: 20,
     ...SHADOWS.card,
   },
@@ -814,7 +862,7 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
   },
   modalSub: {
-    fontFamily: FONTS.regular,
+    fontFamily: FONTS.medium,
     fontSize: 12.5,
     lineHeight: 18,
     color: COLORS.muted,

@@ -11,6 +11,10 @@
     "@mekong/api-client": "*",
     "@mekong/auth": "*",
     "@mekong/types": "*",
-    "@mekong/ui": "*"
+    "@mekong/ui": "*",
+    "three": "^0.186.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.186.0"
   }
 }

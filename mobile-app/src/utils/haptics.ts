@@ -1,5 +1,6 @@
 // src/utils/haptics.ts
 import { Platform } from 'react-native';
+import { getStaffPreferencesSnapshot } from '../services/staffPreferences';
 
 type ExpoHapticsModule = typeof import('expo-haptics');
 
@@ -7,6 +8,7 @@ let cachedModule: ExpoHapticsModule | null | undefined;
 
 function getHaptics(): ExpoHapticsModule | null {
   if (Platform.OS === 'web') return null;
+  if (!getStaffPreferencesSnapshot().hapticAndSoundEnabled) return null;
   if (cachedModule !== undefined) return cachedModule;
   try {
     // Lazy require keeps Node contract tests and web SSR free of native module crashes.

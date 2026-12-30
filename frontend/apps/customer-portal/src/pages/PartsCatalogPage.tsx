@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -62,6 +62,13 @@ function categoryTerms(category: typeof PART_CATEGORIES[number]) {
   return 'alternative' in category ? [category.query, category.alternative] : [category.query];
 }
 
+const SORT_OPTIONS = [
+  { value: 'partNumber,asc', label: 'Mã linh kiện tiêu chuẩn' },
+  { value: 'retailPrice,asc', label: 'Giá: Thấp đến Cao' },
+  { value: 'retailPrice,desc', label: 'Giá: Cao đến Thấp' },
+  { value: 'partName,asc', label: 'Tên phụ tùng (A - Z)' },
+] as const;
+
 export function PartsCatalogPage() {
   const [searchParams] = useSearchParams();
   const urlModel = searchParams.get('model');
@@ -75,8 +82,31 @@ export function PartsCatalogPage() {
   });
   const [selectedCategory, setSelectedCategory] = useState<string>('Tất cả danh mục');
   const [sortOption, setSortOption] = useState<string>('partNumber,asc');
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
+  const sortMenuRef = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(0);
   const pageSize = 12;
+
+  useEffect(() => {
+    if (!sortMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (sortMenuRef.current && !sortMenuRef.current.contains(event.target as Node)) {
+        setSortMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSortMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [sortMenuOpen]);
+
+  const activeSortLabel =
+    SORT_OPTIONS.find((opt) => opt.value === sortOption)?.label ?? SORT_OPTIONS[0].label;
 
   useEffect(() => {
     if (urlModel) {
@@ -264,7 +294,7 @@ export function PartsCatalogPage() {
             <div className="relative flex items-center justify-center lg:col-span-7 lg:justify-end">
               <div className="relative w-full max-w-[860px]">
                 <img
-                  src="/images/catalog/hero-parts.jpg"
+                  src="/images/catalog/hero-parts.webp"
                   alt="Toàn cảnh linh kiện và phụ tùng xe Toyota Mekong Auto"
                   className="w-full object-contain select-none"
                   loading="eager"
@@ -350,20 +380,66 @@ export function PartsCatalogPage() {
 
               <div className="flex items-center gap-2">
                 <span className="hidden text-xs font-semibold text-muted lg:inline">Sắp xếp:</span>
-                <select
-                  value={sortOption}
-                  onChange={(e) => {
-                    setSortOption(e.target.value);
-                    setPage(0);
-                    scrollToCatalogTop();
-                  }}
-                  className="h-11 rounded-full border border-line bg-white px-4 text-xs font-semibold text-ink shadow-xs focus:border-brand-500 focus:outline-none"
-                >
-                  <option value="partNumber,asc">Mã linh kiện tiêu chuẩn</option>
-                  <option value="retailPrice,asc">Giá: Thấp đến Cao</option>
-                  <option value="retailPrice,desc">Giá: Cao đến Thấp</option>
-                  <option value="partName,asc">Tên phụ tùng (A - Z)</option>
-                </select>
+                <div ref={sortMenuRef} className="relative">
+                  <button
+                    type="button"
+                    aria-haspopup="listbox"
+                    aria-expanded={sortMenuOpen}
+                    aria-label="Sắp xếp phụ tùng"
+                    onClick={() => setSortMenuOpen((prev) => !prev)}
+                    className={cn(
+                      'inline-flex h-11 min-w-[196px] cursor-pointer items-center justify-between gap-2.5 rounded-full border bg-white px-4 text-xs font-semibold text-ink shadow-xs transition-colors',
+                      sortMenuOpen
+                        ? 'border-ink ring-1 ring-ink/10'
+                        : 'border-line hover:border-ink/30',
+                    )}
+                  >
+                    <span className="truncate">{activeSortLabel}</span>
+                    <ChevronDown
+                      size={15}
+                      aria-hidden="true"
+                      className={cn(
+                        'shrink-0 text-muted transition-transform duration-200',
+                        sortMenuOpen && 'rotate-180 text-ink',
+                      )}
+                    />
+                  </button>
+
+                  {sortMenuOpen ? (
+                    <div
+                      role="listbox"
+                      aria-label="Tùy chọn sắp xếp phụ tùng"
+                      className="absolute right-0 z-40 mt-2 w-56 overflow-hidden rounded-2xl border border-line bg-white p-1.5 shadow-[0_18px_44px_rgba(10,12,16,0.14)]"
+                    >
+                      {SORT_OPTIONS.map((opt) => {
+                        const selected = opt.value === sortOption;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="option"
+                            aria-selected={selected}
+                            onClick={() => {
+                              setSortOption(opt.value);
+                              setSortMenuOpen(false);
+                              setPage(0);
+                              scrollToCatalogTop();
+                            }}
+                            className={cn(
+                              'flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold transition-colors',
+                              selected
+                                ? 'bg-mist text-ink'
+                                : 'text-ink/75 hover:bg-mist/60 hover:text-ink',
+                            )}
+                          >
+                            <span>{opt.label}</span>
+                            {selected ? <Check size={14} className="shrink-0 text-brand-600" /> : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
               </div>
             </div>
 
@@ -725,16 +801,16 @@ export function PartsCatalogPage() {
               {/* Khung ảnh xe sắc nét 100%, giữ nguyên tỉ lệ 16:10 tự nhiên không méo ảnh */}
               <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100">
                 <img
-                  src="/images/catalog/hilux-trust-banner.webp"
-                  alt="Toyota Hilux phụ tùng và dịch vụ chính hãng Mekong Auto"
-                  className="size-full object-cover transition-transform duration-700 group-hover:scale-105 select-none"
+                  src="/images/vehicles/hilux/hero/hero-hilux.webp"
+                  alt="Toyota Hilux Trailhunter 2026 phụ tùng và dịch vụ chính hãng Mekong Auto"
+                  className="size-full object-cover object-[72%_50%] transition-transform duration-700 group-hover:scale-105 select-none"
                   loading="eager"
                 />
 
                 {/* Huy hiệu trên ảnh xe */}
                 <div className="absolute top-4 left-4">
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white/95 px-3 py-1 text-xs font-bold text-ink shadow-sm backdrop-blur-md">
-                    <Car size={13} className="text-brand-600" /> Toyota Hilux Adventure
+                    <Car size={13} className="text-brand-600" /> Toyota Hilux Trailhunter 2026
                   </span>
                 </div>
 

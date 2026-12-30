@@ -13,3 +13,10 @@ export { PartVehicleCategoryFilters } from './components/PartVehicleCategoryFilt
 export * from './utils/part-filters';
 export * from './utils/uuid';
 export * from './utils/parts-permissions';
+export * from './services/parts-assistant-api';
+export {
+  PARTS_ASSISTANT_ALLOWED_ROLES,
+  canUsePartsAssistant,
+  canUsePartsInventoryTools,
+} from './hooks/use-parts-assistant';
+export { PartsAssistantDrawer } from './components/PartsAssistantDrawer';

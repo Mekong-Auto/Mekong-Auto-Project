@@ -138,3 +138,73 @@ export function clearAdvisorIntakeDraft(vin: string): void {
     // Ignore cleanup errors.
   }
 }
+
+export function listAdvisorIntakeDrafts(now = Date.now()): AdvisorIntakeDraft[] {
+  const drafts: AdvisorIntakeDraft[] = [];
+  try {
+    if (Platform.OS === 'web') {
+      const storage = globalThis.localStorage;
+      if (!storage) return drafts;
+      const prefix = `${DRAFT_DIR_KEY}.`;
+      const matchingVins: string[] = [];
+      for (let i = 0; i < storage.length; i += 1) {
+        const key = storage.key(i);
+        if (key && key.startsWith(prefix)) {
+          matchingVins.push(key.slice(prefix.length));
+        }
+      }
+      for (const vin of matchingVins) {
+        const parsed = readAdvisorIntakeDraft(vin, now);
+        if (parsed) drafts.push(parsed);
+      }
+    } else {
+      const directory = new Directory(Paths.document, DRAFT_DIR_KEY);
+      if (!directory.exists) return drafts;
+      for (const entry of directory.list()) {
+        if (!(entry instanceof File) || !entry.name.endsWith('.json')) continue;
+        const vin = entry.name.slice(0, -5);
+        const parsed = readAdvisorIntakeDraft(vin, now);
+        if (parsed) drafts.push(parsed);
+      }
+    }
+  } catch {
+    return drafts;
+  }
+  return drafts.sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
+}
+
+export function countAdvisorIntakeDrafts(now = Date.now()): number {
+  return listAdvisorIntakeDrafts(now).length;
+}
+
+export function clearAllAdvisorIntakeDrafts(): number {
+  let cleared = 0;
+  try {
+    if (Platform.OS === 'web') {
+      const storage = globalThis.localStorage;
+      if (!storage) return 0;
+      const prefix = `${DRAFT_DIR_KEY}.`;
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < storage.length; i += 1) {
+        const key = storage.key(i);
+        if (key && key.startsWith(prefix)) keysToRemove.push(key);
+      }
+      for (const key of keysToRemove) {
+        storage.removeItem(key);
+        cleared += 1;
+      }
+      return cleared;
+    }
+    const directory = new Directory(Paths.document, DRAFT_DIR_KEY);
+    if (!directory.exists) return 0;
+    for (const entry of directory.list()) {
+      if (entry instanceof File && entry.name.endsWith('.json')) {
+        entry.delete();
+        cleared += 1;
+      }
+    }
+  } catch {
+    // Ignore cleanup errors.
+  }
+  return cleared;
+}

@@ -25,11 +25,11 @@ import {
   salesCalendarToday,
 } from '../utils/salesAppointment';
 
-type Props = { value: string; onApply: (value: string) => void; onClose: () => void };
+type Props = { value: string; onApply: (value: string) => void; onClose: () => void; inline?: boolean };
 const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const monthStart = (day: Date, offset = 0) => new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + offset, 1));
 
-export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
+export function SalesAppointmentPicker({ value, onApply, onClose, inline = false }: Props) {
   const theme = useRoleTheme();
   const reducedMotion = useReducedMotion();
   const [initial] = useState(() => salesCalendarSelection(value));
@@ -59,16 +59,15 @@ export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
     }
   };
 
-  return (
-    <Modal transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Đóng lịch lái thử" />
-        <Animated.View
-          entering={reducedMotion ? undefined : FadeInDown.duration(220).easing(Easing.out(Easing.cubic))}
-          style={styles.card}
-          accessibilityViewIsModal
-        >
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+  const content = (
+    <KeyboardAvoidingView style={[styles.backdrop, { backgroundColor: theme.backdrop }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Đóng lịch lái thử" />
+      <Animated.View
+        entering={reducedMotion ? undefined : FadeInDown.duration(220).easing(Easing.out(Easing.cubic))}
+        style={[styles.card, { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border }]}
+        accessibilityViewIsModal
+      >
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
             <View style={styles.headerRow}>
               <Text style={[styles.title, { color: theme.ink }]} accessibilityRole="header">Chọn ngày giờ lái thử</Text>
               <TouchableOpacity
@@ -173,7 +172,7 @@ export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
               />
             </View>
             <Text style={[styles.hint, { color: theme.muted }]}>Showroom nhận lịch từ 08:00 đến trước 18:00.</Text>
-            {!!error && <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text>}
+            {!!error && <Text style={[styles.error, { color: theme.error }]} accessibilityLiveRegion="polite">{error}</Text>}
             <View style={styles.actions}>
               <TouchableOpacity style={[styles.action, styles.cancel, { backgroundColor: theme.mist, borderColor: theme.line }]} onPress={onClose} accessibilityRole="button">
                 <Text style={[styles.cancelText, { color: theme.ink }]}>Hủy</Text>
@@ -182,14 +181,24 @@ export function SalesAppointmentPicker({ value, onApply, onClose }: Props) {
                 <Text style={styles.applyText}>Áp dụng</Text>
               </TouchableOpacity>
             </View>
-          </ScrollView>
-        </Animated.View>
-      </KeyboardAvoidingView>
+        </ScrollView>
+      </Animated.View>
+    </KeyboardAvoidingView>
+  );
+
+  if (inline) {
+    return <View style={styles.inlineHost}>{content}</View>;
+  }
+
+  return (
+    <Modal transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+      {content}
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  inlineHost: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 40 },
   backdrop: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: COLORS.backdrop, padding: SPACING.lg },
   card: {
     width: '100%', maxWidth: 420, maxHeight: '92%', backgroundColor: COLORS.white,
