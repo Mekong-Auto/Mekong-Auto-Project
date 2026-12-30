@@ -362,6 +362,16 @@ export function Configurator({
                 </button>
               ) : null}
             </div>
+            {has3DModel ? (
+              <Link
+                to={`/customer/showroom-3d?model=${model.modelCode}`}
+                title="Mở Phòng trưng bày 3D toàn màn hình (mở cửa, đèn pha, lái thử, Tour 360°)"
+                className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-ink/10 bg-white/92 px-3.5 py-2 text-[12px] font-bold text-ink shadow-[0_6px_20px_rgba(10,12,16,0.08)] backdrop-blur-md transition-colors hover:border-ink hover:bg-ink hover:text-white"
+              >
+                <span>Showroom 3D</span>
+                <ArrowUpRight size={13.5} />
+              </Link>
+            ) : null}
           </div>
 
           {/* TOP-RIGHT OVERLAY BUTTONS: Reset Camera (3D) + Fullscreen */}

@@ -64,6 +64,8 @@ export function SitePreloader() {
     const profile = getDevice3DProfile();
     if (!profile.autoStartHero3D) return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    // Khi mở thẳng Showroom 3D, nhường trọn 100% băng thông & GPU cho Showroom 3D thay vì dựng thêm context Hero 3D
+    if (/^\/(customer\/)?showroom-3d\b/.test(window.location.pathname)) return;
 
     const existing = getHeroPreloadState();
     if (existing.sceneReady || existing.failed) return;

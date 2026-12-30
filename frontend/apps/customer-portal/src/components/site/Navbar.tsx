@@ -18,6 +18,7 @@ type NavItem = {
 const links: NavItem[] = [
   { to: '/customer', label: 'Trang chủ', end: true },
   { to: '/customer/vehicles', label: 'Dòng xe' },
+  { to: '/customer/showroom-3d', label: 'Showroom 3D' },
   { to: '/customer/parts', label: 'Phụ tùng' },
   { to: '/customer/test-drives', label: 'Lái thử' },
   {
@@ -171,7 +172,7 @@ export function Navbar() {
                     aria-expanded={servicesOpen}
                     aria-haspopup="true"
                     className={cn(
-                      'relative flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-semibold transition-colors duration-200',
+                      'relative flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-[13px] font-semibold transition-colors duration-200 xl:px-4',
                       transparentTopLight
                         ? 'text-ink hover:text-brand-800'
                         : solid
@@ -222,7 +223,7 @@ export function Navbar() {
                   onFocus={link.to === '/customer' ? warmHome3DOnIntent : undefined}
                   className={({ isActive }) =>
                     cn(
-                      'relative rounded-full px-4 py-2 text-[13px] font-semibold transition-colors duration-200',
+                      'relative whitespace-nowrap rounded-full px-3 py-2 text-[13px] font-semibold transition-colors duration-200 xl:px-4',
                       transparentTopLight
                         ? 'text-ink hover:text-brand-800'
                         : solid
