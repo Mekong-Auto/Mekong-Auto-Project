@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -176,7 +176,7 @@ function VinSection() {
   };
 
   return (
-    <section className="bg-white py-20 sm:py-24">
+    <section className="cv-auto bg-white py-20 sm:py-24">
       <Container>
         <Reveal>
           <div className="grid gap-8 rounded-4xl border border-line bg-mist/60 p-7 sm:p-10 lg:grid-cols-[1.1fr_1fr] lg:items-center lg:gap-16">
@@ -213,13 +213,16 @@ function VinSection() {
 
 function JourneySection() {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const activeRectRef = useRef<DOMRect | null>(null);
 
   return (
-    <section className="relative overflow-x-clip bg-ink py-20 sm:py-28">
-      {/* Full-bleed twilight coastal journey backdrop so Apple VisionOS glass cards genuinely refract real light */}
+    <section className="cv-auto relative overflow-x-clip bg-ink py-20 sm:py-28">
+      {/* Full-bleed twilight coastal journey backdrop so glass cards refract real light */}
       <img
         src="/images/vehicles/fortuner/hero/hero-fortuner.webp"
         alt="Hành trình sở hữu xe Toyota tại Mekong Auto"
+        width={1600}
+        height={900}
         loading="lazy"
         decoding="async"
         className="pointer-events-none absolute inset-0 size-full scale-[1.03] object-cover object-[center_58%] opacity-90"
@@ -262,13 +265,16 @@ function JourneySection() {
                 key={step.step}
                 tabIndex={0}
                 onPointerEnter={(e) => {
-                  if (e.pointerType === 'mouse') setHoveredIndex(index);
+                  if (e.pointerType === 'mouse') {
+                    activeRectRef.current = e.currentTarget.getBoundingClientRect();
+                    setHoveredIndex(index);
+                  }
                 }}
                 onPointerMove={(e) => {
                   if (e.pointerType !== 'mouse') return;
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const x = ((e.clientX - rect.left) / rect.width) * 100;
-                  const y = ((e.clientY - rect.top) / rect.height) * 100;
+                  const rect = activeRectRef.current ?? e.currentTarget.getBoundingClientRect();
+                  const x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100;
+                  const y = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100;
                   e.currentTarget.style.setProperty('--gx', `${x.toFixed(1)}%`);
                   e.currentTarget.style.setProperty('--gy', `${y.toFixed(1)}%`);
                 }}
@@ -284,10 +290,10 @@ function JourneySection() {
                 }
                 className={`group relative h-full cursor-pointer overflow-hidden rounded-3xl border p-6 outline-none transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
                   isHovered
-                    ? 'z-20 -translate-y-3 scale-[1.11] border-white/55 bg-transparent shadow-[0_32px_72px_-12px_rgba(0,0,0,0.55),0_12px_28px_-8px_rgba(0,0,0,0.32),inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_1px_0_1px_rgba(255,255,255,0.30),inset_0_-1px_2px_rgba(255,255,255,0.14)] backdrop-blur-[18px] backdrop-saturate-[180%]'
+                    ? 'z-20 -translate-y-3 scale-[1.08] border-white/55 bg-transparent shadow-[0_24px_56px_-12px_rgba(0,0,0,0.52),inset_0_1.5px_1px_rgba(255,255,255,0.62)] backdrop-blur-md'
                     : isDimmed
-                      ? 'z-10 scale-[0.97] border-white/10 bg-white/[0.04] opacity-55 backdrop-blur-[6px]'
-                      : 'z-10 scale-100 border-white/20 bg-white/[0.08] shadow-[0_12px_32px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.26)] backdrop-blur-[12px] backdrop-saturate-[145%] hover:border-white/35'
+                      ? 'z-10 scale-[0.97] border-white/10 bg-white/[0.04] opacity-55 backdrop-blur-xs'
+                      : 'z-10 scale-100 border-white/20 bg-white/[0.08] shadow-[0_12px_28px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.24)] backdrop-blur-sm hover:border-white/35'
                 }`}
               >
                 {/* Live cursor-tracking VisionOS specular glass glare */}
@@ -354,7 +360,7 @@ function JourneySection() {
 
 function TestimonialsSection() {
   return (
-    <section className="bg-mist py-20 sm:py-28">
+    <section className="cv-auto bg-mist py-20 sm:py-28">
       <Container>
         <Reveal>
           <SectionHeading
@@ -397,10 +403,12 @@ function TestimonialsSection() {
 
 function FinalCta() {
   return (
-    <section className="relative overflow-hidden bg-ink">
+    <section className="cv-auto relative overflow-hidden bg-ink">
       <img
         src="/images/catalog/hero-hilux-rocks.webp"
         alt="Toyota Hilux trên địa hình đá"
+        width={1600}
+        height={842}
         loading="lazy"
         decoding="async"
         className="absolute inset-0 size-full object-cover opacity-60"

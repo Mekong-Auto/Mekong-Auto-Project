@@ -122,7 +122,7 @@ export function Configurator({
   }, [deviceProfile.autoWarmConfigurator3D, has3DModel, mode]);
 
   const handleIntent3D = () => {
-    if (has3DModel && deviceProfile.tier === 'mid') {
+    if (has3DModel && deviceProfile.tier !== 'low') {
       setMount3D(true);
     }
   };

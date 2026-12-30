@@ -16,6 +16,11 @@ export function BrandFilmSection({ model }: { model: VehicleModelDetail }) {
   const [inView, setInView] = useState(false);
   const [shouldLoadVideo, setShouldLoadVideo] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [saveData] = useState(() => {
+    if (typeof navigator === 'undefined') return false;
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    return Boolean(conn?.saveData);
+  });
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -25,7 +30,7 @@ export function BrandFilmSection({ model }: { model: VehicleModelDetail }) {
     return () => mq.removeEventListener('change', sync);
   }, []);
 
-  // Chỉ bắt đầu kết nối luồng video khi khách cuộn lại gần (tránh kéo dữ liệu 37MB lúc vừa vào Trang chủ)
+  // Chỉ bắt đầu kết nối luồng video & poster khi khách cuộn lại gần (tránh tải 7MB video + poster lúc vừa vào Trang chủ)
   useEffect(() => {
     const node = sectionRef.current;
     if (!node) return;
@@ -40,7 +45,7 @@ export function BrandFilmSection({ model }: { model: VehicleModelDetail }) {
           loadObserver.disconnect();
         }
       },
-      { rootMargin: '420px 0px' },
+      { rootMargin: '200px 0px' },
     );
     loadObserver.observe(node);
     return () => loadObserver.disconnect();
@@ -65,7 +70,7 @@ export function BrandFilmSection({ model }: { model: VehicleModelDetail }) {
     const video = videoRef.current;
     if (!video || !shouldLoadVideo) return;
 
-    if (inView && !userPaused && !reducedMotion) {
+    if (inView && !userPaused && !reducedMotion && !saveData) {
       const promise = video.play();
       if (promise && typeof promise.catch === 'function') {
         promise.catch(() => {
@@ -75,7 +80,7 @@ export function BrandFilmSection({ model }: { model: VehicleModelDetail }) {
     } else {
       video.pause();
     }
-  }, [inView, userPaused, reducedMotion, shouldLoadVideo]);
+  }, [inView, userPaused, reducedMotion, saveData, shouldLoadVideo]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -122,16 +127,19 @@ export function BrandFilmSection({ model }: { model: VehicleModelDetail }) {
       aria-label="Phim giới thiệu Toyota tại Mekong Auto"
       className="relative w-full overflow-hidden border-t border-white/10 bg-black text-white"
     >
-      {/* Full-bleed native 1080p 16:9 video frame fitted cleanly inside one viewport */}
+      {/* Full-bleed native 720p 16:9 video frame fitted cleanly inside one viewport */}
       <div className="relative mx-auto aspect-[16/10] w-full max-h-[calc(100svh-76px)] min-h-[300px] overflow-hidden bg-black sm:aspect-[16/9] sm:min-h-[440px]">
         <video
           ref={videoRef}
+          width={1280}
+          height={720}
           src={shouldLoadVideo ? '/videos/camry-2025-sizzle.mp4' : undefined}
-          poster="/images/vehicles/camry/hero/hero-camry.webp"
+          poster={shouldLoadVideo ? '/images/vehicles/camry/hero/hero-camry.webp' : undefined}
           muted={isMuted}
           loop
           playsInline
-          preload={shouldLoadVideo ? 'metadata' : 'none'}
+          preload={shouldLoadVideo && !saveData ? 'metadata' : 'none'}
+          {...({ loading: 'lazy' } as Record<string, string>)}
           onPlay={() => setIsPlaying(true)}
           onPause={() => setIsPlaying(false)}
           className="h-full w-full object-cover object-center"

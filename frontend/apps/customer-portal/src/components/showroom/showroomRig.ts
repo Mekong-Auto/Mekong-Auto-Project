@@ -204,6 +204,84 @@ function buildGeometryFromWorldVerts(
   return g;
 }
 
+// Zero-allocation scratch vectors for fast AABB triangle reject & raw wheel splitting
+const _srP0 = new THREE.Vector3();
+const _srP1 = new THREE.Vector3();
+const _srP2 = new THREE.Vector3();
+const _srLp = new THREE.Vector3();
+const _srLn = new THREE.Vector3();
+
+function pushRawTriFromGeo(
+  geo: THREE.BufferGeometry,
+  i0: number,
+  i1: number,
+  i2: number,
+  outPos: number[],
+  outNrm: number[],
+  outUv: number[],
+) {
+  const pos = geo.attributes.position;
+  const nrm = geo.attributes.normal;
+  const uv = geo.attributes.uv;
+  outPos.push(
+    pos.getX(i0), pos.getY(i0), pos.getZ(i0),
+    pos.getX(i1), pos.getY(i1), pos.getZ(i1),
+    pos.getX(i2), pos.getY(i2), pos.getZ(i2),
+  );
+  if (nrm) {
+    outNrm.push(
+      nrm.getX(i0), nrm.getY(i0), nrm.getZ(i0),
+      nrm.getX(i1), nrm.getY(i1), nrm.getZ(i1),
+      nrm.getX(i2), nrm.getY(i2), nrm.getZ(i2),
+    );
+  } else {
+    outNrm.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+  }
+  if (uv) {
+    outUv.push(
+      uv.getX(i0), uv.getY(i0),
+      uv.getX(i1), uv.getY(i1),
+      uv.getX(i2), uv.getY(i2),
+    );
+  } else {
+    outUv.push(0, 0, 0, 0, 0, 0);
+  }
+}
+
+function buildGeometryFromRawArrays(
+  posArr: number[],
+  nrmArr: number[],
+  uvArr: number[],
+): THREE.BufferGeometry | null {
+  if (posArr.length < 9) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(posArr), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nrmArr), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvArr), 2));
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
+
+function pushWorldVertsToRaw(
+  verts: ClipVertex[],
+  invWorld: THREE.Matrix4,
+  invNormMat: THREE.Matrix3,
+  outPos: number[],
+  outNrm: number[],
+  outUv: number[],
+) {
+  for (let i = 0; i < verts.length; i += 1) {
+    const v = verts[i];
+    _srLp.copy(v.p).applyMatrix4(invWorld);
+    _srLn.copy(v.n).applyMatrix3(invNormMat);
+    if (_srLn.lengthSq() > 1e-8) _srLn.normalize();
+    outPos.push(_srLp.x, _srLp.y, _srLp.z);
+    outNrm.push(_srLn.x, _srLn.y, _srLn.z);
+    outUv.push(v.uv.x, v.uv.y);
+  }
+}
+
 function clipMeshIntoPanels(
   mesh: THREE.Mesh,
   regions: ClipRegion[],
@@ -217,28 +295,64 @@ function clipMeshIntoPanels(
   const normMat = new THREE.Matrix3().getNormalMatrix(matWorld);
   const invNormMat = new THREE.Matrix3().getNormalMatrix(invWorld);
 
+  const posAttr = geo.attributes.position;
   const index = geo.index;
-  const triCount = index ? index.count / 3 : geo.attributes.position.count / 3;
+  const triCount = index ? index.count / 3 : posAttr.count / 3;
   if (triCount < 10) return new Map();
 
   const meshBox = new THREE.Box3().setFromObject(mesh);
   const activeRegions = regions.filter((r) => !r.box || meshBox.intersectsBox(r.box));
   if (activeRegions.length === 0) return new Map();
 
+  // Compute combined AABB across all activeRegions for instant zero-allocation rejection of ~80-95% triangles!
+  const unionBox = new THREE.Box3();
+  let hasAllBoxes = true;
+  for (const r of activeRegions) {
+    if (r.box) unionBox.union(r.box);
+    else hasAllBoxes = false;
+  }
+  const uMinX = unionBox.min.x;
+  const uMaxX = unionBox.max.x;
+  const uMinY = unionBox.min.y;
+  const uMaxY = unionBox.max.y;
+  const uMinZ = unionBox.min.z;
+  const uMaxZ = unionBox.max.z;
+
   const buckets = new Map<ShowroomPanelKey, ClipVertex[]>();
   for (const r of activeRegions) buckets.set(r.key, []);
-  const remainder: ClipVertex[] = [];
+  const remPos: number[] = [];
+  const remNrm: number[] = [];
+  const remUv: number[] = [];
+  const remScratch: ClipVertex[] = [];
 
   for (let t = 0; t < triCount; t++) {
     const i0 = index ? index.getX(t * 3) : t * 3;
     const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
     const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
 
+    if (hasAllBoxes) {
+      _srP0.set(posAttr.getX(i0), posAttr.getY(i0), posAttr.getZ(i0)).applyMatrix4(matWorld);
+      _srP1.set(posAttr.getX(i1), posAttr.getY(i1), posAttr.getZ(i1)).applyMatrix4(matWorld);
+      _srP2.set(posAttr.getX(i2), posAttr.getY(i2), posAttr.getZ(i2)).applyMatrix4(matWorld);
+      if (
+        (_srP0.x < uMinX && _srP1.x < uMinX && _srP2.x < uMinX) ||
+        (_srP0.x > uMaxX && _srP1.x > uMaxX && _srP2.x > uMaxX) ||
+        (_srP0.y < uMinY && _srP1.y < uMinY && _srP2.y < uMinY) ||
+        (_srP0.y > uMaxY && _srP1.y > uMaxY && _srP2.y > uMaxY) ||
+        (_srP0.z < uMinZ && _srP1.z < uMinZ && _srP2.z < uMinZ) ||
+        (_srP0.z > uMaxZ && _srP1.z > uMaxZ && _srP2.z > uMaxZ)
+      ) {
+        pushRawTriFromGeo(geo, i0, i1, i2, remPos, remNrm, remUv);
+        continue;
+      }
+    }
+
     const v0 = readVertex(geo, i0, matWorld, normMat);
     const v1 = readVertex(geo, i1, matWorld, normMat);
     const v2 = readVertex(geo, i2, matWorld, normMat);
 
     let remPolys: ClipVertex[][] = [[v0, v1, v2]];
+    let touched = false;
 
     for (const r of activeRegions) {
       if (remPolys.length === 0) break;
@@ -283,6 +397,7 @@ function clipMeshIntoPanels(
           curIn = res.inside;
         }
         if (curIn.length >= 3) {
+          touched = true;
           const targetBucket = buckets.get(r.key);
           if (targetBucket) pushPolyAsTris(curIn, targetBucket);
           for (const op of outsidePieces) nextRem.push(op);
@@ -293,8 +408,12 @@ function clipMeshIntoPanels(
       remPolys = nextRem;
     }
 
-    for (const poly of remPolys) {
-      pushPolyAsTris(poly, remainder);
+    if (!touched) {
+      pushRawTriFromGeo(geo, i0, i1, i2, remPos, remNrm, remUv);
+    } else if (remPolys.length > 0) {
+      remScratch.length = 0;
+      for (const poly of remPolys) pushPolyAsTris(poly, remScratch);
+      pushWorldVertsToRaw(remScratch, invWorld, invNormMat, remPos, remNrm, remUv);
     }
   }
 
@@ -313,7 +432,7 @@ function clipMeshIntoPanels(
 
   for (const [key, verts] of buckets.entries()) {
     if (verts.length < 90) {
-      for (const v of verts) remainder.push(v);
+      pushWorldVertsToRaw(verts, invWorld, invNormMat, remPos, remNrm, remUv);
       continue;
     }
     const subGeo = buildGeometryFromWorldVerts(verts, invWorld, invNormMat);
@@ -331,7 +450,7 @@ function clipMeshIntoPanels(
   }
 
   if (created.size > 0) {
-    const remGeo = buildGeometryFromWorldVerts(remainder, invWorld, invNormMat);
+    const remGeo = buildGeometryFromRawArrays(remPos, remNrm, remUv);
     if (remGeo) {
       mesh.geometry.dispose();
       mesh.geometry = remGeo;
@@ -376,41 +495,43 @@ function splitMultiWheelMesh(
   const spansZ = mb.min.z < carCenter.z - 0.35 && mb.max.z > carCenter.z + 0.35;
   if (!spansX && !spansZ && ms.x < 1.0 && ms.z < 1.3) return null;
 
-  const matWorld = mesh.matrixWorld;
-  const invWorld = matWorld.clone().invert();
-  const normMat = new THREE.Matrix3().getNormalMatrix(matWorld);
-  const invNormMat = new THREE.Matrix3().getNormalMatrix(invWorld);
-
+  const m = mesh.matrixWorld.elements;
+  const posAttr = geo.attributes.position;
   const index = geo.index;
-  const triCount = index ? index.count / 3 : geo.attributes.position.count / 3;
-  const quads: Record<WheelQuadKey, ClipVertex[]> = { FL: [], FR: [], RL: [], RR: [] };
+  const triCount = index ? index.count / 3 : posAttr.count / 3;
+  const quads: Record<WheelQuadKey, { pos: number[]; nrm: number[]; uv: number[] }> = {
+    FL: { pos: [], nrm: [], uv: [] },
+    FR: { pos: [], nrm: [], uv: [] },
+    RL: { pos: [], nrm: [], uv: [] },
+    RR: { pos: [], nrm: [], uv: [] },
+  };
 
   for (let t = 0; t < triCount; t++) {
     const i0 = index ? index.getX(t * 3) : t * 3;
     const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
     const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
 
-    const v0 = readVertex(geo, i0, matWorld, normMat);
-    const v1 = readVertex(geo, i1, matWorld, normMat);
-    const v2 = readVertex(geo, i2, matWorld, normMat);
+    const x0 = posAttr.getX(i0), y0 = posAttr.getY(i0), z0 = posAttr.getZ(i0);
+    const x1 = posAttr.getX(i1), y1 = posAttr.getY(i1), z1 = posAttr.getZ(i1);
+    const x2 = posAttr.getX(i2), y2 = posAttr.getY(i2), z2 = posAttr.getZ(i2);
+    const wx = ((m[0] * (x0 + x1 + x2) + m[4] * (y0 + y1 + y2) + m[8] * (z0 + z1 + z2)) / 3) + m[12];
+    const wz = ((m[2] * (x0 + x1 + x2) + m[6] * (y0 + y1 + y2) + m[10] * (z0 + z1 + z2)) / 3) + m[14];
 
-    const cx = (v0.p.x + v1.p.x + v2.p.x) / 3;
-    const cz = (v0.p.z + v1.p.z + v2.p.z) / 3;
-    const isLeft = cx >= carCenter.x;
-    const isFront = (cz - carCenter.z) * frontDirZ >= 0;
-    const qKey = `${isFront ? 'F' : 'R'}${isLeft ? 'L' : 'R'}` as WheelQuadKey;
-    quads[qKey].push(v0, v1, v2);
+    const isLeft = wx >= carCenter.x;
+    const isFront = (wz - carCenter.z) * frontDirZ >= 0;
+    const q = quads[`${isFront ? 'F' : 'R'}${isLeft ? 'L' : 'R'}` as WheelQuadKey];
+    pushRawTriFromGeo(geo, i0, i1, i2, q.pos, q.nrm, q.uv);
   }
 
-  const nonEmpty = (Object.entries(quads) as Array<[WheelQuadKey, ClipVertex[]]>).filter(
-    ([, arr]) => arr.length >= 12,
+  const nonEmpty = (Object.entries(quads) as Array<[WheelQuadKey, { pos: number[]; nrm: number[]; uv: number[] }]>).filter(
+    ([, arr]) => arr.pos.length >= 36,
   );
   if (nonEmpty.length <= 1) return null;
 
   const created: Partial<Record<WheelQuadKey, THREE.Mesh>> = {};
   const parent = mesh.parent;
-  for (const [qKey, verts] of nonEmpty) {
-    const subGeo = buildGeometryFromWorldVerts(verts, invWorld, invNormMat);
+  for (const [qKey, arr] of nonEmpty) {
+    const subGeo = buildGeometryFromRawArrays(arr.pos, arr.nrm, arr.uv);
     if (!subGeo) continue;
     const subMesh = new THREE.Mesh(subGeo, mesh.material);
     subMesh.name = `${mesh.name}_${qKey}`;
