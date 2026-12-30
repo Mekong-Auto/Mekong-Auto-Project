@@ -50,7 +50,14 @@ vi.mock('@mekong/sales/features/services/contracts', () => ({
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
     },
   ],
-  getContract: async () => ({ contractNumber: 'HD-01', customer: { fullName: 'Nguyễn Văn An' } }),
+  getContract: async (id: string) => id === 'contract-820' ? {
+    contractNumber: 'HD-820',
+    printSupplement: { paymentSchedule: [
+      'Đợt 1 · 14/1/2027 · 100.000.000 VNĐ',
+      'Đợt 2 · 200.000.000 VNĐ',
+      'Lịch đợt cuối sẽ thống nhất sau',
+    ].join('\n') },
+  } : { contractNumber: 'HD-01', customer: { fullName: 'Nguyễn Văn An' } },
   getVinReservation: async () => ({ cashierContext: { customerName: 'Nguyễn Văn An' } }),
 }));
 
@@ -104,6 +111,76 @@ it('tìm hồ sơ theo tên không dấu hoặc số điện thoại và hiển 
   expect(screen.getByText('Lượt giữ VIN đang chọn')).toBeTruthy();
   expect(screen.getByText(/Hạn giữ .*giờ Việt Nam/)).toBeTruthy();
   expect(screen.getByText('Lead LEAD-01 · Báo giá BG-01')).toBeTruthy();
+});
+
+it('lọc lịch sử theo hồ sơ đang chọn kết hợp trạng thái và trở về trang đầu khi đổi hồ sơ', async () => {
+  const history = vi.fn((params: URLSearchParams) => {
+    const id = params.get('sourceId') ?? 'all';
+    const page = Number(params.get('page'));
+    return Response.json({ items: [{ transactionId: `${id}-page-${page}`, amount: 250_000, syncStatus: 'PENDING' }], page, pageSize: 20, hasNext: page === 1 });
+  });
+  stubFetchWithHistory(vi.fn(), history);
+  openCashier('?kind=payment&source=contract-1');
+
+  expect(await screen.findByText('all-page-1')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
+  expect(await screen.findByText('all-page-2')).toBeTruthy();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Chỉ xem phiếu của hồ sơ đang chọn' }));
+  expect(await screen.findByText('contract-1-page-1')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Trạng thái đồng bộ'), { target: { value: 'PENDING' } });
+  await vi.waitFor(() => expect(history.mock.lastCall?.[0].get('syncStatus')).toBe('PENDING'));
+  expect(history.mock.lastCall?.[0].get('sourceId')).toBe('contract-1');
+  await screen.findByText('contract-1-page-1');
+  fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
+  expect(await screen.findByText('contract-1-page-2')).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText('Hợp đồng còn phải thu'), { target: { value: 'contract-820' } });
+  expect(await screen.findByText('contract-820-page-1')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Thu cọc giữ VIN' }));
+  const scoped = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Chỉ xem phiếu của hồ sơ đang chọn' });
+  expect(scoped.disabled).toBe(true);
+  fireEvent.click(await screen.findByRole('button', { name: 'Thu cọc' }));
+  expect(await screen.findByText('reservation-1-page-1')).toBeTruthy();
+  fireEvent.click(scoped);
+  expect(await screen.findByText('all-page-1')).toBeTruthy();
+});
+
+it('hiển thị lịch thanh toán từ chi tiết hợp đồng và giữ nguyên dòng ghi chú nhập tay', async () => {
+  const writes = vi.fn<typeof fetch>();
+  stubFetchWithHistory(writes);
+  openCashier('?kind=payment&source=contract-820');
+  const schedule = within(await screen.findByRole('region', { name: 'Lịch thanh toán dự kiến' }));
+  expect(schedule.getByRole('columnheader', { name: 'Ngày hẹn' })).toBeTruthy();
+  const first = within(schedule.getByRole('row', { name: /Đợt 1/ }));
+  expect(first.getByRole('cell', { name: '14/1/2027' })).toBeTruthy();
+  expect(first.getByRole('cell', { name: '100.000.000 VNĐ' })).toBeTruthy();
+  const second = within(schedule.getByRole('row', { name: /Đợt 2/ }));
+  expect(second.getByRole('cell', { name: '—' })).toBeTruthy();
+  expect(second.getByRole('cell', { name: '200.000.000 VNĐ' })).toBeTruthy();
+  expect(schedule.getByRole('cell', { name: 'Lịch đợt cuối sẽ thống nhất sau' })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Hợp đồng còn phải thu'), { target: { value: 'contract-1' } });
+  expect(screen.queryByRole('region', { name: 'Lịch thanh toán dự kiến' })).toBeNull();
+  expect(writes).not.toHaveBeenCalled();
+});
+
+it('hiển thị khách hàng, SĐT, VIN và tìm theo tên hoặc VIN trên cả hai bảng đăng ký', async () => {
+  stubFetchWithHistory(vi.fn(async () => Response.json({ data: [
+    { id: 'reg-1', contractId: 'contract-1', caseCode: 'REG-01', status: 'PREPARING' },
+    { id: 'reg-2', contractId: 'contract-820', caseCode: 'REG-02', status: 'PREPARING' },
+  ] })));
+  openCashier('?kind=registration-collect');
+
+  const row = within(await screen.findByRole('row', { name: /REG-01/ }));
+  expect(await row.findByText('Nguyễn Văn An')).toBeTruthy();
+  expect(row.getByText('0901 234 567')).toBeTruthy();
+  expect(row.getByText('MHFAABAA6R0606252')).toBeTruthy();
+  const search = screen.getByLabelText('Tìm theo mã hồ sơ, hợp đồng, tên khách hoặc VIN');
+  fireEvent.change(search, { target: { value: 'nguyen van an' } });
+  expect(screen.queryByRole('row', { name: /REG-02/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Chi thực tế đăng ký' }));
+  fireEvent.change(search, { target: { value: 'rl4by9f38t0001001' } });
+  expect(screen.getByRole('row', { name: /REG-02/ })).toBeTruthy();
+  expect(screen.queryByRole('row', { name: /REG-01/ })).toBeNull();
 });
 
 it('lọc, in và đồng bộ từ lịch sử mà không ghi đè giao dịch đang chờ kết quả', async () => {
@@ -425,6 +502,11 @@ it('syncs contract balance, computes remaining without double-subtracting deposi
 
 it('switches across Thu cọc -> Thu hộ đăng ký (PENDING -> sync -> APPLIED) -> Chi thực tế đăng ký -> Thu tiền hợp đồng and reuses Idempotency-Key', async () => {
   let synced = false;
+  const collected = {
+    transactionId: 'reg-tx-1', registrationExpenseId: 'reg-1', contractId: 'contract-1', entryType: 'COLLECTION',
+    amount: 55_000_000, currency: 'VND', paymentMethod: 'BANK_TRANSFER', referenceDocNo: 'PT-01',
+    note: 'Thu hộ lệ phí đăng ký', syncedTotalCollected: null, syncedTotalActualSpent: null,
+  };
   const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
     const url = String(input);
     if (url.includes('/api/v1/sales/registration-expenses')) {
@@ -449,21 +531,7 @@ it('switches across Thu cọc -> Thu hộ đăng ký (PENDING -> sync -> APPLIED
     }
     if (url.endsWith('/api/v1/finance/registration-expenses/reg-1/collections')) {
       return Response.json(
-        {
-          transactionId: 'reg-tx-1',
-          registrationExpenseId: 'reg-1',
-          contractId: 'contract-1',
-          entryType: 'COLLECTION',
-          amount: 55_000_000,
-          currency: 'VND',
-          paymentMethod: 'BANK_TRANSFER',
-          referenceDocNo: null,
-          note: null,
-          syncStatus: 'PENDING',
-          lastErrorCode: 'SALES_UNAVAILABLE',
-          syncedTotalCollected: null,
-          syncedTotalActualSpent: null,
-        },
+        { ...collected, syncStatus: 'PENDING', lastErrorCode: 'SALES_UNAVAILABLE' },
         { status: 202 },
       );
     }
@@ -480,14 +548,14 @@ it('switches across Thu cọc -> Thu hộ đăng ký (PENDING -> sync -> APPLIED
         differenceAmount: 55_000_000,
         salesTotalCollected: 55_000_000,
         salesTotalActualSpent: null,
-        transactions: [],
+        transactions: [{ ...collected, syncStatus: 'APPLIED', lastErrorCode: null, syncedTotalCollected: 55_000_000 }],
       });
     }
     if (url.endsWith('/api/v1/finance/registration-expenses/reg-1/actual-spent')) {
       return Response.json({
         transactionId: 'reg-tx-2', registrationExpenseId: 'reg-1', contractId: 'contract-1',
         entryType: 'ACTUAL_SPENT', amount: 50_000_000, currency: 'VND', paymentMethod: 'BANK_TRANSFER',
-        referenceDocNo: 'CT-1', note: null, syncStatus: 'APPLIED', lastErrorCode: null,
+        referenceDocNo: 'CT-1', note: 'Chi lệ phí biển số', syncStatus: 'APPLIED', lastErrorCode: null,
         syncedTotalCollected: 55_000_000, syncedTotalActualSpent: 50_000_000,
       }, { status: 201 });
     }
@@ -506,6 +574,7 @@ it('switches across Thu cọc -> Thu hộ đăng ký (PENDING -> sync -> APPLIED
     });
   });
   stubFetchWithHistory(fetchMock);
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {});
   sessionStorage.setItem(
     'sales-cashier:reg-pending:cashier-1',
     JSON.stringify({
@@ -550,6 +619,17 @@ it('switches across Thu cọc -> Thu hộ đăng ký (PENDING -> sync -> APPLIED
     expect((screen.getByRole('button', { name: 'Chi thực tế đăng ký' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  fireEvent.click(screen.getByRole('button', { name: 'In phiếu thu hộ' }));
+  const collectionPreview = within(screen.getByRole('dialog'));
+  expect(collectionPreview.getByRole('heading', { name: 'PHIẾU THU HỘ ĐĂNG KÝ XE' })).toBeTruthy();
+  for (const value of ['reg-tx-1', 'REG-2026-0001', 'HD-01', 'Nguyễn Văn An', 'MHFAABAA6R0606252',
+    '55.000.000 VNĐ', 'Năm mươi lăm triệu đồng', 'Chuyển khoản', 'PT-01', 'Thu hộ lệ phí đăng ký',
+    'Sales đã cập nhật (APPLIED)', 'THU NGÂN', 'KHÁCH HÀNG']) {
+    expect(collectionPreview.getByText(value)).toBeTruthy();
+  }
+  fireEvent.click(collectionPreview.getByRole('button', { name: 'In biên lai' }));
+  fireEvent.click(collectionPreview.getAllByRole('button', { name: 'Đóng' })[0]);
+
   fireEvent.click(screen.getByRole('button', { name: 'Chi thực tế đăng ký' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Ghi chi' }));
   fireEvent.change(screen.getByLabelText('Số tiền chi thực tế (VND)'), { target: { value: '50000000' } });
@@ -559,6 +639,18 @@ it('switches across Thu cọc -> Thu hộ đăng ký (PENDING -> sync -> APPLIED
   const spent = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/actual-spent'));
   expect(spent?.[1]?.method).toBe('POST');
   expect(JSON.parse(String(spent?.[1]?.body))).toMatchObject({ amount: '50000000', referenceDocNo: 'CT-1' });
+
+  fireEvent.click(screen.getByRole('button', { name: 'In phiếu chi' }));
+  const expensePreview = within(screen.getByRole('dialog'));
+  expect(expensePreview.getByRole('heading', { name: 'PHIẾU CHI ĐĂNG KÝ XE' })).toBeTruthy();
+  for (const value of ['reg-tx-2', 'REG-2026-0001', 'HD-01', 'Nguyễn Văn An', 'MHFAABAA6R0606252',
+    '50.000.000 VNĐ', 'Năm mươi triệu đồng', 'Chuyển khoản', 'CT-1', 'Chi lệ phí biển số', 'NGƯỜI NHẬN TIỀN']) {
+    expect(expensePreview.getByText(value)).toBeTruthy();
+  }
+  expect(document.querySelector('#sales-receipt-print-sheet style')?.textContent).toContain('@media print');
+  fireEvent.click(expensePreview.getByRole('button', { name: 'In biên lai' }));
+  fireEvent.click(expensePreview.getAllByRole('button', { name: 'Đóng' })[0]);
+  expect(print).toHaveBeenCalledTimes(2);
 
   await vi.waitFor(() => expect((screen.getByRole('button', { name: 'Thu tiền hợp đồng' }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: 'Thu tiền hợp đồng' }));

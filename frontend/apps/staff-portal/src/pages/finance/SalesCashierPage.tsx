@@ -35,7 +35,8 @@ import {
   type SalesReceipt,
 } from '../../features/finance/sales-receipts';
 import { SalesReceiptHistory } from './SalesReceiptHistory';
-import { SalesReceiptPrintDialog } from './SalesReceiptPrintDialog';
+import { RegistrationReceiptPrintDialog, SalesReceiptPrintDialog } from './SalesReceiptPrintDialog';
+import { ContractPaymentSchedule } from './ContractPaymentSchedule';
 
 const inputClass =
   'w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink disabled:bg-mist-2';
@@ -510,6 +511,7 @@ function VehicleCashierPanel({
                       vẫn có thể kiểm tra lại giao dịch cũ.
                     </p>
                   )}
+                  <ContractPaymentSchedule id={selected.id} userId={userId} token={token} />
                 </div>
               )}
               <div className="grid gap-3 sm:grid-cols-2">
@@ -592,6 +594,7 @@ function VehicleCashierPanel({
       <SalesReceiptHistory
         userId={userId}
         token={token}
+        sourceId={sourceId}
         busy={busy}
         syncingId={sync.isPending ? sync.variables?.id : undefined}
         feedback={historyFeedback}
@@ -661,6 +664,7 @@ function RegistrationExpenseCashierPanel({
   const [lastTx, setLastTx] = useState<RegistrationExpenseEntryTransaction | undefined>(
     () => pending.transaction,
   );
+  const [printTransaction, setPrintTransaction] = useState<RegistrationExpenseEntryTransaction>();
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<ReceiptMethod>('BANK_TRANSFER');
   const [referenceDocNo, setReferenceDocNo] = useState('');
@@ -690,15 +694,16 @@ function RegistrationExpenseCashierPanel({
     queryKey: ['sales', 'contracts', 'cashier', userId],
     queryFn: () => listAllContracts(token),
   });
-  const contractCodes = new Map(registrationContracts.data?.map((row) => [row.id, row.contractNumber]));
+  const contractsById = new Map(registrationContracts.data?.map((row) => [row.id, row]));
   const cases = (casesQuery.data ?? []).filter((row) => row.status !== 'CANCELLED');
   const selected = cases.find((row) => row.id === sourceId);
   const canRecord = Boolean(selected && selected.status !== 'SETTLED' && !casesQuery.isError);
-  const visible = cases.filter(
-    (row) =>
-      row === selected ||
-      `${row.caseCode} ${contractCodes.get(row.contractId) ?? ''} ${row.contractId}`.toLowerCase().includes(filter.trim().toLowerCase()),
-  );
+  const needle = normalizeCashierSearch(filter);
+  const visible = cases.filter((row) => {
+    const contract = contractsById.get(row.contractId);
+    const fields = [row.caseCode, row.contractId, contract?.contractNumber, contract?.customer?.fullName, contract?.vin];
+    return row === selected || normalizeCashierSearch(fields.join(' ')).includes(needle);
+  });
 
   const activeId = pending.attempt?.registrationExpenseId ?? pending.transaction?.registrationExpenseId ?? selected?.id ?? '';
   const summaryQuery = useQuery({
@@ -739,7 +744,7 @@ function RegistrationExpenseCashierPanel({
     mutationFn: (id: string) => syncRegistrationExpenseFinance(id, token),
     onSuccess: async (summary) => {
       remember({});
-      setLastTx(undefined);
+      setLastTx((current) => summary.transactions?.find((tx) => tx.transactionId === current?.transactionId) ?? current);
       await refreshAfterMutation(summary.registrationExpenseId, summary.contractId);
     },
   });
@@ -748,6 +753,9 @@ function RegistrationExpenseCashierPanel({
   const unresolved = Boolean(pending.attempt || pending.transaction);
   const failure = recordMutation.error ?? syncMutation.error;
   const summary = summaryQuery.data;
+  const printContract = printTransaction && contractsById.get(printTransaction.contractId);
+  const printSummary = [summary, syncMutation.data].find((value) => value?.registrationExpenseId === printTransaction?.registrationExpenseId);
+  const printCaseCode = printSummary?.caseCode ?? cases.find((row) => row.id === printTransaction?.registrationExpenseId)?.caseCode;
   const actualSpent = summary ? summary.totalActualSpent : selected?.totalActualSpent;
   const differenceAmount =
     actualSpent === null || actualSpent === undefined
@@ -816,7 +824,7 @@ function RegistrationExpenseCashierPanel({
         {!unresolved && (
           <>
             <label className="block space-y-1 text-sm">
-              Tìm mã hồ sơ đăng ký hoặc hợp đồng
+              Tìm theo mã hồ sơ, hợp đồng, tên khách hoặc VIN
               <input
                 className={inputClass}
                 value={filter}
@@ -835,7 +843,10 @@ function RegistrationExpenseCashierPanel({
             {!casesQuery.isPending && !casesQuery.isError && (
               <DataTable className="max-h-80 overflow-y-auto" rows={visible} rowKey={(row) => row.id} columns={[
                 { key: 'case', header: 'Mã hồ sơ', render: (row) => row.caseCode },
-                { key: 'contract', header: 'Hợp đồng', render: (row) => <Link className="underline" to={`/staff/sales/contracts/${row.contractId}`}>{contractCodes.get(row.contractId) ?? row.contractId}</Link> },
+                { key: 'contract', header: 'Hợp đồng', render: (row) => <Link className="underline" to={`/staff/sales/contracts/${row.contractId}`}>{contractsById.get(row.contractId)?.contractNumber ?? row.contractId}</Link> },
+                { key: 'customer', header: 'Tên khách hàng', render: (row) => contractsById.get(row.contractId)?.customer?.fullName ?? '—' },
+                { key: 'phone', header: 'SĐT', render: (row) => contractsById.get(row.contractId)?.customer?.phone ?? '—' },
+                { key: 'vin', header: 'VIN', render: (row) => contractsById.get(row.contractId)?.vin ?? '—' },
                 { key: 'estimated', header: 'Dự toán', render: (row) => formatRegistrationMoney(row.estimatedTotal) },
                 { key: 'collected', header: 'Đã thu hộ', render: (row) => formatRegistrationMoney(row.totalCollected) },
                 { key: 'spent', header: 'Chi thực tế', render: (row) => formatRegistrationMoney(row.totalActualSpent) },
@@ -862,7 +873,7 @@ function RegistrationExpenseCashierPanel({
                 <option value="">Chọn hồ sơ</option>
                 {visible.map((row) => (
                   <option key={row.id} value={row.id}>
-                    {row.caseCode} · Hợp đồng {contractCodes.get(row.contractId) ?? row.contractId}
+                    {row.caseCode} · Hợp đồng {contractsById.get(row.contractId)?.contractNumber ?? row.contractId}
                   </option>
                 ))}
               </select>
@@ -972,18 +983,29 @@ function RegistrationExpenseCashierPanel({
                 ? 'Finance đã ghi nhận và Sales đã cập nhật hồ sơ chi phí đăng ký.'
                 : 'Finance đã ghi nhận. Sales đang chờ đồng bộ.'}
             </p>
-            {lastTx.syncStatus === 'PENDING' && (
-              <Button
-                variant="outline"
-                disabled={busy}
-                onClick={() => syncMutation.mutate(lastTx.registrationExpenseId)}
-              >
-                {syncMutation.isPending ? 'Đang đồng bộ…' : 'Đồng bộ lại chi phí đăng ký'}
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" onClick={() => setPrintTransaction(lastTx)} disabled={syncMutation.isPending}>
+                {lastTx.entryType === 'COLLECTION' ? 'In phiếu thu hộ' : 'In phiếu chi'}
               </Button>
-            )}
+              {lastTx.syncStatus === 'PENDING' && (
+                <Button variant="outline" disabled={busy} onClick={() => syncMutation.mutate(lastTx.registrationExpenseId)}>
+                  {syncMutation.isPending ? 'Đang đồng bộ…' : 'Đồng bộ lại chi phí đăng ký'}
+                </Button>
+              )}
+            </div>
           </div>
         )}
       </Card>
+      {printTransaction && (
+        <RegistrationReceiptPrintDialog
+          transaction={printTransaction}
+          caseCode={printCaseCode}
+          contractNumber={printContract?.contractNumber}
+          customerName={printContract?.customer?.fullName}
+          vin={printContract?.vin}
+          onClose={() => setPrintTransaction(undefined)}
+        />
+      )}
     </div>
   );
 }
