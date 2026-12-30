@@ -9,7 +9,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,9 +27,6 @@ import static com.mekong.sales.client.LeadScoringResult.Status.*;
 /** Scores a new or existing Lead snapshot, with no personal/contact information. No retries or DB writes. */
 public class LeadScoringClient {
     public static final String INTERNAL_API_KEY_HEADER = "X-AI-Api-Key";
-    private static final int MIN_EXPLAIN_TOP_K = 1;
-    private static final int MAX_EXPLAIN_TOP_K = 8;
-    private static final Set<String> VALID_DIRECTIONS = Set.of("positive", "negative", "neutral");
     private static final Logger log = LoggerFactory.getLogger(LeadScoringClient.class);
     private static final ObjectMapper JSON = new ObjectMapper();
     private final RestClient http;
@@ -126,34 +122,6 @@ public class LeadScoringClient {
         return postScore(correlationId, payload);
     }
 
-    public LeadScoringExplanation explainLead(LeadScoringInput input, int topK) {
-        if (!enabled) return LeadScoringExplanation.unavailable(DISABLED);
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            throw new IllegalStateException("AI scoring must run outside a database transaction");
-        }
-        if (input == null || input.leadId() == null || input.source() == null || input.modelId() == null) {
-            return LeadScoringExplanation.unavailable(INSUFFICIENT_DATA);
-        }
-        if (topK < MIN_EXPLAIN_TOP_K || topK > MAX_EXPLAIN_TOP_K
-                || !supportedModels.contains(input.modelId())
-                || hasInvalidBudget(input.budgetMin(), input.budgetMax())) {
-            return LeadScoringExplanation.unavailable(UNSUPPORTED_INPUT);
-        }
-        String correlationId = input.leadId().toString();
-        Map<String, Object> payload = buildPayload(
-                correlationId,
-                input.source(),
-                input.modelId(),
-                input.budgetMin(),
-                input.budgetMax(),
-                input.daysSinceLastContact(),
-                input.leadAgeDays(),
-                input.daysToNextFollowUp(),
-                input.hasTestDrive(),
-                input.hasQuotation());
-        return postExplain(correlationId, payload, topK);
-    }
-
     private ResponseEntity<byte[]> executePost(String uri, Map<String, Object> payload) {
         var requestSpec = http.post().uri(uri).contentType(MediaType.APPLICATION_JSON);
         if (internalApiKey != null) {
@@ -214,63 +182,6 @@ public class LeadScoringClient {
         } catch (RestClientException failure) {
             logTransportError(correlationId, failure, startedAtNanos);
             return LeadScoringResult.unscored(UNAVAILABLE);
-        }
-    }
-
-    private LeadScoringExplanation postExplain(String correlationId, Map<String, Object> payload, int topK) {
-        long startedAtNanos = System.nanoTime();
-        try {
-            var entity = executePost("/api/ai/lead-score/explain?top_k=" + topK, payload);
-            int httpStatus = entity.getStatusCode().value();
-            JsonNode response = readAndValidateEnvelope(correlationId, entity, startedAtNanos);
-            if (response == null) {
-                return LeadScoringExplanation.unavailable(INVALID_RESPONSE);
-            }
-            LeadScoringResult core = parseCoreResult(correlationId, response, httpStatus, startedAtNanos);
-            if (core.status() != SCORED) {
-                return LeadScoringExplanation.unavailable(INVALID_RESPONSE);
-            }
-            BigDecimal baseProbability = parseUnitProbability(response.get("base_probability"));
-            if (baseProbability == null || !response.path("top_factors").isArray()) {
-                logInvalidResponse(correlationId, "INVALID_EXPLAIN_SCHEMA", httpStatus, startedAtNanos);
-                return LeadScoringExplanation.unavailable(INVALID_RESPONSE);
-            }
-            List<LeadScoringExplanation.Factor> factors = new ArrayList<>();
-            for (JsonNode item : response.get("top_factors")) {
-                if (!item.isObject()
-                        || !item.path("feature").isTextual()
-                        || !item.path("label").isTextual()
-                        || !item.path("impact").isNumber()
-                        || !item.path("direction").isTextual()) {
-                    logInvalidResponse(correlationId, "INVALID_FACTOR_ITEM", httpStatus, startedAtNanos);
-                    return LeadScoringExplanation.unavailable(INVALID_RESPONSE);
-                }
-                String feature = item.get("feature").textValue();
-                String label = item.get("label").textValue();
-                String direction = item.get("direction").textValue();
-                double impactDouble = item.get("impact").doubleValue();
-                if (feature.isBlank() || label.isBlank()
-                        || !VALID_DIRECTIONS.contains(direction)
-                        || !Double.isFinite(impactDouble)
-                        || Math.abs(impactDouble) > 1.0) {
-                    logInvalidResponse(correlationId, "INVALID_FACTOR_VALUE", httpStatus, startedAtNanos);
-                    return LeadScoringExplanation.unavailable(INVALID_RESPONSE);
-                }
-                factors.add(new LeadScoringExplanation.Factor(
-                        feature, label, item.get("impact").decimalValue(), direction));
-            }
-            return new LeadScoringExplanation(
-                    SCORED,
-                    core.score(),
-                    core.temperature(),
-                    core.modelVersion(),
-                    baseProbability,
-                    factors);
-        } catch (RestClientResponseException failure) {
-            return LeadScoringExplanation.unavailable(classifyHttpFailure(correlationId, failure, startedAtNanos));
-        } catch (RestClientException failure) {
-            logTransportError(correlationId, failure, startedAtNanos);
-            return LeadScoringExplanation.unavailable(UNAVAILABLE);
         }
     }
 
