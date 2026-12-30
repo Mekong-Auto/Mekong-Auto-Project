@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { permissionsForRoles } from '@mekong/auth';
@@ -8,6 +8,7 @@ import { vehicleRoutes } from './vehicle-routes';
 import { StaffSidebar } from '../layouts/StaffSidebar';
 
 const authState = vi.hoisted(() => ({ roles: ['VEHICLE_WAREHOUSE'] as string[] }));
+const vin = 'RL4BY9F38T0001001';
 
 vi.mock('@mekong/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@mekong/auth')>();
@@ -35,7 +36,6 @@ afterEach(() => {
 
 function renderVehicleRoute(roles: string[], initialPath = '/staff/vehicle/vins') {
   authState.roles = roles;
-  const vin = 'RL4BY9F38T0001001';
   const request = vi.fn<typeof fetch>(async (url) => {
     if (String(url).endsWith('/inventory')) {
       return Response.json({
@@ -66,6 +66,13 @@ function renderVehicleRoute(roles: string[], initialPath = '/staff/vehicle/vins'
   return request;
 }
 
+async function openPdiDialog(label: 'Lịch sử PDI' | 'Kiểm tra PDI') {
+  fireEvent.click(await screen.findByRole('button', { name: `${label} ${vin}` }));
+  const dialog = within(screen.getByRole('dialog'));
+  await dialog.findByRole('heading', { name: 'Lịch sử PDI' });
+  return dialog;
+}
+
 describe('vehicleRoutes + RequirePermission + RequireRole', () => {
   it.each(['WAREHOUSE_STAFF', 'WARRANTY_SPECIALIST', 'FINANCE_CASHIER'])(
     'blocks %s on direct URL and hides menu without calling inventory/PDI APIs',
@@ -83,12 +90,11 @@ describe('vehicleRoutes + RequirePermission + RequireRole', () => {
     const request = renderVehicleRoute(['CAR_SALES_STAFF']);
 
     expect(screen.getByRole('link', { name: 'Kho xe & PDI' })).toBeTruthy();
-    fireEvent.click(await screen.findByText('Xem PDI'));
-    await screen.findByText(/PDI hiện tại/);
-    expect(screen.queryByText('Ghi phiếu PDI')).toBeNull();
+    const dialog = await openPdiDialog('Lịch sử PDI');
+    expect(dialog.queryByRole('button', { name: 'Lưu kết quả PDI' })).toBeNull();
     expect(request.mock.calls.map((c) => String(c[0]))).toEqual([
       'http://vehicle.test/api/v1/vehicles/inventory',
-      'http://vehicle.test/api/v1/vehicles/RL4BY9F38T0001001/pdi-inspections',
+      `http://vehicle.test/api/v1/vehicles/${vin}/pdi-inspections`,
     ]);
   });
 
@@ -96,9 +102,8 @@ describe('vehicleRoutes + RequirePermission + RequireRole', () => {
     const request = renderVehicleRoute(['WAREHOUSE_STAFF', 'CAR_SALES_STAFF']);
 
     expect(screen.getByRole('link', { name: 'Kho xe & PDI' })).toBeTruthy();
-    fireEvent.click(await screen.findByText('Xem PDI'));
-    await screen.findByText(/PDI hiện tại/);
-    expect(screen.queryByText('Ghi phiếu PDI')).toBeNull();
+    const dialog = await openPdiDialog('Lịch sử PDI');
+    expect(dialog.queryByRole('button', { name: 'Lưu kết quả PDI' })).toBeNull();
     expect(request).toHaveBeenCalled();
   });
 
@@ -107,8 +112,8 @@ describe('vehicleRoutes + RequirePermission + RequireRole', () => {
       cleanup();
       renderVehicleRoute(roles);
       expect(screen.getByRole('link', { name: 'Kho xe & PDI' })).toBeTruthy();
-      fireEvent.click(await screen.findByText('Xem PDI'));
-      await screen.findByText('Ghi phiếu PDI');
+      const dialog = await openPdiDialog('Kiểm tra PDI');
+      expect(dialog.getByRole('button', { name: 'Lưu kết quả PDI' })).toBeTruthy();
     }
   });
 });
