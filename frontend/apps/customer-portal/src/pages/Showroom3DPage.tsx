@@ -22,13 +22,13 @@ import { cn } from '../lib/cn';
 import { Logo } from '../components/site/Logo';
 import {
   findShowroomCarIndex,
+  getShowroomPaintsForModel,
   isLightPaintHex,
   SHOWROOM_DETAIL_CAMERAS,
   SHOWROOM_ENVS,
   SHOWROOM_EXTERIOR_CAMERAS,
   SHOWROOM_FINISHES,
   SHOWROOM_FLEET,
-  SHOWROOM_PAINTS,
   SHOWROOM_TOURS,
   type ShowroomEnvId,
   type ShowroomPanelKey,
@@ -51,7 +51,8 @@ const SPEED_OPTIONS = [
 
 function createInitialSnapshot(initialIndex: number): ShowroomUiSnapshot {
   const car = SHOWROOM_FLEET[initialIndex] ?? SHOWROOM_FLEET[0];
-  const defPaint = SHOWROOM_PAINTS.find((p) => p.code === car.defaultColor) ?? SHOWROOM_PAINTS[0];
+  const carPaints = getShowroomPaintsForModel(car.modelCode);
+  const defPaint = carPaints.find((p) => p.code === car.defaultColor) ?? carPaints[0];
   return {
     carIndex: initialIndex,
     activeCar: car,
@@ -62,9 +63,10 @@ function createInitialSnapshot(initialIndex: number): ShowroomUiSnapshot {
     webglError: null,
     paintCode: defPaint.code,
     paintLabel: `${defPaint.code} · ${defPaint.name}`,
+    availablePaints: carPaints,
     paintFinish: 'gloss',
     hasTwoToneRoof: car.roofMats.length > 0,
-    twoToneRoof: true,
+    twoToneRoof: Boolean(defPaint.twoToneRoof),
     activeCamPreset: 'hero',
     autoRotate: false,
     soundEnabled: false,
@@ -294,13 +296,13 @@ export function Showroom3DPage() {
         <header className="sr-hud-top">
           <div className="sr-hud-cluster">
             <Link
-              to="/customer"
+              to="/customer/vehicles"
               className="sr-action-pill"
-              title="Quay về trang chủ Mekong Auto"
-              aria-label="Quay về trang chủ Mekong Auto"
+              title="Quay về trang dòng xe Mekong Auto"
+              aria-label="Quay về trang dòng xe Mekong Auto"
             >
               <ArrowLeft size={15} />
-              <span className="hidden sm:inline">Trang chủ</span>
+              <span className="hidden sm:inline">Dòng xe</span>
             </Link>
 
             <button
@@ -548,11 +550,14 @@ export function Showroom3DPage() {
                 <div
                   className="sr-swatch-grid"
                   role="radiogroup"
-                  aria-label="Chọn màu sơn chính hãng Toyota"
+                  aria-label={`Chọn màu sơn chính hãng ${ui.activeCar.name}`}
                 >
-                  {SHOWROOM_PAINTS.map((p) => {
+                  {ui.availablePaints.map((p) => {
                     const active = p.code === ui.paintCode;
                     const light = isLightPaintHex(p.hex);
+                    const swatchBg = p.twoToneRoof
+                      ? `linear-gradient(135deg, #13161c 0% 42%, ${p.hex} 42% 100%)`
+                      : p.hex;
                     return (
                       <button
                         key={p.code}
@@ -561,7 +566,7 @@ export function Showroom3DPage() {
                         aria-checked={active}
                         aria-label={`${p.name} (${p.code})`}
                         title={`${p.code} · ${p.name}`}
-                        style={{ '--swatch-bg': p.hex } as CSSProperties}
+                        style={{ '--swatch-bg': swatchBg } as CSSProperties}
                         onClick={() => engineRef.current?.applyPaintOption(p)}
                         className={cn('sr-swatch-btn', active && 'is-active')}
                       >
@@ -569,7 +574,7 @@ export function Showroom3DPage() {
                           <Check
                             size={15}
                             strokeWidth={2.8}
-                            color={light ? '#0a0c10' : '#ffffff'}
+                            color={light && !p.twoToneRoof ? '#0a0c10' : '#ffffff'}
                             aria-hidden="true"
                           />
                         ) : null}

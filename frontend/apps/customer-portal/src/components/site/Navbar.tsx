@@ -17,8 +17,14 @@ type NavItem = {
 
 const links: NavItem[] = [
   { to: '/customer', label: 'Trang chủ', end: true },
-  { to: '/customer/vehicles', label: 'Dòng xe' },
-  { to: '/customer/showroom-3d', label: 'Showroom 3D' },
+  {
+    to: '/customer/vehicles',
+    label: 'Dòng xe',
+    children: [
+      { to: '/customer/vehicles', label: 'Tất cả dòng xe' },
+      { to: '/customer/showroom-3d', label: 'Showroom 3D' },
+    ],
+  },
   { to: '/customer/parts', label: 'Phụ tùng' },
   { to: '/customer/test-drives', label: 'Lái thử' },
   {
@@ -38,14 +44,16 @@ export function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [heroTheme, setHeroTheme] = useState<'dark' | 'light'>('dark');
   const [open, setOpen] = useState(false);
-  const [servicesOpen, setServicesOpen] = useState(false);
-  const [mobileServicesOpen, setMobileServicesOpen] = useState(false);
-  const servicesRef = useRef<HTMLDivElement>(null);
+  const [openDropdown, setOpenDropdown] = useState<string | null>(null);
+  const [openMobileDropdown, setOpenMobileDropdown] = useState<string | null>(null);
+  const navRef = useRef<HTMLElement>(null);
   const headerRef = useRef<HTMLElement>(null);
 
   const overHero = pathname === '/customer' || pathname === '/';
-  const servicesActive =
-    pathname.startsWith('/customer/service-bookings') || pathname.startsWith('/customer/service-prices');
+  const isDropdownActive = (item: NavItem) =>
+    Boolean(
+      item.children?.some((child) => pathname === child.to || pathname.startsWith(`${child.to}/`)),
+    );
 
   useEffect(() => {
     let lastScrolled = window.scrollY > 16;
@@ -73,21 +81,21 @@ export function Navbar() {
 
   useEffect(() => {
     setOpen(false);
-    setServicesOpen(false);
-    setMobileServicesOpen(false);
+    setOpenDropdown(null);
+    setOpenMobileDropdown(null);
     headerRef.current?.style.removeProperty('--navbar-push-y');
     document.documentElement.style.removeProperty('--navbar-push-y');
   }, [pathname]);
 
   useEffect(() => {
-    if (!servicesOpen) return;
+    if (!openDropdown) return;
     const onClick = (event: MouseEvent) => {
-      if (servicesRef.current && !servicesRef.current.contains(event.target as Node)) {
-        setServicesOpen(false);
+      if (navRef.current && !navRef.current.contains(event.target as Node)) {
+        setOpenDropdown(null);
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setServicesOpen(false);
+      if (event.key === 'Escape') setOpenDropdown(null);
     };
     document.addEventListener('mousedown', onClick);
     document.addEventListener('keydown', onKeyDown);
@@ -95,7 +103,7 @@ export function Navbar() {
       document.removeEventListener('mousedown', onClick);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [servicesOpen]);
+  }, [openDropdown]);
 
   useEffect(() => {
     document.body.style.overflow = open ? 'hidden' : '';
@@ -162,39 +170,45 @@ export function Navbar() {
             />
           </Link>
 
-          <nav className="hidden items-center gap-1 lg:flex" aria-label="Điều hướng chính">
+          <nav ref={navRef} className="hidden items-center gap-1 lg:flex" aria-label="Điều hướng chính">
             {links.map((link) =>
               link.children ? (
-                <div key={link.to} ref={servicesRef} className="relative">
+                <div key={link.to} className="relative">
                   <button
                     type="button"
-                    onClick={() => setServicesOpen((value) => !value)}
-                    aria-expanded={servicesOpen}
+                    onClick={() =>
+                      setOpenDropdown((current) => (current === link.to ? null : link.to))
+                    }
+                    aria-expanded={openDropdown === link.to}
                     aria-haspopup="true"
                     className={cn(
-                      'relative flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-[13px] font-semibold transition-colors duration-200 xl:px-4',
+                      'relative flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-[13px] font-semibold transition-colors duration-200 xl:px-4',
                       transparentTopLight
                         ? 'text-ink hover:text-brand-800'
                         : solid
                           ? 'text-ink-2 hover:text-brand-600'
                           : 'text-white/85 hover:text-white',
-                      servicesActive && (transparentTopLight ? 'text-ink' : solid ? 'text-brand-600' : 'text-white'),
+                      isDropdownActive(link) &&
+                        (transparentTopLight ? 'text-ink' : solid ? 'text-brand-600' : 'text-white'),
                     )}
                   >
                     {link.label}
                     <ChevronDown
                       size={13}
-                      className={cn('transition-transform duration-200', servicesOpen && 'rotate-180')}
+                      className={cn(
+                        'transition-transform duration-200',
+                        openDropdown === link.to && 'rotate-180',
+                      )}
                     />
                     <span
                       className={cn(
                         'absolute inset-x-4 -bottom-0.5 h-px origin-left scale-x-0 bg-current transition-transform duration-300',
-                        servicesActive && 'scale-x-100',
+                        isDropdownActive(link) && 'scale-x-100',
                       )}
                     />
                   </button>
 
-                  {servicesOpen ? (
+                  {openDropdown === link.to ? (
                     <div className="absolute top-full left-0 mt-2 w-60 rounded-2xl border border-line bg-white p-1.5 shadow-2xl shadow-ink/10">
                       {link.children.map((child) => (
                         <NavLink
@@ -310,8 +324,10 @@ export function Navbar() {
                 <div key={link.to} className="border-b border-white/10">
                   <button
                     type="button"
-                    onClick={() => setMobileServicesOpen((value) => !value)}
-                    aria-expanded={mobileServicesOpen}
+                    onClick={() =>
+                      setOpenMobileDropdown((current) => (current === link.to ? null : link.to))
+                    }
+                    aria-expanded={openMobileDropdown === link.to}
                     className="flex w-full items-center justify-between py-4 text-2xl font-bold tracking-tight text-white"
                   >
                     {link.label}
@@ -319,11 +335,11 @@ export function Navbar() {
                       size={20}
                       className={cn(
                         'text-white/60 transition-transform duration-200',
-                        mobileServicesOpen && 'rotate-180',
+                        openMobileDropdown === link.to && 'rotate-180',
                       )}
                     />
                   </button>
-                  {mobileServicesOpen ? (
+                  {openMobileDropdown === link.to ? (
                     <div className="pb-3">
                       {link.children.map((child) => (
                         <NavLink

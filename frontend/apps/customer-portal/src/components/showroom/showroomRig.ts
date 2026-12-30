@@ -167,47 +167,16 @@ function pushPolyAsTris(poly: ClipVertex[], bucket: ClipVertex[]) {
   }
 }
 
-function buildGeometryFromWorldVerts(
-  verts: ClipVertex[],
-  invWorld: THREE.Matrix4,
-  invNormMat: THREE.Matrix3,
-): THREE.BufferGeometry | null {
-  if (verts.length < 3) return null;
-  const count = verts.length;
-  const pos = new Float32Array(count * 3);
-  const nrm = new Float32Array(count * 3);
-  const uv = new Float32Array(count * 2);
-  const tp = new THREE.Vector3();
-  const tn = new THREE.Vector3();
-
-  for (let i = 0; i < count; i++) {
-    const v = verts[i];
-    tp.copy(v.p).applyMatrix4(invWorld);
-    tn.copy(v.n).applyMatrix3(invNormMat);
-    if (tn.lengthSq() > 1e-8) tn.normalize();
-    pos[i * 3] = tp.x;
-    pos[i * 3 + 1] = tp.y;
-    pos[i * 3 + 2] = tp.z;
-    nrm[i * 3] = tn.x;
-    nrm[i * 3 + 1] = tn.y;
-    nrm[i * 3 + 2] = tn.z;
-    uv[i * 2] = v.uv.x;
-    uv[i * 2 + 1] = v.uv.y;
-  }
-
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  g.computeBoundingBox();
-  g.computeBoundingSphere();
-  return g;
-}
-
-// Zero-allocation scratch vectors for fast AABB triangle reject & raw wheel splitting
+// Zero-allocation scratch vectors for fast AABB triangle reject/accept & raw wheel splitting
 const _srP0 = new THREE.Vector3();
 const _srP1 = new THREE.Vector3();
 const _srP2 = new THREE.Vector3();
+const _srN0 = new THREE.Vector3();
+const _srN1 = new THREE.Vector3();
+const _srN2 = new THREE.Vector3();
+const _srV0: ClipVertex = { p: _srP0, n: _srN0, uv: new THREE.Vector2() };
+const _srV1: ClipVertex = { p: _srP1, n: _srN1, uv: new THREE.Vector2() };
+const _srV2: ClipVertex = { p: _srP2, n: _srN2, uv: new THREE.Vector2() };
 const _srLp = new THREE.Vector3();
 const _srLn = new THREE.Vector3();
 
@@ -298,7 +267,7 @@ function clipMeshIntoPanels(
   const posAttr = geo.attributes.position;
   const index = geo.index;
   const triCount = index ? index.count / 3 : posAttr.count / 3;
-  if (triCount < 10) return new Map();
+  if (triCount < 1) return new Map();
 
   const meshBox = new THREE.Box3().setFromObject(mesh);
   const activeRegions = regions.filter((r) => !r.box || meshBox.intersectsBox(r.box));
@@ -318,12 +287,21 @@ function clipMeshIntoPanels(
   const uMinZ = unionBox.min.z;
   const uMaxZ = unionBox.max.z;
 
-  const buckets = new Map<ShowroomPanelKey, ClipVertex[]>();
-  for (const r of activeRegions) buckets.set(r.key, []);
+  const buckets = new Map<ShowroomPanelKey, { pos: number[]; nrm: number[]; uv: number[] }>();
+  for (const r of activeRegions) buckets.set(r.key, { pos: [], nrm: [], uv: [] });
   const remPos: number[] = [];
   const remNrm: number[] = [];
   const remUv: number[] = [];
-  const remScratch: ClipVertex[] = [];
+  const clipScratch: ClipVertex[] = [];
+  const nrmAttr = geo.attributes.normal;
+
+  const boxContainsPt = (box: THREE.Box3, pt: THREE.Vector3) =>
+    pt.x >= box.min.x &&
+    pt.x <= box.max.x &&
+    pt.y >= box.min.y &&
+    pt.y <= box.max.y &&
+    pt.z >= box.min.z &&
+    pt.z <= box.max.z;
 
   for (let t = 0; t < triCount; t++) {
     const i0 = index ? index.getX(t * 3) : t * 3;
@@ -345,6 +323,35 @@ function clipMeshIntoPanels(
         pushRawTriFromGeo(geo, i0, i1, i2, remPos, remNrm, remUv);
         continue;
       }
+
+      // Zero-allocation fast-accept for ~99% of triangles strictly inside a single clip box!
+      let fastHandled = false;
+      for (const r of activeRegions) {
+        if (r.box && boxContainsPt(r.box, _srP0) && boxContainsPt(r.box, _srP1) && boxContainsPt(r.box, _srP2)) {
+          let pass = true;
+          if (r.testTri) {
+            if (nrmAttr) {
+              _srN0.set(nrmAttr.getX(i0), nrmAttr.getY(i0), nrmAttr.getZ(i0)).applyMatrix3(normMat).normalize();
+              _srN1.set(nrmAttr.getX(i1), nrmAttr.getY(i1), nrmAttr.getZ(i1)).applyMatrix3(normMat).normalize();
+              _srN2.set(nrmAttr.getX(i2), nrmAttr.getY(i2), nrmAttr.getZ(i2)).applyMatrix3(normMat).normalize();
+            } else {
+              _srN0.set(0, 1, 0);
+              _srN1.set(0, 1, 0);
+              _srN2.set(0, 1, 0);
+            }
+            pass = r.testTri(_srV0, _srV1, _srV2);
+          }
+          if (pass) {
+            const bkt = buckets.get(r.key);
+            if (bkt) pushRawTriFromGeo(geo, i0, i1, i2, bkt.pos, bkt.nrm, bkt.uv);
+          } else {
+            pushRawTriFromGeo(geo, i0, i1, i2, remPos, remNrm, remUv);
+          }
+          fastHandled = true;
+          break;
+        }
+      }
+      if (fastHandled) continue;
     }
 
     const v0 = readVertex(geo, i0, matWorld, normMat);
@@ -399,7 +406,18 @@ function clipMeshIntoPanels(
         if (curIn.length >= 3) {
           touched = true;
           const targetBucket = buckets.get(r.key);
-          if (targetBucket) pushPolyAsTris(curIn, targetBucket);
+          if (targetBucket) {
+            clipScratch.length = 0;
+            pushPolyAsTris(curIn, clipScratch);
+            pushWorldVertsToRaw(
+              clipScratch,
+              invWorld,
+              invNormMat,
+              targetBucket.pos,
+              targetBucket.nrm,
+              targetBucket.uv,
+            );
+          }
           for (const op of outsidePieces) nextRem.push(op);
         } else {
           nextRem.push(poly);
@@ -411,15 +429,15 @@ function clipMeshIntoPanels(
     if (!touched) {
       pushRawTriFromGeo(geo, i0, i1, i2, remPos, remNrm, remUv);
     } else if (remPolys.length > 0) {
-      remScratch.length = 0;
-      for (const poly of remPolys) pushPolyAsTris(poly, remScratch);
-      pushWorldVertsToRaw(remScratch, invWorld, invNormMat, remPos, remNrm, remUv);
+      clipScratch.length = 0;
+      for (const poly of remPolys) pushPolyAsTris(poly, clipScratch);
+      pushWorldVertsToRaw(clipScratch, invWorld, invNormMat, remPos, remNrm, remUv);
     }
   }
 
   let anyExtracted = false;
-  for (const verts of buckets.values()) {
-    if (verts.length >= 90) {
+  for (const bkt of buckets.values()) {
+    if (bkt.pos.length >= 9) {
       anyExtracted = true;
       break;
     }
@@ -430,12 +448,14 @@ function clipMeshIntoPanels(
   const parent = mesh.parent;
   if (!parent) return created;
 
-  for (const [key, verts] of buckets.entries()) {
-    if (verts.length < 90) {
-      pushWorldVertsToRaw(verts, invWorld, invNormMat, remPos, remNrm, remUv);
+  for (const [key, bkt] of buckets.entries()) {
+    if (bkt.pos.length < 9) {
+      for (let i = 0; i < bkt.pos.length; i++) remPos.push(bkt.pos[i]);
+      for (let i = 0; i < bkt.nrm.length; i++) remNrm.push(bkt.nrm[i]);
+      for (let i = 0; i < bkt.uv.length; i++) remUv.push(bkt.uv[i]);
       continue;
     }
-    const subGeo = buildGeometryFromWorldVerts(verts, invWorld, invNormMat);
+    const subGeo = buildGeometryFromRawArrays(bkt.pos, bkt.nrm, bkt.uv);
     if (!subGeo) continue;
     const subMesh = new THREE.Mesh(subGeo, mesh.material);
     subMesh.name = `${mesh.name}_${key}`;
@@ -475,9 +495,170 @@ function makeBoxPlanes(box: THREE.Box3): THREE.Plane[] {
 }
 
 // ============================================================================
-// 2. EXACT QUADRANT WHEEL SPLITTER (Zero-Cut Disjoint Wheel Separation!)
+// 2. EXACT QUADRANT & CYLINDRICAL WHEEL SPLITTERS (Zero-Cut Wheel Separation!)
 // ============================================================================
 type WheelQuadKey = 'FL' | 'FR' | 'RL' | 'RR';
+
+interface WheelCylinderBound {
+  cy: number;
+  cz: number;
+  rMax: number;
+  xMinAbs: number;
+  xMaxAbs: number;
+}
+
+type WheelCylinderMap = Partial<Record<WheelQuadKey, WheelCylinderBound>>;
+
+/** Strictly matches standalone word "rim" / "rims" without EVER matching "trim" or "pocketrim". */
+function hasRimToken(text: string): boolean {
+  return /(?:^|[\s_.-])rims?(?:$|[\s_.-]|\d)/.test(text);
+}
+
+/**
+ * Surgically extracts ONLY triangles inside the 4 exact wheel cylinders from a mixed mesh
+ * (e.g., Vios alloys/tires welded with exterior trim, Innova rims welded with exhaust pipe,
+ * Veloz wheel pockets welded with rear tailgate garnish), leaving all non-wheel body/trim
+ * geometry untouched on the original mesh.
+ */
+function extractWheelCylindersFromMesh(
+  mesh: THREE.Mesh,
+  carCenter: THREE.Vector3,
+  frontDirZ: number,
+  cylinders: WheelCylinderMap,
+): Partial<Record<WheelQuadKey, THREE.Mesh>> | null {
+  const geo = mesh.geometry;
+  if (!geo || !geo.attributes?.position || !mesh.parent) return null;
+
+  mesh.updateWorldMatrix(true, false);
+  const m = mesh.matrixWorld.elements;
+  const posAttr = geo.attributes.position;
+  const index = geo.index;
+  const triCount = index ? index.count / 3 : posAttr.count / 3;
+
+  const quads: Record<WheelQuadKey, { pos: number[]; nrm: number[]; uv: number[] }> = {
+    FL: { pos: [], nrm: [], uv: [] },
+    FR: { pos: [], nrm: [], uv: [] },
+    RL: { pos: [], nrm: [], uv: [] },
+    RR: { pos: [], nrm: [], uv: [] },
+  };
+  const stay = { pos: [] as number[], nrm: [] as number[], uv: [] as number[] };
+
+  let extractedTris = 0;
+  for (let t = 0; t < triCount; t++) {
+    const i0 = index ? index.getX(t * 3) : t * 3;
+    const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+
+    const x0 = posAttr.getX(i0), y0 = posAttr.getY(i0), z0 = posAttr.getZ(i0);
+    const x1 = posAttr.getX(i1), y1 = posAttr.getY(i1), z1 = posAttr.getZ(i1);
+    const x2 = posAttr.getX(i2), y2 = posAttr.getY(i2), z2 = posAttr.getZ(i2);
+    const wx = (m[0] * (x0 + x1 + x2) + m[4] * (y0 + y1 + y2) + m[8] * (z0 + z1 + z2)) / 3 + m[12];
+    const wy = (m[1] * (x0 + x1 + x2) + m[5] * (y0 + y1 + y2) + m[9] * (z0 + z1 + z2)) / 3 + m[13];
+    const wz = (m[2] * (x0 + x1 + x2) + m[6] * (y0 + y1 + y2) + m[10] * (z0 + z1 + z2)) / 3 + m[14];
+
+    const isLeft = wx >= carCenter.x;
+    const isFront = (wz - carCenter.z) * frontDirZ >= 0;
+    const qKey = `${isFront ? 'F' : 'R'}${isLeft ? 'L' : 'R'}` as WheelQuadKey;
+    const cyl = cylinders[qKey];
+    const absX = Math.abs(wx - carCenter.x);
+
+    if (
+      cyl &&
+      absX >= cyl.xMinAbs &&
+      absX <= cyl.xMaxAbs &&
+      Math.hypot(wy - cyl.cy, wz - cyl.cz) <= cyl.rMax
+    ) {
+      extractedTris++;
+      const q = quads[qKey];
+      pushRawTriFromGeo(geo, i0, i1, i2, q.pos, q.nrm, q.uv);
+    } else {
+      pushRawTriFromGeo(geo, i0, i1, i2, stay.pos, stay.nrm, stay.uv);
+    }
+  }
+
+  if (extractedTris === 0) return null;
+
+  const created: Partial<Record<WheelQuadKey, THREE.Mesh>> = {};
+  const parent = mesh.parent;
+  for (const qKey of ['FL', 'FR', 'RL', 'RR'] as const) {
+    const arr = quads[qKey];
+    if (arr.pos.length < 9) continue;
+    const subGeo = buildGeometryFromRawArrays(arr.pos, arr.nrm, arr.uv);
+    if (!subGeo) continue;
+    const subMesh = new THREE.Mesh(subGeo, mesh.material);
+    subMesh.name = `${mesh.name}_Wheel_${qKey}`;
+    subMesh.position.copy(mesh.position);
+    subMesh.quaternion.copy(mesh.quaternion);
+    subMesh.scale.copy(mesh.scale);
+    subMesh.castShadow = mesh.castShadow;
+    subMesh.receiveShadow = mesh.receiveShadow;
+    subMesh.userData._isWheelMesh = true;
+    parent.add(subMesh);
+    created[qKey] = subMesh;
+  }
+
+  if (Object.keys(created).length === 0) return null;
+
+  const stayGeo = buildGeometryFromRawArrays(stay.pos, stay.nrm, stay.uv);
+  if (stayGeo) {
+    mesh.geometry.dispose();
+    mesh.geometry = stayGeo;
+  } else {
+    mesh.visible = false;
+    mesh.userData._fullyReplaced = true;
+    mesh.geometry.dispose();
+    mesh.geometry = new THREE.BufferGeometry();
+  }
+  return created;
+}
+
+/**
+ * Computes the true hinge X of a door strictly from vertices along its front hinge seam,
+ * so protruding side mirrors never push the hinge pivot outboard into mid-air.
+ */
+function computeDoorHingeX(
+  meshes: THREE.Mesh[],
+  isLeft: boolean,
+  box: THREE.Box3,
+  frontDirZ: number,
+): number {
+  const frontEdgeZ = frontDirZ > 0 ? box.max.z : box.min.z;
+  // Side mirrors always sit above beltline (>62% of door height); real door hinges sit below!
+  const beltlineY = box.min.y + (box.max.y - box.min.y) * 0.58;
+  let edgeOuterX = isLeft ? -Infinity : Infinity;
+  let found = false;
+  const v = new THREE.Vector3();
+
+  for (const m of meshes) {
+    const posAttr = m.geometry?.attributes?.position;
+    if (!posAttr) continue;
+    m.updateWorldMatrix(true, false);
+    const mw = m.matrixWorld;
+    const step = Math.max(1, Math.floor(posAttr.count / 4000));
+    for (let i = 0; i < posAttr.count; i += step) {
+      v.set(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i)).applyMatrix4(mw);
+      if (v.y > beltlineY) continue;
+      const nearFront = frontDirZ > 0 ? v.z >= frontEdgeZ - 0.18 : v.z <= frontEdgeZ + 0.18;
+      if (!nearFront) continue;
+      if (isLeft) {
+        if (v.x > edgeOuterX) {
+          edgeOuterX = v.x;
+          found = true;
+        }
+      } else {
+        if (v.x < edgeOuterX) {
+          edgeOuterX = v.x;
+          found = true;
+        }
+      }
+    }
+  }
+
+  if (found) {
+    return isLeft ? edgeOuterX - 0.035 : edgeOuterX + 0.035;
+  }
+  return isLeft ? box.max.x - 0.06 : box.min.x + 0.06;
+}
 
 function splitMultiWheelMesh(
   mesh: THREE.Mesh,
@@ -656,8 +837,23 @@ export function buildVehicleRig(
     const anc = getAncestorNames(m);
     if (ln.startsWith('mech_')) continue;
 
-    // 1. Steering wheel detection
+    // 1. Steering wheel detection across ALL 8 Toyota models (including Corolla Cross & Innova Cross!)
+    const isCorollaCrossWheel =
+      carId === 'corolla_cross_2026' &&
+      (ln === 'sm_int_leather_l' ||
+        ln === 'sm_int_dash_l_12' ||
+        ln === 'sm_int_dash_l_07' ||
+        ln.startsWith('cc26_sw_'));
+    const isInnovaWheel =
+      carId === 'innova_zenix_2023' &&
+      (ln === 'object_48' || ln === 'object_64' || ln === 'object_47');
+    const isAltisPaddle =
+      carId === 'altis_2018' && (ln === 'altis_v3_paddle_l' || ln === 'altis_v3_paddle_r');
+
     if (
+      isCorollaCrossWheel ||
+      isInnovaWheel ||
+      isAltisPaddle ||
       anc.includes('steeringwheel') ||
       anc.includes('steering_wheel') ||
       ln.includes('int_steeringwheel') ||
@@ -715,7 +911,11 @@ export function buildVehicleRig(
         nativeBuckets.trunk.push(m);
         continue;
       }
-      if (ln.startsWith('moon_door')) {
+      if (
+        ln.startsWith('moon_door') ||
+        ln === 'glass_d_glass_0' ||
+        ln === 'glass_carp_plastic_0'
+      ) {
         nativeBuckets.sunroof.push(m);
         continue;
       }
@@ -732,27 +932,384 @@ export function buildVehicleRig(
   rig.capabilities.nativeHood = nativeBuckets.hood.length > 0;
   rig.capabilities.hasSunroof = nativeBuckets.sunroof.length > 0;
 
-  // C. Exact Sutherland-Hodgman clipping for welded hood / trunk / side doors
   const halfX = carSize.x * 0.5;
   const halfZ = carSize.z * 0.5;
   const minY = carBox.min.y;
   const H = carSize.y;
   const f = frontDirZ;
 
+  // C. RIG ALL 4 WHEELS FIRST (BEFORE panel clipping so mixed wheel/trim meshes are cleanly separated!)
+  const wheelGroups: Record<WheelQuadKey, { spin: THREE.Mesh[]; caliper: THREE.Mesh[] }> = {
+    FL: { spin: [], caliper: [] },
+    FR: { spin: [], caliper: [] },
+    RL: { spin: [], caliper: [] },
+    RR: { spin: [], caliper: [] },
+  };
+
+  const addWheelSplit = (
+    split: Partial<Record<WheelQuadKey, THREE.Mesh>> | null,
+    role: 'spin' | 'caliper',
+  ) => {
+    if (!split) return;
+    for (const [qKey, subM] of Object.entries(split) as Array<[WheelQuadKey, THREE.Mesh]>) {
+      subM.userData._isWheelMesh = true;
+      wheelGroups[qKey][role].push(subM);
+    }
+  };
+
+  const measureQuadCylinders = (
+    rAdjust: number,
+    xMinAbs: number,
+    xMaxAbs: number,
+    onlyQuads?: WheelQuadKey[],
+  ): WheelCylinderMap => {
+    const map: WheelCylinderMap = {};
+    for (const qKey of onlyQuads ?? (['FL', 'FR', 'RL', 'RR'] as const)) {
+      const meshes = wheelGroups[qKey].spin;
+      if (meshes.length === 0) continue;
+      const b = new THREE.Box3();
+      for (const m of meshes) b.expandByObject(m);
+      const c = b.getCenter(new THREE.Vector3());
+      const s = b.getSize(new THREE.Vector3());
+      const r = Math.max(0.24, Math.min(0.45, Math.max(s.y, s.z) * 0.5)) + rAdjust;
+      map[qKey] = { cy: c.y, cz: c.z, rMax: r, xMinAbs, xMaxAbs };
+    }
+    return map;
+  };
+
+  if (carId === 'vios_2018') {
+    // Vios GLB welds wheels together with exterior trims/chrome/brake discs:
+    // extract ONLY the 4 tight wheel cylinders so body/interior/trim meshes stay untouched!
+    const viosCyl = (rMax: number, xMinAbs: number, xMaxAbs: number, quads: WheelQuadKey[]): WheelCylinderMap => {
+      const out: WheelCylinderMap = {};
+      for (const q of quads) {
+        const isF = q.startsWith('F');
+        out[q] = {
+          cy: minY + 0.298,
+          cz: carCenter.z + (isF ? f * 1.315 : -f * 1.245),
+          rMax,
+          xMinAbs,
+          xMaxAbs,
+        };
+      }
+      return out;
+    };
+
+    for (const m of allMeshes) {
+      const ln = (m.name || '').toLowerCase();
+      if (ln === 'ext_blacktrim_3') {
+        addWheelSplit(
+          extractWheelCylindersFromMesh(m, carCenter, f, viosCyl(0.315, 0.6, 0.88, ['FL', 'FR'])),
+          'spin',
+        );
+      } else if (ln === 'ext_blacktrim_0') {
+        // Rear tires are welded inside Ext_BlackTrim_0; extract ONLY RL/RR cylinders
+        addWheelSplit(
+          extractWheelCylindersFromMesh(m, carCenter, f, viosCyl(0.315, 0.61, 0.88, ['RL', 'RR'])),
+          'spin',
+        );
+      } else if (ln === 'ext_alloyschrome_0') {
+        addWheelSplit(
+          extractWheelCylindersFromMesh(
+            m,
+            carCenter,
+            f,
+            viosCyl(0.235, 0.76, 0.88, ['FL', 'FR', 'RL', 'RR']),
+          ),
+          'spin',
+        );
+      } else if (ln === 'ext_brakediscs') {
+        addWheelSplit(
+          extractWheelCylindersFromMesh(
+            m,
+            carCenter,
+            f,
+            viosCyl(0.235, 0.62, 0.86, ['FL', 'FR', 'RL', 'RR']),
+          ),
+          'spin',
+        );
+      } else if (ln === 'ext_lampchrome') {
+        addWheelSplit(
+          extractWheelCylindersFromMesh(
+            m,
+            carCenter,
+            f,
+            viosCyl(0.225, 0.8, 0.86, ['FL', 'FR', 'RL', 'RR']),
+          ),
+          'spin',
+        );
+      } else if (ln === 'ext_rearvents') {
+        // Misnamed front brake calipers sitting right on top of front brake discs
+        addWheelSplit(splitMultiWheelMesh(m, carCenter, f), 'caliper');
+      }
+    }
+  } else if (carId === 'innova_zenix_2023') {
+    // Pass 1: Pure 4-tire meshes (Object_71, Object_72, Object_73)
+    for (const m of allMeshes) {
+      const ln = (m.name || '').toLowerCase();
+      if (ln === 'object_71' || ln === 'object_72' || ln === 'object_73') {
+        addWheelSplit(splitMultiWheelMesh(m, carCenter, f), 'spin');
+      }
+    }
+    // Pass 2: Extract alloy rims (Object_22, leaving exhaust pipe), sidewall rings (Object_23),
+    // and Toyota center hub logos (Object_24) strictly inside the measured 4 wheel cylinders!
+    const rimCyl = measureQuadCylinders(-0.04, 0.64, 0.92);
+    const sideCyl = measureQuadCylinders(0.015, 0.83, 0.9);
+    const hubCyl: WheelCylinderMap = {};
+    for (const q of ['FL', 'FR', 'RL', 'RR'] as const) {
+      const base = rimCyl[q];
+      if (base) hubCyl[q] = { ...base, rMax: 0.11, xMinAbs: 0.81, xMaxAbs: 0.9 };
+    }
+    for (const m of allMeshes) {
+      const ln = (m.name || '').toLowerCase();
+      if (ln === 'object_22') {
+        addWheelSplit(extractWheelCylindersFromMesh(m, carCenter, f, rimCyl), 'spin');
+      } else if (ln === 'object_23') {
+        addWheelSplit(extractWheelCylindersFromMesh(m, carCenter, f, sideCyl), 'spin');
+      } else if (ln === 'object_24') {
+        addWheelSplit(extractWheelCylindersFromMesh(m, carCenter, f, hubCyl), 'spin');
+      }
+    }
+  } else if (carId === 'veloz_2022') {
+    // Pass 1: Pure 4-wheel meshes (tires, spokes, hub rings, hardware, brake rotors, red calipers)
+    for (const m of allMeshes) {
+      const ln = (m.name || '').toLowerCase();
+      if (
+        ln === 'veloz_tires_4x' ||
+        ln === 'veloz_wheelspokes_17in' ||
+        ln === 'veloz_wheelhubrings' ||
+        ln === 'veloz_wheelhardware' ||
+        ln === 'veloz_brakerotors_4x'
+      ) {
+        addWheelSplit(splitMultiWheelMesh(m, carCenter, f), 'spin');
+      } else if (
+        ln.startsWith('veloz_brakecaliper_') ||
+        ln.startsWith('veloz_brakecaliperclip_')
+      ) {
+        const wb = new THREE.Box3().setFromObject(m);
+        const wc = wb.getCenter(new THREE.Vector3());
+        const qKey = `${(wc.z - carCenter.z) * f >= 0 ? 'F' : 'R'}${wc.x >= carCenter.x ? 'L' : 'R'}` as WheelQuadKey;
+        m.userData._isWheelMesh = true;
+        wheelGroups[qKey].caliper.push(m);
+      }
+    }
+    // Pass 2: Extract wheel pockets ONLY (leaving the 513 rear tailgate garnish verts on the tailgate!)
+    // and silver caliper housings ONLY (leaving stray bumper verts on the body!)
+    const pocketCyl = measureQuadCylinders(-0.04, 0.64, 0.93);
+    const calSilverCyl = measureQuadCylinders(0.06, 0.74, 0.93);
+    for (const m of allMeshes) {
+      const ln = (m.name || '').toLowerCase();
+      if (ln === 'veloz_wheelpockets_twotone') {
+        addWheelSplit(extractWheelCylindersFromMesh(m, carCenter, f, pocketCyl), 'spin');
+      } else if (ln === 'veloz_cladding_roofrails_trim_3') {
+        addWheelSplit(extractWheelCylindersFromMesh(m, carCenter, f, calSilverCyl), 'caliper');
+      }
+    }
+  } else {
+    // Camry, Corolla Cross, Fortuner, Hilux, Corolla Altis — clean strict wheel detection
+    // (NEVER matches "trim", wheel arch liners, shifters, emblems, mirrors, or body panels!)
+    const wheelCandidates: Array<{ mesh: THREE.Mesh; role: 'spin' | 'caliper' }> = [];
+    for (const o of allMeshes) {
+      if (o.userData._fullyReplaced) continue;
+      const ln = (o.name || '').toLowerCase();
+      const anc = getAncestorNames(o);
+      const mats = (Array.isArray(o.material) ? o.material : [o.material]).filter(Boolean);
+      const matNames = mats.map((m) => (m.name || '').toLowerCase()).join(' ');
+      const mStr = `${ln} ${anc} ${matNames}`;
+
+      if (
+        ln.startsWith('mech_') ||
+        ln.includes('pedal') ||
+        ln.includes('steering') ||
+        ln.includes('sw_') ||
+        anc.includes('steeringwheel') ||
+        anc.includes('steering_wheel')
+      ) {
+        continue;
+      }
+
+      // Hard exclusions so trims, arches, interior/exterior accents NEVER enter wheels
+      if (
+        ln.includes('door') ||
+        ln.includes('boot') ||
+        ln.includes('body') ||
+        ln.includes('carbody') ||
+        ln.includes('light') ||
+        ln.includes('badge') ||
+        ln.includes('arch') ||
+        ln.includes('liner') ||
+        ln.includes('shifter') ||
+        ln.includes('plate') ||
+        ln.includes('emblem') ||
+        ln.includes('mirror') ||
+        ln.includes('headliner') ||
+        ln.includes('seat') ||
+        ln.includes('skid') ||
+        ln.includes('tow') ||
+        ln.includes('antenna') ||
+        ln.includes('washer') ||
+        ln.includes('console') ||
+        ln.includes('cluster') ||
+        ln.includes('cladding')
+      ) {
+        continue;
+      }
+
+      // Per-model additions for previously missed pure wheel parts
+      if (
+        carId === 'altis_2018' &&
+        (ln === 'circle.003_chrome_2_0' || ln === 'circle.006_calliper_2_0')
+      ) {
+        // Circle.003 = 4 wheel center cap Toyota logos; calliper_2 = 4 concentric brake rotor discs
+        wheelCandidates.push({ mesh: o, role: 'spin' });
+        continue;
+      }
+      if (
+        carId === 'camry_2025' &&
+        (ln === 'polysurface5735_black_0' ||
+          ln === 'polysurface5968_black_0' ||
+          ln === 'polysurface6103_black_0')
+      ) {
+        // Inner black wheel drum backing plates
+        wheelCandidates.push({ mesh: o, role: 'caliper' });
+        continue;
+      }
+
+      // On Hilux, BRAKE_FL_0/FR_0 (mat=TRIM_BlackPlastic) welds the brake dust shield with a
+      // 1.5m underbody bracket running back to z=0.24; extract ONLY the hub dust shield onto steerPivot!
+      if (carId === 'hilux_2026' && (ln === 'brake_fl_0' || ln === 'brake_fr_0')) {
+        const hiluxFrontHub: WheelCylinderMap = {
+          FL: { cy: minY + 0.39, cz: carCenter.z + f * 1.79, rMax: 0.24, xMinAbs: 0.62, xMaxAbs: 0.92 },
+          FR: { cy: minY + 0.39, cz: carCenter.z + f * 1.79, rMax: 0.24, xMinAbs: 0.62, xMaxAbs: 0.92 },
+        };
+        addWheelSplit(extractWheelCylindersFromMesh(o, carCenter, f, hiluxFrontHub), 'caliper');
+        continue;
+      }
+
+      const isWheelLike =
+        mStr.includes('wheel') ||
+        mStr.includes('tire') ||
+        mStr.includes('tyre') ||
+        hasRimToken(ln) ||
+        hasRimToken(matNames) ||
+        mStr.includes('caliper') ||
+        mStr.includes('calliper') ||
+        mStr.includes('rotor') ||
+        mStr.includes('brake_disc') ||
+        mStr.includes('brakedisc') ||
+        /\bbrake_(fl|fr|rl|rr|front|rear)\b/.test(ln) ||
+        /\bbrake_(fl|fr|rl|rr|front|rear)\b/.test(anc) ||
+        /\bbrakes\b/.test(mStr);
+
+      if (!isWheelLike) continue;
+
+      // Determine caliper (non-spinning, steers with front knuckle) vs spinning tire/rim/rotor
+      const isCaliper =
+        mStr.includes('caliper') ||
+        mStr.includes('calliper') ||
+        (carId === 'hilux_2026' &&
+          (matNames.includes('brake_caliper') || matNames.includes('trim_blackplastic')));
+      wheelCandidates.push({ mesh: o, role: isCaliper ? 'caliper' : 'spin' });
+    }
+
+    for (const { mesh: wm, role } of wheelCandidates) {
+      const split = splitMultiWheelMesh(wm, carCenter, f);
+      if (split) {
+        addWheelSplit(split, role);
+      } else {
+        const wb = new THREE.Box3().setFromObject(wm);
+        const wc = wb.getCenter(new THREE.Vector3());
+        if (wc.y > minY + H * 0.48) continue;
+        const isLeft = wc.x >= carCenter.x;
+        const isFront = (wc.z - carCenter.z) * f >= 0;
+        const qKey = `${isFront ? 'F' : 'R'}${isLeft ? 'L' : 'R'}` as WheelQuadKey;
+        wm.userData._isWheelMesh = true;
+        wheelGroups[qKey][role].push(wm);
+      }
+    }
+  }
+
+  const allWheelMeshes = new Set<THREE.Mesh>();
+  for (const qKey of ['FL', 'FR', 'RL', 'RR'] as const) {
+    const g = wheelGroups[qKey];
+    if (g.spin.length === 0) continue;
+
+    // Compute exact concentric wheel center from the circular tire/outer-rim meshes (size.y >= 0.42)
+    // so small hub bolts or valve stems never shift the rotation axis off-center!
+    const fullBox = new THREE.Box3();
+    const tireBox = new THREE.Box3();
+    for (const m of g.spin) {
+      const mb = new THREE.Box3().setFromObject(m);
+      fullBox.union(mb);
+      const ms = mb.getSize(new THREE.Vector3());
+      if (ms.y >= 0.42 && ms.z >= 0.42) {
+        tireBox.union(mb);
+      }
+    }
+    const refBox = tireBox.isEmpty() ? fullBox : tireBox;
+    const wc = refBox.getCenter(new THREE.Vector3());
+    const ws = refBox.getSize(new THREE.Vector3());
+    const radius = Math.max(0.24, Math.min(0.48, ws.y * 0.5));
+
+    const steerPivot = createWorldPivot(root, `Rig_WheelSteer_${qKey}`, wc);
+    const spinPivot = new THREE.Group();
+    spinPivot.name = `Rig_WheelSpin_${qKey}`;
+    steerPivot.add(spinPivot);
+    steerPivot.updateMatrixWorld(true);
+
+    attachMeshesToPivot(steerPivot, g.caliper);
+    attachMeshesToPivot(spinPivot, g.spin);
+
+    g.spin.forEach((m) => {
+      m.userData._isWheelMesh = true;
+      allWheelMeshes.add(m);
+    });
+    g.caliper.forEach((m) => {
+      m.userData._isWheelMesh = true;
+      allWheelMeshes.add(m);
+    });
+
+    rig.wheels[qKey] = {
+      steerPivot,
+      spinPivot,
+      isFront: qKey.startsWith('F'),
+      radius,
+      center: wc.clone(),
+      meshes: [...g.spin, ...g.caliper],
+    };
+    rig.capabilities.wheelCount++;
+  }
+
+  // D. Exact Sutherland-Hodgman clipping for welded hood / trunk / side doors
+  //    Calibrated per-model from actual GLB geometry so doors, mirrors, trims, badges,
+  //    and interior door panels move as ONE solid unit with zero floating scraps!
   const clipRegions: ClipRegion[] = [];
 
   if (nativeBuckets.hood.length === 0) {
-    const hoodW = engBox.isEmpty()
-      ? halfX * 0.62
-      : Math.min(halfX * 0.64, (engBox.max.x - engBox.min.x) * 0.54);
-    const hoodYMin = engBox.isEmpty()
-      ? minY + H * 0.46
-      : Math.max(minY + H * 0.45, engBox.max.y - 0.05);
-    const hoodYMax = minY + H * 0.8;
-    const zNear =
-      carCenter.z +
-      f * halfZ * (carId.includes('fortuner') || carId.includes('hilux') ? 0.43 : 0.45);
-    const zFar = carCenter.z + f * halfZ * 0.88;
+    const hoodSpecs: Record<string, { w: number; yMin: number; yMax: number; zNear: number; zFar: number }> = {
+      camry_2025: { w: 0.63, yMin: minY + 0.82, yMax: minY + 1.12, zNear: 1.02, zFar: 2.12 },
+      fortuner_2025: { w: 0.64, yMin: minY + 1.05, yMax: minY + 1.42, zNear: 0.96, zFar: 2.08 },
+      corolla_cross_2026: { w: 0.63, yMin: minY + 0.92, yMax: minY + 1.2, zNear: 0.88, zFar: 1.98 },
+      hilux_2026: { w: 0.63, yMin: minY + 1.14, yMax: minY + 1.46, zNear: 1.45, zFar: 2.46 },
+      innova_zenix_2023: { w: 0.64, yMin: minY + 1.02, yMax: minY + 1.32, zNear: 1.0, zFar: 2.12 },
+      veloz_2022: { w: 0.63, yMin: minY + 0.95, yMax: minY + 1.25, zNear: 1.0, zFar: 2.06 },
+      altis_2018: { w: 0.62, yMin: minY + 0.78, yMax: minY + 1.08, zNear: 0.9, zFar: 1.98 },
+      vios_2018: { w: 0.62, yMin: minY + 0.76, yMax: minY + 1.06, zNear: 0.89, zFar: 1.96 },
+    };
+    const hs = hoodSpecs[carId];
+    const hoodW = hs
+      ? hs.w
+      : engBox.isEmpty()
+        ? halfX * 0.62
+        : Math.min(halfX * 0.64, (engBox.max.x - engBox.min.x) * 0.54);
+    const hoodYMin = hs
+      ? hs.yMin
+      : engBox.isEmpty()
+        ? minY + H * 0.46
+        : Math.max(minY + H * 0.45, engBox.max.y - 0.05);
+    const hoodYMax = hs ? hs.yMax : minY + H * 0.8;
+    const zNear = carCenter.z + f * (hs ? hs.zNear : halfZ * 0.45);
+    const zFar = carCenter.z + f * (hs ? hs.zFar : halfZ * 0.88);
     const hBox = new THREE.Box3(
       new THREE.Vector3(carCenter.x - hoodW, hoodYMin, Math.min(zNear, zFar)),
       new THREE.Vector3(carCenter.x + hoodW, hoodYMax, Math.max(zNear, zFar)),
@@ -761,16 +1318,17 @@ export function buildVehicleRig(
       key: 'hood',
       box: hBox,
       planes: makeBoxPlanes(hBox),
-      testTri: (v0, v1, v2) => (v0.n.y + v1.n.y + v2.n.y) / 3 > 0.38,
+      testTri: (v0, v1, v2) => (v0.n.y + v1.n.y + v2.n.y) / 3 > 0.28,
     });
   }
 
   if (carId === 'hilux_2026') {
-    const tW = halfX * 0.82;
-    const tYMin = minY + H * 0.37;
-    const tYMax = minY + H * 0.74;
-    const zNear = carCenter.z - f * halfZ * 0.915;
-    const zFar = carCenter.z - f * halfZ * 1.02;
+    // Tight pickup tailgate box aligned exactly with BODY_TailgatePanel (avoids side taillights & bumper!)
+    const tW = 0.785;
+    const tYMin = minY + 0.55;
+    const tYMax = minY + 1.33;
+    const zNear = carCenter.z - f * 2.49;
+    const zFar = carCenter.z - f * 2.66;
     const tBox = new THREE.Box3(
       new THREE.Vector3(carCenter.x - tW, tYMin, Math.min(zNear, zFar)),
       new THREE.Vector3(carCenter.x + tW, tYMax, Math.max(zNear, zFar)),
@@ -782,15 +1340,26 @@ export function buildVehicleRig(
       testTri: () => true,
     });
   } else if (nativeBuckets.trunk.length === 0) {
+    const trunkSpecs: Record<
+      string,
+      { w: number; yMin: number; yMax: number; zNear: number; zFar: number; solid: boolean }
+    > = {
+      corolla_cross_2026: { w: 0.65, yMin: minY + 0.54, yMax: minY + 1.49, zNear: 1.66, zFar: 2.25, solid: true },
+      innova_zenix_2023: { w: 0.68, yMin: minY + 0.55, yMax: minY + 1.64, zNear: 1.76, zFar: 2.4, solid: true },
+      veloz_2022: { w: 0.66, yMin: minY + 0.52, yMax: minY + 1.61, zNear: 1.76, zFar: 2.3, solid: true },
+      altis_2018: { w: 0.62, yMin: minY + 0.68, yMax: minY + 1.12, zNear: 1.62, zFar: 2.33, solid: false },
+      vios_2018: { w: 0.62, yMin: minY + 0.68, yMax: minY + 1.14, zNear: 1.54, zFar: 2.24, solid: false },
+    };
+    const ts = trunkSpecs[carId];
     const isHatch =
       carId === 'veloz_2022' ||
       carId === 'corolla_cross_2026' ||
       carId === 'innova_zenix_2023';
-    const tW = halfX * 0.64;
-    const tYMin = minY + H * (isHatch ? 0.34 : 0.48);
-    const tYMax = minY + H * (isHatch ? 0.92 : 0.76);
-    const zNear = carCenter.z - f * halfZ * (isHatch ? 0.74 : 0.66);
-    const zFar = carCenter.z - f * halfZ * 0.99;
+    const tW = ts ? ts.w : halfX * 0.64;
+    const tYMin = ts ? ts.yMin : minY + H * (isHatch ? 0.34 : 0.48);
+    const tYMax = ts ? ts.yMax : minY + H * (isHatch ? 0.92 : 0.76);
+    const zNear = carCenter.z - f * (ts ? ts.zNear : halfZ * (isHatch ? 0.74 : 0.66));
+    const zFar = carCenter.z - f * (ts ? ts.zFar : halfZ * 0.99);
     const tBox = new THREE.Box3(
       new THREE.Vector3(carCenter.x - tW, tYMin, Math.min(zNear, zFar)),
       new THREE.Vector3(carCenter.x + tW, tYMax, Math.max(zNear, zFar)),
@@ -800,23 +1369,32 @@ export function buildVehicleRig(
       box: tBox,
       planes: makeBoxPlanes(tBox),
       testTri: (v0, v1, v2) => {
+        if (ts?.solid) return true;
         const ny = (v0.n.y + v1.n.y + v2.n.y) / 3;
         const nz = ((v0.n.z + v1.n.z + v2.n.z) / 3) * -f;
-        return ny > 0.18 || nz > 0.3;
+        return ny > 0.12 || nz > 0.25;
       },
     });
   }
 
   if (!rig.capabilities.nativeDoors) {
-    const isPickup = carId === 'hilux_2026';
-    const dYMin = minY + H * 0.19;
-    const dYMax = minY + H * 0.92;
-    const xInner = halfX * 0.56;
-    const xOuter = halfX * 1.05;
-    const fZ0 = isPickup ? -0.02 : -0.08;
-    const fZ1 = isPickup ? 0.4 : 0.37;
-    const rZ0 = isPickup ? -0.34 : -0.5;
-    const rZ1 = isPickup ? -0.03 : -0.09;
+    // Exact per-model door seam coordinates aligned with interior door cards, mirrors & wheel arches!
+    const doorSpecs: Record<
+      string,
+      { yMin: number; yMax: number; xInner: number; fZ0: number; fZ1: number; rZ0: number; rZ1: number }
+    > = {
+      hilux_2026: { yMin: minY + 0.46, yMax: minY + 1.73, xInner: 0.57, fZ0: 0.16, fZ1: 1.41, rZ0: -0.79, rZ1: 0.15 },
+      veloz_2022: { yMin: minY + 0.33, yMax: minY + 1.56, xInner: 0.6, fZ0: -0.06, fZ1: 0.98, rZ0: -1.04, rZ1: -0.07 },
+      corolla_cross_2026: { yMin: minY + 0.27, yMax: minY + 1.5, xInner: 0.62, fZ0: -0.21, fZ1: 0.8, rZ0: -0.9, rZ1: -0.22 },
+      innova_zenix_2023: { yMin: minY + 0.33, yMax: minY + 1.62, xInner: 0.66, fZ0: -0.08, fZ1: 0.98, rZ0: -1.02, rZ1: -0.09 },
+      altis_2018: { yMin: minY + 0.24, yMax: minY + 1.35, xInner: 0.62, fZ0: -0.14, fZ1: 0.9, rZ0: -0.95, rZ1: -0.15 },
+      vios_2018: { yMin: minY + 0.23, yMax: minY + 1.38, xInner: 0.62, fZ0: -0.15, fZ1: 0.93, rZ0: -0.89, rZ1: -0.16 },
+    };
+    const ds = doorSpecs[carId];
+    const dYMin = ds ? ds.yMin : minY + H * 0.19;
+    const dYMax = ds ? ds.yMax : minY + H * 0.9;
+    const xInner = ds ? ds.xInner : halfX * 0.6;
+    const xOuter = halfX * 1.06;
 
     const makeDoorRegion = (
       key: 'doorFL' | 'doorFR' | 'doorRL' | 'doorRR',
@@ -824,8 +1402,8 @@ export function buildVehicleRig(
       zA: number,
       zB: number,
     ): ClipRegion => {
-      const zMin = Math.min(carCenter.z + f * halfZ * zA, carCenter.z + f * halfZ * zB);
-      const zMax = Math.max(carCenter.z + f * halfZ * zA, carCenter.z + f * halfZ * zB);
+      const zMin = Math.min(carCenter.z + f * zA, carCenter.z + f * zB);
+      const zMax = Math.max(carCenter.z + f * zA, carCenter.z + f * zB);
       const xMin = isLeft ? carCenter.x + xInner : carCenter.x - xOuter;
       const xMax = isLeft ? carCenter.x + xOuter : carCenter.x - xInner;
       const dBox = new THREE.Box3(
@@ -837,12 +1415,21 @@ export function buildVehicleRig(
         box: dBox,
         planes: makeBoxPlanes(dBox),
         testTri: (v0, v1, v2) => {
-          const nx = (v0.n.x + v1.n.x + v2.n.x) / 3;
+          // Reject ONLY flat roof ceiling & flat underbody floor triangles at extreme Y edges
+          // so horizontal door sills, mirror caps, handles & window frames stay 100% intact!
+          const cy = (v0.p.y + v1.p.y + v2.p.y) / 3;
           const ny = (v0.n.y + v1.n.y + v2.n.y) / 3;
-          return Math.abs(nx) > 0.25 || Math.abs(ny) < 0.72;
+          if (cy > dYMax - 0.05 && ny > 0.72) return false;
+          if (cy < dYMin + 0.04 && Math.abs(ny) > 0.78) return false;
+          return true;
         },
       };
     };
+
+    const fZ0 = ds ? ds.fZ0 : -halfZ * 0.08;
+    const fZ1 = ds ? ds.fZ1 : halfZ * 0.37;
+    const rZ0 = ds ? ds.rZ0 : -halfZ * 0.5;
+    const rZ1 = ds ? ds.rZ1 : -halfZ * 0.09;
 
     clipRegions.push(
       makeDoorRegion('doorFL', true, fZ0, fZ1),
@@ -872,25 +1459,79 @@ export function buildVehicleRig(
       ...nativeBuckets.hood,
       ...nativeBuckets.sunroof,
       ...nativeBuckets.steering,
+      ...allWheelMeshes,
     ]);
 
     for (const m of allMeshes) {
-      if (claimedNative.has(m)) continue;
+      if (claimedNative.has(m) || m.userData._fullyReplaced || m.userData._isWheelMesh) continue;
       const ln = (m.name || '').toLowerCase();
       if (ln.startsWith('mech_')) continue;
 
       const mats = (Array.isArray(m.material) ? m.material : [m.material]).filter(Boolean);
-      const mStr = `${ln} ${mats.map((x) => (x.name || '').toLowerCase()).join(' ')}`;
+      const matNames = mats.map((x) => (x.name || '').toLowerCase()).join(' ');
+      const mStr = `${ln} ${matNames}`;
 
+      // 1. Direct whole-mesh matching for dedicated interior door cards, mirror cameras & tailgate parts
+      //    (checked BEFORE material exclusions so e.g. Veloz_Int_DashBlack or SatinSilverTrim stay intact!)
+      if (!rig.capabilities.nativeDoors) {
+        const isNamedFrontDoor =
+          /(?:^|_)door_?fl\b|doorcard_fl|doortrim_fl|v3_doorfl_/.test(ln) ||
+          ln === 'sm_int_dash_l_02';
+        const isNamedFrontDoorR = /(?:^|_)door_?fr\b|doorcard_fr|doortrim_fr|v3_doorfr_/.test(ln);
+        const isNamedRearDoor =
+          /(?:^|_)door_?rl\b|doorcard_rl|doortrim_rl|v3_doorrl_|(?:^|_)door_?rr\b|doorcard_rr|doortrim_rr|v3_doorrr_/.test(
+            ln,
+          );
+
+        if (isNamedFrontDoor || isNamedFrontDoorR) {
+          // Always route by actual world X sign so misnamed meshes never jump across the cabin!
+          const mc = new THREE.Box3().setFromObject(m).getCenter(new THREE.Vector3());
+          clippedBuckets[mc.x >= carCenter.x ? 'doorFL' : 'doorFR'].push(m);
+          continue;
+        }
+        if (isNamedRearDoor) {
+          // Critical for Hilux where INT_DoorTrim_RL sits at -X and INT_DoorTrim_RR sits at +X!
+          const mc = new THREE.Box3().setFromObject(m).getCenter(new THREE.Vector3());
+          clippedBuckets[mc.x >= carCenter.x ? 'doorRL' : 'doorRR'].push(m);
+          continue;
+        }
+        if (ln.startsWith('veloz_mirrorcam360')) {
+          const mc = new THREE.Box3().setFromObject(m).getCenter(new THREE.Vector3());
+          clippedBuckets[mc.x >= carCenter.x ? 'doorFL' : 'doorFR'].push(m);
+          continue;
+        }
+      }
+
+      if (nativeBuckets.trunk.length === 0) {
+        if (
+          ln === 'veloz_v3_tailgateinnertrim' ||
+          ln === 'veloz_v3_tailgatewindowsill' ||
+          ln === 'veloz_badge_veloz' ||
+          ln === 'veloz_badge_cross' ||
+          ln === 'veloz_badge_cvt_top' ||
+          ln.startsWith('sm_badge_hev_tailgate') ||
+          ln.startsWith('sm_trim_emblem_rear') ||
+          ln === 'sm_trim_plate_rear' ||
+          ln === 'innova_rearplateface' ||
+          ln === 'innova_rearplateholder' ||
+          ln === 'ext_alloyschrome_1'
+        ) {
+          clippedBuckets.trunk.push(m);
+          continue;
+        }
+      }
+
+      // 2. Skip purely non-panel mechanical, cabin, roof-rail, and wheel-arch meshes
+      //    (NOTE: NEVER use substring includes('rim') here — it wrongly skips every 'trim' mesh!)
       if (
         mStr.includes('wheel') ||
         mStr.includes('tire') ||
         mStr.includes('tyre') ||
-        mStr.includes('rim') ||
+        hasRimToken(ln) ||
         mStr.includes('brake') ||
         mStr.includes('caliper') ||
         mStr.includes('seat') ||
-        mStr.includes('dash') ||
+        ln.includes('dash') ||
         mStr.includes('console') ||
         mStr.includes('carpet') ||
         mStr.includes('pedal') ||
@@ -901,34 +1542,36 @@ export function buildVehicleRig(
         mStr.includes('exhaust') ||
         mStr.includes('underbody') ||
         mStr.includes('chassis') ||
-        mStr.includes('plate') ||
         mStr.includes('wiper') ||
-        mStr.includes('cowl')
+        mStr.includes('cowl') ||
+        mStr.includes('firewall') ||
+        mStr.includes('floormat') ||
+        mStr.includes('bench') ||
+        mStr.includes('shifter') ||
+        mStr.includes('grabhandle') ||
+        mStr.includes('rearview') ||
+        mStr.includes('glovebox') ||
+        mStr.includes('roofpanoramic') ||
+        mStr.includes('archcloseout') ||
+        mStr.includes('skid') ||
+        mStr.includes('towhook') ||
+        mStr.includes('antenna') ||
+        ln.includes('plate_front') ||
+        ln.includes('platefront') ||
+        ln.includes('frontplate') ||
+        ln === 'veloz_cladding_roofrails_trim_1' ||
+        ln === 'int_floorcarpet_0' ||
+        ln === 'int_floorcarpet_1' ||
+        ln === 'int_apillarytrim' ||
+        ln === 'ext_blacktrim_1' ||
+        ln === 'ext_blacktrim_2' ||
+        ln === 'ext_blacktrim_4'
       ) {
         continue;
       }
 
-      if (!rig.capabilities.nativeDoors) {
-        if (/door_?fl|doorcard_fl|doortrim_fl/.test(ln)) {
-          clippedBuckets.doorFL.push(m);
-          continue;
-        }
-        if (/door_?fr|doorcard_fr|doortrim_fr/.test(ln)) {
-          clippedBuckets.doorFR.push(m);
-          continue;
-        }
-        if (/door_?rl|doorcard_rl|doortrim_rl/.test(ln)) {
-          clippedBuckets.doorRL.push(m);
-          continue;
-        }
-        if (/door_?rr|doorcard_rr|doortrim_rr/.test(ln)) {
-          clippedBuckets.doorRR.push(m);
-          continue;
-        }
-      }
-
       const hasPaintMat = mats.some((mat) => carConfig.paintMats.includes(mat.name));
-      const isPaintOrShell =
+      const isPanelCandidate =
         hasPaintMat ||
         mStr.includes('body') ||
         mStr.includes('bed_tub') ||
@@ -938,8 +1581,18 @@ export function buildVehicleRig(
         mStr.includes('trim') ||
         mStr.includes('black') ||
         mStr.includes('chrome') ||
+        mStr.includes('mirror') ||
+        mStr.includes('silver') ||
+        mStr.includes('alloy') ||
+        mStr.includes('darkbits') ||
+        mStr.includes('cladding') ||
+        mStr.includes('tailgate') ||
+        ln === 'veloz_wheelpockets_twotone' ||
+        ln === 'sm_light_drl_01' ||
+        ln === 'sm_light_drl_02' ||
+        ln === 'cube.005_lens_3_0' ||
         ln.startsWith('object_');
-      if (!isPaintOrShell) continue;
+      if (!isPanelCandidate) continue;
 
       const meshRegions = clipRegions.filter((r) => {
         if (r.key === 'hood') {
@@ -961,13 +1614,17 @@ export function buildVehicleRig(
             return (
               ln.startsWith('body_paint') ||
               ln.startsWith('bed_tub') ||
-              ln.startsWith('badge_hilux')
+              ln.startsWith('badge_hilux') ||
+              ln === 'trim_chrome_0' ||
+              ln === 'trim_blackplastic' ||
+              ln === 'trim_glossblack'
             );
           }
           if (
             mStr.includes('headlight') ||
             mStr.includes('windshield') ||
-            mStr.includes('grille')
+            mStr.includes('grille') ||
+            mStr.includes('mirror')
           ) {
             return false;
           }
@@ -998,113 +1655,6 @@ export function buildVehicleRig(
     sunroof: nativeBuckets.sunroof,
   };
 
-  // D. Rig all 4 wheels (Quadrant Split + Front Steering Knuckle + Axle Spin)
-  const wheelCandidates: THREE.Mesh[] = [];
-  root.traverse((o) => {
-    if (!(o instanceof THREE.Mesh) || o.userData._fullyReplaced) return;
-    const ln = (o.name || '').toLowerCase();
-    if (
-      ln.startsWith('mech_') ||
-      ln.includes('pedal') ||
-      ln.includes('steering') ||
-      ln.includes('sw_')
-    ) {
-      return;
-    }
-    const anc = getAncestorNames(o);
-    const mats = (Array.isArray(o.material) ? o.material : [o.material]).filter(Boolean);
-    const mStr = `${ln} ${anc} ${mats.map((m) => (m.name || '').toLowerCase()).join(' ')}`;
-    if (
-      mStr.includes('wheel') ||
-      mStr.includes('tire') ||
-      mStr.includes('tyre') ||
-      mStr.includes('rim') ||
-      mStr.includes('caliper') ||
-      mStr.includes('calliper') ||
-      mStr.includes('rotor') ||
-      mStr.includes('brake_disc') ||
-      mStr.includes('brakedisc') ||
-      /\bbrake_(fl|fr|rl|rr|front|rear)\b/.test(ln) ||
-      /\bbrakes\b/.test(mStr) ||
-      ln.includes('alloyschrome')
-    ) {
-      if (
-        ln.includes('door') ||
-        ln.includes('boot') ||
-        ln.includes('body') ||
-        ln.includes('carbody') ||
-        ln.includes('light') ||
-        ln.includes('badge')
-      ) {
-        return;
-      }
-      wheelCandidates.push(o);
-    }
-  });
-
-  const wheelGroups: Record<WheelQuadKey, { spin: THREE.Mesh[]; caliper: THREE.Mesh[] }> = {
-    FL: { spin: [], caliper: [] },
-    FR: { spin: [], caliper: [] },
-    RL: { spin: [], caliper: [] },
-    RR: { spin: [], caliper: [] },
-  };
-
-  for (const wm of wheelCandidates) {
-    const ln = (wm.name || '').toLowerCase();
-    const mats = (Array.isArray(wm.material) ? wm.material : [wm.material]).filter(Boolean);
-    const mStr = `${ln} ${mats.map((m) => (m.name || '').toLowerCase()).join(' ')}`;
-    const isCaliper = mStr.includes('caliper') || mStr.includes('calliper');
-
-    const split = splitMultiWheelMesh(wm, carCenter, frontDirZ);
-    if (split) {
-      for (const [qKey, subM] of Object.entries(split) as Array<[WheelQuadKey, THREE.Mesh]>) {
-        wheelGroups[qKey][isCaliper ? 'caliper' : 'spin'].push(subM);
-      }
-    } else {
-      const wb = new THREE.Box3().setFromObject(wm);
-      const wc = wb.getCenter(new THREE.Vector3());
-      if (wc.y > minY + H * 0.48) continue;
-      const isLeft = wc.x >= carCenter.x;
-      const isFront = (wc.z - carCenter.z) * frontDirZ >= 0;
-      const qKey = `${isFront ? 'F' : 'R'}${isLeft ? 'L' : 'R'}` as WheelQuadKey;
-      wheelGroups[qKey][isCaliper ? 'caliper' : 'spin'].push(wm);
-    }
-  }
-
-  const allWheelMeshes = new Set<THREE.Mesh>();
-  for (const qKey of ['FL', 'FR', 'RL', 'RR'] as const) {
-    const g = wheelGroups[qKey];
-    if (g.spin.length === 0) continue;
-
-    const wb = new THREE.Box3();
-    g.spin.forEach((m) => wb.expandByObject(m));
-    const wc = wb.getCenter(new THREE.Vector3());
-    const ws = wb.getSize(new THREE.Vector3());
-    const radius = Math.max(0.24, Math.min(0.48, ws.y * 0.5));
-
-    const steerPivot = createWorldPivot(root, `Rig_WheelSteer_${qKey}`, wc);
-    const spinPivot = new THREE.Group();
-    spinPivot.name = `Rig_WheelSpin_${qKey}`;
-    steerPivot.add(spinPivot);
-    steerPivot.updateMatrixWorld(true);
-
-    attachMeshesToPivot(steerPivot, g.caliper);
-    attachMeshesToPivot(spinPivot, g.spin);
-
-    g.spin.forEach((m) => allWheelMeshes.add(m));
-    g.caliper.forEach((m) => allWheelMeshes.add(m));
-
-    rig.wheels[qKey] = {
-      steerPivot,
-      spinPivot,
-      isFront: qKey.startsWith('F'),
-      radius,
-      center: wc.clone(),
-      meshes: [...g.spin, ...g.caliper],
-    };
-    rig.capabilities.wheelCount++;
-  }
-
   // E. Create suspension body root (everything above wheels rides on springs)
   const bodyRoot = new THREE.Group();
   bodyRoot.name = 'Rig_SuspensionBody';
@@ -1130,7 +1680,10 @@ export function buildVehicleRig(
     key: ShowroomPanelKey,
     meshes: THREE.Mesh[],
     label: string,
-    computePivotAndAxis: (b: THREE.Box3) => {
+    computePivotAndAxis: (
+      b: THREE.Box3,
+      cleanMeshes: THREE.Mesh[],
+    ) => {
       pivotPos: THREE.Vector3;
       axis: 'x' | 'y' | 'z';
       maxAngle: number;
@@ -1150,7 +1703,7 @@ export function buildVehicleRig(
       maxAngle,
       mode = 'rotate',
       slideVec = null,
-    } = computePivotAndAxis(b);
+    } = computePivotAndAxis(b, clean);
     const pivot = createWorldPivot(bodyRoot, `Rig_Panel_${key}`, pivotPos);
     attachMeshesToPivot(pivot, clean);
 
@@ -1189,7 +1742,7 @@ export function buildVehicleRig(
     'trunk',
     finalPanels.trunk,
     rig.capabilities.isPickup ? 'Bửng thùng sau' : 'Cốp sau',
-    (b) => {
+    (b, cleanMeshes) => {
       const c = b.getCenter(new THREE.Vector3());
       if (rig.capabilities.isPickup) {
         return {
@@ -1198,21 +1751,27 @@ export function buildVehicleRig(
           maxAngle: -f * THREE.MathUtils.degToRad(88),
         };
       }
-      const hingeZ = f > 0 ? b.max.z - 0.04 : b.min.z + 0.04;
-      const hingeY = b.max.y - 0.03;
-      const isTallLiftgate = b.max.y - b.min.y > carSize.y * 0.34;
+      // On Camry, compute trunk hinge from outer painted lid (avoid internal gooseneck hinge arms!)
+      let refBox = b;
+      if (carId === 'camry_2025') {
+        const lidMesh = cleanMeshes.find((m) => (m.name || '').toLowerCase().includes('carpaint'));
+        if (lidMesh) refBox = new THREE.Box3().setFromObject(lidMesh);
+      }
+      const hingeZ = f > 0 ? refBox.max.z - 0.03 : refBox.min.z + 0.03;
+      const hingeY = refBox.max.y - 0.03;
+      const isTallLiftgate = refBox.max.y - refBox.min.y > carSize.y * 0.34;
       return {
         pivotPos: new THREE.Vector3(c.x, hingeY, hingeZ),
         axis: 'x',
-        maxAngle: f * THREE.MathUtils.degToRad(isTallLiftgate ? 76 : 62),
+        maxAngle: f * THREE.MathUtils.degToRad(isTallLiftgate ? 76 : 60),
       };
     },
   );
 
-  const makeDoorCfg = (isLeft: boolean) => (b: THREE.Box3) => {
+  const makeDoorCfg = (isLeft: boolean) => (b: THREE.Box3, cleanMeshes: THREE.Mesh[]) => {
     const c = b.getCenter(new THREE.Vector3());
-    const hingeZ = f > 0 ? b.max.z - 0.05 : b.min.z + 0.05;
-    const hingeX = isLeft ? b.max.x - 0.06 : b.min.x + 0.06;
+    const hingeZ = f > 0 ? b.max.z - 0.04 : b.min.z + 0.04;
+    const hingeX = computeDoorHingeX(cleanMeshes, isLeft, b, f);
     return {
       pivotPos: new THREE.Vector3(hingeX, c.y, hingeZ),
       axis: 'y' as const,
@@ -1231,29 +1790,213 @@ export function buildVehicleRig(
       axis: 'z',
       maxAngle: 0,
       mode: 'slide',
-      slideVec: new THREE.Vector3(0, 0.035, -f * 0.42),
+      slideVec: new THREE.Vector3(0, 0.032, -f * 0.36),
     }));
   }
 
   if (nativeBuckets.steering.length > 0) {
-    const sb = new THREE.Box3();
-    nativeBuckets.steering.forEach((m) => sb.expandByObject(m));
-    if (!sb.isEmpty()) {
-      const sc = sb.getCenter(new THREE.Vector3());
-      const sp = createWorldPivot(bodyRoot, 'Rig_SteeringWheel', sc);
-      attachMeshesToPivot(sp, nativeBuckets.steering);
-      const colAxis = new THREE.Vector3(
-        0,
-        Math.sin(THREE.MathUtils.degToRad(22)),
-        f * Math.cos(THREE.MathUtils.degToRad(22)),
-      ).normalize();
-      rig.steering = {
-        pivot: sp,
-        axis: colAxis,
-        baseQuat: sp.quaternion.clone(),
-        meshes: nativeBuckets.steering,
-      };
-      rig.capabilities.hasSteering = true;
+    // 1. Select the circular rim anchor mesh(es) so rear hubs/shrouds/cluster NEVER pull the pivot off-center!
+    const getMatNamesLower = (m: THREE.Mesh) => {
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      return mats.map((x) => (x?.name || '').toLowerCase()).join(' ');
+    };
+
+    let rimAnchors: THREE.Mesh[] = [];
+    if (carId === 'fortuner_2025') {
+      rimAnchors = nativeBuckets.steering.filter((m) => {
+        const mn = getMatNamesLower(m);
+        return mn.includes('black_leather') || mn.includes('wood');
+      });
+    } else if (carId === 'hilux_2026') {
+      rimAnchors = nativeBuckets.steering.filter((m) => getMatNamesLower(m).includes('int_stitching'));
+    } else if (carId === 'camry_2025') {
+      rimAnchors = nativeBuckets.steering.filter((m) =>
+        (m.name || '').toLowerCase().includes('dash_leather'),
+      );
+    } else if (carId === 'corolla_cross_2026') {
+      rimAnchors = nativeBuckets.steering.filter((m) => (m.name || '').toLowerCase() === 'sm_int_leather_l');
+    } else if (carId === 'innova_zenix_2023') {
+      rimAnchors = nativeBuckets.steering.filter((m) => (m.name || '').toLowerCase() === 'object_48');
+    } else {
+      rimAnchors = nativeBuckets.steering.filter((m) => /_sw_rim\b/i.test(m.name || ''));
+    }
+    if (rimAnchors.length === 0) rimAnchors = nativeBuckets.steering;
+
+    // 2. Compute exact concentric rim center & exact 2x2 YZ covariance PCA spin axis!
+    const rimBox = new THREE.Box3();
+    for (const rm of rimAnchors) {
+      rm.updateWorldMatrix(true, false);
+      rimBox.expandByObject(rm);
+    }
+
+    if (!rimBox.isEmpty()) {
+      const rimCenter = rimBox.getCenter(new THREE.Vector3());
+
+      let axisY = -Math.sin(THREE.MathUtils.degToRad(20));
+      let axisZ = f * Math.cos(THREE.MathUtils.degToRad(20));
+      {
+        let my = 0;
+        let mz = 0;
+        let totalVerts = 0;
+        const v = new THREE.Vector3();
+        for (const rm of rimAnchors) {
+          const posAttr = rm.geometry?.attributes?.position;
+          if (!posAttr) continue;
+          rm.updateWorldMatrix(true, false);
+          const mw = rm.matrixWorld;
+          const step = Math.max(1, Math.floor(posAttr.count / 3000));
+          for (let i = 0; i < posAttr.count; i += step) {
+            v.set(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i)).applyMatrix4(mw);
+            my += v.y;
+            mz += v.z;
+            totalVerts++;
+          }
+        }
+        if (totalVerts >= 12) {
+          my /= totalVerts;
+          mz /= totalVerts;
+          let cyy = 0;
+          let czz = 0;
+          let cyz = 0;
+          for (const rm of rimAnchors) {
+            const posAttr = rm.geometry?.attributes?.position;
+            if (!posAttr) continue;
+            const mw = rm.matrixWorld;
+            const step = Math.max(1, Math.floor(posAttr.count / 3000));
+            for (let i = 0; i < posAttr.count; i += step) {
+              v.set(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i)).applyMatrix4(mw);
+              const dy = v.y - my;
+              const dz = v.z - mz;
+              cyy += dy * dy;
+              czz += dz * dz;
+              cyz += dy * dz;
+            }
+          }
+          const phi = 0.5 * Math.atan2(2 * cyz, cyy - czz);
+          let ny = -Math.sin(phi);
+          let nz = Math.cos(phi);
+          if (nz * f < 0) {
+            ny = -ny;
+            nz = -nz;
+          }
+          // Column always tilts downward toward the firewall (ny <= 0)
+          if (ny <= -0.05 && ny >= -0.65) {
+            axisY = ny;
+            axisZ = nz;
+          }
+        }
+      }
+
+      const colAxis = new THREE.Vector3(0, axisY, axisZ).normalize();
+
+      // 3. On Fortuner (wheel welded with speedometer cluster/column) & Hilux (wheel welded with column/stalks),
+      //    surgically separate stationary cluster/column/stalk triangles behind the wheel plane so ONLY the wheel spins!
+      const depthCutoff =
+        carId === 'fortuner_2025' ? 0.125 : carId === 'hilux_2026' ? 0.055 : Infinity;
+
+      const spinningMeshes: THREE.Mesh[] = [];
+      for (const sm of nativeBuckets.steering) {
+        if (!Number.isFinite(depthCutoff)) {
+          spinningMeshes.push(sm);
+          continue;
+        }
+        const geo = sm.geometry;
+        const posAttr = geo?.attributes?.position;
+        if (!posAttr || !sm.parent) continue;
+
+        sm.updateWorldMatrix(true, false);
+        const m = sm.matrixWorld.elements;
+        const index = geo.index;
+        const triCount = index ? index.count / 3 : posAttr.count / 3;
+
+        let wheelTris = 0;
+        let stayTris = 0;
+        const wPos: number[] = [];
+        const wNrm: number[] = [];
+        const wUv: number[] = [];
+        const sPos: number[] = [];
+        const sNrm: number[] = [];
+        const sUv: number[] = [];
+
+        const cx0 = rimCenter.x;
+        const cy0 = rimCenter.y;
+        const cz0 = rimCenter.z;
+        const ay = colAxis.y;
+        const az = colAxis.z;
+        const maxRadSq = carId === 'hilux_2026' ? 0.205 * 0.205 : Infinity;
+
+        for (let t = 0; t < triCount; t++) {
+          const i0 = index ? index.getX(t * 3) : t * 3;
+          const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+          const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+
+          const x0 = posAttr.getX(i0), y0 = posAttr.getY(i0), z0 = posAttr.getZ(i0);
+          const x1 = posAttr.getX(i1), y1 = posAttr.getY(i1), z1 = posAttr.getZ(i1);
+          const x2 = posAttr.getX(i2), y2 = posAttr.getY(i2), z2 = posAttr.getZ(i2);
+
+          const wx = (m[0] * (x0 + x1 + x2) + m[4] * (y0 + y1 + y2) + m[8] * (z0 + z1 + z2)) / 3 + m[12];
+          const wy = (m[1] * (x0 + x1 + x2) + m[5] * (y0 + y1 + y2) + m[9] * (z0 + z1 + z2)) / 3 + m[13];
+          const wz = (m[2] * (x0 + x1 + x2) + m[6] * (y0 + y1 + y2) + m[10] * (z0 + z1 + z2)) / 3 + m[14];
+
+          const dx = wx - cx0;
+          const dy = wy - cy0;
+          const dz = wz - cz0;
+          const depth = dy * ay + dz * az;
+          let inWheel = depth <= depthCutoff;
+          if (inWheel && Number.isFinite(maxRadSq)) {
+            const ry = dy - depth * ay;
+            const rz = dz - depth * az;
+            if (dx * dx + ry * ry + rz * rz > maxRadSq) inWheel = false;
+          }
+
+          if (inWheel) {
+            wheelTris++;
+            pushRawTriFromGeo(geo, i0, i1, i2, wPos, wNrm, wUv);
+          } else {
+            stayTris++;
+            pushRawTriFromGeo(geo, i0, i1, i2, sPos, sNrm, sUv);
+          }
+        }
+
+        if (stayTris === 0) {
+          spinningMeshes.push(sm);
+        } else if (wheelTris === 0) {
+          // Pure instrument cluster / steering column mesh -> leave completely stationary!
+        } else {
+          const wheelGeo = buildGeometryFromRawArrays(wPos, wNrm, wUv);
+          const stayGeo = buildGeometryFromRawArrays(sPos, sNrm, sUv);
+          if (wheelGeo && stayGeo) {
+            const wheelCopy = new THREE.Mesh(wheelGeo, sm.material);
+            wheelCopy.name = `${sm.name}_WheelOnly`;
+            wheelCopy.position.copy(sm.position);
+            wheelCopy.quaternion.copy(sm.quaternion);
+            wheelCopy.scale.copy(sm.scale);
+            wheelCopy.castShadow = sm.castShadow;
+            wheelCopy.receiveShadow = sm.receiveShadow;
+            sm.parent.add(wheelCopy);
+            spinningMeshes.push(wheelCopy);
+
+            sm.geometry.dispose();
+            sm.geometry = stayGeo;
+          } else {
+            wheelGeo?.dispose();
+            stayGeo?.dispose();
+            spinningMeshes.push(sm);
+          }
+        }
+      }
+
+      if (spinningMeshes.length > 0) {
+        const sp = createWorldPivot(bodyRoot, 'Rig_SteeringWheel', rimCenter);
+        attachMeshesToPivot(sp, spinningMeshes);
+        rig.steering = {
+          pivot: sp,
+          axis: colAxis,
+          baseQuat: sp.quaternion.clone(),
+          meshes: spinningMeshes,
+        };
+        rig.capabilities.hasSteering = true;
+      }
     }
   }
 

@@ -1,3 +1,4 @@
+import { findModel, modelColors } from '../../data/catalog';
 import type { PaintFinishId } from '../vehicle/configurator3dOptions';
 
 export type ShowroomEnvId = 'bright' | 'dark' | 'sunset' | 'night';
@@ -47,6 +48,8 @@ export interface ShowroomPaintOption {
   code: string;
   name: string;
   hex: string;
+  /** Màu 2 tông nóc đen chính hãng (VD: Fortuner Legender 2PS / 2VN). */
+  twoToneRoof?: boolean;
 }
 
 export interface ShowroomFinishPreset {
@@ -124,7 +127,7 @@ export const SHOWROOM_FLEET: ShowroomCarSpec[] = [
     glb: '/models/fortuner-2025.glb',
     paintMats: ['Ext_CarPaint'],
     roofMats: ['Ext_RoofPaint'],
-    defaultColor: '089',
+    defaultColor: '2PS',
   },
   {
     id: 'corolla_cross_2026',
@@ -427,6 +430,23 @@ export const SHOWROOM_DETAIL_CAMERAS: Array<{ id: ShowroomCameraPresetId; label:
   { id: 'trunk', label: 'Cốp xe' },
   { id: 'wheel', label: 'Mâm & Phanh' },
 ];
+
+/**
+ * Lấy đúng bảng màu sơn ngoại thất chính hãng của từng dòng xe từ `src/data/catalog.ts`,
+ * đảm bảo khách chỉnh màu trong Showroom 3D khớp 100% với màu thực tế trên trang chi tiết xe.
+ */
+export function getShowroomPaintsForModel(modelCode: string): ShowroomPaintOption[] {
+  const model = findModel(modelCode);
+  if (!model) return SHOWROOM_PAINTS;
+  const cols = modelColors(model);
+  if (cols.length === 0) return SHOWROOM_PAINTS;
+  return cols.map((c) => ({
+    code: c.code,
+    name: c.name,
+    hex: c.hex,
+    twoToneRoof: /nóc đen/i.test(c.name),
+  }));
+}
 
 export function isLightPaintHex(hex: string): boolean {
   const clean = hex.replace('#', '');

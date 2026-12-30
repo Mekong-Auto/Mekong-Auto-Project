@@ -8,10 +8,11 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { getDevice3DProfile } from '../../lib/deviceTier';
 import type { PaintFinishId } from '../vehicle/configurator3dOptions';
 import {
+  getShowroomPaintsForModel,
+  isLightPaintHex,
   SHOWROOM_ENVS,
   SHOWROOM_FINISHES,
   SHOWROOM_FLEET,
-  SHOWROOM_PAINTS,
   type ShowroomCameraPresetId,
   type ShowroomCarSpec,
   type ShowroomEnvId,
@@ -85,6 +86,7 @@ export interface ShowroomUiSnapshot {
   webglError: string | null;
   paintCode: string;
   paintLabel: string;
+  availablePaints: ShowroomPaintOption[];
   paintFinish: PaintFinishId;
   hasTwoToneRoof: boolean;
   twoToneRoof: boolean;
@@ -157,18 +159,21 @@ function classifyMesh(
     return 'underbody';
   }
   if (
-    (all.includes('wheel') ||
+    mesh.userData._isWheelMesh ||
+    ((all.includes('wheel') ||
       all.includes('tire') ||
       all.includes('tyre') ||
-      all.includes('rim') ||
+      /(?:^|[\s_.-])rims?(?:$|[\s_.-]|\d)/.test(all) ||
       all.includes('brake') ||
       all.includes('caliper') ||
       all.includes('rotor') ||
       all.includes('alloy')) &&
-    !n.includes('door') &&
-    !n.includes('boot') &&
-    !n.includes('steering') &&
-    !n.includes('pedal')
+      !n.includes('door') &&
+      !n.includes('boot') &&
+      !n.includes('steering') &&
+      !n.includes('pedal') &&
+      !n.includes('arch') &&
+      !n.includes('liner'))
   ) {
     return 'wheels';
   }
@@ -393,9 +398,12 @@ export class Showroom3DEngine {
   private originalPaintSnapshots = new Map<THREE.MeshStandardMaterial, PaintSnapshot>();
 
   private paintCode = SHOWROOM_FLEET[0].defaultColor;
-  private paintLabel = '3U5 · Đỏ Ánh Kim';
+  private paintLabel = '3U5 · Đỏ';
+  private availablePaints: ShowroomPaintOption[] = getShowroomPaintsForModel(
+    SHOWROOM_FLEET[0].modelCode,
+  );
   private paintFinish: PaintFinishId = 'gloss';
-  private twoToneRoof = true;
+  private twoToneRoof = false;
 
   private lights = {
     drl: true,
@@ -790,6 +798,7 @@ export class Showroom3DEngine {
       webglError: this.webglError,
       paintCode: this.paintCode,
       paintLabel: this.paintLabel,
+      availablePaints: this.availablePaints,
       paintFinish: this.paintFinish,
       hasTwoToneRoof: this.roofMaterials.length > 0,
       twoToneRoof: this.twoToneRoof,
@@ -943,8 +952,11 @@ export class Showroom3DEngine {
       this.lights.cabin = true;
       this.lights.welcomeTimer = -1;
 
-      const defPaint = SHOWROOM_PAINTS.find((p) => p.code === car.defaultColor) ?? SHOWROOM_PAINTS[0];
+      const carPaints = getShowroomPaintsForModel(car.modelCode);
+      this.availablePaints = carPaints;
+      const defPaint = carPaints.find((p) => p.code === car.defaultColor) ?? carPaints[0];
       this.paintFinish = 'gloss';
+      this.twoToneRoof = Boolean(defPaint.twoToneRoof);
       this.applyPaintOption(defPaint, true);
       this.syncBloomState();
       this.jumpToCameraPreset('hero', true);
@@ -964,16 +976,26 @@ export class Showroom3DEngine {
     }
   }
 
-  public applyPaintOption(option: ShowroomPaintOption, silentUi = false) {
+  public applyPaintOption(option: ShowroomPaintOption, silentUi = false, preserveRoofToggle = false) {
     this.paintCode = option.code;
     this.paintLabel = `${option.code} · ${option.name}`;
+    if (!preserveRoofToggle && this.roofMaterials.length > 0 && option.twoToneRoof !== undefined) {
+      this.twoToneRoof = option.twoToneRoof;
+    }
     const finish =
       SHOWROOM_FINISHES.find((f) => f.id === this.paintFinish) ?? SHOWROOM_FINISHES[0];
     const col = new THREE.Color(option.hex);
+    const light = isLightPaintHex(option.hex);
+    const effectiveMetalness =
+      finish.id === 'gloss' && light
+        ? 0.24
+        : finish.id === 'metallic' && light
+          ? 0.52
+          : finish.metalness;
 
     for (const m of this.paintMaterials) {
       m.color.copy(col);
-      m.metalness = finish.metalness;
+      m.metalness = effectiveMetalness;
       m.roughness = finish.roughness;
       if ('clearcoat' in m) {
         const phys = m as THREE.MeshPhysicalMaterial;
@@ -991,7 +1013,7 @@ export class Showroom3DEngine {
         if ('clearcoat' in m) (m as THREE.MeshPhysicalMaterial).clearcoat = 1.0;
       } else {
         m.color.copy(col);
-        m.metalness = finish.metalness;
+        m.metalness = effectiveMetalness;
         m.roughness = finish.roughness;
         if ('clearcoat' in m) {
           const phys = m as THREE.MeshPhysicalMaterial;
@@ -1008,14 +1030,16 @@ export class Showroom3DEngine {
 
   public setPaintFinish(finishId: PaintFinishId) {
     this.paintFinish = finishId;
-    const match = SHOWROOM_PAINTS.find((p) => p.code === this.paintCode) ?? SHOWROOM_PAINTS[0];
-    this.applyPaintOption(match);
+    const match =
+      this.availablePaints.find((p) => p.code === this.paintCode) ?? this.availablePaints[0];
+    if (match) this.applyPaintOption(match, false, true);
   }
 
   public setTwoToneRoof(enabled: boolean) {
     this.twoToneRoof = enabled;
-    const match = SHOWROOM_PAINTS.find((p) => p.code === this.paintCode) ?? SHOWROOM_PAINTS[0];
-    this.applyPaintOption(match);
+    const match =
+      this.availablePaints.find((p) => p.code === this.paintCode) ?? this.availablePaints[0];
+    if (match) this.applyPaintOption(match, false, true);
   }
 
   public resetOriginalPaint() {
@@ -1031,10 +1055,12 @@ export class Showroom3DEngine {
       m.needsUpdate = true;
     }
     const defCode = this.activeCar.defaultColor || '089';
-    const defPaint = SHOWROOM_PAINTS.find((p) => p.code === defCode) ?? SHOWROOM_PAINTS[0];
+    const defPaint =
+      this.availablePaints.find((p) => p.code === defCode) ?? this.availablePaints[0];
     this.paintFinish = 'gloss';
-    this.paintCode = defPaint.code;
-    this.paintLabel = `${defPaint.code} · ${defPaint.name} (Mặc định)`;
+    this.twoToneRoof = Boolean(defPaint?.twoToneRoof);
+    this.paintCode = defPaint?.code ?? defCode;
+    this.paintLabel = `${this.paintCode} · ${defPaint?.name ?? 'Mặc định'} (Mặc định)`;
     this.requestRender(4);
     this.emitUi();
     this.callbacks.onToast?.('Đã khôi phục màu sơn mặc định');
