@@ -54,6 +54,10 @@ class JobCardStatusSecurityTest {
         mockMvc.perform(get(base + "/settlement-queue").with(user("sales").roles("CAR_SALES_STAFF")))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get(base).with(cashier)).andExpect(status().isForbidden());
+        UUID id = UUID.randomUUID();
+        var job = new JobCard();
+        when(jobCardService.getVisibleToStaff(org.mockito.ArgumentMatchers.eq(id), any())).thenReturn(job);
+        mockMvc.perform(get(base + "/" + id).with(cashier)).andExpect(status().isOk());
         mockMvc.perform(post(base + "/" + UUID.randomUUID() + "/checkout").with(cashier))
                 .andExpect(status().isForbidden());
     }

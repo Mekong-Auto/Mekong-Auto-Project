@@ -358,7 +358,7 @@ it('shows 770M remaining after 50M deposit on 820M contract and 670M after 100M 
   // Before first payment: 820M - 50M deposit = 770M
   fireEvent.click(screen.getByRole('button', { name: 'Đối soát số dư' }));
   expect(await screen.findByText(/Số dư đã đối soát/)).toBeDefined();
-  expect(screen.getByText(/770\.000\.000/)).toBeDefined();
+  expect(screen.getByText(/770\.000\.000/, { selector: 'strong' })).toBeDefined();
 
   // Collect 100M partial payment -> clears old balance and requires fresh sync
   fireEvent.change(screen.getByLabelText('Số tiền thực nhận (VND)'), {

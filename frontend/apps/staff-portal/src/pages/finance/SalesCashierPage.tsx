@@ -138,6 +138,11 @@ function VehicleCashierPanel({
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
+    setAmount('');
+    setFormError('');
+  }, [kind, sourceId]);
+
+  useEffect(() => {
     if (kind !== 'deposit') return;
     const interval = window.setInterval(() => setNow(Date.now()), 15_000);
     return () => window.clearInterval(interval);
@@ -662,6 +667,13 @@ function RegistrationExpenseCashierPanel({
   const [filter, setFilter] = useState('');
   const [formError, setFormError] = useState('');
   const queryClient = useQueryClient();
+
+  useEffect(() => {
+    setAmount('');
+    setReferenceDocNo('');
+    setNote('');
+    setFormError('');
+  }, [tab, sourceId]);
 
   function remember(value: PendingRegEntry) {
     sessionStorage.setItem(storageKey, JSON.stringify(value));
