@@ -82,7 +82,7 @@ sequenceDiagram
 
 | Biến | Mặc định | Mô tả |
 | :--- | :--- | :--- |
-| `PARTS_ASSISTANT_ENABLED` | `false` | Bật/tắt chức năng. Khi `false`, `POST /chat` trả `503`, UI tự ẩn nút. |
+| `PARTS_ASSISTANT_ENABLED` | `auto` | Chế độ bật/tắt (`auto`: tự bật khi có đủ `OPENAI_API_KEY` + `OPENAI_MODEL`, tắt an toàn khi thiếu key; `true`: bật cưỡng bức; `false`: tắt cứng trả `503` và UI tự ẩn nút). |
 | `PARTS_SERVICE_URL` | `http://localhost:8085` | Origin HTTP/HTTPS của `parts-service` (Docker: `http://parts-service:8085`). |
 | `PARTS_API_TIMEOUT_SECONDS` | `10` | Timeout (giây) mỗi request tới `parts-service`. |
 | `OPENAI_BASE_URL` | `https://api.groq.com/openai/v1` | Endpoint chuẩn OpenAI Chat Completions (Groq: `https://api.groq.com/openai/v1`). |
@@ -91,7 +91,8 @@ sequenceDiagram
 | `OPENAI_TIMEOUT_SECONDS` | `30` | Timeout (giây) mỗi lượt gọi LLM. |
 | `PARTS_ASSISTANT_MAX_TOOL_ITERATIONS` | `5` | Số vòng gọi LLM tối đa mỗi lượt chat (`1..10`). |
 | `PARTS_ASSISTANT_RATE_LIMIT_PER_MINUTE` | `20` | Giới hạn số request/phút theo từng `owner_key` (`429` khi vượt). |
-| `CONVERSATION_TTL_SECONDS` | `1800` | Sliding TTL (giây) của phiên hội thoại trong RAM. |
+| `PARTS_ASSISTANT_REDIS_URL` | *(rỗng; Docker: `redis://redis:6379/0`)* | URL Redis (`redis://` / `rediss://`) dùng chung cho Conversation Memory & Rate Limiter đa worker; để trống dùng RAM, tự fallback về RAM nếu Redis gián đoạn. |
+| `CONVERSATION_TTL_SECONDS` | `1800` | Sliding TTL (giây) của phiên hội thoại. |
 | `MAX_CONVERSATION_MESSAGES` | `20` | Số tin nhắn tối đa giữ lại cho mỗi phiên hội thoại. |
 
 Biến môi trường phía **Frontend Staff Portal** (tùy chọn):
@@ -109,7 +110,9 @@ Response (`200 OK`):
 ```json
 {
   "status": "UP",
-  "enabled": false
+  "enabled": false,
+  "llm_configured": false,
+  "state_backend": "memory"
 }
 ```
 
@@ -161,15 +164,17 @@ Mã lỗi HTTP:
 | `preview_job_card_parts` | `GET /api/v1/parts/job-cards/{jobCardId}/preview` | Thuần đọc, không sửa tồn kho (cắt tối đa 20 mục) |
 | `get_job_card_backorders` | `GET /api/v1/parts/job-cards/{jobCardId}/backorders` | Bỏ `createdBy`, `poItemId`, `targetPartRequestId` |
 
-### Đối chiếu phân quyền giữa Staff Portal UI và `backend/parts-service/SecurityConfig.java`
+### Đối chiếu phân quyền giữa Staff Portal UI, `ai-service` router và `backend/parts-service/SecurityConfig.java`
 
-| Role trên Staff Portal | Thấy nút UI? | Gợi ý nhanh hiển thị | Khi `parts.security.enabled=true` trên `parts-service` |
-| :--- | :---: | :--- | :--- |
-| `WAREHOUSE_STAFF` (Thủ kho phụ tùng) | Có | Đủ 4 gợi ý (gồm tồn thấp & đề xuất đặt hàng OEM) | Dùng đủ **11/11 tool** |
-| `SERVICE_ADVISOR` (Cố vấn dịch vụ) | Có | Đủ 4 gợi ý (gồm tồn thấp & đề xuất đặt hàng OEM) | Dùng đủ **11/11 tool** |
-| `TECHNICIAN` (Kỹ thuật viên) | Có | Nhóm danh mục, mã thay thế, bảo hành (không hiện gợi ý tồn thấp/đặt hàng) | Dùng được **8/11 tool** (3 danh mục + 2 mã thay thế + **3 tool Job Card**); 3 tool `/inventory/**` trả `403 PERMISSION_DENIED` |
-| `WARRANTY_SPECIALIST` (Chuyên viên bảo hành) | Có | Nhóm danh mục, bảo hành & giá bán | Dùng được **3/11 tool** danh mục (`GET /api/v1/parts/**`, đã có `retailPrice`, `quantityAvailable`, `warehouseLocation`, `warrantyMonths`); `/inventory/**`, `/substitutes` và `/job-cards/**` trả `403` cho tới khi team Parts thêm `WARRANTY_SPECIALIST` vào `SecurityConfig.java` |
-| Các role khác (`CAR_SALES_STAFF`, `FINANCE_CASHIER`, `GENERAL_MANAGER`, `VEHICLE_WAREHOUSE`, ...) | Không | — | UI ẩn hoàn toàn và không gọi `/health` |
+- **Server-side RBAC fail-closed tại `ai-service` ([router.py](app/parts_assistant/api/router.py)):** Cả `GET /api/v1/ai/parts-assistant/health` và `POST /api/v1/ai/parts-assistant/chat` đều kiểm tra header `X-User-Roles` do `api-gateway` gắn sau khi xác thực RS256 JWT (Gateway đã xóa mọi `X-User-Roles` giả mạo từ client). Chỉ 4 role bên dưới được phép truy cập; mọi role khác (kể cả thiếu/rỗng header) đều bị từ chối **`403 Forbidden`** ngay trước khi kiểm tra feature flag, rate limit hay mở client LLM/Parts.
+
+| Role trên Staff Portal | Thấy nút UI? | `ai-service` RBAC (`X-User-Roles`) | Gợi ý nhanh hiển thị | Khi `parts.security.enabled=true` trên `parts-service` |
+| :--- | :---: | :---: | :--- | :--- |
+| `WAREHOUSE_STAFF` (Thủ kho phụ tùng) | Có | **Cho phép (200)** | Đủ 4 gợi ý (gồm tồn thấp & đề xuất đặt hàng OEM) | Dùng đủ **11/11 tool** |
+| `SERVICE_ADVISOR` (Cố vấn dịch vụ) | Có | **Cho phép (200)** | Đủ 4 gợi ý (gồm tồn thấp & đề xuất đặt hàng OEM) | Dùng đủ **11/11 tool** |
+| `TECHNICIAN` (Kỹ thuật viên) | Có | **Cho phép (200)** | Nhóm danh mục, mã thay thế, bảo hành (không hiện gợi ý tồn thấp/đặt hàng) | Dùng được **8/11 tool** (3 danh mục + 2 mã thay thế + **3 tool Job Card**); 3 tool `/inventory/**` trả `403 PERMISSION_DENIED` |
+| `WARRANTY_SPECIALIST` (Chuyên viên bảo hành) | Có | **Cho phép (200)** | Nhóm danh mục, bảo hành & giá bán | Dùng được **8/11 tool** (3 danh mục + 2 mã thay thế + **3 tool Job Card** theo quyền tối thiểu); 3 tool `/inventory/**` và mọi thao tác ghi đều trả `403 PERMISSION_DENIED` |
+| Các role khác (`CAR_SALES_STAFF`, `FINANCE_CASHIER`, `GENERAL_MANAGER`, `CUSTOMER`, ...) | Không | **Chặn cứng (`403`)** | — | Bị chặn ngay tại `ai-service` trước khi gọi LLM hoặc `parts-service` |
 
 ---
 
@@ -177,20 +182,19 @@ Mã lỗi HTTP:
 
 1. **Bảo mật & Bí mật cấu hình:**
    - **Tuyệt đối không** lưu `OPENAI_API_KEY` vào `.env.example`, code hay `docker-compose.yml`. Cục bộ đặt tại `ai-service/.env`, môi trường Docker đặt tại `devops/docker/.env` (cả hai đều đã có trong `.gitignore`).
-   - `ai-service` **không tự xác minh chữ ký JWT** (giả định kiến trúc đã chốt: `api-gateway` và `parts-service` chịu trách nhiệm xác thực JWT & RBAC; không được mở trực tiếp cổng `8000` ra internet công khai bỏ qua Gateway).
+   - `ai-service` **không tự xác minh chữ ký JWT** (giả định kiến trúc đã chốt: `api-gateway` và `parts-service` chịu trách nhiệm xác thực JWT & RBAC; ở dev `docker-compose.yml` bind giới hạn `127.0.0.1:8000:8000`, trên Azure `docker-compose.server.yml` xóa toàn bộ host port bằng `ports: !reset []` để chỉ đi qua Caddy → `api-gateway`).
    - Không bao giờ biến lỗi `401`/`403`/`404`/`429`/`5xx`/timeout thành danh sách rỗng (`data=None` luôn được giữ nguyên); không tiết lộ `unitCost` hay `notes` cho LLM; audit log chỉ lưu hash rút gọn `owner`, không ghi JWT/key/nội dung chat.
-2. **Giới hạn lưu trạng thái trong RAM (Single-worker):**
-   - `ConversationMemoryStore` (tối đa `1000` phiên, sliding TTL `1800s`) và `SlidingWindowRateLimiter` hiện lưu trong RAM của tiến trình `uvicorn`.
-   - Phù hợp khi chạy **1 worker / 1 replica**. Nếu sau này scale nhiều worker (`--workers > 1`) hoặc nhiều container replica, cần chuyển 2 thành phần này sang Redis.
+2. **Lưu trạng thái đa worker qua Redis + Fallback RAM:**
+   - Khi cấu hình `PARTS_ASSISTANT_REDIS_URL` (mặc định Docker Compose trỏ `redis://redis:6379/0`), `RedisConversationMemoryStore` lưu lịch sử hội thoại bằng transaction Redis `LIST` (`RPUSH` + `LTRIM` + `EXPIRE`) và `RedisSlidingWindowRateLimiter` thực thi cửa sổ trượt nguyên tử bằng Lua script trên Redis `ZSET` — hỗ trợ mở rộng ngang nhiều worker/replica và giữ phiên qua lần restart `ai-service`.
+   - Khi chạy local không có Redis (hoặc Redis tạm gián đoạn), hệ thống tự động fallback an toàn về `ConversationMemoryStore` / `SlidingWindowRateLimiter` trong RAM có giới hạn dung lượng.
 3. **Bẫy tiền lệ ở `ai-service/app/main.py`:**
-   - Global `@app.exception_handler(HTTPException)` chạy `str(exc.detail).replace("nan", "null").replace("inf", "null")`. Mọi `HTTPException(detail=...)` trong `parts_assistant/api/router.py` cần tránh chuỗi chứa `"nan"` hoặc `"inf"` và không dùng dict detail.
+   - Global `@app.exception_handler(HTTPException)` chạy `_sanitize_json_value(exc.detail)` để chuẩn hóa an toàn giá trị không hữu hạn (`NaN`/`Inf`).
 4. **Cổng & CORS khi phát triển cục bộ:**
-   - `ai-service` không tự bật `CORSMiddleware` vì môi trường tích hợp đi qua `api-gateway:8080` (đã có CORS cho `localhost:5174` và route `/api/v1/ai/**`).
-   - Nếu chạy dev cục bộ thẳng tới `uvicorn` (hoặc khi cổng `8080`/`8000` đang bị Docker cũ chiếm), chạy `uvicorn` ở cổng tách biệt (ví dụ `8001`) rồi khởi động Staff Portal với `VITE_AI_API_URL="/"` và `AI_PROXY_TARGET="http://127.0.0.1:8001"` để dùng dev proxy `/api/v1/ai` trong `vite.config.ts`.
-   - `vite.config.ts` đang dùng chung `server.proxy` cho cả `/api/staff-workshop` (gắn Basic Auth + xóa `Origin`) và `/api/v1/ai` (không gắn Basic Auth, giữ nguyên `Bearer`). Luôn giữ và chạy `vite-proxy.test.ts` nếu sửa `vite.config.ts`.
+   - `ai-service` không tự bật `CORSMiddleware` và áp dụng **RBAC fail-closed theo header `X-User-Roles`**, nên Staff Portal ở môi trường dev/staging/Azure cần đi qua `api-gateway:8080` (đã có CORS cho `localhost:5174`, xác thực RS256 JWT và gắn `X-User-Id`/`X-User-Roles`).
+   - Nếu gọi trực tiếp `uvicorn` cục bộ (CLI/Postman không qua Gateway), phải gửi kèm header `X-User-Roles: WAREHOUSE_STAFF` (hoặc một trong 4 role được phép); mọi request thiếu/rỗng `X-User-Roles` (kể cả qua Vite dev proxy bỏ qua Gateway) sẽ bị từ chối `403 Forbidden`.
+   - `vite.config.ts` vẫn giữ cấu hình dev proxy `/api/staff-workshop` song song `/api/v1/ai` (cùng test `vite-proxy.test.ts`), nhưng chỉ nên trỏ `AI_PROXY_TARGET` qua `api-gateway:8080` khi dùng trên trình duyệt.
 5. **Trạng thái nghiệm thu:**
-   - Đã kiểm chứng tự động (mock/fake HTTP + Vite server thật) và manual live với Groq (`openai/gpt-oss-20b`) + Staff Portal trình duyệt.
-   - Chưa chạy kiểm thử E2E live trực tiếp cùng cụm Docker thật `api-gateway` + `identity-service` + `parts-service` + PostgreSQL trên môi trường chung (cần chạy 1 lượt smoke E2E khi DevOps bật cờ trên môi trường dev/staging).
+   - Đã kiểm chứng tự động (BE unit/mock + FE Vitest + Vite server thật) **và kiểm thử E2E live trên cụm Docker thật** (`Identity → API Gateway → AI Service [Redis] → Parts Service [PARTS_SECURITY_ENABLED=true] → PostgreSQL 6.001 phụ tùng + Groq LLM`) bằng [scripts/smoke_e2e_live.py](scripts/smoke_e2e_live.py).
 
 ---
 
@@ -202,7 +206,7 @@ cd ai-service
 .\.venv312\Scripts\python.exe -m compileall -q app/parts_assistant tests
 .\.venv312\Scripts\pytest.exe tests/ -v
 ```
-*(Kết quả đã xác minh: **245/245 passed** — gồm cả Lead Scoring v2 `rf-clean-v2` và 11 tool AI Parts Assistant.)*
+*(Kết quả đã xác minh: **294/294 passed** — gồm cả Lead Scoring v2 `rf-clean-v2`, 11 tool AI Parts Assistant, server-side RBAC `X-User-Roles`, fail-closed `AI_INTERNAL_API_KEY`, Redis/fallback và offload `asyncio.to_thread`.)*
 
 ### Chạy kiểm thử & build Frontend (`frontend`)
 ```powershell
@@ -220,13 +224,12 @@ npm run build --workspace=apps/staff-portal
 cd ai-service
 .\.venv312\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8000 --env-file .env
 ```
-3. Khởi chạy Staff Portal (nếu gọi qua dev proxy không qua Gateway):
+3. Khởi chạy Staff Portal (đi qua `api-gateway:8080` mặc định để Gateway gắn `X-User-Id`/`X-User-Roles` từ RS256 JWT):
 ```powershell
 cd frontend
-$env:VITE_AI_API_URL="/"
-$env:AI_PROXY_TARGET="http://127.0.0.1:8000"
 npm run dev:staff
 ```
+*(Nếu test tay trực tiếp tới `http://127.0.0.1:8000/api/v1/ai/parts-assistant/*` không qua Gateway, cần truyền thêm header `X-User-Roles: WAREHOUSE_STAFF`.)*
 
 ---
 

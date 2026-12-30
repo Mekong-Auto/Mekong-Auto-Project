@@ -74,6 +74,62 @@ def calibration_bin_table(y_true: pd.Series, y_prob: np.ndarray, n_bins: int = 5
     return pd.DataFrame(rows)
 
 
+def bootstrap_metric_ci(
+    y_true: pd.Series | np.ndarray,
+    y_prob: np.ndarray,
+    *,
+    n_bootstrap: int = 1000,
+    confidence: float = 0.95,
+    random_state: int = 42,
+) -> dict[str, dict[str, float]]:
+    """Compute percentile bootstrap confidence intervals for ROC-AUC, PR-AUC, and Brier score."""
+    if n_bootstrap < 10:
+        raise ValueError("n_bootstrap must be at least 10")
+    if not (0.0 < confidence < 1.0):
+        raise ValueError("confidence must be in (0, 1)")
+
+    truth = np.asarray(y_true, dtype=int)
+    probs = np.clip(np.asarray(y_prob, dtype=float), 1e-15, 1.0 - 1e-15)
+    if truth.shape[0] != probs.shape[0] or truth.shape[0] == 0:
+        raise ValueError("y_true and y_prob must have matching non-zero length")
+
+    rng = np.random.default_rng(random_state)
+    n = truth.shape[0]
+    roc_samples: list[float] = []
+    pr_samples: list[float] = []
+    brier_samples: list[float] = []
+
+    for _ in range(n_bootstrap):
+        idx = rng.integers(0, n, size=n)
+        y_b = truth[idx]
+        p_b = probs[idx]
+        brier_samples.append(float(brier_score_loss(y_b, p_b)))
+        if np.unique(y_b).size == 2:
+            roc_samples.append(float(roc_auc_score(y_b, p_b)))
+            pr_samples.append(float(average_precision_score(y_b, p_b)))
+
+    alpha = (1.0 - confidence) / 2.0
+    low_q = alpha * 100.0
+    high_q = (1.0 - alpha) * 100.0
+
+    def _summarize(samples: list[float], point: float) -> dict[str, float]:
+        if not samples:
+            return {"point": round(point, 4), "ci_low": round(point, 4), "ci_high": round(point, 4)}
+        arr = np.asarray(samples, dtype=float)
+        return {
+            "point": round(point, 4),
+            "ci_low": round(float(np.percentile(arr, low_q)), 4),
+            "ci_high": round(float(np.percentile(arr, high_q)), 4),
+        }
+
+    has_both = np.unique(truth).size == 2
+    return {
+        "roc_auc": _summarize(roc_samples, float(roc_auc_score(truth, probs)) if has_both else 0.5),
+        "pr_auc": _summarize(pr_samples, float(average_precision_score(truth, probs)) if has_both else 0.0),
+        "brier_score": _summarize(brier_samples, float(brier_score_loss(truth, probs))),
+    }
+
+
 def compare_feature_sets(model_name: str, results: Iterable[dict]) -> pd.DataFrame:
     rows = list(results)
     table = pd.DataFrame(rows)

@@ -1,0 +1,9 @@
+$kind: collection
+description: 'Kiểm thử E2E liên thông AI Parts Assistant xuyên cụm Identity -> API Gateway -> AI Service -> Parts Service -> PostgreSQL.'
+variables:
+  gateway_base_url: http://localhost:8080
+  seed_password: ''
+  parts_wh_token: ''
+  warranty_token: ''
+  parts_ai_enabled: 'false'
+  parts_ai_conv_id: ''

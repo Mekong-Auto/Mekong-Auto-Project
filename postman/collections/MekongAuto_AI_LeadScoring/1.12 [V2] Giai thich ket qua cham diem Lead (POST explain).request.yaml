@@ -1,0 +1,45 @@
+$kind: http-request
+name: '1.12 [V2] Giai thich ket qua cham diem Lead (POST /api/ai/lead-score/explain)'
+description: 'Kiểm thử endpoint giải thích từng Lead (per-lead ablation), xác minh trả về base_probability và top_factors có hướng tác động hợp lệ.'
+url: '{{ai_base_url}}/api/ai/lead-score/explain?top_k=5'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "lead_id": "LEAD-QA-V2-EXPLAIN-01",
+      "source": "SHOWROOM",
+      "interested_model_id": "5",
+      "budget_min": 800000000,
+      "budget_max": 1200000000,
+      "days_since_last_contact": 1,
+      "lead_age_days": 4,
+      "days_to_next_follow_up": 2,
+      "has_test_drive": 1,
+      "has_quotation": 1
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_AI_01.12 - Explain trả xác suất và top_factors hợp lệ (HTTP 200)', function () {
+          pm.response.to.have.status(200);
+          var json = pm.response.json();
+          pm.expect(json.lead_id).to.eql('LEAD-QA-V2-EXPLAIN-01');
+          pm.expect(json.probability).to.be.within(0, 1);
+          pm.expect(json.base_probability).to.be.within(0, 1);
+          pm.expect(json.level).to.be.oneOf(['HOT', 'WARM', 'COLD']);
+          pm.expect(json.model_version).to.eql('rf-clean-v2');
+          pm.expect(json.top_factors).to.be.an('array').and.not.be.empty;
+          pm.expect(json.top_factors.length).to.be.at.most(5);
+          json.top_factors.forEach(function (factor) {
+              pm.expect(factor.feature).to.be.a('string').and.not.empty;
+              pm.expect(factor.label).to.be.a('string').and.not.empty;
+              pm.expect(factor.impact).to.be.a('number');
+              pm.expect(factor.direction).to.be.oneOf(['positive', 'negative', 'neutral']);
+          });
+      });
+    language: text/javascript
+order: 12000

@@ -36,11 +36,14 @@ lead_anchor AS (
         l.created_at,
         CASE
             WHEN fs.first_signed_at IS NOT NULL THEN
-                LEAST(
-                    COALESCE(l.ai_scored_at, l.updated_at, l.created_at),
-                    fs.first_signed_at - INTERVAL '1 second'
+                GREATEST(
+                    l.created_at,
+                    LEAST(
+                        COALESCE(l.ai_scored_at, l.updated_at, l.created_at),
+                        fs.first_signed_at - INTERVAL '1 second'
+                    )
                 )
-            ELSE COALESCE(l.ai_scored_at, l.updated_at, l.created_at)
+            ELSE GREATEST(l.created_at, COALESCE(l.ai_scored_at, l.updated_at, l.created_at))
         END AS scoring_timestamp,
         CASE WHEN fs.first_signed_at IS NOT NULL THEN 1 ELSE 0 END AS converted
     FROM public.leads l

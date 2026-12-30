@@ -1,0 +1,37 @@
+$kind: http-request
+name: '04. [CHAT] Tra cứu phụ tùng qua Gateway (AI -> Parts Service -> PostgreSQL)'
+description: 'Gửi câu hỏi tra cứu phụ tùng qua API Gateway. Khi enabled=true xác minh trả lời hợp lệ, không rò rỉ unitCost; khi enabled=false xác minh trả 503.'
+url: '{{gateway_base_url}}/api/v1/ai/parts-assistant/chat'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  Authorization: 'Bearer {{parts_wh_token}}'
+body:
+  type: json
+  content: |-
+    {
+      "message": "Tìm giúp tôi phụ tùng lọc gió và cho biết giá bán, tồn kho"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      var isEnabled = pm.collectionVariables.get('parts_ai_enabled') === 'true';
+      if (isEnabled) {
+          pm.test('E2E_AI_PA_04 - Chat tra cứu trả 200 hợp lệ và không rò rỉ unitCost', function () {
+              pm.response.to.have.status(200);
+              var json = pm.response.json();
+              pm.expect(json.conversation_id).to.be.a('string').and.not.empty;
+              pm.expect(json.answer).to.be.a('string').and.not.empty;
+              pm.expect(json.status).to.be.a('string').and.not.empty;
+              pm.expect(json.tools_used).to.be.an('array');
+              pm.expect(json.answer.toLowerCase()).to.not.include('unitcost');
+              pm.collectionVariables.set('parts_ai_conv_id', json.conversation_id);
+          });
+      } else {
+          pm.test('E2E_AI_PA_04 - Khi tính năng đang tắt trả 503 an toàn', function () {
+              pm.response.to.have.status(503);
+          });
+      }
+    language: text/javascript
+order: 4000

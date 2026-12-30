@@ -6,6 +6,7 @@ from app.parts_assistant.services.memory import (
     ANONYMOUS_OWNER_KEY,
     ConversationMemoryStore,
     ConversationMessage,
+    RedisConversationMemoryStore,
     derive_owner_key,
 )
 
@@ -126,3 +127,105 @@ def test_memory_evicts_oldest_session_when_capacity_reached() -> None:
 def test_memory_rejects_non_positive_limits(kwargs: dict[str, int]) -> None:
     with pytest.raises(ValueError):
         ConversationMemoryStore(**kwargs)
+
+
+class _FakeRedisListClient:
+    def __init__(self, *, fail: bool = False) -> None:
+        self.fail = fail
+        self.lists: dict[str, list[bytes]] = {}
+        self.ttls: dict[str, int] = {}
+
+    def lrange(self, key: str, start: int, end: int) -> list[bytes]:
+        if self.fail:
+            raise ConnectionError("redis down")
+        items = self.lists.get(key, [])
+        if end == -1:
+            return list(items[start:])
+        return list(items[start : end + 1])
+
+    def expire(self, key: str, ttl: int) -> bool:
+        if self.fail:
+            raise ConnectionError("redis down")
+        self.ttls[key] = ttl
+        return True
+
+    def pipeline(self, transaction: bool = True):
+        return _FakeRedisPipeline(self)
+
+
+class _FakeRedisPipeline:
+    def __init__(self, client: _FakeRedisListClient) -> None:
+        self._client = client
+        self._ops: list[tuple] = []
+
+    def rpush(self, key: str, *values: str) -> "_FakeRedisPipeline":
+        self._ops.append(("rpush", key, values))
+        return self
+
+    def ltrim(self, key: str, start: int, end: int) -> "_FakeRedisPipeline":
+        self._ops.append(("ltrim", key, start, end))
+        return self
+
+    def expire(self, key: str, ttl: int) -> "_FakeRedisPipeline":
+        self._ops.append(("expire", key, ttl))
+        return self
+
+    def lrange(self, key: str, start: int, end: int) -> "_FakeRedisPipeline":
+        self._ops.append(("lrange", key, start, end))
+        return self
+
+    def execute(self) -> list:
+        if self._client.fail:
+            raise ConnectionError("redis down")
+        out = []
+        for op in self._ops:
+            name = op[0]
+            if name == "rpush":
+                _, key, values = op
+                bucket = self._client.lists.setdefault(key, [])
+                bucket.extend(v.encode("utf-8") for v in values)
+                out.append(len(bucket))
+            elif name == "ltrim":
+                _, key, start, end = op
+                bucket = self._client.lists.get(key, [])
+                self._client.lists[key] = bucket[start:] if end == -1 else bucket[start : end + 1]
+                out.append(True)
+            elif name == "expire":
+                _, key, ttl = op
+                self._client.ttls[key] = ttl
+                out.append(True)
+            elif name == "lrange":
+                _, key, start, end = op
+                out.append(self._client.lrange(key, start, end))
+        return out
+
+
+def test_redis_memory_store_isolates_owners_trims_and_refreshes_ttl() -> None:
+    fake = _FakeRedisListClient()
+    store = RedisConversationMemoryStore(fake, ttl_seconds=90, max_messages=4)
+    owner_a = derive_owner_key(user_id="wh-1")
+    owner_b = derive_owner_key(user_id="wh-2")
+
+    for idx in range(1, 4):
+        store.append_turn(owner_a, "conv-1", user_message=f"Q{idx}", assistant_message=f"A{idx}")
+
+    msgs_a = store.get_messages(owner_a, "conv-1", ttl_seconds=120)
+    assert [m.to_llm_dict() for m in msgs_a] == [
+        {"role": "user", "content": "Q2"},
+        {"role": "assistant", "content": "A2"},
+        {"role": "user", "content": "Q3"},
+        {"role": "assistant", "content": "A3"},
+    ]
+    assert store.get_messages(owner_b, "conv-1") == []
+    key_a = f"mekong:parts_assistant:conv:{owner_a}:conv-1"
+    assert fake.ttls[key_a] == 120
+
+
+def test_redis_memory_store_falls_back_to_ram_on_redis_failure() -> None:
+    fake = _FakeRedisListClient(fail=True)
+    fallback = ConversationMemoryStore(ttl_seconds=60, max_messages=10)
+    store = RedisConversationMemoryStore(fake, ttl_seconds=60, max_messages=10, fallback=fallback)
+
+    result = store.append_turn("owner-x", "conv-fb", user_message="Lọc gió", assistant_message="Còn hàng")
+    assert len(result) == 2
+    assert store.get_messages("owner-x", "conv-fb") == result

@@ -1,0 +1,15 @@
+$kind: http-request
+name: '01. [SECURITY] Chặn truy cập AI Parts Assistant qua Gateway khi thiếu JWT (401)'
+description: 'Xác minh JwtAuthGatewayFilter chặn mọi lời gọi /api/v1/ai/parts-assistant/** không mang Bearer JWT.'
+url: '{{gateway_base_url}}/api/v1/ai/parts-assistant/health'
+method: GET
+headers:
+  Accept: application/json
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('E2E_AI_PA_01 - Thiếu Bearer JWT qua Gateway bị chặn 401 Unauthorized', function () {
+          pm.response.to.have.status(401);
+      });
+    language: text/javascript
+order: 1000

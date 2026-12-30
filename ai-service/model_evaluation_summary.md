@@ -38,6 +38,27 @@ Các cột bị **loại bỏ hoàn toàn** khỏi cả trích xuất SQL (`src/
 | Logistic Regression (`balanced` + Calibrated sigmoid) | 0.25 | 0.7367 | 0.3913 | 0.6102 | 0.4768 | 0.7828 | 0.4275 | **0.1342** | **0.4144** | **0.1943** |
 | Random Forest (`balanced`) | 0.50 | 0.7800 | 0.4557 | 0.6102 | **0.5217** | **0.8120** | **0.5271** | 0.1573 | 0.4855 | 0.3692 |
 
+### Khoảng tin cậy 95% Bootstrap (`n_bootstrap = 1.000`, tập test `n = 300`)
+
+| Mô hình | ROC-AUC (95% CI) | PR-AUC (95% CI) | Brier Score (95% CI) |
+|---|---:|---:|---:|
+| Rule-based Scorecard (non-ML) | `0.7795 [0.7181, 0.8351]` | `0.4371 [0.3242, 0.5693]` | `0.2211 [0.2025, 0.2418]` |
+| **Logistic Regression (`balanced` + Calibrated)** | `0.7688 [0.7033, 0.8300]` | `0.4306 [0.3164, 0.5606]` | **`0.1380 [0.1128, 0.1626]`** |
+| Random Forest (`balanced`, tuned CV) | `0.7496 [0.6875, 0.8109]` | `0.4151 [0.3085, 0.5426]` | `0.1761 [0.1602, 0.1930]` |
+| **Random Forest (`balanced` + Calibrated)** | `0.7522 [0.6889, 0.8144]` | `0.4188 [0.3103, 0.5472]` | **`0.1405 [0.1156, 0.1641]`** |
+
+- **Kết luận thống kê:** Trên `n = 300`, khoảng tin cậy 95% của ROC-AUC/PR-AUC giữa Scorecard và các mô hình ML **chồng lấn**, nên chênh lệch xếp hạng `0.01–0.03` chưa có ý nghĩa thống kê. Ngược lại, trên **Brier Score**, khoảng tin cậy của ML hiệu chuẩn (`[0.1128, 0.1641]`) **tách biệt hoàn toàn** so với Rule-based Scorecard (`[0.2025, 0.2418]`), chứng minh ưu thế hiệu chuẩn xác suất ở mức tin cậy `> 95%`.
+
+## 3.5. Thực nghiệm trích xuất & kiểm thử pipeline trực tiếp trên PostgreSQL `mekong_sales` Docker thật
+
+Đã thực thi truy vấn chỉ đọc `SALES_LEAD_SNAPSHOT_SQL` trong [src/data/extract_sales_db.py](src/data/extract_sales_db.py) (`BEGIN READ ONLY`) trực tiếp trên container `mekong-postgres-17` (`mekong_sales`, sau khi áp đủ migration đến `054`):
+- **Quy mô trích xuất:** `1.000` Lead, `200` hợp đồng đã ký (`base_rate = 0.2000`), `0` PII.
+- **Phát hiện chất lượng dữ liệu seed (`03_sales.sql`) từ lần chạy thực tế:**
+  1. `sales_contracts.signed_at` trong bộ seed cố định ở tháng 4/2026 trong khi `leads.created_at` sinh theo mốc `NOW()` → đã bổ sung `GREATEST(l.created_at, ...)` trong `SALES_LEAD_SNAPSHOT_SQL` để chống âm `lead_age_days`.
+  2. Dữ liệu seed `03_sales.sql` có phân bố nhân tạo: chỉ có `3` dòng xe (`1–3`, thiếu `4–8`), chỉ `1/1000` ca lái thử (`test_drive_count > 0`), và `201/1000` báo giá (`quotation_count > 0`) khớp gần `1:1` với `200` Lead đã ký hợp đồng.
+  3. Hệ quả đo thực nghiệm trên tập giữ lại `n = 200` từ seed DB: cả LR Calibrated (`Brier = 0.0003`) và RF (`Brier = 0.0010`) đều đạt `ROC-AUC = 1.0000 [1.0000, 1.0000]` (Rule-based đạt `0.8888 [0.8431, 0.9344]`).
+- **Quyết định kỹ thuật:** Vì `ROC-AUC = 1.0000` trên seed DB là do tương quan nhân tạo `has_quotation ≈ converted` và thiếu dòng xe `4–8`, **tuyệt đối không thay artifact production `rf-clean-v2` bằng model huấn luyện trên seed DB `03_sales.sql`**. Pipeline `extract_sales_db.py` + `train.py --source db --calibrated` đã được xác minh chạy thật thành công và sẵn sàng tái huấn luyện khi đại lý tích lũy dữ liệu vận hành thực tế.
+
 ## 4. Phân tích Hiệu chuẩn xác suất (Calibration) & So sánh với Rule-based Scorecard
 
 ### 4.1. Ảnh hưởng của `class_weight="balanced"` lên xác suất dự đoán

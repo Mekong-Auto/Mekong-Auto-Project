@@ -37,6 +37,17 @@ if WARM_THRESHOLD > HOT_THRESHOLD:
     )
 
 
+DEV_APP_ENVS = frozenset({"", "dev", "development", "local", "test"})
+
+
+def get_app_env() -> str:
+    return os.getenv("APP_ENV", "").strip().lower()
+
+
+def is_internal_api_key_required() -> bool:
+    return get_app_env() not in DEV_APP_ENVS
+
+
 def get_internal_api_key() -> str:
     return os.getenv("AI_INTERNAL_API_KEY", "").strip()
 
