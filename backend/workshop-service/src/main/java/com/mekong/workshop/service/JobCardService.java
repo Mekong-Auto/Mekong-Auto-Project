@@ -2061,6 +2061,10 @@ public class JobCardService {
         return jobCardRepository.findByStatus(status);
     }
 
+    public Page<JobCard> listForSettlement(Pageable pageable) {
+        return jobCardRepository.findByStatus("PAYMENT_PENDING", pageable);
+    }
+
     public List<JobCard> getByCustomerId(UUID customerId) {
         return jobCardRepository.findByCustomerId(customerId);
     }
@@ -2104,6 +2108,8 @@ public class JobCardService {
                     && (technicianId.equals(card.getLeadTechnicianId())
                     || technicianId.equals(card.getHelperTechnicianId())
                     || jobTaskRepository.existsByJobCardIdAndTechnicianId(id, technicianId));
+        } else if (hasRole(authentication, "ROLE_FINANCE_CASHIER")) {
+            visible = "PAYMENT_PENDING".equals(card.getStatus());
         } else {
             throw new BusinessException(HttpStatus.FORBIDDEN, "JOB_CARD_FORBIDDEN",
                     "Bạn không có quyền xem phiếu sửa chữa này.");

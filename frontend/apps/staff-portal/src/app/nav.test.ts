@@ -1,7 +1,36 @@
-import { describe, expect, it } from 'vitest';
+/** @vitest-environment jsdom */
+import { createElement } from 'react';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NAV } from './nav';
+import { StaffSidebar } from '../layouts/StaffSidebar';
+
+vi.mock('@mekong/auth', async (importOriginal) => {
+  const auth = await importOriginal<typeof import('@mekong/auth')>();
+  return { ...auth, useAuth: () => ({ user: {
+    id: 'cashier', roles: ['FINANCE_CASHIER'], permissions: auth.permissionsForRoles(['FINANCE_CASHIER']),
+  } }) };
+});
+
+vi.mock('@mekong/sales/features/hooks/use-sales-approval-count', () => ({ useSalesApprovalCount: () => undefined }));
+afterEach(cleanup);
 
 describe('staff navigation', () => {
+  it.each([
+    ['', 'Thu cọc giữ VIN'],
+    ['?source=contract&kind=payment', 'Thu tiền hợp đồng'],
+    ['?kind=registration-collect', 'Thu hộ đăng ký'],
+    ['?kind=registration-spent', 'Chi thực tế đăng ký'],
+  ])('shows only the cashier menu and highlights %s correctly', (search, active) => {
+    render(createElement(MemoryRouter, { initialEntries: [`/staff/finance/sales${search}`] }, createElement(StaffSidebar)));
+    const links = within(screen.getByRole('navigation')).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual([
+      'Bảng điều khiển', 'Thu cọc giữ VIN', 'Thu tiền hợp đồng', 'Thu hộ đăng ký', 'Chi thực tế đăng ký', 'Quyết toán dịch vụ',
+    ]);
+    expect(links.filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.textContent)).toEqual([active]);
+  });
+
   it('shows service quotations only to the workshop roles allowed by the API', () => {
     const items = NAV.flatMap((group) => group.items);
     expect(items.find((item) => item.path === '/staff/service/quotations')?.roles)

@@ -75,7 +75,7 @@ export class FinanceReceiptError extends Error {
   }
 }
 
-async function requestJson(
+export async function requestFinanceJson(
   path: string,
   token: string,
   init?: RequestInit & { timeoutMs?: number },
@@ -91,7 +91,7 @@ async function requestJson(
   let response: Response;
   let data: unknown = null;
   try {
-    response = await fetch(`${base}/api/v1/finance/sales/${path}`, {
+    response = await fetch(`${base}/api/v1/finance/${path}`, {
       ...request,
       headers,
       signal,
@@ -134,7 +134,7 @@ async function requestReceipt(
   token: string,
   init?: RequestInit & { timeoutMs?: number },
 ): Promise<SalesReceipt> {
-  const receipt = await requestJson(path, token, init);
+  const receipt = await requestFinanceJson(`sales/${path}`, token, init);
   if (!isReceipt(receipt)) {
     throw new Error('Finance trả phiếu thu không đúng định dạng.');
   }
@@ -152,8 +152,8 @@ function isReceipt(value: unknown): value is SalesReceipt {
 }
 
 export async function listSalesReceipts(
+  filters: { kind?: SalesReceiptKind; sourceId?: string; syncStatus?: ReceiptSyncStatus; page?: number; pageSize?: number },
   token: string,
-  filters: { kind?: SalesReceiptKind; sourceId?: string; syncStatus?: ReceiptSyncStatus; page?: number; pageSize?: number } = {},
   signal?: AbortSignal,
 ): Promise<SalesReceiptPage> {
   const params = new URLSearchParams();
@@ -161,7 +161,7 @@ export async function listSalesReceipts(
     if (value != null) params.set(key, String(value));
   });
   const suffix = params.size ? `?${params}` : '';
-  const result = (await requestJson(`receipts${suffix}`, token, { signal })) as SalesReceiptPage | null;
+  const result = (await requestFinanceJson(`sales/receipts${suffix}`, token, { signal })) as SalesReceiptPage | null;
   if (!result || !Array.isArray(result.items) || !result.items.every(isReceipt)
       || !Number.isSafeInteger(result.page) || result.page < 1 || !Number.isSafeInteger(result.pageSize)
       || result.pageSize < 1 || typeof result.hasNext !== 'boolean') {
@@ -205,7 +205,7 @@ export async function syncContractBalance(
   token: string,
   options?: { timeoutMs?: number },
 ): Promise<ContractBalanceSync> {
-  const balance = (await requestJson(`contracts/${encodeURIComponent(contractId)}/sync-balance`, token, {
+  const balance = (await requestFinanceJson(`sales/contracts/${encodeURIComponent(contractId)}/sync-balance`, token, {
     method: 'POST',
     timeoutMs: options?.timeoutMs,
   })) as ContractBalanceSync | null;

@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -22,6 +23,8 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/finance/invoices")
+@CrossOrigin(origins = {"${finance.sales.cashier-origin:http://localhost:5174}", "http://127.0.0.1:5174"},
+        allowedHeaders = {"Authorization", "Content-Type", "Idempotency-Key"})
 public class InvoiceController {
 
     private final InvoiceService invoiceService;

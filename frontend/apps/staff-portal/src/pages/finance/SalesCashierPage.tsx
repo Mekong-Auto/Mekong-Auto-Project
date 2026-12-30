@@ -2,7 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@mekong/auth';
-import { Button, Card, PageHeader, formatVND } from '@mekong/ui';
+import { Button, Card, DataTable, PageHeader, formatVND } from '@mekong/ui';
+import { salesCashierKind } from '../../app/nav';
 import {
   contractBalance,
   listAllContracts,
@@ -79,16 +80,11 @@ export function SalesCashierPage() {
   return <CashierForm key={user.id} userId={user.id} token={token} />;
 }
 
-type CashierTab = ReceiptKind | 'registration-collect' | 'registration-spent';
-
-function resolveTab(raw: string | null): CashierTab {
-  if (raw === 'payment' || raw === 'registration-collect' || raw === 'registration-spent') return raw;
-  return 'deposit';
-}
+type CashierTab = ReturnType<typeof salesCashierKind>;
 
 function CashierForm({ userId, token }: { userId: string; token: string }) {
   const [params, setParams] = useSearchParams();
-  const tab = resolveTab(params.get('kind'));
+  const tab = salesCashierKind(params.toString());
   const sourceId = params.get('source') ?? '';
   const onSelectTab = (nextTab: CashierTab, nextSource = '') =>
     setParams(nextSource ? { kind: nextTab, source: nextSource } : { kind: nextTab }, { replace: true });
@@ -170,8 +166,13 @@ function VehicleCashierPanel({
           .filter((row) => !row.depositId && Date.parse(row.expiresAt) > now)
           .map((row) => ({
             id: row.id,
+            vin: row.vin,
+            customerName: row.cashierContext?.customerName,
             label: [row.vin, row.cashierContext?.customerName, row.cashierContext?.customerPhone].filter(Boolean).join(' · '),
             phone: row.cashierContext?.customerPhone,
+            leadCode: row.cashierContext?.leadCode || row.leadId,
+            quotationCode: row.cashierContext?.quotationCode || row.quotationId,
+            expiresAt: row.expiresAt,
             totalPrice: null as number | null,
             paidAmount: null as number | null,
             remaining: null as number | null,
@@ -185,6 +186,9 @@ function VehicleCashierPanel({
           )
           .map((row) => ({
             id: row.id,
+            vin: row.vin,
+            customerName: row.customer?.fullName,
+            contractNumber: row.contractNumber,
             label: [row.contractNumber, row.customer?.fullName, row.customer?.phone, row.vin].filter(Boolean).join(' · '),
             phone: row.customer?.phone,
             totalPrice: Number(row.totalPrice),
@@ -294,6 +298,11 @@ function VehicleCashierPanel({
     onSelectTab(nextKind, id);
   }
 
+  function selectForPayment(id: string) {
+    selectSource('payment', id);
+    balanceSync.mutate(id);
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     if (busy || pending.receipt) return;
@@ -395,6 +404,27 @@ function VehicleCashierPanel({
                   Thử lại
                 </Button>
               </p>
+            )}
+            {!sourceQuery.isPending && !sourceQuery.isError && visible.length > 0 && (
+              <DataTable rows={visible} rowKey={(row) => row.id} columns={[
+                ...(kind === 'payment' ? [{ key: 'contract', header: 'Mã hợp đồng', render: (row: typeof visible[number]) =>
+                  'contractNumber' in row && <Link className="underline" to={`/staff/sales/contracts/${row.id}`}>{row.contractNumber}</Link> }] : []),
+                { key: 'customer', header: 'Tên khách', render: (row) => row.customerName ?? '—' },
+                { key: 'phone', header: 'SĐT', render: (row) => row.phone ?? '—' },
+                { key: 'vin', header: 'VIN', render: (row) => row.vin },
+                ...(kind === 'deposit' ? [
+                  { key: 'ref', header: 'Mã báo giá / Lead', render: (row: typeof visible[number]) => 'leadCode' in row && [row.quotationCode, row.leadCode].filter(Boolean).join(' · ') },
+                  { key: 'expires', header: 'Hạn giữ', render: (row: typeof visible[number]) => 'expiresAt' in row && formatReceiptDate(row.expiresAt) },
+                ] : [
+                  { key: 'total', header: 'Tổng tiền', render: (row: typeof visible[number]) => formatVND(row.totalPrice ?? 0) },
+                  { key: 'paid', header: 'Đã thu', render: (row: typeof visible[number]) => formatVND(row.paidAmount ?? 0) },
+                  { key: 'remaining', header: 'Còn lại', render: (row: typeof visible[number]) => formatVND(row.remaining ?? 0) },
+                ]),
+                { key: 'action', header: 'Thao tác', render: (row) => <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => {
+                  if (kind === 'deposit') selectSource('deposit', row.id);
+                  else selectForPayment(row.id);
+                }}>{kind === 'deposit' ? 'Thu cọc' : 'Đối soát & Thu tiền'}</Button> },
+              ]} />
             )}
           </>
         )}
@@ -642,12 +672,17 @@ function RegistrationExpenseCashierPanel({
     queryKey: ['sales', 'registration-expenses', 'cashier', userId],
     queryFn: () => listRegistrationExpenses(token),
   });
+  const registrationContracts = useQuery({
+    queryKey: ['sales', 'contracts', 'cashier', userId],
+    queryFn: () => listAllContracts(token),
+  });
+  const contractCodes = new Map(registrationContracts.data?.map((row) => [row.id, row.contractNumber]));
   const cases = (casesQuery.data ?? []).filter((row) => row.status !== 'CANCELLED');
   const selected = cases.find((row) => row.id === sourceId);
   const visible = cases.filter(
     (row) =>
       row === selected ||
-      `${row.caseCode} ${row.contractId}`.toLowerCase().includes(filter.trim().toLowerCase()),
+      `${row.caseCode} ${contractCodes.get(row.contractId) ?? ''} ${row.contractId}`.toLowerCase().includes(filter.trim().toLowerCase()),
   );
 
   const activeId = pending.attempt?.registrationExpenseId ?? pending.transaction?.registrationExpenseId ?? selected?.id ?? '';
@@ -782,6 +817,16 @@ function RegistrationExpenseCashierPanel({
                 </Button>
               </p>
             )}
+            {!casesQuery.isPending && !casesQuery.isError && (
+              <DataTable rows={visible} rowKey={(row) => row.id} columns={[
+                { key: 'case', header: 'Mã hồ sơ', render: (row) => row.caseCode },
+                { key: 'contract', header: 'Hợp đồng', render: (row) => <Link className="underline" to={`/staff/sales/contracts/${row.contractId}`}>{contractCodes.get(row.contractId) ?? row.contractId}</Link> },
+                { key: 'estimated', header: 'Dự toán', render: (row) => formatRegistrationMoney(row.estimatedTotal) },
+                { key: 'collected', header: 'Đã thu hộ', render: (row) => formatRegistrationMoney(row.totalCollected) },
+                { key: 'spent', header: 'Chi thực tế', render: (row) => formatRegistrationMoney(row.totalActualSpent) },
+                { key: 'action', header: 'Thao tác', render: (row) => <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onSelectTab(tab, row.id)}>{entryType === 'COLLECTION' ? 'Thu hộ' : 'Ghi chi'}</Button> },
+              ]} />
+            )}
           </>
         )}
 
@@ -798,7 +843,7 @@ function RegistrationExpenseCashierPanel({
                 <option value="">Chọn hồ sơ</option>
                 {visible.map((row) => (
                   <option key={row.id} value={row.id}>
-                    {row.caseCode} · Hợp đồng {row.contractId}
+                    {row.caseCode} · Hợp đồng {contractCodes.get(row.contractId) ?? row.contractId}
                   </option>
                 ))}
               </select>

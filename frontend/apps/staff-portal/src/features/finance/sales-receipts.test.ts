@@ -23,9 +23,9 @@ describe('sales-receipts Finance HTTP client', () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json(body));
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(listSalesReceipts('cashier-token', {
+    await expect(listSalesReceipts({
       kind: 'DEPOSIT', sourceId: 'hold-1', syncStatus: 'PENDING', page: 2,
-    })).resolves.toEqual(body);
+    }, 'cashier-token')).resolves.toEqual(body);
     const [[url, init]] = fetchMock.mock.calls;
     expect(url).toBe('http://finance.test/api/v1/finance/sales/receipts?kind=DEPOSIT&sourceId=hold-1&syncStatus=PENDING&page=2');
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer cashier-token');

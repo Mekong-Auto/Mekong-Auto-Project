@@ -19,7 +19,7 @@ export function SalesReceiptHistory({ userId, token, busy, syncingId, feedback, 
   const [status, setStatus] = useState<ReceiptSyncStatus | ''>('');
   const history = useQuery({
     queryKey: ['finance', 'sales-receipts', userId, 'history', status, page],
-    queryFn: ({ signal }) => listSalesReceipts(token, { syncStatus: status || undefined, page }, signal),
+    queryFn: ({ signal }) => listSalesReceipts({ syncStatus: status || undefined, page }, token, signal),
   });
 
   return (

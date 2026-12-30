@@ -73,6 +73,8 @@ public interface JobCardRepository extends JpaRepository<JobCard, UUID> {
 
     List<JobCard> findByStatus(String status);
 
+    Page<JobCard> findByStatus(String status, Pageable pageable);
+
     List<JobCard> findByStatusIn(List<String> statuses);
 
     List<JobCard> findByServiceAdvisorIdOrHandedOffBy(UUID serviceAdvisorId, UUID handedOffBy);

@@ -22,6 +22,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -135,6 +136,22 @@ public class JobCardController {
         Page<JobCardListResponse> result = jobCardResponseMapper.toListResponses(jobCards);
         setPageHeaders(response, result);
         return result.getContent();
+    }
+
+    public record SettlementJob(UUID id, String jobCardNumber, String vin, String customerName) { }
+    public record SettlementPage(List<SettlementJob> items, boolean hasNext) { }
+
+    @GetMapping("/settlement-queue")
+    @PreAuthorize("hasRole('FINANCE_CASHIER')")
+    public SettlementPage settlementQueue(@RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "20") int size, HttpServletResponse response) {
+        Pageable bounds = listPage(page, size);
+        var jobs = jobCardService.listForSettlement(PageRequest.of(bounds.getPageNumber(), bounds.getPageSize(),
+                Sort.by(Sort.Direction.DESC, "createdAt", "id")));
+        var result = jobCardResponseMapper.toListResponses(jobs);
+        response.setHeader("Cache-Control", "no-store");
+        return new SettlementPage(result.map(row -> new SettlementJob(row.id(), row.jobCardNumber(), row.vin(), row.customerName()))
+                .getContent(), result.hasNext());
     }
 
     @GetMapping("/{id}")

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, LogOut, MapPin, X } from 'lucide-react';
 import { getDefaultRouteForRoles, getRoleLabel, ROLE_DEFAULT_ROUTE, useAuth } from '@mekong/auth';
-import { NAV } from '../app/nav';
+import { isNavItemActive, NAV } from '../app/nav';
 import { useSidebarMode } from '../app/sidebar-theme';
 import { normalizeStaffRole } from '../shared/lib/roles';
 import { cn, Avatar } from '@mekong/ui';
@@ -11,7 +11,7 @@ import { useSalesApprovalCount } from '@mekong/sales/features/hooks/use-sales-ap
 export function StaffSidebar({ onClose }: { onClose?: () => void }) {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [sidebarMode] = useSidebarMode();
 
@@ -115,11 +115,7 @@ export function StaffSidebar({ onClose }: { onClose?: () => void }) {
 
               {!isCollapsed &&
                 group.items.map((item) => {
-                  const exact = item.path === '/staff';
-                  const active =
-                    pathname === item.path ||
-                    (!exact && pathname.startsWith(`${item.path}/`)) ||
-                    Boolean(item.activePaths?.includes(pathname));
+                  const active = isNavItemActive(item, pathname, search);
                   return (
                     <Link
                       key={item.id}

@@ -9,7 +9,7 @@ export const financeRoutes: RouteObject[] = [
     path: 'finance/sales',
     element: (
       <RequireRole roles={['FINANCE_CASHIER']}>
-        <SalesCashierPage />
+        <RequirePermission permission="PAYMENT_CONFIRM"><SalesCashierPage /></RequirePermission>
       </RequireRole>
     ),
   },
@@ -20,9 +20,9 @@ export const financeRoutes: RouteObject[] = [
   {
     path: 'finance/service-queue',
     element: (
-      <RequirePermission permission="PAYMENT_CONFIRM">
-        <FinancePage />
-      </RequirePermission>
+      <RequireRole roles={['FINANCE_CASHIER']}>
+        <RequirePermission permission="PAYMENT_CONFIRM"><FinancePage /></RequirePermission>
+      </RequireRole>
     ),
   },
 ];

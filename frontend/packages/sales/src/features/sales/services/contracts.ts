@@ -125,7 +125,7 @@ export interface VinReservation {
     customerPhone: string | null;
     leadCode: string | null;
     quotationCode: string | null;
-  };
+  } | null;
 }
 
 interface CancelContractResult {
@@ -343,6 +343,7 @@ function isContract(value: unknown): value is SalesContract {
 function isReservation(value: unknown): value is VinReservation {
   if (!value || typeof value !== 'object') return false;
   const reservation = value as Record<string, unknown>;
+  const context = reservation.cashierContext;
   return (
     typeof reservation.id === 'string' &&
     typeof reservation.vin === 'string' &&
@@ -351,7 +352,12 @@ function isReservation(value: unknown): value is VinReservation {
     ['PENDING_DEPOSIT', 'LOCKED', 'EXPIRED', 'CANCELLED', 'CONVERTED_CONTRACT'].includes(
       String(reservation.status),
     ) &&
-    typeof reservation.expiresAt === 'string'
+    typeof reservation.expiresAt === 'string' &&
+    (context == null || (typeof context === 'object' &&
+      ['customerName', 'customerPhone', 'leadCode', 'quotationCode'].every((key) => {
+        const field = (context as Record<string, unknown>)[key];
+        return field === null || typeof field === 'string';
+      })))
   );
 }
 
