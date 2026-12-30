@@ -48,11 +48,12 @@ async function fetchGlbBuffer(url: string): Promise<ArrayBuffer> {
   return buf;
 }
 
-interface ExplodablePart {
-  mesh: THREE.Mesh;
+interface ExplodableTarget {
+  obj: THREE.Object3D;
   group: string;
   origPos: THREE.Vector3;
   explodeVec: THREE.Vector3;
+  panelKey?: ShowroomPanelKey;
 }
 
 interface PaintSnapshot {
@@ -122,9 +123,26 @@ export interface ShowroomEngineCallbacks {
   onFirstInteract?: () => void;
 }
 
+const INNOVA_BODY_OBJECTS = new Set([
+  'object_18',
+  'object_19',
+  'object_21',
+  'object_23',
+  'object_24',
+  'object_25',
+  'object_27',
+  'object_36',
+  'object_62',
+  'object_70',
+]);
+const INNOVA_FRONT_LIGHT_OBJECTS = new Set(['object_26', 'object_74', 'object_76']);
+const INNOVA_REAR_LIGHT_OBJECTS = new Set(['object_68', 'object_69', 'object_75', 'object_77']);
+
 function classifyMesh(
   mesh: THREE.Mesh,
   modelBox: THREE.Box3,
+  carCenter: THREE.Vector3,
+  frontDirZ: number,
   carConfig: ShowroomCarSpec,
 ): string {
   const n = (mesh.name || '').toLowerCase();
@@ -140,11 +158,12 @@ function classifyMesh(
   if (n.startsWith('mech_eng_') || mNames.includes('proeng_')) return 'engine';
   if (
     n.startsWith('mech_trunk_') ||
+    n.startsWith('mech_bed_') ||
     mNames.includes('mech_trunk') ||
     n.includes('cargo') ||
     n.includes('spare')
   ) {
-    return 'trunk';
+    return 'trunk_bay';
   }
   if (
     n.startsWith('mech_exh_') ||
@@ -159,24 +178,42 @@ function classifyMesh(
     return 'underbody';
   }
   if (
-    mesh.userData._isWheelMesh ||
-    ((all.includes('wheel') ||
-      all.includes('tire') ||
-      all.includes('tyre') ||
-      /(?:^|[\s_.-])rims?(?:$|[\s_.-]|\d)/.test(all) ||
-      all.includes('brake') ||
-      all.includes('caliper') ||
-      all.includes('rotor') ||
-      all.includes('alloy')) &&
-      !n.includes('door') &&
-      !n.includes('boot') &&
-      !n.includes('steering') &&
-      !n.includes('pedal') &&
-      !n.includes('arch') &&
-      !n.includes('liner'))
+    !mesh.userData._wheelRemainder &&
+    (mesh.userData._isWheelMesh ||
+      ((all.includes('wheel') ||
+        all.includes('tire') ||
+        all.includes('tyre') ||
+        /(?:^|[\s_.-])rims?(?:$|[\s_.-]|\d)/.test(all) ||
+        all.includes('brake') ||
+        all.includes('caliper') ||
+        all.includes('rotor') ||
+        all.includes('alloy')) &&
+        !n.includes('door') &&
+        !n.includes('boot') &&
+        !n.includes('steering') &&
+        !n.includes('pedal') &&
+        !n.includes('arch') &&
+        !n.includes('liner')))
   ) {
     return 'wheels';
   }
+
+  // Explicit architectural layer map for Innova Cross (Object_4..Object_78 generic node names)
+  if (carConfig.id === 'innova_zenix_2023') {
+    if (n === 'object_78') return 'glass';
+    if (INNOVA_FRONT_LIGHT_OBJECTS.has(n)) return 'lights_front';
+    if (INNOVA_REAR_LIGHT_OBJECTS.has(n)) return 'lights_rear';
+    if (n === 'object_22') return 'underbody';
+    if (
+      INNOVA_BODY_OBJECTS.has(n) ||
+      n.includes('frontplate') ||
+      n.includes('rearplate')
+    ) {
+      return 'body';
+    }
+    if (n.startsWith('object_') || n.startsWith('innova_pro_')) return 'interior';
+  }
+
   if (
     all.includes('window') ||
     all.includes('windshield') ||
@@ -198,17 +235,18 @@ function classifyMesh(
     return 'glass';
   }
   if (
-    all.includes('taillight') ||
-    all.includes('headlight') ||
-    all.includes('headlamp') ||
-    all.includes('lensred') ||
-    all.includes('lensamber') ||
-    all.includes('lamp') ||
-    all.includes('drl') ||
-    all.includes('signal') ||
-    all.includes('indicator')
+    !all.includes('buckle') &&
+    (all.includes('taillight') ||
+      all.includes('headlight') ||
+      all.includes('headlamp') ||
+      all.includes('lensred') ||
+      all.includes('lensamber') ||
+      all.includes('lamp') ||
+      all.includes('drl') ||
+      all.includes('signal') ||
+      all.includes('indicator'))
   ) {
-    return 'lights';
+    return (center.z - carCenter.z) * frontDirZ >= 0 ? 'lights_front' : 'lights_rear';
   }
   if (
     n.startsWith('int_') ||
@@ -223,7 +261,8 @@ function classifyMesh(
     all.includes('headliner') ||
     all.includes('leather') ||
     all.includes('doorcard') ||
-    all.includes('doortrim')
+    all.includes('doortrim') ||
+    all.includes('buckle')
   ) {
     return 'interior';
   }
@@ -252,58 +291,46 @@ function detectFrontDirection(root: THREE.Object3D): number {
   return 1;
 }
 
-function computeAssemblyExplodeVector(
-  part: ExplodablePart,
-  carCenter: THREE.Vector3,
-  frontZ: number,
+function worldVecToParentLocal(
+  worldVec: THREE.Vector3,
+  parent: THREE.Object3D | null,
 ): THREE.Vector3 {
-  const b = new THREE.Box3().setFromObject(part.mesh);
-  const c = b.getCenter(new THREE.Vector3());
-  const dx = c.x - carCenter.x;
-  const dy = c.y - carCenter.y;
-  const dz = c.z - carCenter.z;
+  const out = worldVec.clone();
+  if (!parent) return out;
+  const parentInvRot = new THREE.Quaternion();
+  const pScale = new THREE.Vector3();
+  parent.getWorldQuaternion(parentInvRot).invert();
+  parent.getWorldScale(pScale);
+  out.applyQuaternion(parentInvRot).divide(pScale);
+  return out;
+}
 
-  const vec = new THREE.Vector3();
-  switch (part.group) {
-    case 'body':
-      vec.set(dx * 0.22, 1.46, dz * 0.16);
-      break;
-    case 'glass':
-      vec.set(dx * 0.3, 2.04, dz * 0.22);
-      break;
-    case 'lights':
-      vec.set(Math.sign(dx) * 0.36, 0.72, Math.sign(dz || frontZ) * 0.9);
-      break;
-    case 'wheels': {
-      const sx = Math.abs(dx) > 0.1 ? Math.sign(dx) : 0;
-      vec.set(sx * 0.86, 0.08, Math.sign(dz) * 0.22);
-      break;
-    }
-    case 'engine':
-      vec.set(dx * 0.35, 0.44 + Math.max(0, dy * 0.25), frontZ * 1.12);
-      break;
-    case 'trunk':
-      vec.set(dx * 0.25, 0.38, -frontZ * 1.12);
-      break;
+/**
+ * Clean uniform-vector architectural strata so components within the same subsystem
+ * (entire engine bay, entire cabin, entire glass canopy, outer body shell) stay locked
+ * together as cohesive museum-grade layers instead of scattering individual bolts/buttons!
+ */
+function computeLayerWorldExplodeVector(group: string, frontZ: number): THREE.Vector3 {
+  switch (group) {
     case 'underbody':
-      vec.set(dx * 0.18, 0.06, dz * 0.1);
-      break;
+      return new THREE.Vector3(0, 0, 0);
+    case 'engine':
+      return new THREE.Vector3(0, 0.18, frontZ * 0.88);
+    case 'trunk_bay':
+      return new THREE.Vector3(0, 0.16, -frontZ * 0.78);
     case 'interior':
-      vec.set(dx * 0.26, 0.66 + Math.max(0, dy * 0.18), dz * 0.14);
-      break;
+      return new THREE.Vector3(0, 0.36, 0);
+    case 'lights_front':
+      return new THREE.Vector3(0, 0.58, frontZ * 0.78);
+    case 'lights_rear':
+      return new THREE.Vector3(0, 0.58, -frontZ * 0.78);
+    case 'body':
+      return new THREE.Vector3(0, 1.08, 0);
+    case 'glass':
+      return new THREE.Vector3(0, 1.64, 0);
     default:
-      vec.set(dx * 0.42, 0.62, dz * 0.42);
+      return new THREE.Vector3(0, 0.92, 0);
   }
-
-  if (part.mesh.parent) {
-    const parentInvRot = new THREE.Quaternion();
-    const pScale = new THREE.Vector3();
-    part.mesh.parent.getWorldQuaternion(parentInvRot).invert();
-    part.mesh.parent.getWorldScale(pScale);
-    vec.applyQuaternion(parentInvRot).divide(pScale);
-  }
-
-  return vec;
 }
 
 function sampleFovKeys(keys: Array<[number, number]>, u: number): number {
@@ -392,7 +419,7 @@ export class Showroom3DEngine {
   private modelSize = new THREE.Vector3(2.0, 1.5, 4.6);
   private frontDirZ = 1;
 
-  private parts: ExplodablePart[] = [];
+  private parts: ExplodableTarget[] = [];
   private paintMaterials: THREE.MeshStandardMaterial[] = [];
   private roofMaterials: THREE.MeshStandardMaterial[] = [];
   private originalPaintSnapshots = new Map<THREE.MeshStandardMaterial, PaintSnapshot>();
@@ -893,12 +920,82 @@ export class Showroom3DEngine {
       const seenPaint = new Set<THREE.MeshStandardMaterial>();
       const seenRoof = new Set<THREE.MeshStandardMaterial>();
 
+      // Track meshes owned by rigid pivots (wheels, articulated panels, steering wheel)
+      // so Exploded View moves each rigid pivot intact instead of tearing sub-meshes apart!
+      const rigidOwnedMeshes = new Set<THREE.Object3D>();
+      const registerPivotAssembly = (
+        pivot: THREE.Object3D,
+        meshes: THREE.Mesh[],
+        group: string,
+        worldVec: THREE.Vector3,
+        panelKey?: ShowroomPanelKey,
+      ) => {
+        for (const m of meshes) rigidOwnedMeshes.add(m);
+        this.parts.push({
+          obj: pivot,
+          group,
+          origPos: pivot.position.clone(),
+          explodeVec: worldVecToParentLocal(worldVec, pivot.parent),
+          panelKey,
+        });
+      };
+
+      if (this.rig) {
+        const f = this.frontDirZ;
+        for (const qKey of ['FL', 'FR', 'RL', 'RR'] as const) {
+          const w = this.rig.wheels[qKey];
+          if (!w) continue;
+          const sx = qKey.endsWith('L') ? 1 : -1;
+          const sz = qKey.startsWith('F') ? f : -f;
+          registerPivotAssembly(
+            w.steerPivot,
+            w.meshes,
+            'wheels',
+            new THREE.Vector3(sx * 0.86, 0.04, sz * 0.18),
+          );
+        }
+
+        const panelExplodeVectors: Record<ShowroomPanelKey, THREE.Vector3> = {
+          hood: new THREE.Vector3(0, 1.08, f * 0.44),
+          trunk: new THREE.Vector3(0, 0.84, -f * 0.56),
+          sunroof: new THREE.Vector3(0, 1.66, 0),
+          doorFL: new THREE.Vector3(0.92, 0.28, f * 0.06),
+          doorFR: new THREE.Vector3(-0.92, 0.28, f * 0.06),
+          doorRL: new THREE.Vector3(0.92, 0.28, -f * 0.06),
+          doorRR: new THREE.Vector3(-0.92, 0.28, -f * 0.06),
+        };
+        for (const key of Object.keys(this.rig.panels) as ShowroomPanelKey[]) {
+          const panel = this.rig.panels[key];
+          if (!panel) continue;
+          registerPivotAssembly(
+            panel.pivot,
+            panel.meshes,
+            key === 'sunroof' ? 'glass' : 'body',
+            panelExplodeVectors[key],
+            key,
+          );
+        }
+
+        if (this.rig.steering) {
+          registerPivotAssembly(
+            this.rig.steering.pivot,
+            this.rig.steering.meshes,
+            'interior',
+            new THREE.Vector3(0, 0.36, 0),
+          );
+        }
+      }
+
       root.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh) || obj.userData._fullyReplaced) return;
         if (obj.parent?.name === 'Rig_DynamicLights') return;
 
-        const group = classifyMesh(obj, box, car);
-        obj.castShadow = group === 'body' || group === 'wheels' || group === 'lights';
+        const group = classifyMesh(obj, box, center, this.frontDirZ, car);
+        obj.castShadow =
+          group === 'body' ||
+          group === 'wheels' ||
+          group === 'lights_front' ||
+          group === 'lights_rear';
         obj.receiveShadow = true;
 
         const mats = (Array.isArray(obj.material) ? obj.material : [obj.material]).filter(Boolean);
@@ -912,14 +1009,15 @@ export class Showroom3DEngine {
           }
         }
 
-        const part: ExplodablePart = {
-          mesh: obj,
+        if (rigidOwnedMeshes.has(obj)) return;
+
+        const worldVec = computeLayerWorldExplodeVector(group, this.frontDirZ);
+        this.parts.push({
+          obj,
           group,
           origPos: obj.position.clone(),
-          explodeVec: new THREE.Vector3(),
-        };
-        part.explodeVec.copy(computeAssemblyExplodeVector(part, center, this.frontDirZ));
-        this.parts.push(part);
+          explodeVec: worldVecToParentLocal(worldVec, obj.parent),
+        });
       });
 
       this.paintMaterials = [...seenPaint];
@@ -1099,7 +1197,7 @@ export class Showroom3DEngine {
       'doorRR',
       'sunroof',
       'trunk',
-    ];
+    ].filter((key) => Boolean(this.rig?.panels[key as ShowroomPanelKey])) as ShowroomPanelKey[];
     seq.forEach((key, idx) => {
       const id = window.setTimeout(
         () => this.setPanelOpen(key, true, silent || idx > 2),
@@ -1107,7 +1205,15 @@ export class Showroom3DEngine {
       );
       this.staggerTimers.push(id);
     });
-    if (!silent) this.callbacks.onToast?.('Đang mở toàn bộ cửa, ca-pô & cốp xe');
+    if (!silent) {
+      if (seq.length === 1 && seq[0] === 'hood') {
+        this.callbacks.onToast?.('Đang mở nắp ca-pô');
+      } else if (this.rig.capabilities.isPickup && !this.rig.capabilities.nativeDoors) {
+        this.callbacks.onToast?.('Đang mở nắp ca-pô & bửng thùng sau');
+      } else {
+        this.callbacks.onToast?.('Đang mở toàn bộ cửa, ca-pô & cốp xe');
+      }
+    }
   }
 
   public closeAllPanels(silent = false) {
@@ -1121,7 +1227,7 @@ export class Showroom3DEngine {
       'doorFL',
       'doorFR',
       'hood',
-    ];
+    ].filter((key) => Boolean(this.rig?.panels[key as ShowroomPanelKey])) as ShowroomPanelKey[];
     seq.forEach((key, idx) => {
       const id = window.setTimeout(
         () => this.setPanelOpen(key, false, silent || idx > 2),
@@ -1129,7 +1235,11 @@ export class Showroom3DEngine {
       );
       this.staggerTimers.push(id);
     });
-    if (!silent) this.callbacks.onToast?.('Đang đóng tất cả cửa xe');
+    if (!silent) {
+      this.callbacks.onToast?.(
+        seq.length === 1 && seq[0] === 'hood' ? 'Đang đóng nắp ca-pô' : 'Đang đóng tất cả cửa xe',
+      );
+    }
   }
 
   public toggleDrl() {
@@ -1260,7 +1370,10 @@ export class Showroom3DEngine {
 
   public setExplodeTarget(val01: number, animated = true) {
     const clamped = THREE.MathUtils.clamp(val01, 0, 1);
-    if (clamped > 0.02) this.closeAllPanels(true);
+    if (clamped > 0.02) {
+      this.closeAllPanels(true);
+      this.drive.speedTargetKmh = 0;
+    }
     this.explodeTarget = clamped;
     this.explodePlaying = animated;
     this.requestRender(12, true);
@@ -1797,7 +1910,18 @@ export class Showroom3DEngine {
   private applyExplodeAmount(t: number) {
     const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     for (const p of this.parts) {
-      p.mesh.position.copy(p.origPos).addScaledVector(p.explodeVec, eased);
+      if (p.panelKey && this.rig) {
+        const panel = this.rig.panels[p.panelKey];
+        if (panel) {
+          p.obj.position.copy(panel.basePos);
+          if (panel.mode === 'slide' && panel.slideVec && panel.openCurrent > 0.0005) {
+            p.obj.position.addScaledVector(panel.slideVec, panel.openCurrent);
+          }
+          p.obj.position.addScaledVector(p.explodeVec, eased);
+          continue;
+        }
+      }
+      p.obj.position.copy(p.origPos).addScaledVector(p.explodeVec, eased);
     }
   }
 
@@ -1998,7 +2122,8 @@ export class Showroom3DEngine {
       const w = rig.wheels[wKey];
       if (!w) continue;
       if (w.isFront) {
-        w.steerPivot.rotation.y = D.steerCurrentRad * this.frontDirZ;
+        // +steerDeg (Right) rotates front wheels toward -X (Right) around +Y
+        w.steerPivot.rotation.y = -D.steerCurrentRad * this.frontDirZ;
       }
       if (Math.abs(speedMs) > 0.002) {
         w.spinPivot.rotation.x += (speedMs / w.radius) * dt * this.frontDirZ;
@@ -2008,9 +2133,10 @@ export class Showroom3DEngine {
     }
 
     if (rig.steering) {
+      // +steerDeg (Right) rotates steering wheel clockwise from driver's POV
       this.tmpSteerQuat.setFromAxisAngle(
         rig.steering.axis,
-        -D.steerCurrentRad * 11.0 * this.frontDirZ,
+        D.steerCurrentRad * 11.0 * this.frontDirZ,
       );
       rig.steering.pivot.quaternion.copy(rig.steering.baseQuat).multiply(this.tmpSteerQuat);
     }
