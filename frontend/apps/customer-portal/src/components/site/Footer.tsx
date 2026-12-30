@@ -95,6 +95,14 @@ export function Footer() {
               ))}
               <li>
                 <Link
+                  to="/customer/showroom-3d"
+                  className="text-[13px] text-white/70 transition-colors hover:text-white"
+                >
+                  Phòng trưng bày 3D
+                </Link>
+              </li>
+              <li>
+                <Link
                   to="/customer/vehicles"
                   className="text-[13px] font-semibold text-brand-300 transition-colors hover:text-white"
                 >

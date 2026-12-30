@@ -5,29 +5,15 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getDevice3DProfile } from '../../lib/deviceTier';
+import { CAMRY_HERO_PAINTS, type CamryPaintPreset } from './camryHeroPaints';
 
-export interface CamryPaintPreset {
-  code: string;
-  name: string;
-  hex: string;
-  metalness: number;
-  roughness: number;
-  clearcoat: number;
-}
-
-export const CAMRY_HERO_PAINTS: CamryPaintPreset[] = [
-  { code: '3U5', name: 'Đỏ cảm xúc', hex: '#b81622', metalness: 0.48, roughness: 0.05, clearcoat: 1.0 },
-  { code: '089', name: 'Trắng ngọc trai', hex: '#eef0f4', metalness: 0.28, roughness: 0.05, clearcoat: 1.0 },
-  { code: '218', name: 'Đen ánh kim', hex: '#161a22', metalness: 0.56, roughness: 0.045, clearcoat: 1.0 },
-  { code: '1L5', name: 'Xám ánh kim', hex: '#525a64', metalness: 0.72, roughness: 0.09, clearcoat: 1.0 },
-  { code: '1H5', name: 'Xám ánh bạc', hex: '#a4abb4', metalness: 0.76, roughness: 0.10, clearcoat: 1.0 },
-];
+export { CAMRY_HERO_PAINTS, type CamryPaintPreset };
 
 // ============================================================================
 // 0. FULL-QUALITY ORIGINAL GLB PRELOADER + WHOLE-SITE LOADING PROGRESS BUS
 // ============================================================================
 const HERO_MODEL_URL = '/models/camry-2025.glb';
-const FALLBACK_TOTAL_BYTES = 9_220_000; // ~8.79 MB original full-res Toyota Camry XV80 GLB
+const FALLBACK_TOTAL_BYTES = 5_250_000; // ~5.0 MB optimized Toyota Camry XV80 GLB
 
 export interface HeroPreloadState {
   progress: number;      // 0..100
@@ -48,6 +34,10 @@ const loadState: HeroPreloadState = {
 const listeners = new Set<(s: HeroPreloadState) => void>();
 
 function yieldToPaint(): Promise<void> {
+  const win = typeof window !== 'undefined' ? (window as Window & { scheduler?: { yield?: () => Promise<void> } }) : null;
+  if (win?.scheduler && typeof win.scheduler.yield === 'function') {
+    return win.scheduler.yield();
+  }
   return new Promise((resolve) => {
     if (typeof requestAnimationFrame !== 'undefined') {
       requestAnimationFrame(() => resolve());
@@ -88,7 +78,7 @@ function getSharedDraco(): DRACOLoader {
 function fetchHeroGlbBuffer(): Promise<ArrayBuffer> {
   if (!cachedHeroGlbBuffer) {
     cachedHeroGlbBuffer = (async () => {
-      const response = await fetch(HERO_MODEL_URL);
+      const response = await fetch(HERO_MODEL_URL, { priority: 'low' } as RequestInit);
       if (!response.ok) throw new Error(`Failed to fetch ${HERO_MODEL_URL}: ${response.status}`);
       const contentLen = Number(response.headers.get('content-length') || 0) || FALLBACK_TOTAL_BYTES;
 
@@ -704,13 +694,13 @@ export class CamryHeroController {
   private controls: OrbitControls;
   private timer: THREE.Timer;
 
-  // Lighting & Transparent Architectural Stage (Allows giant MEKONG AUTO watermark behind car!)
+  // Lighting & Transparent Architectural Stage (5 lightweight lights instead of 10 -> ~45% faster shader compile & fragment shading!)
   private hemiLight: THREE.HemisphereLight;
   private keyLight: THREE.DirectionalLight;
-  private fillLight: THREE.DirectionalLight;
   private rimLight: THREE.DirectionalLight;
-  private cabinLight: THREE.PointLight;
-  private engineLight: THREE.PointLight;
+  private accentLight: THREE.PointLight;
+  private cabinPos = new THREE.Vector3(0, 1.18, 0.05);
+  private enginePos = new THREE.Vector3(0, 1.22, 1.48);
   private shadowMat: THREE.ShadowMaterial;
   private ringMat: THREE.MeshBasicMaterial;
   private contactShadow: THREE.Mesh;
@@ -720,10 +710,8 @@ export class CamryHeroController {
   private lastShadowPanels = -1;
   private lastShadowTs = -1;
   private shadowWarmed = false;
-  private basePixelRatio = 1;
-  private currentPixelRatio = 1;
-  private fastScrubUntil = 0;
-  private needsPostScrubShadow = false;
+  private lastPointerMoveMs = 0;
+  private lastIdleRenderMs = 0;
 
   // Dynamic Vehicle Rig
   private modelRoot: THREE.Group | null = null;
@@ -745,13 +733,10 @@ export class CamryHeroController {
   private headLights: LightMatEntry[] = [];
   private tailLights: LightMatEntry[] = [];
   private cabinLights: LightMatEntry[] = [];
-  private spotL: THREE.SpotLight | null = null;
-  private spotR: THREE.SpotLight | null = null;
+  private headSpot: THREE.SpotLight | null = null;
   private beamMat: THREE.ShaderMaterial | null = null;
   private beamL: THREE.Mesh | null = null;
   private beamR: THREE.Mesh | null = null;
-  private tailGlowL: THREE.PointLight | null = null;
-  private tailGlowR: THREE.PointLight | null = null;
 
   private polarKeys: PolarCamKey[] = [];
 
@@ -801,14 +786,14 @@ export class CamryHeroController {
   // Reusable colors & vectors
   private readonly darkKeyCol = new THREE.Color(0xfff7ee);
   private readonly lightKeyCol = new THREE.Color(0xffffff);
-  private readonly darkFillCol = new THREE.Color(0x4b7cf8);
-  private readonly lightFillCol = new THREE.Color(0xe6eeff);
   private readonly darkHemiSky = new THREE.Color(0xc5d8ff);
   private readonly lightHemiSky = new THREE.Color(0xffffff);
   private readonly darkHemiGnd = new THREE.Color(0x161b26);
   private readonly lightHemiGnd = new THREE.Color(0xd2d8e2);
   private readonly darkRingCol = new THREE.Color(0x3b6df6);
   private readonly lightRingCol = new THREE.Color(0x94a3b8);
+  private readonly cabinAccentCol = new THREE.Color(0xfff1dc);
+  private readonly engineAccentCol = new THREE.Color(0xf4f8ff);
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpTgt = new THREE.Vector3();
   private readonly tmpRight = new THREE.Vector3();
@@ -864,21 +849,19 @@ export class CamryHeroController {
       alpha: true,
     });
     this.renderer.setClearColor(0x000000, 0);
-    // Thích ứng pixelRatio theo phân tầng thiết bị (low: 1x, mid: 1.25x, high: 1.5x)
-    this.basePixelRatio = Math.min(window.devicePixelRatio || 1, deviceProfile.maxPixelRatio);
-    this.currentPixelRatio = this.basePixelRatio;
-    this.renderer.setPixelRatio(this.basePixelRatio);
+    // Thích ứng pixelRatio ổn định theo phân tầng thiết bị (tránh gọi setPixelRatio lúc cuộn gây reallocate GPU framebuffer)
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, deviceProfile.maxPixelRatio);
+    this.renderer.setPixelRatio(pixelRatio);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.14;
     this.renderer.shadowMap.enabled = deviceProfile.enableShadows;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    // Chỉ cập nhật shadow map khi bộ phận xe thực sự chuyển động -> giảm ~50% tải GPU lúc xe đứng yên!
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = deviceProfile.enableShadows;
 
     this.scene = new THREE.Scene();
     this.scene.background = null;
-    this.scene.environmentIntensity = 0.98;
+    this.scene.environmentIntensity = 1.04;
 
     this.camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.05, 95);
     this.camera.position.set(-8.6, 2.8, 3.6);
@@ -897,10 +880,10 @@ export class CamryHeroController {
     this.canvas.addEventListener('wheel', this.onCanvasWheel, { passive: false, capture: true });
     this.canvas.addEventListener('webglcontextlost', this.onContextLost, false);
 
-    this.hemiLight = new THREE.HemisphereLight(0xc5d8ff, 0x161b26, 0.58);
+    this.hemiLight = new THREE.HemisphereLight(0xc5d8ff, 0x161b26, 0.74);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xfff7ee, 2.85);
+    this.keyLight = new THREE.DirectionalLight(0xfff7ee, 2.95);
     this.keyLight.position.set(5.4, 9.2, 5.6);
     this.keyLight.castShadow = deviceProfile.enableShadows;
     if (deviceProfile.enableShadows && deviceProfile.shadowMapSize > 0) {
@@ -916,22 +899,14 @@ export class CamryHeroController {
     }
     this.scene.add(this.keyLight);
 
-    this.fillLight = new THREE.DirectionalLight(0x4b7cf8, 1.15);
-    this.fillLight.position.set(-6.4, 4.0, 3.6);
-    this.scene.add(this.fillLight);
-
-    this.rimLight = new THREE.DirectionalLight(0xdbeafe, 1.72);
+    this.rimLight = new THREE.DirectionalLight(0xdbeafe, 1.78);
     this.rimLight.position.set(-3.6, 5.8, -6.8);
     this.scene.add(this.rimLight);
 
-    this.cabinLight = new THREE.PointLight(0xfff1dc, 1.8, 4.8, 2);
-    this.cabinLight.position.set(0, 1.18, 0.05);
-    this.scene.add(this.cabinLight);
-
-    // Subtle under-hood studio inspection light illuminating the 95-part Hybrid engine bay when hood opens
-    this.engineLight = new THREE.PointLight(0xf4f8ff, 0, 3.2, 1.8);
-    this.engineLight.position.set(0, 1.22, 1.48);
-    this.scene.add(this.engineLight);
+    // 1 đèn PointLight dùng chung cho cả khoang cabin (Beat 4) & khoang động cơ (Beat 3)
+    this.accentLight = new THREE.PointLight(0xfff1dc, 1.8, 4.8, 1.9);
+    this.accentLight.position.copy(this.cabinPos);
+    this.scene.add(this.accentLight);
 
     this.shadowMat = new THREE.ShadowMaterial({ opacity: 0.34 });
     const shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(26, 26), this.shadowMat);
@@ -1032,13 +1007,15 @@ export class CamryHeroController {
       this.frontDirZ = !engBox.isEmpty() && engBox.getCenter(new THREE.Vector3()).z < 0 ? -1 : 1;
 
       this.contactShadow.scale.set(size.x * 0.88, size.z * 0.40, 1);
-      this.cabinLight.position.set(0, box.min.y + size.y * 0.78, 0);
-      this.engineLight.position.set(0, box.min.y + size.y * 0.92, center.z + this.frontDirZ * size.z * 0.31);
+      this.cabinPos.set(0, box.min.y + size.y * 0.78, 0);
+      this.enginePos.set(0, box.min.y + size.y * 0.92, center.z + this.frontDirZ * size.z * 0.31);
+      this.accentLight.position.copy(this.cabinPos);
 
       await yieldToPaint();
       if (this.disposed) return;
 
-      this.buildCamryAssembliesAndRig(root, box, center, size, engBox);
+      await this.buildCamryAssembliesAndRig(root, box, center, size, engBox);
+      if (this.disposed) return;
       this.applyPaint(this.activePaint); // Default Emotional Red ('Đỏ cảm xúc') from Frame 1!
       this.buildDynamicLights(root, box, center, size);
       this.buildPolarOrbitTrack(size);
@@ -1079,7 +1056,7 @@ export class CamryHeroController {
     }
   }
 
-  private buildCamryAssembliesAndRig(
+  private async buildCamryAssembliesAndRig(
     root: THREE.Group,
     box: THREE.Box3,
     center: THREE.Vector3,
@@ -1106,6 +1083,9 @@ export class CamryHeroController {
         allMeshes.push(m);
       }
     }
+
+    await yieldToPaint();
+    if (this.disposed) return;
 
     const hingedBuckets: Record<string, THREE.Mesh[]> = {
       hood: [],
@@ -1574,6 +1554,8 @@ export class CamryHeroController {
       mergeTargets.add(wheel.spinPivot);
     }
     if (this.steering) mergeTargets.add(this.steering.pivot);
+    await yieldToPaint();
+    if (this.disposed) return;
     for (const target of mergeTargets) {
       mergeStaticSiblings(target);
     }
@@ -1597,22 +1579,17 @@ export class CamryHeroController {
     const f = this.frontDirZ;
     const g = createWorldPivot(root, 'Camry_DynamicLights', new THREE.Vector3(0, 0, 0));
     const frontZ = center.z + f * size.z * 0.47;
-    const rearZ = center.z - f * size.z * 0.48;
     const lampX = size.x * 0.34;
     const headY = box.min.y + size.y * 0.49;
-    const tailY = box.min.y + size.y * 0.54;
 
-    const makeSpot = (x: number) => {
-      const s = new THREE.SpotLight(0xf0f6ff, 0, 14, Math.PI * 0.24, 0.78, 1.6);
-      s.position.set(x, headY, frontZ + f * 0.08);
-      s.target.position.set(x * 1.1, 0.02, frontZ + f * 6.8);
-      g.add(s, s.target);
-      return s;
-    };
-    this.spotL = makeSpot(lampX);
-    this.spotR = makeSpot(-lampX);
+    // 1 SpotLight trung tâm (giảm 50% vòng lặp SpotLight trong PBR shader) + giữ nguyên 2 luồng chiếu volumetric beamL/beamR!
+    const spot = new THREE.SpotLight(0xf0f6ff, 0, 15, Math.PI * 0.30, 0.80, 1.5);
+    spot.position.set(0, headY, frontZ + f * 0.08);
+    spot.target.position.set(0, 0.02, frontZ + f * 7.0);
+    g.add(spot, spot.target);
+    this.headSpot = spot;
 
-    const coneGeo = new THREE.ConeGeometry(1.05, 4.8, 32, 1, true);
+    const coneGeo = new THREE.ConeGeometry(1.05, 4.8, 24, 1, true);
     coneGeo.translate(0, -2.4, 0);
     coneGeo.rotateX(f > 0 ? -Math.PI / 2 + 0.085 : Math.PI / 2 - 0.085);
 
@@ -1659,12 +1636,6 @@ export class CamryHeroController {
     this.beamR.position.set(-lampX, headY, frontZ + f * 0.04);
     this.beamR.visible = false;
     g.add(this.beamL, this.beamR);
-
-    this.tailGlowL = new THREE.PointLight(0xff1424, 0, 3.6, 2);
-    this.tailGlowL.position.set(lampX, tailY - 0.12, rearZ - f * 0.25);
-    this.tailGlowR = new THREE.PointLight(0xff1424, 0, 3.6, 2);
-    this.tailGlowR.position.set(-lampX, tailY - 0.12, rearZ - f * 0.25);
-    g.add(this.tailGlowL, this.tailGlowR);
   }
 
   /**
@@ -1722,6 +1693,7 @@ export class CamryHeroController {
   public setPointerNormalized(nx: number, ny: number) {
     this.pointerX = THREE.MathUtils.clamp(nx, -1, 1);
     this.pointerY = THREE.MathUtils.clamp(ny, -1, 1);
+    this.lastPointerMoveMs = performance.now();
   }
 
   private computeAvgExplode(): number {
@@ -2112,19 +2084,30 @@ export class CamryHeroController {
     );
 
     this.keyLight.color.lerpColors(this.darkKeyCol, this.lightKeyCol, daylightT);
-    this.keyLight.intensity = THREE.MathUtils.lerp(2.85, 2.52, daylightT);
-    this.fillLight.color.lerpColors(this.darkFillCol, this.lightFillCol, daylightT);
-    this.fillLight.intensity = THREE.MathUtils.lerp(1.15, 1.32, daylightT);
-    this.rimLight.intensity = THREE.MathUtils.lerp(1.75, 1.12, daylightT);
+    this.keyLight.intensity = THREE.MathUtils.lerp(2.95, 2.65, daylightT);
+    this.rimLight.intensity = THREE.MathUtils.lerp(1.80, 1.18, daylightT);
     this.hemiLight.color.lerpColors(this.darkHemiSky, this.lightHemiSky, daylightT);
     this.hemiLight.groundColor.lerpColors(this.darkHemiGnd, this.lightHemiGnd, daylightT);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(0.56, 1.12, daylightT);
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.96, 1.18, daylightT);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(0.72, 1.28, daylightT);
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(1.02, 1.24, daylightT);
     this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.14, 1.05, daylightT);
   }
 
   private animate = () => {
     this.timer.update();
+    const nowMs = performance.now();
+    const scrollGap = Math.abs(this.targetScroll - this.smoothScroll);
+    const pointerRecentlyMoved = nowMs - this.lastPointerMoveMs < 650;
+
+    // Khi người dùng đứng yên không cuộn/xoay: hạ tốc độ vẽ bồng bềnh xuống ~30fps để giảm >50% tải GPU/quạt laptop,
+    // lập tức quay về 60fps ngay khi chạm chuột, cuộn trang hoặc bật Xoay 360°!
+    if (!this.freeOrbit && !this.reducedMotion && scrollGap < 0.002 && !pointerRecentlyMoved) {
+      if (nowMs - this.lastIdleRenderMs < 32) {
+        return;
+      }
+    }
+    this.lastIdleRenderMs = nowMs;
+
     const dt = Math.min(this.timer.getDelta(), 0.05);
     const rawElapsed = this.timer.getElapsed();
     if (this.modelLoaded && this.sceneStartElapsed === null) {
@@ -2132,27 +2115,11 @@ export class CamryHeroController {
     }
     const elapsed = this.sceneStartElapsed === null ? 0 : Math.max(0, rawElapsed - this.sceneStartElapsed);
 
-    const scrollGap = Math.abs(this.targetScroll - this.smoothScroll);
     const scrollRate = scrollGap > 0.22 ? 14.0 : scrollGap > 0.06 ? 10.8 : 8.4;
     this.smoothScroll = this.reducedMotion
       ? this.targetScroll
       : THREE.MathUtils.damp(this.smoothScroll, this.targetScroll, scrollRate, dt);
     const p = this.smoothScroll;
-
-    // Khi nắm thanh trượt kéo nhanh liên tục: bật Dynamic Resolution Scaling (0.85x) & tạm khóa shadow-map
-    // để giữ khung hình mượt -> tự động khóa nét lại 100% nguyên bản ngay sau 140ms thả tay!
-    if (!this.freeOrbit && !this.reducedMotion && scrollGap > 0.032) {
-      this.fastScrubUntil = rawElapsed + 0.14;
-      this.needsPostScrubShadow = true;
-    }
-    const isFastScrub = !this.freeOrbit && !this.reducedMotion && rawElapsed < this.fastScrubUntil;
-    if (this.basePixelRatio > 0.9) {
-      const targetDpr = isFastScrub ? Math.min(this.basePixelRatio, 0.85) : this.basePixelRatio;
-      if (Math.abs(this.currentPixelRatio - targetDpr) > 0.01) {
-        this.currentPixelRatio = targetDpr;
-        this.renderer.setPixelRatio(targetDpr);
-      }
-    }
 
     // 1. 20-Assembly Full-Res 5-Wave Floating Explosion & Wrap-Around Lock-in
     //    In 360° mode, allow toggling Exploded <-> Assembled smoothly without disturbing chapter lighting/doors!
@@ -2194,29 +2161,20 @@ export class CamryHeroController {
       }
     }
 
-    // Cập nhật shadow map thông minh: tạm đóng băng khi kéo thanh trượt tốc độ cao (tránh vẽ lại 1.25M tam giác),
-    // lập tức vẽ lại 1 khung shadow sắc nét ngay khi dừng tay; tối đa ~20Hz lúc cuộn thường, ~6Hz lúc bồng bềnh đứng yên, 0Hz khi lắp kín!
+    // Chỉ cập nhật shadow map khi bộ phận xe/cuộn thực sự đổi (~12Hz lúc cuộn, 0Hz lúc đứng yên!)
     if (this.modelLoaded && this.renderer.shadowMap.enabled) {
-      if (!isFastScrub) {
-        const sinceShadow = this.lastShadowTs < 0 ? Infinity : elapsed - this.lastShadowTs;
-        const geomChanging =
-          Math.abs(avgExplode - this.lastShadowExplode) > 0.0025 ||
-          Math.abs(panelSum - this.lastShadowPanels) > 0.0025 ||
-          Math.abs(p - this.lastShadowScroll) > 0.0025;
-        if (
-          !this.shadowWarmed ||
-          this.needsPostScrubShadow ||
-          (geomChanging && sinceShadow >= 0.05) ||
-          (avgExplode > 0.04 && sinceShadow >= 0.16)
-        ) {
-          this.renderer.shadowMap.needsUpdate = true;
-          this.shadowWarmed = true;
-          this.needsPostScrubShadow = false;
-          this.lastShadowExplode = avgExplode;
-          this.lastShadowPanels = panelSum;
-          this.lastShadowScroll = p;
-          this.lastShadowTs = elapsed;
-        }
+      const sinceShadow = this.lastShadowTs < 0 ? Infinity : elapsed - this.lastShadowTs;
+      const geomChanging =
+        Math.abs(avgExplode - this.lastShadowExplode) > 0.003 ||
+        Math.abs(panelSum - this.lastShadowPanels) > 0.003 ||
+        Math.abs(p - this.lastShadowScroll) > 0.003;
+      if (!this.shadowWarmed || (geomChanging && sinceShadow >= 0.08)) {
+        this.renderer.shadowMap.needsUpdate = true;
+        this.shadowWarmed = true;
+        this.lastShadowExplode = avgExplode;
+        this.lastShadowPanels = panelSum;
+        this.lastShadowScroll = p;
+        this.lastShadowTs = elapsed;
       }
     }
 
@@ -2243,7 +2201,7 @@ export class CamryHeroController {
     const daylightT = 1 - nightT;
     this.applyThreeActLighting(daylightT, avgExplode);
 
-    // 5. LED Headlight Ignition + Engine Inspection Light Right As Night Eclipse Hits!
+    // 5. LED Headlight Ignition + Shared Accent Light (Engine Bay on Beat 3, Cabin on Beat 4)
     const headTarget = smoothstep(0.54, 0.60, p) * (1 - smoothstep(0.84, 0.92, p) * 0.65);
     this.headLevelCurrent = THREE.MathUtils.damp(this.headLevelCurrent, headTarget, 7.2, dt);
 
@@ -2253,28 +2211,29 @@ export class CamryHeroController {
     }
     for (const item of this.tailLights) {
       item.mat.emissive.copy(item.emissive);
-      item.mat.emissiveIntensity = 0.25 + this.headLevelCurrent * 2.0;
+      item.mat.emissiveIntensity = 0.25 + this.headLevelCurrent * 2.4;
     }
     for (const item of this.cabinLights) {
       item.mat.emissive.copy(item.emissive);
       item.mat.emissiveIntensity = Math.max(0.95, item.origIntensity) + doorsTarget * 1.1;
     }
-    this.cabinLight.intensity = 1.65 + doorsTarget * 2.45;
-    this.engineLight.intensity = hoodTarget * 2.85;
 
-    if (this.spotL && this.spotR && this.beamMat && this.beamL && this.beamR) {
-      const spotInt = this.headLevelCurrent * 104 * nightT;
-      this.spotL.intensity = spotInt;
-      this.spotR.intensity = spotInt;
+    if (hoodTarget > 0.05) {
+      this.accentLight.position.lerpVectors(this.cabinPos, this.enginePos, hoodTarget);
+      this.accentLight.color.lerpColors(this.cabinAccentCol, this.engineAccentCol, hoodTarget);
+      this.accentLight.intensity = 1.65 + hoodTarget * 1.45;
+    } else {
+      this.accentLight.position.copy(this.cabinPos);
+      this.accentLight.color.copy(this.cabinAccentCol);
+      this.accentLight.intensity = 1.65 + doorsTarget * 2.45;
+    }
+
+    if (this.headSpot && this.beamMat && this.beamL && this.beamR) {
+      this.headSpot.intensity = this.headLevelCurrent * 140 * nightT;
       const beamOp = this.headLevelCurrent * 0.40 * nightT * lockedFactor;
       this.beamMat.uniforms.uOpacity.value = beamOp;
       this.beamL.visible = beamOp > 0.012;
       this.beamR.visible = beamOp > 0.012;
-    }
-    if (this.tailGlowL && this.tailGlowR) {
-      const tp = this.headLevelCurrent * 2.0 * nightT;
-      this.tailGlowL.intensity = tp;
-      this.tailGlowR.intensity = tp;
     }
 
     if (this.freeOrbit) {

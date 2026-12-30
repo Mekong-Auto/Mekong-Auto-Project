@@ -26,14 +26,11 @@ import { Eyebrow } from '../ui/Section';
 import { cn } from '../../lib/cn';
 import { getDevice3DProfile } from '../../lib/deviceTier';
 import {
-  acquireCamryHeroController,
-  CAMRY_HERO_PAINTS,
-  getHeroPreloadState,
-  releaseCamryHeroController,
-  subscribeHeroLoadState,
-  type CamryHeroController,
-  type CamryPaintPreset,
-} from './camryHeroRig';
+  isSitePreloaderRevealed,
+  subscribeSitePreloaderRevealed,
+} from '../../lib/sitePreloaderState';
+import { CAMRY_HERO_PAINTS, type CamryPaintPreset } from './camryHeroPaints';
+import type { CamryHeroController } from './camryHeroRig';
 
 interface ChapterDef {
   id: string;
@@ -148,36 +145,19 @@ function CumulusCloud({
         transform: `scale(${scale})`,
       }}
     >
-      {/* Cool sky-tinted soft base */}
+      {/* Main snowy dome + soft sky base merged into 2 lightweight radial gradients (50% fewer GPU overdraw spans) */}
       <span
-        className="absolute inset-x-[4%] bottom-[2%] h-[54%] rounded-full"
+        className="absolute inset-x-[2%] bottom-[2%] h-[68%] rounded-full"
         style={{
           background:
-            'radial-gradient(62% 76% at 50% 58%, rgba(220,235,253,0.74) 0%, rgba(235,244,255,0.42) 44%, rgba(244,249,255,0.12) 74%, rgba(255,255,255,0) 100%)',
+            'radial-gradient(58% 68% at 50% 56%, rgba(255,255,255,0.88) 0%, rgba(235,244,255,0.48) 46%, rgba(244,249,255,0.12) 76%, rgba(255,255,255,0) 100%)',
         }}
       />
-      {/* Main snowy center dome */}
       <span
-        className="absolute top-[4%] left-[20%] h-[74%] w-[54%] rounded-full"
+        className="absolute top-[4%] left-[16%] h-[76%] w-[64%] rounded-full"
         style={{
           background:
-            'radial-gradient(56% 58% at 48% 44%, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.68) 38%, rgba(255,255,255,0.22) 70%, rgba(255,255,255,0) 100%)',
-        }}
-      />
-      {/* Left puffy lobe */}
-      <span
-        className="absolute top-[20%] left-[0%] h-[62%] w-[48%] rounded-full"
-        style={{
-          background:
-            'radial-gradient(56% 56% at 50% 48%, rgba(255,255,255,0.88) 0%, rgba(255,255,255,0.56) 40%, rgba(255,255,255,0.16) 72%, rgba(255,255,255,0) 100%)',
-        }}
-      />
-      {/* Right puffy lobe */}
-      <span
-        className="absolute top-[16%] right-[0%] h-[64%] w-[48%] rounded-full"
-        style={{
-          background:
-            'radial-gradient(56% 56% at 50% 48%, rgba(255,255,255,0.89) 0%, rgba(255,255,255,0.58) 40%, rgba(255,255,255,0.18) 72%, rgba(255,255,255,0) 100%)',
+            'radial-gradient(56% 58% at 48% 46%, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.62) 42%, rgba(255,255,255,0.16) 74%, rgba(255,255,255,0) 100%)',
         }}
       />
     </div>
@@ -185,19 +165,14 @@ function CumulusCloud({
 }
 
 const FAR_CLOUDS: CloudPuff[] = [
-  { left: '6%', top: '7%', w: '38vw', h: '16vw', opacity: 0.64 },
-  { left: '54%', top: '10%', w: '40vw', h: '17vw', opacity: 0.62 },
+  { left: '6%', top: '8%', w: '38vw', h: '16vw', opacity: 0.68 },
+  { left: '54%', top: '12%', w: '40vw', h: '17vw', opacity: 0.66 },
 ];
 
 const MID_CLOUDS: CloudPuff[] = [
-  { left: '4%', top: '20%', w: '32vw', h: '14vw', opacity: 0.9 },
-  { left: '37%', top: '31%', w: '38vw', h: '16.5vw', opacity: 0.88 },
-  { left: '70%', top: '19%', w: '34vw', h: '15vw', opacity: 0.9 },
-];
-
-const NEAR_CLOUDS: CloudPuff[] = [
-  { left: '14%', top: '53%', w: '36vw', h: '15.5vw', opacity: 0.78 },
-  { left: '58%', top: '54%', w: '40vw', h: '16.5vw', opacity: 0.82 },
+  { left: '4%', top: '24%', w: '34vw', h: '14.5vw', opacity: 0.88 },
+  { left: '38%', top: '38%', w: '38vw', h: '16.5vw', opacity: 0.84 },
+  { left: '70%', top: '22%', w: '34vw', h: '15vw', opacity: 0.88 },
 ];
 
 function DriftingSkyClouds({ visible, animate }: { visible: boolean; animate: boolean }) {
@@ -223,7 +198,7 @@ function DriftingSkyClouds({ visible, animate }: { visible: boolean; animate: bo
         }}
       />
 
-      {/* Layer 1: High-altitude soft cloud banks (slowest parallax — zero live CSS blur!) */}
+      {/* Layer 1: High-altitude soft cloud banks */}
       <div className={cn('hero-cloud-track-slow absolute inset-0 flex w-[200%]', pauseClass)}>
         {[0, 1].map((tile) => (
           <div key={tile} className="relative h-full w-1/2 shrink-0">
@@ -240,17 +215,6 @@ function DriftingSkyClouds({ visible, animate }: { visible: boolean; animate: bo
           <div key={tile} className="relative h-full w-1/2 shrink-0">
             {MID_CLOUDS.map((cloud, idx) => (
               <CumulusCloud key={`mid-${tile}-${idx}`} {...cloud} />
-            ))}
-          </div>
-        ))}
-      </div>
-
-      {/* Layer 3: Foreground drifting cloud wisps (faster parallax) */}
-      <div className={cn('hero-cloud-track-near absolute inset-0 flex w-[200%]', pauseClass)}>
-        {[0, 1].map((tile) => (
-          <div key={tile} className="relative h-full w-1/2 shrink-0">
-            {NEAR_CLOUDS.map((cloud, idx) => (
-              <CumulusCloud key={`near-${tile}-${idx}`} {...cloud} />
             ))}
           </div>
         ))}
@@ -311,10 +275,11 @@ export function CamryHeroExperience() {
   const [activePaint, setActivePaint] = useState<CamryPaintPreset>(CAMRY_HERO_PAINTS[0]);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
-  const [hero3DEnabled, setHero3DEnabled] = useState(() => deviceProfile.autoStartHero3D);
+  const [hero3DEnabled, setHero3DEnabled] = useState(false);
+  const [hero3DLoading, setHero3DLoading] = useState(false);
   const [heroLocked, setHeroLocked] = useState<boolean>(() => readInitialHeroLocked());
   const [lockToast, setLockToast] = useState<'locked' | 'unlocked' | null>(null);
-  const [heroReady, setHeroReady] = useState(() => getHeroPreloadState().sceneReady);
+  const [heroReady, setHeroReady] = useState(false);
 
   const heroInViewRef = useRef(true);
   const freeOrbitRef = useRef(false);
@@ -322,7 +287,7 @@ export function CamryHeroExperience() {
   const toastTimerRef = useRef<number | null>(null);
 
   const isNight = atmosphere === 'night';
-  const isScrollRunwayActive = !reducedMotion && hero3DEnabled && !heroLocked;
+  const isScrollRunwayActive = !reducedMotion && hero3DEnabled && heroReady && !heroLocked;
   const isScrollRunwayActiveRef = useRef(isScrollRunwayActive);
   isScrollRunwayActiveRef.current = isScrollRunwayActive;
 
@@ -334,12 +299,24 @@ export function CamryHeroExperience() {
     };
   }, []);
 
+  // Trên máy có GPU rời xác nhận (`high` tier): đợi màn rèm mở xong rồi mới tải ngầm chunk Three.js + GLB
+  // để không tranh CPU/băng thông với LCP ảnh 2D lúc mới vào trang!
   useEffect(() => {
-    return subscribeHeroLoadState((state) => {
-      setHeroReady(state.sceneReady);
-      if (state.failed) setWebglUnavailable(true);
-    });
-  }, []);
+    if (!deviceProfile.autoStartHero3D || reducedMotion) return;
+    let timer = 0;
+    const arm = () => {
+      timer = window.setTimeout(() => setHero3DEnabled(true), 120);
+    };
+    if (isSitePreloaderRevealed()) {
+      arm();
+      return () => window.clearTimeout(timer);
+    }
+    const unsub = subscribeSitePreloaderRevealed(arm);
+    return () => {
+      unsub();
+      window.clearTimeout(timer);
+    };
+  }, [deviceProfile.autoStartHero3D, reducedMotion]);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -380,67 +357,102 @@ export function CamryHeroExperience() {
     return () => observer.disconnect();
   }, []);
 
-  // Persistent Warm 3D Stage Mount: gắn thẳng shared WebGL controller ngay khi chế độ 3D bật (đồng bộ với SitePreloader!)
+  // Dynamic Lazy 3D Stage Mount: chỉ tải chunk `three-vendor` + `camryHeroRig` khi 3D thực sự được bật!
   useEffect(() => {
     if (!hero3DEnabled) return;
     const host = canvasHostRef.current;
     if (!host) return;
 
-    const section = sectionRef.current;
-    let initialScroll = reducedMotion ? 1 : 0;
-    if (section && isScrollRunwayActiveRef.current) {
-      const rect = section.getBoundingClientRect();
-      const scrollable = Math.max(1, rect.height - window.innerHeight);
-      initialScroll = Math.min(1, Math.max(0, -rect.top / scrollable));
-      // Khi vừa điều hướng về Trang chủ ở đầu trang, đảm bảo luôn mở render ngay không chờ IO callback
-      if (rect.bottom > 0 && rect.top < window.innerHeight) {
-        heroInViewRef.current = true;
-        setHeroInView(true);
-      }
-    }
+    let cancelled = false;
+    let unsubLoadState: (() => void) | null = null;
+    let cleanupListeners: (() => void) | null = null;
+    let mountedController: CamryHeroController | null = null;
+    let releaseFn: ((c: CamryHeroController) => void) | null = null;
 
-    const controller = acquireCamryHeroController(host, reducedMotion, initialScroll);
-    if (!controller) {
-      controllerRef.current = null;
-      setWebglUnavailable(true);
-      return;
-    }
+    setHero3DLoading(true);
 
-    setWebglUnavailable(false);
-    controllerRef.current = controller;
-    controller.setPaused(!heroInViewRef.current);
-    setActivePaint(controller.getActivePaint());
+    void import('./camryHeroRig')
+      .then((rigMod) => {
+        if (cancelled) return;
+        releaseFn = rigMod.releaseCamryHeroController;
 
-    // Bảo đảm đồng bộ kích thước & cuộn sau 1 frame khi ScrollToTop của router vừa chạy xong
-    const postMountRaf = window.requestAnimationFrame(() => {
-      if (!controllerRef.current) return;
-      controllerRef.current.resize();
-      if (window.scrollY < window.innerHeight) {
-        heroInViewRef.current = true;
-        setHeroInView(true);
-        controllerRef.current.setPaused(false);
-      }
-    });
+        unsubLoadState = rigMod.subscribeHeroLoadState((state) => {
+          if (cancelled) return;
+          setHeroReady(state.sceneReady);
+          if (state.sceneReady || state.failed) setHero3DLoading(false);
+          if (state.failed) setWebglUnavailable(true);
+        });
 
-    const onResize = () => controller.resize();
-    const ro = new ResizeObserver(onResize);
-    ro.observe(host);
-    window.addEventListener('resize', onResize);
+        const section = sectionRef.current;
+        let initialScroll = reducedMotion ? 1 : 0;
+        if (section && isScrollRunwayActiveRef.current) {
+          const rect = section.getBoundingClientRect();
+          const scrollable = Math.max(1, rect.height - window.innerHeight);
+          initialScroll = Math.min(1, Math.max(0, -rect.top / scrollable));
+          if (rect.bottom > 0 && rect.top < window.innerHeight) {
+            heroInViewRef.current = true;
+            setHeroInView(true);
+          }
+        }
 
-    const onPointerMove = (e: PointerEvent) => {
-      if (!heroInViewRef.current) return;
-      const nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
-      const ny = -(e.clientY / Math.max(1, window.innerHeight)) * 2 + 1;
-      controller.setPointerNormalized(nx, ny);
-    };
-    window.addEventListener('pointermove', onPointerMove, { passive: true });
+        const controller = rigMod.acquireCamryHeroController(host, reducedMotion, initialScroll);
+        if (!controller) {
+          controllerRef.current = null;
+          setHero3DLoading(false);
+          setWebglUnavailable(true);
+          return;
+        }
+
+        mountedController = controller;
+        setWebglUnavailable(false);
+        controllerRef.current = controller;
+        controller.setPaused(!heroInViewRef.current);
+        setActivePaint(controller.getActivePaint());
+
+        const postMountRaf = window.requestAnimationFrame(() => {
+          if (cancelled || !controllerRef.current) return;
+          controllerRef.current.resize();
+          if (window.scrollY < window.innerHeight) {
+            heroInViewRef.current = true;
+            setHeroInView(true);
+            controllerRef.current.setPaused(false);
+          }
+        });
+
+        const onResize = () => controller.resize();
+        const ro = new ResizeObserver(onResize);
+        ro.observe(host);
+        window.addEventListener('resize', onResize);
+
+        const onPointerMove = (e: PointerEvent) => {
+          if (!heroInViewRef.current) return;
+          const nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+          const ny = -(e.clientY / Math.max(1, window.innerHeight)) * 2 + 1;
+          controller.setPointerNormalized(nx, ny);
+        };
+        window.addEventListener('pointermove', onPointerMove, { passive: true });
+
+        cleanupListeners = () => {
+          window.cancelAnimationFrame(postMountRaf);
+          window.removeEventListener('resize', onResize);
+          window.removeEventListener('pointermove', onPointerMove);
+          ro.disconnect();
+        };
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setHero3DLoading(false);
+          setWebglUnavailable(true);
+        }
+      });
 
     return () => {
-      window.cancelAnimationFrame(postMountRaf);
-      window.removeEventListener('resize', onResize);
-      window.removeEventListener('pointermove', onPointerMove);
-      ro.disconnect();
-      releaseCamryHeroController(controller);
+      cancelled = true;
+      unsubLoadState?.();
+      cleanupListeners?.();
+      if (mountedController && releaseFn) {
+        releaseFn(mountedController);
+      }
       controllerRef.current = null;
     };
   }, [hero3DEnabled, reducedMotion]);
@@ -826,6 +838,10 @@ export function CamryHeroExperience() {
               <img
                 src="/images/vehicles/camry/colors/3u5-red.webp"
                 alt="Toyota Camry trưng bày Mekong Auto"
+                width={1600}
+                height={800}
+                fetchPriority="high"
+                decoding="async"
                 className="max-h-[58vh] w-auto max-w-[78vw] object-contain drop-shadow-[0_24px_38px_rgba(10,12,16,0.22)]"
               />
             </div>
@@ -844,6 +860,8 @@ export function CamryHeroExperience() {
             <img
               src="/images/vehicles/camry/colors/3u5-red.webp"
               alt="Toyota Camry trưng bày Mekong Auto"
+              width={1600}
+              height={800}
               fetchPriority="high"
               decoding="async"
               className="max-h-[48vh] w-auto max-w-[74vw] object-contain drop-shadow-[0_24px_40px_rgba(10,12,16,0.20)] md:max-h-[50vh] md:max-w-[52vw] md:translate-x-[26%] md:translate-y-[4%] lg:max-h-[53vh] lg:translate-x-[28%] lg:translate-y-[5%]"
@@ -985,6 +1003,15 @@ export function CamryHeroExperience() {
                       <Box size={14} />
                       Mở chế độ 3D
                     </button>
+                  ) : hero3DLoading && !heroReady ? (
+                    <span
+                      role="status"
+                      aria-live="polite"
+                      className="inline-flex items-center gap-2 rounded-full border border-ink/12 bg-white/82 px-4 py-2.5 text-[12px] font-semibold text-ink/80 backdrop-blur-sm"
+                    >
+                      <span className="size-3.5 animate-spin rounded-full border-2 border-ink/20 border-t-ink" />
+                      Đang chuẩn bị 3D...
+                    </span>
                   ) : isScrollRunwayActive ? (
                     <button
                       type="button"

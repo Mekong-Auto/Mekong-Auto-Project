@@ -140,6 +140,10 @@ function evictOverflowGltfCache(keepUrl: string) {
 }
 
 function yieldToPaint(): Promise<void> {
+  const win = typeof window !== 'undefined' ? (window as Window & { scheduler?: { yield?: () => Promise<void> } }) : null;
+  if (win?.scheduler && typeof win.scheduler.yield === 'function') {
+    return win.scheduler.yield();
+  }
   return new Promise((resolve) => {
     if (typeof requestAnimationFrame !== 'undefined') {
       requestAnimationFrame(() => resolve());
@@ -202,10 +206,10 @@ function acquireSharedPool(): SharedConfiguratorPool {
   scene.environment = envRT.texture;
   scene.environmentIntensity = 0.92;
 
-  const hemi = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 0.95);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.15);
   scene.add(hemi);
 
-  const keyLight = new THREE.DirectionalLight(0xffffff, 2.1);
+  const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
   keyLight.position.set(5.5, 9, 5.5);
   keyLight.castShadow = deviceProfile.enableShadows;
   if (deviceProfile.enableShadows && deviceProfile.shadowMapSize > 0) {
@@ -220,13 +224,9 @@ function acquireSharedPool(): SharedConfiguratorPool {
   }
   scene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(0xdbeafe, 0.9);
+  const rimLight = new THREE.DirectionalLight(0xdbeafe, 0.95);
   rimLight.position.set(-6, 4.5, -5.5);
   scene.add(rimLight);
-
-  const fillLight = new THREE.DirectionalLight(0xffffff, 0.65);
-  fillLight.position.set(-4, 2.5, 5);
-  scene.add(fillLight);
 
   const engineLight = new THREE.PointLight(0xffffff, 0, 5.2, 1.4);
   engineLight.position.set(0, 1.5, 1.5);
@@ -1096,7 +1096,6 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
       const HOOD_MAX_RAD = -THREE.MathUtils.degToRad(52);
 
       let isDraggingOrbit = false;
-      let dragScrubUntil = 0;
       let dirtyFrames = 4;
 
       const markDirty = (frames = 8) => {
@@ -1114,7 +1113,6 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
       };
       const onOrbitEnd = () => {
         isDraggingOrbit = false;
-        dragScrubUntil = timer.getElapsed() + 0.12;
         markDirty(14);
       };
       controls.addEventListener('start', cancelCamAnim);
@@ -1145,20 +1143,8 @@ export const Vehicle3DStage = forwardRef<Vehicle3DStageHandle, Vehicle3DStagePro
         if (disposed || !inView || !activeRef.current) return;
         timer.update();
         const dt = Math.min(timer.getDelta(), 0.05);
-        const nowElapsed = timer.getElapsed();
         const camAlpha = 1 - Math.exp(-8.5 * dt);
         const mechAlpha = 1 - Math.exp(-6.2 * dt);
-
-        // Dynamic Resolution Scaling nhẹ khi đang kéo xoay model nhiều tam giác (giữ 100% độ nét lúc đứng yên!)
-        const isFastDrag = isDraggingOrbit || nowElapsed < dragScrubUntil;
-        if (pool.basePixelRatio > 1.0) {
-          const targetDpr = isFastDrag ? Math.min(pool.basePixelRatio, 0.9) : pool.basePixelRatio;
-          if (Math.abs(pool.currentPixelRatio - targetDpr) > 0.01) {
-            pool.currentPixelRatio = targetDpr;
-            renderer.setPixelRatio(targetDpr);
-            markDirty(3);
-          }
-        }
 
         let moved = Boolean(controls.autoRotate || isDraggingOrbit || animGoalPos !== null);
 
