@@ -37,10 +37,8 @@ describe('Sales Manager trong Admin Portal', () => {
     render(<App />);
 
     expect(screen.getByRole('heading', { name: 'Hàng chờ kiểm tra & ký' })).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledWith(
-      expect.objectContaining({ pathname: '/api/v1/sales/contracts/review-queue' }),
-      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer manager-test-token' }) }),
-    );
+    const request = fetchMock.mock.calls.find(([input]) => new URL(String(input)).pathname.endsWith('/contracts/review-queue'));
+    expect(new Headers(request?.[1]?.headers).get('Authorization')).toBe('Bearer manager-test-token');
     fireEvent.click(screen.getByRole('link', { name: 'Hợp đồng mua bán' }));
 
     const create = screen.getByRole('link', { name: 'Tạo hợp đồng' });
@@ -55,6 +53,27 @@ describe('Sales Manager trong Admin Portal', () => {
     render(<App />);
 
     expect(screen.getByText(/403/)).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([input]) => new URL(String(input)).searchParams.get('approvalStatus') === 'PENDING')).toBe(false);
+  });
+
+  it('hiển thị tổng báo giá và hợp đồng chờ xử lý trên sidebar của quản lý', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/quotations') && url.searchParams.get('approvalStatus') === 'PENDING') {
+        return Response.json({ data: [], meta: { page: 1, pageSize: 1, total: 3, totalPages: 3 } });
+      }
+      if (url.pathname.endsWith('/contracts/review-queue')) return Response.json({ data: [{
+        contractId: 'contract-1', contractNumber: 'HD-01', vin: 'RLLAB12C3S0000001', customerId: 'customer-1',
+        customerName: 'Khách thử', salesStaffId: 'staff-1', totalPrice: 500_000_000, paymentStatus: 'DRAFT',
+        workflowStatus: 'PENDING_REVIEW', createdAt: '2026-12-26T03:00:00Z', latestSignedDocument: null,
+      }] });
+      return Response.json({ data: [] });
+    });
+    window.history.replaceState(null, '', '/admin/sales-manager');
+    render(<App />);
+    const badge = await screen.findByLabelText('4 hồ sơ chờ duyệt');
+    expect(badge.closest('a')?.getAttribute('href')).toBe('/admin/sales-manager/approvals');
+    expect(badge.textContent).toBe('4');
   });
 
   it('mở danh sách bàn giao từ menu và giữ liên kết biên bản trong Admin Portal', async () => {

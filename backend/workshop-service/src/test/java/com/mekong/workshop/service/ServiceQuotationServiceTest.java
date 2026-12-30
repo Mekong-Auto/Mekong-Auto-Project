@@ -231,6 +231,23 @@ class ServiceQuotationServiceTest {
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatus());
     }
 
+    @Test
+    void settlementReadsOnlyApprovedQuotationsForPaymentPendingJobCards() {
+        UUID id = UUID.randomUUID();
+        JobCard card = new JobCard();
+        card.setStatus("PAYMENT_PENDING");
+        var approved = new ServiceQuotation();
+        approved.setStatus("APPROVED");
+        var draft = new ServiceQuotation();
+        draft.setStatus("DRAFT");
+        when(jobCardRepository.findById(id)).thenReturn(Optional.of(card));
+        when(quotationRepository.findByJobCardId(id)).thenReturn(List.of(approved, draft));
+
+        assertEquals(List.of(approved), service.getForSettlement(id));
+        card.setStatus("IN_PROGRESS");
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(BusinessException.class, () -> service.getForSettlement(id)).getStatus());
+    }
+
     private JobTask task(String status, String approvalStatus, String hours, String hourlyRate) {
         return task(status, approvalStatus, hours, hourlyRate, "REPAIR");
     }

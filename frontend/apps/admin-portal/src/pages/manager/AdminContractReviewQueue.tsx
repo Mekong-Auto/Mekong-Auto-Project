@@ -1,34 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiEndpoints } from '@mekong/api-client';
 import { useAuth } from '@mekong/auth';
+import { refreshContractWorkflow } from '@mekong/sales/features/hooks/refresh-contract-workflow';
+import { contractReviewQueueKey } from '@mekong/sales/features/hooks/use-sales-approval-count';
+import {
+  approveContractReview, contractErrorMessage, listContractReviewQueue, requestContractChanges,
+  requestContractChangesReview, verifyContractSignature, type ContractReviewQueueItem as ReviewQueueItem,
+} from '@mekong/sales/features/services/contracts';
 import { BadgeCheck, Download, FileCheck2, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { MANAGER_BASE_PATH } from './manager-navigation';
 
-type WorkflowStatus = 'PENDING_REVIEW' | 'PENDING_SIGNATURE_VERIFICATION';
-type DocumentStatus = 'PENDING' | 'VERIFIED' | 'REJECTED';
-
-interface SignedDocument {
-  id: string;
-  contentType: 'application/pdf' | 'image/jpeg' | 'image/png';
-  sizeBytes: number;
-  status: DocumentStatus;
-  uploadedAt: string;
-  verifiedAt: string | null;
-  verificationNote: string | null;
-}
-
-interface ReviewQueueItem {
-  contractId: string;
-  contractNumber: string;
-  vin: string;
-  customerId: string;
-  customerName: string;
-  salesStaffId: string;
-  totalPrice: number | string;
-  paymentStatus: string;
-  workflowStatus: WorkflowStatus;
-  createdAt: string;
-  latestSignedDocument: SignedDocument | null;
-}
+type WorkflowStatus = ReviewQueueItem['workflowStatus'];
 
 interface ContractDetails {
   id: string;
@@ -59,23 +43,6 @@ function salesBaseUrl(): string {
 
 function endpoint(path: string): URL {
   return new URL(`${salesBaseUrl()}/api/v1/sales/${path.replace(/^\/+/, '')}`, window.location.origin);
-}
-
-function isQueueItem(value: unknown): value is ReviewQueueItem {
-  if (!value || typeof value !== 'object') return false;
-  const item = value as Record<string, unknown>;
-  return (
-    typeof item.contractId === 'string'
-    && typeof item.contractNumber === 'string'
-    && typeof item.vin === 'string'
-    && typeof item.customerId === 'string'
-    && typeof item.customerName === 'string'
-    && typeof item.salesStaffId === 'string'
-    && (typeof item.totalPrice === 'number' || typeof item.totalPrice === 'string')
-    && typeof item.paymentStatus === 'string'
-    && (item.workflowStatus === 'PENDING_REVIEW' || item.workflowStatus === 'PENDING_SIGNATURE_VERIFICATION')
-    && typeof item.createdAt === 'string'
-  );
 }
 
 function isContractDetails(value: unknown): value is ContractDetails {
@@ -145,38 +112,6 @@ async function errorMessage(response: Response): Promise<string> {
   return `Sales API trả về lỗi HTTP ${response.status}.`;
 }
 
-async function readQueue(response: Response): Promise<ReviewQueueItem[]> {
-  if (!response.ok) throw new Error(await errorMessage(response));
-  const payload: unknown = await response.json();
-  if (
-    !payload
-    || typeof payload !== 'object'
-    || !('data' in payload)
-    || !Array.isArray(payload.data)
-    || !payload.data.every(isQueueItem)
-  ) {
-    throw new Error('Sales API trả về hàng chờ hợp đồng không đúng cấu trúc.');
-  }
-  return payload.data;
-}
-
-async function postWorkflowAction(
-  path: string,
-  accessToken: string,
-  body?: Record<string, string>,
-): Promise<void> {
-  const response = await fetch(endpoint(path), {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      Authorization: `Bearer ${accessToken}`,
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
-  if (!response.ok) throw new Error(await errorMessage(response));
-}
-
 function formatCurrency(value: number | string): string {
   const amount = Number(value);
   return Number.isFinite(amount)
@@ -205,40 +140,25 @@ function paymentLabel(status: string): string {
 }
 
 export function AdminContractReviewQueue() {
+  const queryClient = useQueryClient();
   const { session, user } = useAuth();
   const accessToken = session?.accessToken;
   const isSalesManager = user?.roles.some((role) => role.replace(/^ROLE_/, '') === 'SALES_MANAGER') ?? false;
-  const [queue, setQueue] = useState<ReviewQueueItem[]>(EMPTY_QUEUE);
+  const queueQuery = useQuery({
+    queryKey: contractReviewQueueKey(user?.id),
+    queryFn: ({ signal }) => listContractReviewQueue(accessToken ?? '', signal),
+    enabled: isSalesManager && Boolean(accessToken && !accessToken.startsWith('demo.')),
+  });
+  const queue = queueQuery.data ?? EMPTY_QUEUE;
+  const loading = queueQuery.isFetching;
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [expandedContract, setExpandedContract] = useState('');
   const [contractDetails, setContractDetails] = useState<Record<string, ContractDetails>>({});
-  const [loading, setLoading] = useState(false);
   const [busyContract, setBusyContract] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
-  const load = useCallback(async () => {
-    if (!accessToken) {
-      setError('Phiên đăng nhập không có access token.');
-      return;
-    }
-    setLoading(true);
-    setError('');
-    try {
-      const response = await fetch(endpoint('contracts/review-queue'), {
-        headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
-      });
-      setQueue(await readQueue(response));
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Không tải được hàng chờ hợp đồng.');
-    } finally {
-      setLoading(false);
-    }
-  }, [accessToken]);
-
-  useEffect(() => {
-    if (isSalesManager) void load();
-  }, [isSalesManager, load]);
+  const queueError = queueQuery.isError ? contractErrorMessage(queueQuery.error) : '';
 
   const reviewCount = useMemo(
     () => queue.filter((item) => item.workflowStatus === 'PENDING_REVIEW').length,
@@ -263,21 +183,18 @@ export function AdminContractReviewQueue() {
     setError('');
     setMessage('');
     try {
-      if (action === 'approve' || action === 'request-changes') {
-        await postWorkflowAction(`contracts/${item.contractId}/workflow/review`, accessToken, {
-          decision: action === 'approve' ? 'APPROVE' : 'REQUEST_CHANGES',
-          note,
-        });
-      } else if (action === 'verify') {
-        await postWorkflowAction(`contracts/${item.contractId}/workflow/verify`, accessToken);
-      } else {
-        await postWorkflowAction(`contracts/${item.contractId}/workflow/signature-resubmission`, accessToken, { note });
-      }
+      const actions = {
+        approve: () => approveContractReview(item.contractId, accessToken, note),
+        'request-changes': () => requestContractChangesReview(item.contractId, note, accessToken),
+        verify: () => verifyContractSignature(item.contractId, accessToken),
+        'request-resubmission': () => requestContractChanges(item.contractId, note, accessToken),
+      };
+      const workflow = await actions[action]();
       setMessage(`Đã cập nhật quy trình hợp đồng ${item.contractNumber}.`);
       setNotes((current) => ({ ...current, [item.contractId]: '' }));
-      await load();
+      await refreshContractWorkflow(queryClient, workflow);
     } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : 'Không thể cập nhật hợp đồng.');
+      setError(contractErrorMessage(actionError));
     } finally {
       setBusyContract('');
     }
@@ -363,8 +280,8 @@ export function AdminContractReviewQueue() {
         </div>
         <button
           type="button"
-          onClick={() => void load()}
-          disabled={loading}
+          onClick={() => void queueQuery.refetch()}
+          disabled={loading || !accessToken || accessToken.startsWith('demo.')}
           className="inline-flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-xs font-bold text-ink hover:bg-slate-50 disabled:opacity-50"
         >
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Làm mới
@@ -382,10 +299,10 @@ export function AdminContractReviewQueue() {
         </div>
       </div>
 
-      {error ? <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">{error}</div> : null}
+      {error || queueError ? <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">{error || queueError}</div> : null}
       {message ? <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">{message}</div> : null}
       {loading && queue.length === 0 ? <p role="status" className="py-4 text-center text-xs text-muted">Đang tải hàng chờ…</p> : null}
-      {!loading && queue.length === 0 && !error ? (
+      {!loading && queue.length === 0 && !error && !queueError ? (
         <p className="rounded-xl border border-dashed border-line p-6 text-center text-xs text-muted">Không có hợp đồng đang chờ xử lý.</p>
       ) : null}
 
@@ -414,14 +331,19 @@ export function AdminContractReviewQueue() {
                 </div>
               </div>
 
+              <div className="mt-3 flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void toggleContractDetails(item.contractId)}
-                className="mt-3 rounded-lg border border-line px-3 py-2 text-[10px] font-bold text-ink hover:bg-slate-50 disabled:opacity-50"
+                className="rounded-lg border border-line px-3 py-2 text-[10px] font-bold text-ink hover:bg-slate-50 disabled:opacity-50"
               >
                 {expandedContract === item.contractId ? 'Ẩn chi tiết hồ sơ' : 'Xem khách hàng & cấu phần giá'}
               </button>
+              <Link to={`${MANAGER_BASE_PATH}/contracts/${encodeURIComponent(item.contractId)}`} className="px-2 py-2 text-[11px] font-bold text-brand-700">
+                Mở hợp đồng
+              </Link>
+              </div>
               {expandedContract === item.contractId ? (
                 <div className="mt-2 rounded-xl border border-line bg-slate-50 p-3">
                   {contractDetails[item.contractId] ? (

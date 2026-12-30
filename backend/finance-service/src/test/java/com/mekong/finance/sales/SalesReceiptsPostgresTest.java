@@ -81,6 +81,29 @@ class SalesReceiptsPostgresTest {
     private String key() {return UUID.randomUUID().toString();}
     private long count() {return db.queryForObject("SELECT count(*) FROM public.sales_receipt_links WHERE reservation_id=?",Long.class,reservationId);}
 
+    @Test void historyFiltersBySourceKindAndStatusAndPaginatesNewestFirst() {
+        var deposit = service.deposit(reservationId, key(), amount("200"), cashier).receipt();
+        var payment = service.payment(contractId, key(), amount("300"), cashier).receipt();
+        failSync.set(true);
+        var pending = service.payment(contractId, key(), amount("400"), cashier).receipt();
+
+        var first = service.list(null, contractId, null, 1, 1, cashier);
+        var second = service.list(null, contractId, null, 2, 1, cashier);
+        assertThat(first.items()).containsExactly(pending);
+        assertThat(first.hasNext()).isTrue();
+        assertThat(second.items()).containsExactly(payment);
+        assertThat(second.hasNext()).isFalse();
+        assertThat(service.list(SalesReceiptService.Kind.CONTRACT_PAYMENT, contractId, SalesReceiptService.SyncStatus.PENDING, 1, 20, cashier)
+                .items()).containsExactly(pending);
+        assertThat(service.list(SalesReceiptService.Kind.DEPOSIT, reservationId, SalesReceiptService.SyncStatus.APPLIED, 1, 20, cashier)
+                .items()).containsExactly(deposit);
+        assertThat(service.list(SalesReceiptService.Kind.DEPOSIT, contractId, null, 1, 20, cashier).items()).isEmpty();
+        assertThatThrownBy(() -> service.list(null, null, null, 0, 20, cashier))
+                .isInstanceOfSatisfying(FinanceException.class, ex -> assertThat(ex.getCode()).isEqualTo("INVALID_PAGINATION"));
+        assertThatThrownBy(() -> service.list(null, null, null, 1, 101, cashier))
+                .isInstanceOfSatisfying(FinanceException.class, ex -> assertThat(ex.getCode()).isEqualTo("INVALID_PAGINATION"));
+    }
+
     @Test void depositPartialFullAndReplayIncludeDepositExactlyOnce() {
         String depositKey=key();
         var deposit=service.deposit(reservationId,depositKey,amount("200"),cashier);

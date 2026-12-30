@@ -27,19 +27,55 @@ vi.mock('./leads', () => ({
 }));
 
 import {
+  approveContractReview,
   cancelVinReservation,
+  contractErrorMessage,
   contractAmountFromQuotation,
   createVinReservation,
   extendVinReservation,
   listAllVinReservations,
   listContractCandidates,
+  listContractReviewQueue,
   quotationDiscountBreakdown,
+  requestContractChanges,
+  requestContractChangesReview,
+  verifyContractSignature,
 } from './contracts';
+import { SalesApiError } from './sales-api';
 import type { QuotationResponse } from '../types';
 
 function page<T>(items: T[]) {
   return { data: items, meta: { page: 1, pageSize: 100, total: items.length, totalPages: 1 } };
 }
+
+describe('contract workflow API validation', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('rejects an unexpected queue or a workflow returned for the wrong contract', async () => {
+    mocks.getSalesApi.mockResolvedValue({ data: [{ contractId: 'contract-1', workflowStatus: 'DRAFT' }] });
+    await expect(listContractReviewQueue('token')).rejects.toThrow('hàng chờ hợp đồng không đúng cấu trúc');
+
+    mocks.postSalesApi.mockResolvedValue({ data: { contractId: 'contract-2', status: 'APPROVED', events: [] } });
+    await expect(approveContractReview('contract-1', 'token')).rejects.toThrow('tiến độ hợp đồng không đúng cấu trúc');
+  });
+
+  it('validates required notes and the backend length limit before sending requests', async () => {
+    await expect(requestContractChangesReview('contract-1', '  ', 'token')).rejects.toMatchObject({
+      code: 'CONTRACT_WORKFLOW_NOTE_REQUIRED',
+    });
+    await expect(requestContractChanges('contract-1', 'x'.repeat(1001), 'token')).rejects.toThrow('Ghi chú tối đa 1000 ký tự.');
+    expect(mocks.postSalesApi).not.toHaveBeenCalled();
+  });
+
+  it('translates storage errors without discarding the original API error code', async () => {
+    const error = new SalesApiError('storage error', 503, 'CONTRACT_DOCUMENT_STORAGE_UNAVAILABLE');
+    mocks.postSalesApi.mockRejectedValue(error);
+    await expect(verifyContractSignature('contract-1', 'token')).rejects.toBe(error);
+    expect(contractErrorMessage(error)).toBe('Kho tài liệu chưa sẵn sàng hoặc không truy cập được.');
+  });
+});
 
 describe('contract creation eligibility', () => {
   beforeEach(() => {
@@ -164,6 +200,14 @@ describe('contract creation eligibility', () => {
       'access-token',
       expect.objectContaining({ get: expect.any(Function) }),
     );
+
+    const cashierContext = { customerName: 'Nguyễn Văn An', customerPhone: null, leadCode: 'LEAD-01', quotationCode: 'BG-01' };
+    mocks.getSalesApi.mockResolvedValueOnce(page([{ ...reservation, cashierContext }, { ...reservation, cashierContext: null }]));
+    await expect(listAllVinReservations('access-token')).resolves.toEqual([
+      { ...reservation, cashierContext }, { ...reservation, cashierContext: null },
+    ]);
+    mocks.getSalesApi.mockResolvedValueOnce(page([{ ...reservation, cashierContext: { ...cashierContext, customerPhone: 901 } }]));
+    await expect(listAllVinReservations('access-token')).rejects.toThrow(/không đúng cấu trúc/);
 
     await expect(createVinReservation({
       leadId: 'lead-1',

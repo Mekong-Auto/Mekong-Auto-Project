@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { RouteObject } from 'react-router-dom';
 import { RequirePermission, RequireRole } from '../app/guards';
+import { SERVICE_QUOTATION_ROLES } from '../app/nav';
 import { ServiceErrorBoundary } from './ServiceErrorBoundary';
 import { AppointmentsPage } from '../pages/service/AppointmentsPage';
 import { HandoverPage } from '../pages/service/HandoverPage';
@@ -38,9 +39,9 @@ export const serviceRoutes: RouteObject[] = [
   {
     path: 'service/quotations',
     element: withServiceBoundary(
-      <RequirePermission permission="QUOTE_CREATE">
+      <RequireRole roles={SERVICE_QUOTATION_ROLES}>
         <QuotationsPage />
-      </RequirePermission>,
+      </RequireRole>,
     ),
   },
   {

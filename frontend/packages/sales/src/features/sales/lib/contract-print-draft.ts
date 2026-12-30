@@ -15,6 +15,22 @@ export const EMPTY_PRINT_DRAFT = {
 export type ContractLegalPrintDraft = typeof EMPTY_PRINT_DRAFT;
 export type ContractPrintDraftPatch = Partial<ContractLegalPrintDraft>;
 
+export const SUPPLEMENTAL_PRINT_FIELDS = [
+  'signingDate', 'signingLocation', 'sellerName', 'sellerRepresentative', 'sellerAddress',
+  'companyName', 'companyTaxCode', 'companyAddress', 'companyRepresentative', 'companyRepresentativeTitle',
+  'deliveryDate', 'deliveryLocation', 'deliveryRecipient', 'deliveryItems', 'deliveryConditions',
+  'numberOfCopies', 'paymentSchedule',
+] as const satisfies readonly (keyof ContractLegalPrintDraft)[];
+export type ContractPrintSupplement = Partial<Pick<ContractLegalPrintDraft, typeof SUPPLEMENTAL_PRINT_FIELDS[number]>>;
+
+export function pickPrintSupplement(value: ContractPrintDraftPatch): ContractPrintSupplement {
+  const fields: ContractPrintSupplement = {};
+  for (const field of SUPPLEMENTAL_PRINT_FIELDS) {
+    if (typeof value[field] === 'string') fields[field] = value[field];
+  }
+  return fields;
+}
+
 export function customerPrintFields(customer?: CustomerResponse): ContractPrintDraftPatch {
   if (!customer) return {};
   return {

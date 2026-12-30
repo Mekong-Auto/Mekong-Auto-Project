@@ -21,12 +21,14 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(SalesReceiptController.class)
 @Import({SecurityConfig.class,GlobalExceptionHandler.class})
 class SalesReceiptWebMvcTest {
+    private static final String RECEIPTS = "/api/v1/finance/sales/receipts";
     @Autowired MockMvc mvc;
     @MockitoBean SalesReceiptService service;
     @MockitoBean JwtDecoder decoder;
@@ -45,6 +47,50 @@ class SalesReceiptWebMvcTest {
             mvc.perform(post("/api/v1/finance/sales/receipts/"+UUID.randomUUID()+"/sync").with(token)).andExpect(status().isForbidden());
         }
         verifyNoInteractions(service);
+    }
+
+    @Test void historyIsCashierOnlyAndDefaultsToTheLatestTwenty() throws Exception {
+        mvc.perform(get(RECEIPTS)).andExpect(status().isUnauthorized());
+        for (String role : List.of("CAR_SALES_STAFF", "SALES_MANAGER", "GENERAL_MANAGER", "SYSTEM_ADMIN", "CUSTOMER")) {
+            mvc.perform(get(RECEIPTS).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_" + role))))
+                    .andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(service);
+        when(service.list(isNull(), isNull(), isNull(), eq(1), eq(20), any()))
+                .thenReturn(new SalesReceiptService.ReceiptPage(List.of(), 1, 20, false));
+        mvc.perform(get(RECEIPTS).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_FINANCE_CASHIER"))))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.items.length()").value(0))
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.pageSize").value(20))
+                .andExpect(jsonPath("$.hasNext").value(false));
+    }
+
+    @Test void historyBindsFiltersAndRejectsUnknownValues() throws Exception {
+        var token = jwt().authorities(new SimpleGrantedAuthority("ROLE_FINANCE_CASHIER"));
+        UUID contract = UUID.randomUUID();
+        var kind = SalesReceiptService.Kind.CONTRACT_PAYMENT;
+        var sync = SalesReceiptService.SyncStatus.PENDING;
+        when(service.list(eq(kind), eq(contract), eq(sync), eq(2), eq(5), any()))
+                .thenReturn(new SalesReceiptService.ReceiptPage(List.of(), 2, 5, true));
+        mvc.perform(get(RECEIPTS).with(token).param("kind", kind.name()).param("sourceId", contract.toString())
+                        .param("syncStatus", sync.name()).param("page", "2").param("pageSize", "5"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.hasNext").value(true));
+        mvc.perform(get(RECEIPTS).with(token).param("syncStatus", "UNKNOWN"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(RECEIPTS).with(token).param("sourceId", "invalid-uuid"))
+                .andExpect(status().isBadRequest());
+        verify(service).list(eq(kind), eq(contract), eq(sync), eq(2), eq(5), any());
+        verifyNoMoreInteractions(service);
+    }
+
+    @Test void cashierCanPreflightTheConfiguredDirectFinanceEndpoint() throws Exception {
+        mvc.perform(options(RECEIPTS).header("Origin", "http://localhost:5174")
+                        .header("Access-Control-Request-Method", "GET")
+                        .header("Access-Control-Request-Headers", "authorization"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5174"));
     }
     @Test void pendingReceiptIsExplicit202AndAppliedReplayIs200() throws Exception {
         UUID reservation=UUID.randomUUID(),id=UUID.randomUUID();OffsetDateTime now=OffsetDateTime.now();

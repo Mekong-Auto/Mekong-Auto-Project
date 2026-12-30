@@ -9,6 +9,7 @@ import {
 import { getLead } from './leads';
 import { listQuotations } from './quotations';
 import type { LeadResponse, PaginationMeta, QuotationResponse } from '../types';
+import type { ContractPrintSupplement } from '../lib/contract-print-draft';
 
 export type SalesContractStatus = 'DRAFT' | 'DEPOSITED' | 'DISBURSED' | 'FULLY_PAID' | 'CANCELLED';
 export type SalesContractPaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'FINANCING' | 'OTHER';
@@ -27,7 +28,8 @@ export type ContractWorkflowAction =
   | 'CHANGES_REQUESTED'
   | 'SIGNED_DOCUMENT_UPLOADED'
   | 'DOCUMENT_RESUBMISSION_REQUESTED'
-  | 'SIGNATURE_VERIFIED';
+  | 'SIGNATURE_VERIFIED'
+  | 'CONTRACT_CANCELLED';
 export type ContractSignedDocumentStatus = 'PENDING' | 'VERIFIED' | 'REJECTED';
 
 export interface ContractWorkflowEvent {
@@ -57,6 +59,23 @@ export interface ContractWorkflow {
   latestSignedDocument: ContractSignedDocument | null;
 }
 
+export interface ContractReviewQueueItem {
+  contractId: string;
+  contractNumber: string;
+  vin: string;
+  customerId: string;
+  customerName: string;
+  salesStaffId: string;
+  totalPrice: number | string;
+  paymentStatus: SalesContractStatus;
+  workflowStatus: 'PENDING_REVIEW' | 'PENDING_SIGNATURE_VERIFICATION';
+  createdAt: string;
+  latestSignedDocument: ContractSignedDocument | null;
+}
+
+export const CONTRACT_WORKFLOW_NOTE_MAX_LENGTH = 1000;
+export const CONTRACT_CANCELLATION_REASON_MAX_LENGTH = 500;
+
 export interface SalesContractItem {
   id: string;
   itemType: string;
@@ -85,6 +104,7 @@ export interface SalesContract {
   signedAt: string | null;
   pdiPassedSnapshot: boolean;
   items?: SalesContractItem[] | null;
+  printSupplement?: ContractPrintSupplement | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -100,6 +120,17 @@ export interface VinReservation {
   expiresAt: string;
   createdAt: string;
   updatedAt: string;
+  cashierContext?: {
+    customerName: string | null;
+    customerPhone: string | null;
+    leadCode: string | null;
+    quotationCode: string | null;
+  } | null;
+}
+
+interface CancelContractResult {
+  contract: SalesContract;
+  reservationStatus: VinReservationStatus | null;
 }
 
 export interface VinReservationFilters {
@@ -163,6 +194,85 @@ export async function submitContractForReview(contractId: string, accessToken: s
   return payload.data;
 }
 
+function isSignedDocument(value: unknown): value is ContractSignedDocument {
+  if (!value || typeof value !== 'object') return false;
+  const document = value as Record<string, unknown>;
+  return typeof document.id === 'string'
+    && ['application/pdf', 'image/jpeg', 'image/png'].includes(String(document.contentType))
+    && Number.isSafeInteger(document.sizeBytes) && Number(document.sizeBytes) > 0
+    && ['PENDING', 'VERIFIED', 'REJECTED'].includes(String(document.status))
+    && typeof document.uploadedAt === 'string'
+    && (document.verifiedAt == null || typeof document.verifiedAt === 'string')
+    && (document.verificationNote == null || typeof document.verificationNote === 'string');
+}
+
+function isReviewQueueItem(value: unknown): value is ContractReviewQueueItem {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Record<string, unknown>;
+  return typeof item.contractId === 'string' && typeof item.contractNumber === 'string'
+    && typeof item.vin === 'string' && typeof item.customerId === 'string'
+    && typeof item.customerName === 'string' && typeof item.salesStaffId === 'string'
+    && isAmount(item.totalPrice)
+    && ['DRAFT', 'DEPOSITED', 'DISBURSED', 'FULLY_PAID', 'CANCELLED'].includes(String(item.paymentStatus))
+    && (item.workflowStatus === 'PENDING_REVIEW' || item.workflowStatus === 'PENDING_SIGNATURE_VERIFICATION')
+    && typeof item.createdAt === 'string'
+    && (item.latestSignedDocument == null || isSignedDocument(item.latestSignedDocument));
+}
+
+export async function listContractReviewQueue(accessToken: string, signal?: AbortSignal): Promise<ContractReviewQueueItem[]> {
+  const { data } = await getSalesApi<unknown>('contracts/review-queue', accessToken, undefined, signal);
+  if (!Array.isArray(data) || !data.every(isReviewQueueItem)) {
+    throw new SalesApiError('Sales API trả về hàng chờ hợp đồng không đúng cấu trúc mong đợi.');
+  }
+  return data;
+}
+
+function validateReviewNote(note?: string, required = false): string | null {
+  const trimmed = note?.trim() || null;
+  if (required && !trimmed) {
+    throw new SalesApiError('Cần nhập lý do cho thao tác này.', 400, 'CONTRACT_WORKFLOW_NOTE_REQUIRED');
+  }
+  if (trimmed && trimmed.length > CONTRACT_WORKFLOW_NOTE_MAX_LENGTH) {
+    throw new SalesApiError(`Ghi chú tối đa ${CONTRACT_WORKFLOW_NOTE_MAX_LENGTH} ký tự.`);
+  }
+  return trimmed;
+}
+
+async function postContractWorkflowDecision(
+  contractId: string,
+  accessToken: string,
+  action: 'review' | 'verify' | 'signature-resubmission',
+  expectedStatus: ContractWorkflowStatus,
+  body?: unknown,
+): Promise<ContractWorkflow> {
+  const { data } = await postSalesApi<ContractWorkflow>(
+    `contracts/${encodeURIComponent(contractId)}/workflow/${action}`,
+    accessToken,
+    body,
+  );
+  if (data?.contractId !== contractId || data.status !== expectedStatus || !Array.isArray(data.events)
+    || (data.latestSignedDocument != null && !isSignedDocument(data.latestSignedDocument))) {
+    throw new SalesApiError('Sales API trả về tiến độ hợp đồng không đúng cấu trúc mong đợi. Hãy tải lại để kiểm tra.');
+  }
+  return data;
+}
+
+export async function approveContractReview(contractId: string, accessToken: string, note?: string): Promise<ContractWorkflow> {
+  return postContractWorkflowDecision(contractId, accessToken, 'review', 'APPROVED', {
+    decision: 'APPROVE', note: validateReviewNote(note),
+  });
+}
+
+export async function requestContractChangesReview(contractId: string, note: string, accessToken: string): Promise<ContractWorkflow> {
+  return postContractWorkflowDecision(contractId, accessToken, 'review', 'CHANGES_REQUESTED', {
+    decision: 'REQUEST_CHANGES', note: validateReviewNote(note, true),
+  });
+}
+
+export async function verifyContractSignature(contractId: string, accessToken: string): Promise<ContractWorkflow> {
+  return postContractWorkflowDecision(contractId, accessToken, 'verify', 'VERIFIED');
+}
+
 export async function uploadSignedContractDocument(
   contractId: string,
   file: File,
@@ -184,12 +294,9 @@ export async function requestContractChanges(
   note: string,
   accessToken: string,
 ): Promise<ContractWorkflow> {
-  const payload = await postSalesApi<ContractWorkflow>(
-    `contracts/${encodeURIComponent(contractId)}/workflow/signature-resubmission`,
-    accessToken,
-    { note },
-  );
-  return payload.data;
+  return postContractWorkflowDecision(contractId, accessToken, 'signature-resubmission', 'APPROVED', {
+    note: validateReviewNote(note, true),
+  });
 }
 
 export async function downloadSignedContractDocument(
@@ -236,6 +343,7 @@ function isContract(value: unknown): value is SalesContract {
 function isReservation(value: unknown): value is VinReservation {
   if (!value || typeof value !== 'object') return false;
   const reservation = value as Record<string, unknown>;
+  const context = reservation.cashierContext;
   return (
     typeof reservation.id === 'string' &&
     typeof reservation.vin === 'string' &&
@@ -244,7 +352,12 @@ function isReservation(value: unknown): value is VinReservation {
     ['PENDING_DEPOSIT', 'LOCKED', 'EXPIRED', 'CANCELLED', 'CONVERTED_CONTRACT'].includes(
       String(reservation.status),
     ) &&
-    typeof reservation.expiresAt === 'string'
+    typeof reservation.expiresAt === 'string' &&
+    (context == null || (typeof context === 'object' &&
+      ['customerName', 'customerPhone', 'leadCode', 'quotationCode'].every((key) => {
+        const field = (context as Record<string, unknown>)[key];
+        return field === null || typeof field === 'string';
+      })))
   );
 }
 
@@ -433,7 +546,7 @@ export async function getContractLead(leadId: string, accessToken: string): Prom
 }
 
 export async function createContract(
-  request: { reservationId: string; paymentMethodExpected: SalesContractPaymentMethod },
+  request: { reservationId: string; paymentMethodExpected: SalesContractPaymentMethod; printSupplement?: ContractPrintSupplement },
   accessToken: string,
 ): Promise<SalesContract> {
   const payload = await postSalesApi<SalesContract>('contracts', accessToken, request);
@@ -441,6 +554,14 @@ export async function createContract(
     throw new SalesApiError('Sales API trả về hợp đồng vừa tạo không đúng cấu trúc mong đợi.');
   }
   return payload.data;
+}
+
+export async function updateContractPrintSupplement(contractId: string, printSupplement: ContractPrintSupplement, accessToken: string): Promise<SalesContract> {
+  const { data } = await patchSalesApi<SalesContract>(`contracts/${encodeURIComponent(contractId)}`, accessToken, { printSupplement });
+  if (!isContract(data) || data.id !== contractId || !data.printSupplement) {
+    throw new SalesApiError('Sales API trả về dữ liệu bổ sung hợp đồng không hợp lệ.');
+  }
+  return data;
 }
 
 export async function updateContractPaymentMethod(
@@ -471,6 +592,19 @@ export async function signContract(contractId: string, accessToken: string): Pro
   return payload.data;
 }
 
+export async function cancelContract(contractId: string, reason: string, accessToken: string): Promise<CancelContractResult> {
+  const trimmed = reason.trim();
+  if (!trimmed || trimmed.length > CONTRACT_CANCELLATION_REASON_MAX_LENGTH) {
+    throw new SalesApiError('Nhập lý do hủy hợp đồng, tối đa 500 ký tự.');
+  }
+  const { data } = await postSalesApi<CancelContractResult>(`contracts/${encodeURIComponent(contractId)}/cancel`, accessToken, { reason: trimmed });
+  if (!isContract(data?.contract) || data.contract.id !== contractId || data.contract.contractStatus !== 'CANCELLED'
+      || (data.reservationStatus != null && !['LOCKED', 'CANCELLED', 'EXPIRED'].includes(data.reservationStatus))) {
+    throw new SalesApiError('Sales API trả về kết quả hủy hợp đồng không hợp lệ. Hãy tải lại hợp đồng để kiểm tra.');
+  }
+  return data;
+}
+
 export function contractErrorMessage(error: unknown): string {
   if (!(error instanceof SalesApiError)) {
     return error instanceof Error ? error.message : 'Không thể hoàn tất thao tác hợp đồng.';
@@ -486,12 +620,20 @@ export function contractErrorMessage(error: unknown): string {
     LEAD_NOT_ELIGIBLE_FOR_CONTRACT: 'Lead không còn đủ điều kiện lập hợp đồng.',
     LEAD_UNASSIGNED: 'Lead chưa được phân công cho nhân viên kinh doanh.',
     LEAD_WITHOUT_CUSTOMER: 'Lead chưa được chuyển thành hồ sơ khách hàng.',
-    CONTRACT_NOT_EDITABLE: 'Chỉ có thể cập nhật phương thức thanh toán khi hợp đồng còn ở trạng thái nháp.',
-    CONTRACT_CANCELLED: 'Hợp đồng đã hủy, không thể ghi nhận ký.',
+    CONTRACT_NOT_EDITABLE: 'Chỉ được chỉnh thông tin hợp đồng khi còn ở trạng thái nháp hoặc cần chỉnh sửa.',
+    INVALID_CONTRACT_PRINT_SUPPLEMENT: 'Thông tin bổ sung có trường không hợp lệ hoặc vượt độ dài cho phép.',
+    CONTRACT_CANCELLED: 'Hợp đồng đã hủy.',
+    CONTRACT_ALREADY_SIGNED: 'Hợp đồng đã ký hoặc đã xác minh chữ ký.',
+    CONTRACT_PAYMENT_EXISTS: 'Hợp đồng đã ghi nhận thanh toán hoặc phí đăng ký. Kiểm tra với Thu ngân trước khi hủy.',
+    CONTRACT_CANCEL_REASON_REQUIRED: 'Nhập lý do hủy hợp đồng, tối đa 500 ký tự.',
+    CONTRACT_ACCESSORY_REQUEST_ACTIVE: 'Yêu cầu phụ kiện đang được Workshop xử lý. Hãy hủy yêu cầu phụ kiện trước.',
+    CONTRACT_LOCK_TIMEOUT: 'Hợp đồng đang được xử lý. Tải lại và thử lại sau.',
+    LOAN_DOSSIER_EXISTS: 'Hợp đồng còn hồ sơ vay. Xử lý hồ sơ vay trước khi tiếp tục.',
     DEPOSIT_NOT_CONFIRMED: 'Chưa thể ghi nhận ký: cần xác nhận tiền cọc và khóa VIN trước.',
     CONTRACT_RESERVATION_MISMATCH: 'Thông tin giữ VIN không khớp với hợp đồng.',
-    HANDOVER_ALREADY_COMPLETED: 'Xe đã bàn giao, không thể thay đổi trạng thái ký.',
+    HANDOVER_ALREADY_COMPLETED: 'Xe đã bàn giao, không thể thay đổi hợp đồng.',
     CONTRACT_NOT_SUBMITTABLE: 'Hợp đồng không ở trạng thái có thể gửi duyệt.',
+    CONTRACT_NOT_FOUND: 'Không tìm thấy hợp đồng.',
     CONTRACT_NOT_AWAITING_REVIEW: 'Hợp đồng không còn chờ quản lý kiểm tra.',
     CONTRACT_NOT_AWAITING_SIGNATURE_VERIFICATION: 'Hợp đồng không còn chờ xác minh bản ký.',
     CONTRACT_NOT_APPROVED_FOR_SIGNED_DOCUMENT: 'Chỉ được nộp bản đã ký sau khi hợp đồng được quản lý duyệt.',
@@ -504,5 +646,6 @@ export function contractErrorMessage(error: unknown): string {
     CONTRACT_DOCUMENT_INVALID: 'File không đúng định dạng hoặc bị hỏng.',
     CONTRACT_WORKFLOW_NOTE_REQUIRED: 'Cần nhập lý do cho thao tác này.',
   };
-  return (error.code && messages[error.code]) || error.message;
+  return (error.code && messages[error.code])
+    || (error.status === 403 ? 'Tài khoản không có quyền thực hiện thao tác này trên hợp đồng.' : error.message);
 }

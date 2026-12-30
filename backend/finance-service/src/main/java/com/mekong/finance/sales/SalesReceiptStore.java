@@ -2,6 +2,8 @@ package com.mekong.finance.sales;
 
 import com.mekong.finance.domain.PaymentMethod;
 import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -30,6 +32,28 @@ public class SalesReceiptStore {
     }
     public Optional<SalesReceipt> byId(UUID id) { return read(" WHERE t.transaction_id = ?", id); }
     public Optional<SalesReceipt> byKey(String key) { return read(" WHERE t.idempotency_key = ?", key); }
+
+    public List<SalesReceipt> list(SalesReceiptService.Kind kind, UUID sourceId, SalesReceiptService.SyncStatus status,
+            int limit, long offset) {
+        var sql = new StringBuilder(READ).append(" WHERE t.status = 'CONFIRMED'");
+        var params = new ArrayList<Object>();
+        if (kind != null) {
+            sql.append(" AND l.kind = ?");
+            params.add(kind.name());
+        }
+        if (sourceId != null) {
+            sql.append(" AND t.reference_id = ?");
+            params.add(sourceId);
+        }
+        if (status != null) {
+            sql.append(" AND l.sync_status = ?");
+            params.add(status.name());
+        }
+        sql.append(" ORDER BY l.created_at DESC, t.transaction_id DESC LIMIT ? OFFSET ?");
+        params.add(limit);
+        params.add(offset);
+        return db.query(sql.toString(), (row, index) -> mapReceipt(row), params.toArray());
+    }
     public boolean keyExists(String key) {
         return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM public.transactions WHERE idempotency_key=?)", Boolean.class, key));
     }
@@ -73,14 +97,17 @@ public class SalesReceiptStore {
                 """, code, id, code);
     }
     private Optional<SalesReceipt> read(String where, Object arg) {
-        List<SalesReceipt> rows = db.query(READ + where, (r,n) -> new SalesReceipt(
+        return db.query(READ + where, (row, index) -> mapReceipt(row), arg).stream().findFirst();
+    }
+
+    private static SalesReceipt mapReceipt(ResultSet r) throws SQLException {
+        return new SalesReceipt(
                 r.getObject("transaction_id",UUID.class),r.getString("kind"),r.getObject("reservation_id",UUID.class),
                 r.getObject("contract_id",UUID.class),r.getObject("lead_id",UUID.class),r.getString("vin"),
                 r.getBigDecimal("amount"),r.getString("currency"),PaymentMethod.valueOf(r.getString("payment_method")),
                 r.getObject("cashier_id",UUID.class),r.getString("sync_status"),r.getString("last_error_code"),
                 r.getBigDecimal("synced_paid_amount"),r.getObject("created_at",OffsetDateTime.class),
-                r.getObject("updated_at",OffsetDateTime.class)), arg);
-        return rows.stream().findFirst();
+                r.getObject("updated_at",OffsetDateTime.class));
     }
 
     public record SalesReceiptTxRow(

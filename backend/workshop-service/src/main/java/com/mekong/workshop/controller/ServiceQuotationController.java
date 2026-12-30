@@ -75,6 +75,10 @@ public class ServiceQuotationController {
                                                Authentication authentication,
                                                HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
+        if (authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(role -> "ROLE_FINANCE_CASHIER".equals(role.getAuthority()))) {
+            return quotationService.getForSettlement(jobCardId);
+        }
         return quotationService.getByJobCard(jobCardId, WorkshopCustomerIdentity.customerId(authentication));
     }
 
