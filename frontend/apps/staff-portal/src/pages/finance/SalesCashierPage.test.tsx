@@ -13,7 +13,9 @@ vi.mock('@mekong/auth', () => ({
     session: { accessToken: 'cashier-token' },
   }),
 }));
-vi.mock('@mekong/api-client', () => ({ apiEndpoints: { auth: 'http://gateway.test', finance: 'http://gateway.test' } }));
+vi.mock('@mekong/api-client', () => ({ apiEndpoints: {
+  auth: 'http://gateway.test', finance: 'http://gateway.test', sales: 'http://gateway.test',
+} }));
 vi.mock('@mekong/sales/features/services/contracts', () => ({
   contractBalance: (row: { totalPrice: string | number; paidAmount: string | number }) =>
     Math.max(0, Number(row.totalPrice) - Number(row.paidAmount)),
@@ -558,6 +560,7 @@ it('switches across Thu cọc -> Thu hộ đăng ký (PENDING -> sync -> APPLIED
   expect(spent?.[1]?.method).toBe('POST');
   expect(JSON.parse(String(spent?.[1]?.body))).toMatchObject({ amount: '50000000', referenceDocNo: 'CT-1' });
 
+  await vi.waitFor(() => expect((screen.getByRole('button', { name: 'Thu tiền hợp đồng' }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: 'Thu tiền hợp đồng' }));
   expect(await screen.findByRole('option', { name: /HD-01/ })).toBeDefined();
 });

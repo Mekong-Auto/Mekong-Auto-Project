@@ -140,6 +140,7 @@ public class JobCardController {
 
     public record SettlementJob(UUID id, String jobCardNumber, String vin, String customerName) { }
     public record SettlementPage(List<SettlementJob> items, boolean hasNext) { }
+    public record SettlementSource(UUID id, String jobCardNumber, UUID customerId, String status, UUID currentQuotationId) { }
 
     @GetMapping("/settlement-queue")
     @PreAuthorize("hasRole('FINANCE_CASHIER')")
@@ -155,13 +156,17 @@ public class JobCardController {
     }
 
     @GetMapping("/{id}")
-    public JobCardResponse get(@PathVariable UUID id, Authentication authentication,
+    public Object get(@PathVariable UUID id, Authentication authentication,
                                HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
         UUID customerId = WorkshopCustomerIdentity.customerId(authentication);
         JobCard jobCard = customerId == null
                 ? jobCardService.getVisibleToStaff(id, authentication) : jobCardService.get(id, customerId);
-        return jobCardResponseMapper.toResponse(jobCard);
+        JobCardResponse result = jobCardResponseMapper.toResponse(jobCard);
+        if (authentication.getAuthorities().stream().anyMatch(role -> "ROLE_FINANCE_CASHIER".equals(role.getAuthority()))) {
+            return new SettlementSource(result.id(), result.jobCardNumber(), result.customerId(), result.status(), result.currentQuotationId());
+        }
+        return result;
     }
 
     @PatchMapping("/{id}")

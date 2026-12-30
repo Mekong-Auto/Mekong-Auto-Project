@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@mekong/auth';
@@ -134,6 +134,7 @@ function VehicleCashierPanel({
   const [formError, setFormError] = useState('');
   const [syncedBalance, setSyncedBalance] = useState<ContractBalanceSync | null>(null);
   const queryClient = useQueryClient();
+  const collectionForm = useRef<HTMLFormElement>(null);
   const [filter, setFilter] = useState('');
   const [now, setNow] = useState(Date.now);
 
@@ -218,9 +219,8 @@ function VehicleCashierPanel({
   const visible = options.filter((option) => option === selected || normalizeCashierSearch(option.label).includes(needle)
     || Boolean(phoneNeedle && option.phone?.replace(/\D/g, '').includes(phoneNeedle)));
 
-  async function refreshReceiptQueries(value: SalesReceipt) {
+  async function refreshReceiptQueries() {
     const historyRefresh = queryClient.invalidateQueries({ queryKey: ['finance', 'sales-receipts', userId] });
-    if (value.syncStatus === 'PENDING') return historyRefresh;
     const salesKeys = ['contracts', 'contract', 'contract-candidates', 'vin-reservations', 'vin-inventory', 'personal-report'];
     await Promise.all([historyRefresh, ...salesKeys.map((key) => queryClient.invalidateQueries({ queryKey: ['sales', key] }))]);
   }
@@ -232,7 +232,7 @@ function VehicleCashierPanel({
       setAmount('');
       setSyncedBalance(null);
     }
-    await refreshReceiptQueries(value);
+    await refreshReceiptQueries();
   }
   const record = useMutation({
     mutationFn: (attempt: ReceiptAttempt) => recordSalesReceipt(attempt, token),
@@ -260,7 +260,7 @@ function VehicleCashierPanel({
       if (!fromHistory || pending.receipt?.transactionId === id) return updateReceipt(value);
       if (receipt?.transactionId === id) setReceipt(value);
       if (value.syncStatus === 'APPLIED' && value.contractId === activeBalance?.contractId) setSyncedBalance(null);
-      return refreshReceiptQueries(value);
+      return refreshReceiptQueries();
     },
   });
   const lookup = useMutation({
@@ -411,7 +411,7 @@ function VehicleCashierPanel({
               </p>
             )}
             {!sourceQuery.isPending && !sourceQuery.isError && visible.length > 0 && (
-              <DataTable rows={visible} rowKey={(row) => row.id} columns={[
+              <DataTable className="max-h-80 overflow-y-auto" rows={visible} rowKey={(row) => row.id} columns={[
                 ...(kind === 'payment' ? [{ key: 'contract', header: 'Mã hợp đồng', render: (row: typeof visible[number]) =>
                   'contractNumber' in row && <Link className="underline" to={`/staff/sales/contracts/${row.id}`}>{row.contractNumber}</Link> }] : []),
                 { key: 'customer', header: 'Tên khách', render: (row) => row.customerName ?? '—' },
@@ -428,12 +428,13 @@ function VehicleCashierPanel({
                 { key: 'action', header: 'Thao tác', render: (row) => <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => {
                   if (kind === 'deposit') selectSource('deposit', row.id);
                   else selectForPayment(row.id);
+                  collectionForm.current?.scrollIntoView?.({ block: 'nearest' });
                 }}>{kind === 'deposit' ? 'Thu cọc' : 'Đối soát & Thu tiền'}</Button> },
               ]} />
             )}
           </>
         )}
-        <form className="space-y-4" onSubmit={submit}>
+        <form ref={collectionForm} className="space-y-4" onSubmit={submit}>
           {!unresolved && (
             <>
               <label className="block space-y-1 text-sm">
@@ -667,6 +668,7 @@ function RegistrationExpenseCashierPanel({
   const [filter, setFilter] = useState('');
   const [formError, setFormError] = useState('');
   const queryClient = useQueryClient();
+  const registrationForm = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     setAmount('');
@@ -831,19 +833,22 @@ function RegistrationExpenseCashierPanel({
               </p>
             )}
             {!casesQuery.isPending && !casesQuery.isError && (
-              <DataTable rows={visible} rowKey={(row) => row.id} columns={[
+              <DataTable className="max-h-80 overflow-y-auto" rows={visible} rowKey={(row) => row.id} columns={[
                 { key: 'case', header: 'Mã hồ sơ', render: (row) => row.caseCode },
                 { key: 'contract', header: 'Hợp đồng', render: (row) => <Link className="underline" to={`/staff/sales/contracts/${row.contractId}`}>{contractCodes.get(row.contractId) ?? row.contractId}</Link> },
                 { key: 'estimated', header: 'Dự toán', render: (row) => formatRegistrationMoney(row.estimatedTotal) },
                 { key: 'collected', header: 'Đã thu hộ', render: (row) => formatRegistrationMoney(row.totalCollected) },
                 { key: 'spent', header: 'Chi thực tế', render: (row) => formatRegistrationMoney(row.totalActualSpent) },
-                { key: 'action', header: 'Thao tác', render: (row) => <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onSelectTab(tab, row.id)}>{entryType === 'COLLECTION' ? 'Thu hộ' : 'Ghi chi'}</Button> },
+                { key: 'action', header: 'Thao tác', render: (row) => <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => {
+                  onSelectTab(tab, row.id);
+                  registrationForm.current?.scrollIntoView?.({ block: 'nearest' });
+                }}>{entryType === 'COLLECTION' ? 'Thu hộ' : 'Ghi chi'}</Button> },
               ]} />
             )}
           </>
         )}
 
-        <form className="space-y-4" onSubmit={submit}>
+        <form ref={registrationForm} className="space-y-4" onSubmit={submit}>
           {selected?.status === 'SETTLED' && <p role="status">Hồ sơ đã quyết toán và chỉ có thể xem số liệu.</p>}
           {!unresolved && selected?.status !== 'SETTLED' && (
             <label className="block space-y-1 text-sm">

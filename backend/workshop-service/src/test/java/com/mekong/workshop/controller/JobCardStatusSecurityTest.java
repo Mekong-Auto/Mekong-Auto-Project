@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.mock;
 import static org.mockito.ArgumentMatchers.any;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -56,8 +57,14 @@ class JobCardStatusSecurityTest {
         mockMvc.perform(get(base).with(cashier)).andExpect(status().isForbidden());
         UUID id = UUID.randomUUID();
         var job = new JobCard();
+        var payload = mock(JobCardResponse.class);
+        when(payload.id()).thenReturn(id);
+        when(payload.status()).thenReturn("PAYMENT_PENDING");
         when(jobCardService.getVisibleToStaff(org.mockito.ArgumentMatchers.eq(id), any())).thenReturn(job);
-        mockMvc.perform(get(base + "/" + id).with(cashier)).andExpect(status().isOk());
+        when(responseMapper.toResponse(job)).thenReturn(payload);
+        mockMvc.perform(get(base + "/" + id).with(cashier)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PAYMENT_PENDING"))
+                .andExpect(jsonPath("$.initialSymptoms").doesNotExist());
         mockMvc.perform(post(base + "/" + UUID.randomUUID() + "/checkout").with(cashier))
                 .andExpect(status().isForbidden());
     }
