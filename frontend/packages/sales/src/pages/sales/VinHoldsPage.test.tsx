@@ -91,9 +91,13 @@ describe('Chuyển bước trên màn giữ VIN', () => {
     expect(first.getAttribute('aria-expanded')).toBe('true');
     expect(first.getAttribute('aria-controls')).toBe(preview.id);
     expect(preview.closest('table')).toBeNull();
+    expect(details.getByRole('heading', { name: 'Chi tiết xe được chọn' })).toBeDefined();
     expect(details.getByRole('heading', { name: 'Toyota Corolla Altis' })).toBeDefined();
-    expect(details.queryByText(vin)).toBeNull();
-    expect(details.queryByText('HEV')).toBeNull();
+    expect(details.getByText(vin)).toBeDefined();
+    expect(details.getByText('HEV')).toBeDefined();
+    expect(details.getByText('Trong kho')).toBeDefined();
+    expect(details.getByText('PASSED')).toBeDefined();
+    expect(details.getByText('Biên Hòa')).toBeDefined();
     expect(details.getByText('Trắng ngọc trai (089)')).toBeDefined();
     expect(details.getByRole('img').getAttribute('src')).toMatch(/\/vin-color-photos\/corolla-altis\/089\.webp$/);
     expect(screen.queryByRole('dialog', { name: 'Tạo giữ VIN cho khách' })).toBeNull();

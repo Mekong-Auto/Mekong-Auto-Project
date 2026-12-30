@@ -199,35 +199,37 @@ function errorText(error: unknown, fallback: string): string {
 function VinVehicleSummary({ vehicle }: { vehicle: VinInventoryItem }) {
   const state = inventoryState(vehicle);
   return (
-    <div className="grid items-start gap-4 md:grid-cols-[minmax(180px,1fr)_minmax(0,1.3fr)]">
-      <VinVehiclePhoto vehicle={vehicle} />
-      <div>
-        <Badge tone={state.tone}>{state.label}</Badge>
-        <h3 className="mt-2 text-base font-extrabold text-ink">{vehicle.modelName}</h3>
-        <p className="text-xs text-muted">{vehicle.variantName}</p>
-        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
-          <div>
-            <dt className="text-muted">VIN</dt>
-            <dd className="mt-1 break-all font-mono font-bold text-ink">{vehicle.vin}</dd>
-          </div>
-          <div>
-            <dt className="text-muted">Màu ngoại thất</dt>
-            <dd className="mt-1 font-semibold text-ink">{vehicle.color}</dd>
-          </div>
-          <div>
-            <dt className="text-muted">Trạng thái kho</dt>
-            <dd className="mt-1 font-semibold text-ink">{inventoryStatusLabel(vehicle.status)}</dd>
-          </div>
-          <div>
-            <dt className="text-muted">PDI</dt>
-            <dd className="mt-1 font-semibold text-ink">{vehicle.pdiStatus}</dd>
-          </div>
-          <div className="col-span-2">
-            <dt className="text-muted">Vị trí</dt>
-            <dd className="mt-1 font-semibold text-ink">{vehicle.location}</dd>
-          </div>
-        </dl>
+    <div className="space-y-4">
+      <div className="grid items-center gap-4 rounded-xl bg-slate-50 p-4 min-[480px]:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
+        <VinVehiclePhoto vehicle={vehicle} />
+        <div>
+          <Badge tone={state.tone}>{state.label}</Badge>
+          <h3 className="mt-2 text-base font-extrabold text-ink">{vehicle.modelName}</h3>
+          <p className="mt-0.5 text-xs text-muted">{vehicle.variantName}</p>
+        </div>
       </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
+        <div>
+          <dt className="text-muted">VIN</dt>
+          <dd className="mt-1 break-all font-mono font-bold text-ink">{vehicle.vin}</dd>
+        </div>
+        <div>
+          <dt className="text-muted">Màu ngoại thất</dt>
+          <dd className="mt-1 font-semibold text-ink">{vehicle.color}</dd>
+        </div>
+        <div>
+          <dt className="text-muted">Trạng thái kho</dt>
+          <dd className="mt-1 font-semibold text-ink">{inventoryStatusLabel(vehicle.status)}</dd>
+        </div>
+        <div>
+          <dt className="text-muted">PDI</dt>
+          <dd className="mt-1 font-semibold text-ink">{vehicle.pdiStatus}</dd>
+        </div>
+        <div className="col-span-2">
+          <dt className="text-muted">Vị trí</dt>
+          <dd className="mt-1 font-semibold text-ink">{vehicle.location}</dd>
+        </div>
+      </dl>
     </div>
   );
 }
@@ -1080,7 +1082,7 @@ export function VinHoldsPage() {
       {tab === 'INVENTORY' ? (
         <section
           aria-label="Tìm xe và giữ VIN"
-          className={`grid items-start gap-4 ${expandedVehicle ? 'xl:grid-cols-[minmax(0,1fr)_minmax(280px,0.48fr)]' : 'grid-cols-1'}`}
+          className={`grid items-start gap-4 ${expandedVehicle ? 'xl:grid-cols-[minmax(0,1.08fr)_minmax(390px,0.92fr)]' : 'grid-cols-1'}`}
         >
           <div className="flex min-w-0 flex-col gap-4">
             <Card className="p-4">
@@ -1264,11 +1266,13 @@ export function VinHoldsPage() {
               aria-label={`Chi tiết xe ${expandedVehicle.vin}`}
               className="min-w-0 xl:sticky xl:top-4"
             >
-              <Card className="grid items-center gap-4 p-4 sm:grid-cols-2">
-                <VinVehiclePhoto key={expandedVehicle.vin} vehicle={expandedVehicle} />
-                <div>
-                  <h2 className="text-base font-extrabold text-ink">{expandedVehicle.modelName}</h2>
-                  <p className="mt-1 text-xs text-muted">{expandedVehicle.color}</p>
+              <Card className="overflow-hidden">
+                <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+                  <CarFront size={16} className="text-brand-700" />
+                  <h2 className="text-[13px] font-extrabold text-ink">Chi tiết xe được chọn</h2>
+                </div>
+                <div className="p-4">
+                  <VinVehicleSummary key={expandedVehicle.vin} vehicle={expandedVehicle} />
                 </div>
               </Card>
             </section>
