@@ -201,6 +201,14 @@ describe('contract creation eligibility', () => {
       expect.objectContaining({ get: expect.any(Function) }),
     );
 
+    const cashierContext = { customerName: 'Nguyễn Văn An', customerPhone: null, leadCode: 'LEAD-01', quotationCode: 'BG-01' };
+    mocks.getSalesApi.mockResolvedValueOnce(page([{ ...reservation, cashierContext }, { ...reservation, cashierContext: null }]));
+    await expect(listAllVinReservations('access-token')).resolves.toEqual([
+      { ...reservation, cashierContext }, { ...reservation, cashierContext: null },
+    ]);
+    mocks.getSalesApi.mockResolvedValueOnce(page([{ ...reservation, cashierContext: { ...cashierContext, customerPhone: 901 } }]));
+    await expect(listAllVinReservations('access-token')).rejects.toThrow(/không đúng cấu trúc/);
+
     await expect(createVinReservation({
       leadId: 'lead-1',
       quotationId: 'quote-1',

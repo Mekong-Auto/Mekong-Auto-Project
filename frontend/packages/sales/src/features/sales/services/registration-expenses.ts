@@ -108,9 +108,14 @@ export async function getRegistrationExpense(contractId: string, token: string) 
 }
 
 export async function listRegistrationExpenses(token: string): Promise<RegistrationExpense[]> {
-  const params = new URLSearchParams({ page: '1', pageSize: '100' });
-  const payload = await getSalesApi<RegistrationExpense[]>('registration-expenses', token, params);
-  return Array.isArray(payload.data) ? payload.data : [];
+  function readPage(page: number) {
+    const params = new URLSearchParams({ page: String(page), pageSize: '100' });
+    return getSalesApi<RegistrationExpense[]>('registration-expenses', token, params);
+  }
+  const first = await readPage(1);
+  const extraPages = await Promise.all(Array.from({ length: Math.max(0, (first.meta?.totalPages ?? 1) - 1) },
+    (_, index) => readPage(index + 2)));
+  return [first, ...extraPages].flatMap((payload) => Array.isArray(payload.data) ? payload.data : []);
 }
 
 export async function saveRegistrationEstimate(

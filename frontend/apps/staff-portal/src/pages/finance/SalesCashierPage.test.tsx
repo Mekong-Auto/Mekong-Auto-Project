@@ -98,7 +98,7 @@ it('tìm hồ sơ theo tên không dấu hoặc số điện thoại và hiển 
   fireEvent.change(holdSearch, { target: { value: '0912345678' } });
   expect(screen.getByText('Không tìm thấy hồ sơ phù hợp.')).toBeTruthy();
   fireEvent.change(holdSearch, { target: { value: '0901234567' } });
-  fireEvent.change(screen.getByLabelText('Lượt giữ VIN'), { target: { value: 'reservation-1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Thu cọc' }));
   expect(screen.getByText('Lượt giữ VIN đang chọn')).toBeTruthy();
   expect(screen.getByText(/Hạn giữ .*giờ Việt Nam/)).toBeTruthy();
   expect(screen.getByText('Lead LEAD-01 · Báo giá BG-01')).toBeTruthy();
@@ -259,7 +259,8 @@ it('validates the outstanding balance and posts only the incremental contract pa
   const submit = screen.getByRole('button', { name: 'Ghi nhận khoản thu' }) as HTMLButtonElement;
   expect(submit.disabled).toBe(true);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Đối soát số dư' }));
+  const contractRow = screen.getByRole('row', { name: /HD-01/ });
+  fireEvent.click(within(contractRow).getByRole('button', { name: 'Đối soát & Thu tiền' }));
   expect(await screen.findByText(/Số dư đã đối soát/)).toBeDefined();
   expect(submit.disabled).toBe(false);
 
@@ -480,6 +481,14 @@ it('switches across Thu cọc -> Thu hộ đăng ký (PENDING -> sync -> APPLIED
         transactions: [],
       });
     }
+    if (url.endsWith('/api/v1/finance/registration-expenses/reg-1/actual-spent')) {
+      return Response.json({
+        transactionId: 'reg-tx-2', registrationExpenseId: 'reg-1', contractId: 'contract-1',
+        entryType: 'ACTUAL_SPENT', amount: 50_000_000, currency: 'VND', paymentMethod: 'BANK_TRANSFER',
+        referenceDocNo: 'CT-1', note: null, syncStatus: 'APPLIED', lastErrorCode: null,
+        syncedTotalCollected: 55_000_000, syncedTotalActualSpent: 50_000_000,
+      }, { status: 201 });
+    }
     return Response.json({
       registrationExpenseId: 'reg-1',
       contractId: 'contract-1',
@@ -540,7 +549,14 @@ it('switches across Thu cọc -> Thu hộ đăng ký (PENDING -> sync -> APPLIED
   });
 
   fireEvent.click(screen.getByRole('button', { name: 'Chi thực tế đăng ký' }));
-  expect(await screen.findByRole('button', { name: 'Ghi nhận chi thực tế' })).toBeDefined();
+  fireEvent.click(await screen.findByRole('button', { name: 'Ghi chi' }));
+  fireEvent.change(screen.getByLabelText('Số tiền chi thực tế (VND)'), { target: { value: '50000000' } });
+  fireEvent.change(screen.getByLabelText('Số chứng từ tham chiếu'), { target: { value: 'CT-1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Ghi nhận chi thực tế' }));
+  expect(await screen.findByText('Finance đã ghi nhận và Sales đã cập nhật hồ sơ chi phí đăng ký.')).toBeTruthy();
+  const spent = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/actual-spent'));
+  expect(spent?.[1]?.method).toBe('POST');
+  expect(JSON.parse(String(spent?.[1]?.body))).toMatchObject({ amount: '50000000', referenceDocNo: 'CT-1' });
 
   fireEvent.click(screen.getByRole('button', { name: 'Thu tiền hợp đồng' }));
   expect(await screen.findByRole('option', { name: /HD-01/ })).toBeDefined();

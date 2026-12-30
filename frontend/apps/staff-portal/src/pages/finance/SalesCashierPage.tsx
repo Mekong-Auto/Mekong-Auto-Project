@@ -691,6 +691,7 @@ function RegistrationExpenseCashierPanel({
   const contractCodes = new Map(registrationContracts.data?.map((row) => [row.id, row.contractNumber]));
   const cases = (casesQuery.data ?? []).filter((row) => row.status !== 'CANCELLED');
   const selected = cases.find((row) => row.id === sourceId);
+  const canRecord = Boolean(selected && selected.status !== 'SETTLED' && !casesQuery.isError);
   const visible = cases.filter(
     (row) =>
       row === selected ||
@@ -761,7 +762,7 @@ function RegistrationExpenseCashierPanel({
       return;
     }
     const submittedAmount = amount.trim();
-    if (!selected || casesQuery.isError || !/^\d{1,13}(\.\d{1,2})?$/.test(submittedAmount) || Number(submittedAmount) <= 0) {
+    if (!selected || !canRecord || !/^\d{1,13}(\.\d{1,2})?$/.test(submittedAmount) || Number(submittedAmount) <= 0) {
       setFormError('Chọn hồ sơ chi phí đăng ký và nhập số tiền dương hợp lệ.');
       return;
     }
@@ -843,7 +844,8 @@ function RegistrationExpenseCashierPanel({
         )}
 
         <form className="space-y-4" onSubmit={submit}>
-          {!unresolved && (
+          {selected?.status === 'SETTLED' && <p role="status">Hồ sơ đã quyết toán và chỉ có thể xem số liệu.</p>}
+          {!unresolved && selected?.status !== 'SETTLED' && (
             <label className="block space-y-1 text-sm">
               Hồ sơ chi phí đăng ký
               <select
@@ -936,7 +938,7 @@ function RegistrationExpenseCashierPanel({
           {!pending.transaction && (
             <Button
               type="submit"
-              disabled={busy || (!pending.attempt && (!selected || casesQuery.isError))}
+              disabled={busy || (!pending.attempt && !canRecord)}
             >
               {recordMutation.isPending
                 ? 'Đang ghi nhận…'
