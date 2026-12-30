@@ -180,7 +180,7 @@ Mã lỗi HTTP:
 
 1. **Bảo mật & Bí mật cấu hình:**
    - **Tuyệt đối không** lưu `OPENAI_API_KEY` vào `.env.example`, code hay `docker-compose.yml`. Cục bộ đặt tại `ai-service/.env`, môi trường Docker đặt tại `devops/docker/.env` (cả hai đều đã có trong `.gitignore`).
-   - `ai-service` **không tự xác minh chữ ký JWT** (giả định kiến trúc đã chốt: `api-gateway` và `parts-service` chịu trách nhiệm xác thực JWT & RBAC; không được mở trực tiếp cổng `8000` ra internet công khai bỏ qua Gateway).
+   - `ai-service` **không tự xác minh chữ ký JWT** (giả định kiến trúc đã chốt: `api-gateway` và `parts-service` chịu trách nhiệm xác thực JWT & RBAC; ở dev `docker-compose.yml` bind giới hạn `127.0.0.1:8000:8000`, trên Azure `docker-compose.server.yml` xóa toàn bộ host port bằng `ports: !reset []` để chỉ đi qua Caddy → `api-gateway`).
    - Không bao giờ biến lỗi `401`/`403`/`404`/`429`/`5xx`/timeout thành danh sách rỗng (`data=None` luôn được giữ nguyên); không tiết lộ `unitCost` hay `notes` cho LLM; audit log chỉ lưu hash rút gọn `owner`, không ghi JWT/key/nội dung chat.
 2. **Lưu trạng thái đa worker qua Redis + Fallback RAM:**
    - Khi cấu hình `PARTS_ASSISTANT_REDIS_URL` (mặc định Docker Compose trỏ `redis://redis:6379/0`), `RedisConversationMemoryStore` lưu lịch sử hội thoại bằng transaction Redis `LIST` (`RPUSH` + `LTRIM` + `EXPIRE`) và `RedisSlidingWindowRateLimiter` thực thi cửa sổ trượt nguyên tử bằng Lua script trên Redis `ZSET` — hỗ trợ mở rộng ngang nhiều worker/replica và giữ phiên qua lần restart `ai-service`.
@@ -204,7 +204,7 @@ cd ai-service
 .\.venv312\Scripts\python.exe -m compileall -q app/parts_assistant tests
 .\.venv312\Scripts\pytest.exe tests/ -v
 ```
-*(Kết quả đã xác minh: **269/269 passed** — gồm cả Lead Scoring v2 `rf-clean-v2`, 11 tool AI Parts Assistant và Redis/fallback.)*
+*(Kết quả đã xác minh: **270/270 passed** — gồm cả Lead Scoring v2 `rf-clean-v2`, 11 tool AI Parts Assistant, Redis/fallback và offload `asyncio.to_thread`.)*
 
 ### Chạy kiểm thử & build Frontend (`frontend`)
 ```powershell

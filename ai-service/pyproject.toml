@@ -1,0 +1,14 @@
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# Standalone CLI training/evaluation entrypoints prepend PROJECT_ROOT to sys.path before `from src...`
+"src/evaluation/final_evaluation.py" = ["E402"]
+"src/models/predict.py" = ["E402"]
+"src/models/train.py" = ["E402"]
+"src/models/train_final_model.py" = ["E402"]
+"src/models/train_pipeline.py" = ["E402"]

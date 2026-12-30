@@ -1016,3 +1016,71 @@ def test_close_parts_assistant_resources_releases_cached_redis_clients() -> None
 
     assert closed == [True]
     assert parts_router._redis_clients == {}
+
+
+def test_orchestrator_chat_offloads_memory_io_off_event_loop() -> None:
+    import threading
+    import time
+
+    observed_threads: list[tuple[str, int]] = []
+    heartbeat_ticks = 0
+
+    class _SlowThreadTrackingMemory(ConversationMemoryStore):
+        def get_messages(self, owner_key: str, conversation_id: str, *, ttl_seconds: int | None = None):
+            observed_threads.append(("get", threading.get_ident()))
+            time.sleep(0.03)
+            return super().get_messages(owner_key, conversation_id, ttl_seconds=ttl_seconds)
+
+        def append_turn(
+            self,
+            owner_key: str,
+            conversation_id: str,
+            *,
+            user_message: str,
+            assistant_message: str,
+            ttl_seconds: int | None = None,
+            max_messages: int | None = None,
+        ):
+            observed_threads.append(("append", threading.get_ident()))
+            time.sleep(0.03)
+            return super().append_turn(
+                owner_key,
+                conversation_id,
+                user_message=user_message,
+                assistant_message=assistant_message,
+                ttl_seconds=ttl_seconds,
+                max_messages=max_messages,
+            )
+
+    settings = PartsAssistantSettings(enabled=True, openai_api_key="dummy-llm-key", openai_model="gpt-test")
+    memory = _SlowThreadTrackingMemory()
+    orchestrator = PartsAssistantOrchestrator(
+        settings,
+        memory=memory,
+        llm_provider=FakeLLMProvider([LLMReply(content="Còn 5 cái lọc gió.")]),
+    )
+
+    async def scenario() -> None:
+        nonlocal heartbeat_ticks
+        loop_thread_id = threading.get_ident()
+        done = asyncio.Event()
+
+        async def heartbeat() -> None:
+            nonlocal heartbeat_ticks
+            while not done.is_set():
+                heartbeat_ticks += 1
+                await asyncio.sleep(0.005)
+
+        hb_task = asyncio.create_task(heartbeat())
+        try:
+            response = await orchestrator.chat("Kiểm tra lọc gió", conversation_id="conv-offload", user_id="u-offload")
+            assert response.status == OK_STATUS
+        finally:
+            done.set()
+            await hb_task
+
+        assert [op for op, _ in observed_threads] == ["get", "append"]
+        assert all(tid != loop_thread_id for _, tid in observed_threads)
+        assert heartbeat_ticks >= 2
+
+    asyncio.run(scenario())

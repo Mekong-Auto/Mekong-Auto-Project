@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 from dataclasses import asdict, dataclass
@@ -19,6 +20,7 @@ from typing import Any
 import httpx
 
 SKU_PATTERN = re.compile(r"\bPT-[A-Z0-9-]+\b", re.IGNORECASE)
+CONTAINER_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 
 
 @dataclass
@@ -43,13 +45,18 @@ def _login(client: httpx.Client, gateway_url: str, identifier: str, password: st
 
 
 def _restart_and_wait_healthy(container_name: str, timeout_seconds: float = 60.0) -> bool:
-    res = subprocess.run(["docker", "restart", container_name], capture_output=True, text=True)
+    if not CONTAINER_NAME_PATTERN.fullmatch(container_name):
+        raise ValueError(f"Invalid Docker container name: {container_name!r}")
+    docker_bin = shutil.which("docker")
+    if not docker_bin:
+        return False
+    res = subprocess.run([docker_bin, "restart", container_name], capture_output=True, text=True)
     if res.returncode != 0:
         return False
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
         check = subprocess.run(
-            ["docker", "inspect", "--format", "{{.State.Health.Status}}", container_name],
+            [docker_bin, "inspect", "--format", "{{.State.Health.Status}}", container_name],
             capture_output=True,
             text=True,
         )

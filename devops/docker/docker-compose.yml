@@ -296,7 +296,8 @@ services:
     security_opt:
       - no-new-privileges:true
     ports:
-      - "8000:8000"
+      # Localhost-only in dev so LAN clients cannot bypass api-gateway; Azure prod clears ports (!reset []) in docker-compose.server.yml
+      - "127.0.0.1:8000:8000"
     environment:
       - PORT=8000
       - PYTHONUNBUFFERED=1

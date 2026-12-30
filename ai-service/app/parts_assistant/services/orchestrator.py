@@ -307,10 +307,11 @@ class PartsAssistantOrchestrator:
         tool_call_count = 0
         tools_used: list[str] = []
 
-        prior_messages = self._load_history(owner_key, resolved_conversation_id)
+        prior_messages = await asyncio.to_thread(self._load_history, owner_key, resolved_conversation_id)
 
         if self._llm_provider is None or not self._llm_provider.is_configured:
-            self._save_turn(
+            await asyncio.to_thread(
+                self._save_turn,
                 owner_key,
                 resolved_conversation_id,
                 user_message=message,
@@ -366,7 +367,8 @@ class PartsAssistantOrchestrator:
                         tools_used=tools_used,
                         started=started,
                     )
-                self._save_turn(
+                await asyncio.to_thread(
+                    self._save_turn,
                     owner_key,
                     resolved_conversation_id,
                     user_message=message,
