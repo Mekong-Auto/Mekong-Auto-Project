@@ -164,15 +164,17 @@ Mã lỗi HTTP:
 | `preview_job_card_parts` | `GET /api/v1/parts/job-cards/{jobCardId}/preview` | Thuần đọc, không sửa tồn kho (cắt tối đa 20 mục) |
 | `get_job_card_backorders` | `GET /api/v1/parts/job-cards/{jobCardId}/backorders` | Bỏ `createdBy`, `poItemId`, `targetPartRequestId` |
 
-### Đối chiếu phân quyền giữa Staff Portal UI và `backend/parts-service/SecurityConfig.java`
+### Đối chiếu phân quyền giữa Staff Portal UI, `ai-service` router và `backend/parts-service/SecurityConfig.java`
 
-| Role trên Staff Portal | Thấy nút UI? | Gợi ý nhanh hiển thị | Khi `parts.security.enabled=true` trên `parts-service` |
-| :--- | :---: | :--- | :--- |
-| `WAREHOUSE_STAFF` (Thủ kho phụ tùng) | Có | Đủ 4 gợi ý (gồm tồn thấp & đề xuất đặt hàng OEM) | Dùng đủ **11/11 tool** |
-| `SERVICE_ADVISOR` (Cố vấn dịch vụ) | Có | Đủ 4 gợi ý (gồm tồn thấp & đề xuất đặt hàng OEM) | Dùng đủ **11/11 tool** |
-| `TECHNICIAN` (Kỹ thuật viên) | Có | Nhóm danh mục, mã thay thế, bảo hành (không hiện gợi ý tồn thấp/đặt hàng) | Dùng được **8/11 tool** (3 danh mục + 2 mã thay thế + **3 tool Job Card**); 3 tool `/inventory/**` trả `403 PERMISSION_DENIED` |
-| `WARRANTY_SPECIALIST` (Chuyên viên bảo hành) | Có | Nhóm danh mục, bảo hành & giá bán | Dùng được **8/11 tool** (3 danh mục + 2 mã thay thế + **3 tool Job Card** theo quyền tối thiểu); 3 tool `/inventory/**` và mọi thao tác ghi đều trả `403 PERMISSION_DENIED` |
-| Các role khác (`CAR_SALES_STAFF`, `FINANCE_CASHIER`, `GENERAL_MANAGER`, `VEHICLE_WAREHOUSE`, ...) | Không | — | UI ẩn hoàn toàn và không gọi `/health` |
+- **Server-side RBAC fail-closed tại `ai-service` ([router.py](app/parts_assistant/api/router.py)):** Cả `GET /api/v1/ai/parts-assistant/health` và `POST /api/v1/ai/parts-assistant/chat` đều kiểm tra header `X-User-Roles` do `api-gateway` gắn sau khi xác thực RS256 JWT (Gateway đã xóa mọi `X-User-Roles` giả mạo từ client). Chỉ 4 role bên dưới được phép truy cập; mọi role khác (kể cả thiếu/rỗng header) đều bị từ chối **`403 Forbidden`** ngay trước khi kiểm tra feature flag, rate limit hay mở client LLM/Parts.
+
+| Role trên Staff Portal | Thấy nút UI? | `ai-service` RBAC (`X-User-Roles`) | Gợi ý nhanh hiển thị | Khi `parts.security.enabled=true` trên `parts-service` |
+| :--- | :---: | :---: | :--- | :--- |
+| `WAREHOUSE_STAFF` (Thủ kho phụ tùng) | Có | **Cho phép (200)** | Đủ 4 gợi ý (gồm tồn thấp & đề xuất đặt hàng OEM) | Dùng đủ **11/11 tool** |
+| `SERVICE_ADVISOR` (Cố vấn dịch vụ) | Có | **Cho phép (200)** | Đủ 4 gợi ý (gồm tồn thấp & đề xuất đặt hàng OEM) | Dùng đủ **11/11 tool** |
+| `TECHNICIAN` (Kỹ thuật viên) | Có | **Cho phép (200)** | Nhóm danh mục, mã thay thế, bảo hành (không hiện gợi ý tồn thấp/đặt hàng) | Dùng được **8/11 tool** (3 danh mục + 2 mã thay thế + **3 tool Job Card**); 3 tool `/inventory/**` trả `403 PERMISSION_DENIED` |
+| `WARRANTY_SPECIALIST` (Chuyên viên bảo hành) | Có | **Cho phép (200)** | Nhóm danh mục, bảo hành & giá bán | Dùng được **8/11 tool** (3 danh mục + 2 mã thay thế + **3 tool Job Card** theo quyền tối thiểu); 3 tool `/inventory/**` và mọi thao tác ghi đều trả `403 PERMISSION_DENIED` |
+| Các role khác (`CAR_SALES_STAFF`, `FINANCE_CASHIER`, `GENERAL_MANAGER`, `CUSTOMER`, ...) | Không | **Chặn cứng (`403`)** | — | Bị chặn ngay tại `ai-service` trước khi gọi LLM hoặc `parts-service` |
 
 ---
 
@@ -188,9 +190,9 @@ Mã lỗi HTTP:
 3. **Bẫy tiền lệ ở `ai-service/app/main.py`:**
    - Global `@app.exception_handler(HTTPException)` chạy `_sanitize_json_value(exc.detail)` để chuẩn hóa an toàn giá trị không hữu hạn (`NaN`/`Inf`).
 4. **Cổng & CORS khi phát triển cục bộ:**
-   - `ai-service` không tự bật `CORSMiddleware` vì môi trường tích hợp đi qua `api-gateway:8080` (đã có CORS cho `localhost:5174` và route `/api/v1/ai/**`).
-   - Nếu chạy dev cục bộ thẳng tới `uvicorn` (hoặc khi cổng `8080`/`8000` đang bị Docker cũ chiếm), chạy `uvicorn` ở cổng tách biệt (ví dụ `8001`) rồi khởi động Staff Portal với `VITE_AI_API_URL="/"` và `AI_PROXY_TARGET="http://127.0.0.1:8001"` để dùng dev proxy `/api/v1/ai` trong `vite.config.ts`.
-   - `vite.config.ts` đang dùng chung `server.proxy` cho cả `/api/staff-workshop` (gắn Basic Auth + xóa `Origin`) và `/api/v1/ai` (không gắn Basic Auth, giữ nguyên `Bearer`). Luôn giữ và chạy `vite-proxy.test.ts` nếu sửa `vite.config.ts`.
+   - `ai-service` không tự bật `CORSMiddleware` và áp dụng **RBAC fail-closed theo header `X-User-Roles`**, nên Staff Portal ở môi trường dev/staging/Azure cần đi qua `api-gateway:8080` (đã có CORS cho `localhost:5174`, xác thực RS256 JWT và gắn `X-User-Id`/`X-User-Roles`).
+   - Nếu gọi trực tiếp `uvicorn` cục bộ (CLI/Postman không qua Gateway), phải gửi kèm header `X-User-Roles: WAREHOUSE_STAFF` (hoặc một trong 4 role được phép); mọi request thiếu/rỗng `X-User-Roles` (kể cả qua Vite dev proxy bỏ qua Gateway) sẽ bị từ chối `403 Forbidden`.
+   - `vite.config.ts` vẫn giữ cấu hình dev proxy `/api/staff-workshop` song song `/api/v1/ai` (cùng test `vite-proxy.test.ts`), nhưng chỉ nên trỏ `AI_PROXY_TARGET` qua `api-gateway:8080` khi dùng trên trình duyệt.
 5. **Trạng thái nghiệm thu:**
    - Đã kiểm chứng tự động (BE unit/mock + FE Vitest + Vite server thật) **và kiểm thử E2E live trên cụm Docker thật** (`Identity → API Gateway → AI Service [Redis] → Parts Service [PARTS_SECURITY_ENABLED=true] → PostgreSQL 6.001 phụ tùng + Groq LLM`) bằng [scripts/smoke_e2e_live.py](scripts/smoke_e2e_live.py).
 
@@ -204,7 +206,7 @@ cd ai-service
 .\.venv312\Scripts\python.exe -m compileall -q app/parts_assistant tests
 .\.venv312\Scripts\pytest.exe tests/ -v
 ```
-*(Kết quả đã xác minh: **270/270 passed** — gồm cả Lead Scoring v2 `rf-clean-v2`, 11 tool AI Parts Assistant, Redis/fallback và offload `asyncio.to_thread`.)*
+*(Kết quả đã xác minh: **294/294 passed** — gồm cả Lead Scoring v2 `rf-clean-v2`, 11 tool AI Parts Assistant, server-side RBAC `X-User-Roles`, fail-closed `AI_INTERNAL_API_KEY`, Redis/fallback và offload `asyncio.to_thread`.)*
 
 ### Chạy kiểm thử & build Frontend (`frontend`)
 ```powershell
@@ -222,13 +224,12 @@ npm run build --workspace=apps/staff-portal
 cd ai-service
 .\.venv312\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8000 --env-file .env
 ```
-3. Khởi chạy Staff Portal (nếu gọi qua dev proxy không qua Gateway):
+3. Khởi chạy Staff Portal (đi qua `api-gateway:8080` mặc định để Gateway gắn `X-User-Id`/`X-User-Roles` từ RS256 JWT):
 ```powershell
 cd frontend
-$env:VITE_AI_API_URL="/"
-$env:AI_PROXY_TARGET="http://127.0.0.1:8000"
 npm run dev:staff
 ```
+*(Nếu test tay trực tiếp tới `http://127.0.0.1:8000/api/v1/ai/parts-assistant/*` không qua Gateway, cần truyền thêm header `X-User-Roles: WAREHOUSE_STAFF`.)*
 
 ---
 

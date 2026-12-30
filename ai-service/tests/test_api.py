@@ -623,3 +623,50 @@ def test_bootstrap_metric_ci_and_sql_timestamp_clamp() -> None:
         bootstrap_metric_ci(y_true, y_prob, n_bootstrap=5)
     with pytest.raises(ValueError):
         bootstrap_metric_ci(y_true, y_prob, confidence=1.5)
+
+
+@pytest.mark.parametrize("app_env", ["production", "staging", "prod"])
+def test_lead_score_fails_closed_when_non_dev_missing_internal_api_key(
+    monkeypatch: pytest.MonkeyPatch, app_env: str
+) -> None:
+    monkeypatch.setenv("APP_ENV", app_env)
+    monkeypatch.delenv("AI_INTERNAL_API_KEY", raising=False)
+
+    score_resp = client.post("/api/ai/lead-score", json=v1_payload())
+    explain_resp = client.post("/api/ai/lead-score/explain", json=v1_payload())
+
+    assert score_resp.status_code == 503, score_resp.text
+    assert explain_resp.status_code == 503, explain_resp.text
+    assert "AI_INTERNAL_API_KEY" in score_resp.json()["detail"]
+
+    # Once configured, valid key passes and missing/wrong key returns 401.
+    monkeypatch.setenv("AI_INTERNAL_API_KEY", "dummy-prod-internal-key")
+    assert client.post("/api/ai/lead-score", json=v1_payload()).status_code == 401
+    ok_resp = client.post(
+        "/api/ai/lead-score",
+        json=v1_payload(),
+        headers={"X-AI-Api-Key": "dummy-prod-internal-key"},
+    )
+    assert ok_resp.status_code == 200, ok_resp.text
+
+
+@pytest.mark.parametrize(
+    "gateway_headers",
+    [
+        {"X-User-Roles": "FINANCE_CASHIER"},
+        {"X-User-Roles": "CAR_SALES_STAFF"},
+        {"X-User-Id": "11111111-1111-4111-8111-111111111110"},
+        {"X-User-Id": "11111111-1111-4111-8111-111111111104", "X-User-Roles": "CAR_SALES_STAFF"},
+    ],
+)
+def test_lead_score_rejects_gateway_proxied_end_user_requests(
+    monkeypatch: pytest.MonkeyPatch, gateway_headers: dict[str, str]
+) -> None:
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.delenv("AI_INTERNAL_API_KEY", raising=False)
+
+    score_resp = client.post("/api/ai/lead-score", json=v1_payload(), headers=gateway_headers)
+    explain_resp = client.post("/api/ai/lead-score/explain", json=v1_payload(), headers=gateway_headers)
+
+    assert score_resp.status_code == 403, score_resp.text
+    assert explain_resp.status_code == 403, explain_resp.text

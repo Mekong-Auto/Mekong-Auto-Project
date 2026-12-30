@@ -73,6 +73,7 @@ def run_smoke(
     password: str,
     internal_api_key: str | None = None,
     require_parts_ai_enabled: bool = False,
+    parts_security_enabled: bool = False,
     verify_restart_container: str | None = None,
     timeout_seconds: float = 45.0,
 ) -> tuple[bool, list[CheckResult]]:
@@ -133,7 +134,7 @@ def run_smoke(
             chat1 = client.post(
                 f"{gateway}/api/v1/ai/parts-assistant/chat",
                 headers=headers,
-                json={"message": "Tìm giúp tôi phụ tùng lọc gió và cho biết giá bán, tồn kho"},
+                json={"message": "Tìm giúp tôi 3 phụ tùng lọc gió và liệt kê rõ mã phụ tùng (SKU), giá bán, tồn kho"},
             )
             if enabled:
                 body1 = chat1.json() if chat1.status_code == 200 else {}
@@ -248,20 +249,91 @@ def run_smoke(
             results.append(
                 CheckResult(
                     name="warranty_specialist_substitutes_allowed",
-                    passed=subs_resp.status_code in (200, 404),
+                    passed=subs_resp.status_code == 200,
                     http_status=subs_resp.status_code,
-                    detail="Expected 200 or 404 (must not be 401/403)",
+                    detail="Expected exact 200 for WARRANTY_SPECIALIST on seeded PT-000001 substitutes",
                 )
             )
             inv_resp = client.get(f"{gateway}/api/v1/parts/inventory", headers=war_headers)
+            expected_inv_status = 403 if parts_security_enabled else 200
             results.append(
                 CheckResult(
                     name="warranty_specialist_inventory_rbac_check",
-                    passed=inv_resp.status_code in (200, 403),
+                    passed=inv_resp.status_code == expected_inv_status,
                     http_status=inv_resp.status_code,
-                    detail="403 when parts.security.enabled=true; 200 when permissive dev mode",
+                    detail=(
+                        f"Expected exact {expected_inv_status} "
+                        f"(parts_security_enabled={parts_security_enabled})"
+                    ),
                 )
             )
+
+        # 6b. Server-side RBAC on AI Parts Assistant & internal Lead Scoring guard via Gateway
+        lead_probe_payload = {
+            "lead_id": "LEAD-E2E-AUTHZ-01",
+            "source": "SHOWROOM",
+            "interested_model_id": "2",
+            "budget_min": 800_000_000,
+            "budget_max": 1_000_000_000,
+            "days_since_last_contact": 1,
+            "lead_age_days": 3,
+            "days_to_next_follow_up": 2,
+            "has_test_drive": 1,
+            "has_quotation": 0,
+        }
+        for identifier, expected_role in (
+            ("finance.cashier", "FINANCE_CASHIER"),
+            ("sales.staff01", "CAR_SALES_STAFF"),
+        ):
+            denied_token, denied_status, denied_roles = _login(client, gateway, identifier, password)
+            if denied_token and expected_role in denied_roles:
+                denied_headers = {"Authorization": f"Bearer {denied_token}", "Accept": "application/json"}
+                h_resp = client.get(f"{gateway}/api/v1/ai/parts-assistant/health", headers=denied_headers)
+                c_resp = client.post(
+                    f"{gateway}/api/v1/ai/parts-assistant/chat",
+                    headers=denied_headers,
+                    json={"message": "Kiểm tra tồn kho lọc gió"},
+                )
+                ls_resp = client.post(
+                    f"{gateway}/api/ai/lead-score",
+                    headers=denied_headers,
+                    json=lead_probe_payload,
+                )
+                results.append(
+                    CheckResult(
+                        name=f"parts_ai_forbids_{expected_role.lower()}",
+                        passed=h_resp.status_code == 403 and c_resp.status_code == 403,
+                        http_status=c_resp.status_code,
+                        detail=f"user={identifier}, health={h_resp.status_code}, chat={c_resp.status_code} (expected 403/403)",
+                    )
+                )
+                results.append(
+                    CheckResult(
+                        name=f"lead_score_via_gateway_forbids_{expected_role.lower()}",
+                        passed=ls_resp.status_code == 403,
+                        http_status=ls_resp.status_code,
+                        detail=f"user={identifier}, post_lead_score={ls_resp.status_code} (expected 403)",
+                    )
+                )
+            else:
+                results.append(
+                    CheckResult(
+                        name=f"parts_ai_forbids_{expected_role.lower()}",
+                        passed=False,
+                        http_status=denied_status,
+                        detail=f"Failed to login as {identifier} (roles={denied_roles})",
+                    )
+                )
+
+        direct_no_roles = client.get(f"{ai_direct}/api/v1/ai/parts-assistant/health")
+        results.append(
+            CheckResult(
+                name="parts_ai_direct_missing_roles_returns_403",
+                passed=direct_no_roles.status_code == 403,
+                http_status=direct_no_roles.status_code,
+                detail="Direct call without X-User-Roles must fail-closed with 403",
+            )
+        )
 
         # 7. Lead Scoring /explain endpoint check (with optional X-AI-Api-Key)
         explain_headers = {"Accept": "application/json"}
@@ -312,6 +384,11 @@ def main() -> int:
     parser.add_argument("--internal-api-key", default=os.getenv("AI_INTERNAL_API_KEY") or None)
     parser.add_argument("--require-enabled", action="store_true", help="Fail if Parts Assistant enabled=false")
     parser.add_argument(
+        "--parts-security-enabled",
+        action="store_true",
+        help="Expect strict 403 from parts-service /inventory for WARRANTY_SPECIALIST (PARTS_SECURITY_ENABLED=true)",
+    )
+    parser.add_argument(
         "--verify-restart-container",
         default=None,
         help="Optional Docker container name (e.g. mekong-ai-service) to restart mid-session to verify Redis persistence",
@@ -325,6 +402,7 @@ def main() -> int:
             password=args.password,
             internal_api_key=args.internal_api_key,
             require_parts_ai_enabled=args.require_enabled,
+            parts_security_enabled=args.parts_security_enabled,
             verify_restart_container=args.verify_restart_container,
         )
     except httpx.HTTPError as exc:

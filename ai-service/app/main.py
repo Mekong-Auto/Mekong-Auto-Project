@@ -27,6 +27,7 @@ from app.config import (
     MODEL_PATH,
     MODEL_VERSION,
     get_internal_api_key,
+    is_internal_api_key_required,
     level_from_probability,
 )
 from app.parts_assistant.api.router import (
@@ -140,8 +141,20 @@ def readiness() -> dict:
 
 
 def _require_internal_api_key(request: Request) -> None:
+    # End-user requests proxied through API Gateway carry Gateway-injected identity headers;
+    # Lead Scoring endpoints are strictly internal service-to-service (sales-service -> ai-service).
+    if request.headers.get("X-User-Id") is not None or request.headers.get("X-User-Roles") is not None:
+        raise HTTPException(
+            status_code=403,
+            detail="Internal Lead Scoring endpoint is restricted to internal services",
+        )
     expected_key = get_internal_api_key()
     if not expected_key:
+        if is_internal_api_key_required():
+            raise HTTPException(
+                status_code=503,
+                detail="AI_INTERNAL_API_KEY is required when APP_ENV is not development",
+            )
         return
     provided_key = (request.headers.get("X-AI-Api-Key") or "").strip()
     if not provided_key or not hmac.compare_digest(provided_key, expected_key):

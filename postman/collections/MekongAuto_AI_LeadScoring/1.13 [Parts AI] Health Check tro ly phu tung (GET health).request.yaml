@@ -5,6 +5,7 @@ url: '{{ai_base_url}}/api/v1/ai/parts-assistant/health'
 method: GET
 headers:
   Accept: application/json
+  X-User-Roles: WAREHOUSE_STAFF
 scripts:
   - type: afterResponse
     code: |-

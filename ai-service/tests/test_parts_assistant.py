@@ -44,6 +44,7 @@ client = TestClient(app)
 
 CHAT_URL = "/api/v1/ai/parts-assistant/chat"
 HEALTH_URL = "/api/v1/ai/parts-assistant/health"
+AUTH_ROLE_HEADERS = {"X-User-Roles": "WAREHOUSE_STAFF"}
 
 
 def lead_score_payload() -> dict:
@@ -94,7 +95,7 @@ def test_health_endpoint_reports_disabled_by_default(monkeypatch: pytest.MonkeyP
     monkeypatch.delenv("PARTS_ASSISTANT_REDIS_URL", raising=False)
     monkeypatch.delenv("REDIS_URL", raising=False)
 
-    response = client.get(HEALTH_URL)
+    response = client.get(HEALTH_URL, headers=AUTH_ROLE_HEADERS)
 
     assert response.status_code == 200, response.text
     data = response.json()
@@ -108,7 +109,7 @@ def test_health_endpoint_reports_enabled(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.delenv("PARTS_ASSISTANT_REDIS_URL", raising=False)
     monkeypatch.delenv("REDIS_URL", raising=False)
 
-    response = client.get(HEALTH_URL)
+    response = client.get(HEALTH_URL, headers=AUTH_ROLE_HEADERS)
 
     assert response.status_code == 200, response.text
     assert response.json() == {"status": "UP", "enabled": True, "llm_configured": False, "state_backend": "memory"}
@@ -127,7 +128,7 @@ def test_health_auto_enables_when_llm_credentials_are_configured(
     monkeypatch.delenv("PARTS_ASSISTANT_REDIS_URL", raising=False)
     monkeypatch.delenv("REDIS_URL", raising=False)
 
-    response = client.get(HEALTH_URL)
+    response = client.get(HEALTH_URL, headers=AUTH_ROLE_HEADERS)
 
     assert response.status_code == 200, response.text
     assert response.json() == {"status": "UP", "enabled": True, "llm_configured": True, "state_backend": "memory"}
@@ -140,8 +141,8 @@ def test_explicit_false_overrides_configured_llm_credentials(monkeypatch: pytest
     monkeypatch.delenv("PARTS_ASSISTANT_REDIS_URL", raising=False)
     monkeypatch.delenv("REDIS_URL", raising=False)
 
-    health_resp = client.get(HEALTH_URL)
-    chat_resp = client.post(CHAT_URL, json={"message": "Kiểm tra tồn kho lọc gió"})
+    health_resp = client.get(HEALTH_URL, headers=AUTH_ROLE_HEADERS)
+    chat_resp = client.post(CHAT_URL, json={"message": "Kiểm tra tồn kho lọc gió"}, headers=AUTH_ROLE_HEADERS)
 
     assert health_resp.status_code == 200, health_resp.text
     assert health_resp.json() == {"status": "UP", "enabled": False, "llm_configured": True, "state_backend": "memory"}
@@ -175,7 +176,7 @@ def test_chat_returns_503_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_MODEL", raising=False)
 
-    response = client.post(CHAT_URL, json={"message": "Kiểm tra tồn kho lọc gió"})
+    response = client.post(CHAT_URL, json={"message": "Kiểm tra tồn kho lọc gió"}, headers=AUTH_ROLE_HEADERS)
 
     assert response.status_code == 503, response.text
     assert "disabled" in response.json()["detail"].lower()
@@ -184,7 +185,7 @@ def test_chat_returns_503_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None
 def test_chat_returns_placeholder_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", "true")
 
-    response = client.post(CHAT_URL, json={"message": "Kiểm tra tồn kho lọc gió"})
+    response = client.post(CHAT_URL, json={"message": "Kiểm tra tồn kho lọc gió"}, headers=AUTH_ROLE_HEADERS)
 
     assert response.status_code == 200, response.text
     data = response.json()
@@ -198,7 +199,11 @@ def test_chat_returns_placeholder_when_enabled(monkeypatch: pytest.MonkeyPatch) 
 def test_chat_keeps_provided_conversation_id(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", "true")
 
-    response = client.post(CHAT_URL, json={"message": "Tìm phụ tùng thay thế", "conversation_id": "conv-123"})
+    response = client.post(
+        CHAT_URL,
+        json={"message": "Tìm phụ tùng thay thế", "conversation_id": "conv-123"},
+        headers=AUTH_ROLE_HEADERS,
+    )
 
     assert response.status_code == 200, response.text
     assert response.json()["conversation_id"] == "conv-123"
@@ -207,7 +212,7 @@ def test_chat_keeps_provided_conversation_id(monkeypatch: pytest.MonkeyPatch) ->
 def test_chat_rejects_blank_message(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", "true")
 
-    response = client.post(CHAT_URL, json={"message": "   "})
+    response = client.post(CHAT_URL, json={"message": "   "}, headers=AUTH_ROLE_HEADERS)
 
     assert response.status_code == 422, response.text
 
@@ -215,7 +220,7 @@ def test_chat_rejects_blank_message(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_chat_rejects_message_over_max_length(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", "true")
 
-    response = client.post(CHAT_URL, json={"message": "a" * (MAX_MESSAGE_LENGTH + 1)})
+    response = client.post(CHAT_URL, json={"message": "a" * (MAX_MESSAGE_LENGTH + 1)}, headers=AUTH_ROLE_HEADERS)
 
     assert response.status_code == 422, response.text
 
@@ -223,7 +228,7 @@ def test_chat_rejects_message_over_max_length(monkeypatch: pytest.MonkeyPatch) -
 def test_chat_accepts_message_at_max_length(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", "true")
 
-    response = client.post(CHAT_URL, json={"message": "a" * MAX_MESSAGE_LENGTH})
+    response = client.post(CHAT_URL, json={"message": "a" * MAX_MESSAGE_LENGTH}, headers=AUTH_ROLE_HEADERS)
 
     assert response.status_code == 200, response.text
 
@@ -242,7 +247,7 @@ def test_chat_rejects_invalid_conversation_id_or_extra_fields(
 ) -> None:
     monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", "true")
 
-    response = client.post(CHAT_URL, json=payload)
+    response = client.post(CHAT_URL, json=payload, headers=AUTH_ROLE_HEADERS)
 
     assert response.status_code == 422, response.text
 
@@ -377,7 +382,7 @@ def test_chat_forwards_authorization_header_without_exposing_it(monkeypatch: pyt
         response = client.post(
             CHAT_URL,
             json={"message": "Kiểm tra tồn kho lọc gió", "conversation_id": "conv-auth-1"},
-            headers={"Authorization": token, "X-User-Id": "user-42"},
+            headers={"Authorization": token, "X-User-Id": "user-42", **AUTH_ROLE_HEADERS},
         )
     finally:
         app.dependency_overrides.pop(get_orchestrator, None)
@@ -398,7 +403,7 @@ def test_disabled_chat_does_not_open_parts_client(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr(PartsApiClient, "from_settings", classmethod(fail_if_called))
 
-    response = client.post(CHAT_URL, json={"message": "Kiểm tra tồn kho"})
+    response = client.post(CHAT_URL, json={"message": "Kiểm tra tồn kho"}, headers=AUTH_ROLE_HEADERS)
 
     assert response.status_code == 503, response.text
     assert opened is False
@@ -535,22 +540,22 @@ def test_chat_persists_isolated_conversation_memory_with_ttl_and_no_jwt(monkeypa
         r1 = client.post(
             CHAT_URL,
             json={"message": "Hỏi lần 1", "conversation_id": "conv-shared"},
-            headers={"Authorization": f"Bearer {jwt_a}", "X-User-Id": "user-a"},
+            headers={"Authorization": f"Bearer {jwt_a}", "X-User-Id": "user-a", **AUTH_ROLE_HEADERS},
         )
         r2 = client.post(
             CHAT_URL,
             json={"message": "Hỏi lần 2", "conversation_id": "conv-shared"},
-            headers={"Authorization": f"Bearer {jwt_a}", "X-User-Id": "user-a"},
+            headers={"Authorization": f"Bearer {jwt_a}", "X-User-Id": "user-a", **AUTH_ROLE_HEADERS},
         )
         r3 = client.post(
             CHAT_URL,
             json={"message": "Hỏi lần 3", "conversation_id": "conv-shared"},
-            headers={"Authorization": f"Bearer {jwt_a}", "X-User-Id": "user-a"},
+            headers={"Authorization": f"Bearer {jwt_a}", "X-User-Id": "user-a", **AUTH_ROLE_HEADERS},
         )
         rb = client.post(
             CHAT_URL,
             json={"message": "User B hỏi", "conversation_id": "conv-shared"},
-            headers={"Authorization": f"Bearer {jwt_b}", "X-User-Id": "user-b"},
+            headers={"Authorization": f"Bearer {jwt_b}", "X-User-Id": "user-b", **AUTH_ROLE_HEADERS},
         )
     finally:
         app.dependency_overrides.pop(get_conversation_store, None)
@@ -858,10 +863,10 @@ def test_chat_enforces_per_user_rate_limit_before_opening_clients(monkeypatch: p
     app.dependency_overrides[get_rate_limiter] = lambda: limiter
     app.dependency_overrides[get_conversation_store] = lambda: store
     try:
-        r1 = client.post(CHAT_URL, json={"message": "Hỏi 1"}, headers={"X-User-Id": "rate-user-a"})
-        r2 = client.post(CHAT_URL, json={"message": "Hỏi 2"}, headers={"X-User-Id": "rate-user-a"})
-        r3 = client.post(CHAT_URL, json={"message": "Hỏi 3"}, headers={"X-User-Id": "rate-user-a"})
-        rb = client.post(CHAT_URL, json={"message": "User B hỏi"}, headers={"X-User-Id": "rate-user-b"})
+        r1 = client.post(CHAT_URL, json={"message": "Hỏi 1"}, headers={"X-User-Id": "rate-user-a", **AUTH_ROLE_HEADERS})
+        r2 = client.post(CHAT_URL, json={"message": "Hỏi 2"}, headers={"X-User-Id": "rate-user-a", **AUTH_ROLE_HEADERS})
+        r3 = client.post(CHAT_URL, json={"message": "Hỏi 3"}, headers={"X-User-Id": "rate-user-a", **AUTH_ROLE_HEADERS})
+        rb = client.post(CHAT_URL, json={"message": "User B hỏi"}, headers={"X-User-Id": "rate-user-b", **AUTH_ROLE_HEADERS})
     finally:
         app.dependency_overrides.pop(get_rate_limiter, None)
         app.dependency_overrides.pop(get_conversation_store, None)
@@ -1084,3 +1089,78 @@ def test_orchestrator_chat_offloads_memory_io_off_event_loop() -> None:
         assert heartbeat_ticks >= 2
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "roles_header",
+    [
+        "WAREHOUSE_STAFF",
+        "TECHNICIAN",
+        "SERVICE_ADVISOR",
+        "WARRANTY_SPECIALIST",
+        "ROLE_WAREHOUSE_STAFF",
+        "CAR_SALES_STAFF, TECHNICIAN",
+        "role_warranty_specialist",
+    ],
+)
+def test_parts_assistant_allows_authorized_roles(
+    monkeypatch: pytest.MonkeyPatch, roles_header: str
+) -> None:
+    monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", "true")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    monkeypatch.delenv("PARTS_ASSISTANT_REDIS_URL", raising=False)
+    monkeypatch.delenv("REDIS_URL", raising=False)
+
+    headers = {"X-User-Roles": roles_header, "X-User-Id": f"allowed-{roles_header}"}
+    health_resp = client.get(HEALTH_URL, headers=headers)
+    chat_resp = client.post(CHAT_URL, json={"message": "Tìm lọc gió"}, headers=headers)
+
+    assert health_resp.status_code == 200, health_resp.text
+    assert chat_resp.status_code == 200, chat_resp.text
+
+
+@pytest.mark.parametrize(
+    "roles_header",
+    [
+        None,
+        "",
+        "   ",
+        "FINANCE_CASHIER",
+        "ROLE_FINANCE_CASHIER",
+        "CAR_SALES_STAFF",
+        "SALES_MANAGER",
+        "GENERAL_MANAGER",
+        "CUSTOMER",
+        "VEHICLE_WAREHOUSE",
+    ],
+)
+def test_parts_assistant_rejects_unauthorized_or_missing_roles_with_403(
+    monkeypatch: pytest.MonkeyPatch, roles_header: str | None
+) -> None:
+    monkeypatch.setenv("PARTS_ASSISTANT_ENABLED", "true")
+    monkeypatch.setenv("PARTS_ASSISTANT_RATE_LIMIT_PER_MINUTE", "1")
+    opened = False
+
+    def fail_if_called(*args: object, **kwargs: object) -> PartsApiClient:
+        nonlocal opened
+        opened = True
+        raise AssertionError("PartsApiClient must not be created for unauthorized roles")
+
+    monkeypatch.setattr(PartsApiClient, "from_settings", classmethod(fail_if_called))
+    limiter = SlidingWindowRateLimiter(clock=lambda: 900.0)
+    app.dependency_overrides[get_rate_limiter] = lambda: limiter
+    try:
+        headers = {"X-User-Id": "denied-user"}
+        if roles_header is not None:
+            headers["X-User-Roles"] = roles_header
+        health_resp = client.get(HEALTH_URL, headers=headers)
+        chat_resp = client.post(CHAT_URL, json={"message": "Kiểm tra tồn kho lọc gió"}, headers=headers)
+    finally:
+        app.dependency_overrides.pop(get_rate_limiter, None)
+
+    assert health_resp.status_code == 403, health_resp.text
+    assert chat_resp.status_code == 403, chat_resp.text
+    assert opened is False
+    # Unauthorized request must be rejected before consuming any rate-limit slot.
+    assert limiter.allow(derive_owner_key(user_id="denied-user"), max_requests=1) is True

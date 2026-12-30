@@ -6,6 +6,7 @@ method: POST
 headers:
   Accept: application/json
   Content-Type: application/json
+  X-User-Roles: WAREHOUSE_STAFF
 body:
   type: json
   content: |-

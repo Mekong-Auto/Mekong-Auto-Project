@@ -26,14 +26,55 @@ from app.parts_assistant.services.rate_limiter import (
 from app.parts_assistant.tools.parts_tools import build_parts_tool_registry
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/api/v1/ai/parts-assistant", tags=["parts-assistant"])
 
+ALLOWED_PARTS_ASSISTANT_ROLES: frozenset[str] = frozenset(
+    {
+        "WAREHOUSE_STAFF",
+        "TECHNICIAN",
+        "SERVICE_ADVISOR",
+        "WARRANTY_SPECIALIST",
+    }
+)
+FORBIDDEN_ROLE_DETAIL = "Forbidden: role is not authorized to use AI Parts Assistant"
 FEATURE_DISABLED_DETAIL = "AI Parts Assistant is disabled"
 RATE_LIMIT_EXCEEDED_DETAIL = "Too many requests to AI Parts Assistant. Please retry later."
 _default_memory_store = ConversationMemoryStore()
 _default_rate_limiter = SlidingWindowRateLimiter()
 _redis_lock = threading.Lock()
 _redis_clients: dict[tuple[str, float], Any] = {}
+
+
+def parse_user_roles(raw_roles: str | None) -> frozenset[str]:
+    """Parse Gateway-injected X-User-Roles CSV header and normalize optional ROLE_ prefix."""
+    if not raw_roles:
+        return frozenset()
+    normalized: set[str] = set()
+    for part in raw_roles.split(","):
+        token = part.strip().upper()
+        if not token:
+            continue
+        if token.startswith("ROLE_"):
+            token = token[5:]
+        if token:
+            normalized.add(token)
+    return frozenset(normalized)
+
+
+def require_allowed_role(
+    x_user_roles: str | None = Header(default=None, alias="X-User-Roles"),
+) -> frozenset[str]:
+    """Fail-closed server-side RBAC check on Gateway-supplied X-User-Roles."""
+    roles = parse_user_roles(x_user_roles)
+    if not (roles & ALLOWED_PARTS_ASSISTANT_ROLES):
+        raise HTTPException(status_code=403, detail=FORBIDDEN_ROLE_DETAIL)
+    return roles
+
+
+router = APIRouter(
+    prefix="/api/v1/ai/parts-assistant",
+    tags=["parts-assistant"],
+    dependencies=[Depends(require_allowed_role)],
+)
 
 
 def _get_redis_client(settings: PartsAssistantSettings) -> Any | None:

@@ -300,6 +300,7 @@ services:
       - "127.0.0.1:8000:8000"
     environment:
       - PORT=8000
+      - APP_ENV=${APP_ENV:-development}
       - PYTHONUNBUFFERED=1
       - TZ=Asia/Ho_Chi_Minh
       - MODEL_PATH=/app/models/lead_scoring_random_forest_pipeline.joblib
