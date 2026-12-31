@@ -107,6 +107,9 @@ export function CustomerPartOrdersTab() {
   } = useQuery({
     queryKey: ['staff-customer-part-orders'],
     queryFn: () => fetchCustomerPartOrders({}, accessToken),
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: 'always',
+    refetchOnMount: 'always',
     retry: false,
   });
 
@@ -127,6 +130,7 @@ export function CustomerPartOrdersTab() {
     onSuccess: (updated) => {
       setActionError('');
       setActionBanner(`Đã hoàn tất lịch hẹn ${updated.orderNumber}.`);
+      queryClient.invalidateQueries({ queryKey: ['staff-parts-revenue'] });
       queryClient.invalidateQueries({ queryKey: ['staff-customer-part-orders'] });
     },
     onError: (err: unknown) => {

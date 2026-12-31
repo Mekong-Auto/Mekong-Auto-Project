@@ -171,6 +171,9 @@ export function PartsCatalogPage() {
   const combined = terms.length > 1 || (terms.length > 0 && search !== '');
   const directQuery = terms[0] ?? search;
   const catalog = useQuery({
+    refetchInterval: combined ? false : 60_000,
+    refetchOnWindowFocus: 'always',
+    refetchOnMount: 'always',
     enabled: !model,
     queryKey: combined
       ? ['customer-parts-candidates', terms, sortOption]
@@ -195,6 +198,9 @@ export function PartsCatalogPage() {
     queryKey: ['customer-part-detail', selectedPartId],
     queryFn: () => (selectedPartId ? getPartDetailById(selectedPartId) : null),
     enabled: !!selectedPartId,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: 'always',
+    refetchOnMount: 'always',
   });
 
   const handleOpenDetail = (id: string) => {

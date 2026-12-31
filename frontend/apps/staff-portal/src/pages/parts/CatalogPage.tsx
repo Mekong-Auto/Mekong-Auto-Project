@@ -51,7 +51,7 @@ function PartProfit({ part }: { part: PartSummaryDTO }) {
     queryKey: ['staff-part-detail', part.partId],
     queryFn: () => fetchPartById(part.partId),
     retry: false,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: 'always',
   });
 
   if (isPending) return <div className="text-muted">Đang tải lãi…</div>;
@@ -129,6 +129,9 @@ export function CatalogPage() {
     isFetching: isCatalogFetching,
     refetch: refetchCatalog,
   } = useQuery({
+    refetchOnWindowFocus: 'always',
+    refetchOnMount: 'always',
+    refetchInterval: 60_000,
     queryKey: [
       'staff-parts-catalog',
       catalogKeyword,
@@ -230,10 +233,13 @@ export function CatalogPage() {
   });
 
   const handleOpenEdit = async (part: PartSummaryDTO) => {
-    setEditingPart(part);
     setEditError(null);
     try {
       const full = await fetchPartById(part.partId);
+      if (!Number.isFinite(full.unitCost) || !full.status || full.partId !== part.partId) {
+        throw new Error('Thiếu dữ liệu phụ tùng');
+      }
+      setEditingPart(part);
       setEditForm({
         partName: full.partName,
         unit: full.unit,
@@ -241,20 +247,12 @@ export function CatalogPage() {
         retailPrice: full.retailPrice,
         warrantyMonths: full.warrantyMonths,
         minSafetyStock: full.minSafetyStock,
-        warehouseLocation: full.warehouseLocation || 'KHO-A-01-K1',
-        status: full.status || 'ACTIVE',
+        warehouseLocation: full.warehouseLocation ?? '',
+        status: full.status,
       });
     } catch {
-      setEditForm({
-        partName: part.partName,
-        unit: part.unit,
-        unitCost: Math.round(part.retailPrice * 0.75),
-        retailPrice: part.retailPrice,
-        warrantyMonths: 12,
-        minSafetyStock: part.minSafetyStock,
-        warehouseLocation: 'KHO-A-01-K1',
-        status: part.status || 'ACTIVE',
-      });
+      setEditingPart(null);
+      showToast('error', 'Không lấy được thông tin và giá vốn từ kho. Vui lòng tải lại trước khi sửa.');
     }
   };
 

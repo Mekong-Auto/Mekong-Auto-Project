@@ -51,6 +51,9 @@ export function PartOrdersPage() {
     queryFn: () => listMyCustomerPartOrders(session!.accessToken, user?.id),
     enabled: Boolean(isAuthenticated && session?.accessToken && user?.id),
     retry: false,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: 'always',
+    refetchOnMount: 'always',
   });
 
   const [filter, setFilter] = useState<PartOrderFilter>('ALL');
