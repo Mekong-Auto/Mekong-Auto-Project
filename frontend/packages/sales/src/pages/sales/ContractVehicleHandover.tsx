@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import {
   AlertTriangle,
   BadgeCheck,
@@ -311,6 +311,7 @@ export function ContractVehicleHandover({
   startDraft = false,
   vehicle,
   refreshVehicle,
+  onCreated,
 }: {
   contract: SalesContract;
   accessToken: string;
@@ -318,6 +319,7 @@ export function ContractVehicleHandover({
   startDraft?: boolean;
   vehicle?: VinInventoryItem;
   refreshVehicle?: () => void;
+  onCreated?: (handover: HandoverResponse) => void;
 }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -369,6 +371,13 @@ export function ContractVehicleHandover({
     isAccessoryIssue: boolean;
   } | null>(null);
   const [pendingReconcile, setPendingReconcile] = useState<ReconcileOperation | null>(null);
+  const [printing, setPrinting] = useState(false);
+
+  useEffect(() => {
+    const clearPrintSheet = () => setPrinting(false);
+    window.addEventListener('afterprint', clearPrintSheet);
+    return () => window.removeEventListener('afterprint', clearPrintSheet);
+  }, []);
 
   useEffect(() => {
     activeScopeRef.current = { contractId: contract.id, userId: user?.id };
@@ -385,6 +394,7 @@ export function ContractVehicleHandover({
     setActionNotice('');
     setActionError(null);
     setPendingReconcile(null);
+    setPrinting(false);
   }, [contract.id, startDraft, user?.id]);
 
   const isSameScope = (targetContractId: string, targetUserId?: string) =>
@@ -690,7 +700,7 @@ export function ContractVehicleHandover({
     setActionError(null);
 
     try {
-      await createMutation.mutateAsync({
+      const created = await createMutation.mutateAsync({
         contractId: targetContractId,
         input: {
           handoverDate: isoDate,
@@ -702,6 +712,7 @@ export function ContractVehicleHandover({
       if (!isSameScope(targetContractId, targetUserId)) return;
       setFormMode(null);
       setActionNotice('Đã tạo bản nháp biên bản bàn giao.');
+      onCreated?.(created);
     } catch (error) {
       if (!isSameScope(targetContractId, targetUserId)) return;
       const code = error instanceof SalesApiError ? error.code : undefined;
@@ -888,8 +899,11 @@ export function ContractVehicleHandover({
               {createMutation.isPending || updateMutation.isPending ? 'Đang lưu…' : 'Lưu bản nháp'}
             </Button>
           )}
-          {handover && !handoverQuery.isError && (
-            <Button type="button" variant="outline" size="sm" onClick={() => window.print()}>
+          {handover && (isSalesManager || (isCarSalesStaff && isOwnerStaff)) && !handoverQuery.isError && (
+            <Button type="button" variant="outline" size="sm" onClick={() => {
+              flushSync(() => setPrinting(true));
+              window.print();
+            }}>
               <Printer size={14} /> In biên bản bàn giao
             </Button>
           )}
@@ -1284,7 +1298,7 @@ export function ContractVehicleHandover({
         </Card>
       </div>
       <aside className="xl:sticky xl:top-4 print:hidden">{actionsAndConditions}</aside>
-      {handover && createPortal(
+      {printing && handover && createPortal(
         <section id="vehicle-handover-print-sheet" aria-hidden="true">
           <style>{`
             #vehicle-handover-print-sheet { display: none; }

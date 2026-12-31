@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@mekong/auth';
 import { Button, Card, EmptyState, PageHeader, buttonClass } from '@mekong/ui';
 import { useVehicleHandover, useVehicleHandoverByContract } from '../../features/sales/hooks/use-vehicle-handovers';
@@ -11,13 +11,15 @@ import { useSalesBasePath } from './sales-navigation';
 
 export function VehicleHandoverDetailPage() {
   const basePath = `${useSalesBasePath()}/vehicle-handovers`;
+  const navigate = useNavigate();
   const { handoverId } = useParams();
   const [params, setParams] = useSearchParams();
-  const { user, session } = useAuth();
+  const { user, session, isAuthenticated, isInitializing } = useAuth();
   const token = session?.accessToken ?? '';
   const roles = user?.roles.map((role) => role.replace(/^ROLE_/, '')) ?? [];
   const isManager = roles.includes('SALES_MANAGER');
-  const canRead = Boolean(token && !token.startsWith('demo.') && (isManager || roles.includes('CAR_SALES_STAFF')));
+  const canRead = Boolean(isAuthenticated && !isInitializing && user?.id && token
+    && !token.startsWith('demo.') && (isManager || roles.includes('CAR_SALES_STAFF')));
   const requestedContractId = params.get('contractId') || undefined;
   const choosingContract = !handoverId && !requestedContractId;
 
@@ -137,6 +139,7 @@ export function VehicleHandoverDetailPage() {
           startDraft={!handoverId}
           vehicle={inventoryVehicle}
           refreshVehicle={() => void vehicle.refetch()}
+          onCreated={(handover) => navigate(`${basePath}/${encodeURIComponent(handover.id)}`, { replace: true })}
         />
       ) : (
         <Card className="p-4 text-sm text-muted">
