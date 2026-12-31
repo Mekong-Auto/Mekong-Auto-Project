@@ -7,6 +7,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
@@ -60,6 +61,21 @@ public class SecurityConfig {
             "SALES_MANAGER",
             "ADMIN"
     );
+
+    // Financial reports always require verified JWTs, even in permissive development mode.
+    @Bean
+    @Order(1)
+    SecurityFilterChain directorReportChain(HttpSecurity http, JwtAuthenticationConverter converter) throws Exception {
+        return http.securityMatcher("/api/v1/parts/analytics/director/**")
+                .cors(Customizer.withDefaults())
+                .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/api/v1/parts/analytics/director/dashboard")
+                        .hasAnyRole("GENERAL_MANAGER", "SYSTEM_ADMIN")
+                        .anyRequest().denyAll())
+                .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(converter)))
+                .build();
+    }
 
     @Bean
     @ConditionalOnProperty(name = "parts.security.enabled", havingValue = "false", matchIfMissing = true)
@@ -176,7 +192,6 @@ public class SecurityConfig {
     }
 
     @Bean
-    @ConditionalOnProperty(name = "parts.security.enabled", havingValue = "true")
     @ConditionalOnMissingBean(JwtDecoder.class)
     JwtDecoder partsJwtDecoder(
             @Value("${parts.security.jwk-set-uri:http://localhost:8081/.well-known/jwks.json}") String jwkSetUri,
