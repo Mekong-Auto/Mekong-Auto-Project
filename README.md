@@ -13,7 +13,7 @@
 | **Cơ sở dữ liệu** | **PostgreSQL 17** | Hỗ trợ transaction và khóa bi quan theo dòng (`FOR UPDATE`) chống bán/giữ trùng VIN. |
 | **Frontend Web** | **React 19.3.0 + TypeScript 5.9.3** | Xây dựng 3 Cổng Portal tập trung: Customer, Staff & Operations (Showroom, CRM, Cố vấn, 25 khoang, Kho), Admin & Executive. |
 | **Mobile App** | **React Native 0.87.1 (kèm React 19.2.3)** | Dùng chung TypeScript với Web cho Kỹ thuật viên (tại khoang), Cố vấn dịch vụ (quét VIN, chụp ảnh) và Tư vấn bán hàng. |
-| **AI / Data** | **Python 3.12.10 + scikit-learn 1.7.2 + FastAPI** | Chấm điểm khách tiềm năng AI Lead Scoring (Hot/Warm/Cold, giải thích dự đoán) & Trợ lý AI tra cứu phụ tùng chỉ đọc (AI Parts Assistant cho 6.000 mã phụ tùng). |
+| **AI / Data** | **Python 3.12.10 + scikit-learn 1.7.2 + FastAPI** | Chấm điểm khách tiềm năng AI Lead Scoring (Hot/Warm/Cold) & Trợ lý AI tra cứu phụ tùng chỉ đọc (AI Parts Assistant cho 6.000 mã phụ tùng). |
 | **Tích hợp & DevOps** | **Mockoon 9.0.0 + Docker + GitHub Actions** | Giả lập API cổng hãng xe (triệu hồi, xe đang về, claim bảo hành, backorder), CI/CD tự động cho nhóm 10 người. |
 
 ---
@@ -28,7 +28,7 @@
 - **SV06 (Frontend Sales & CRM):** `staff-portal` (Showroom, Pipeline lead AI, Hồ sơ VIN 360, Báo giá, Dashboard kinh doanh).
 - **SV07 (Frontend Service & Parts):** `staff-portal` (Màn hình Cố vấn dịch vụ, Bảng Kanban 25 khoang WebSocket, Quầy phụ tùng, Quyết toán).
 - **SV08 (Mobile Developer):** `mobile-app` (App Kỹ thuật viên chuyển trạng thái, App Cố vấn quét mã VIN và chụp ảnh xe).
-- **SV09 (Data / AI):** `ai-service` (Mô hình AI Lead Scoring Hot/Warm/Cold, đo lường ROC-AUC/Precision/Recall/Calibration, giải thích dự đoán & Trợ lý AI tra cứu phụ tùng chỉ đọc AI Parts Assistant).
+- **SV09 (Data / AI):** `ai-service` (Mô hình AI Lead Scoring Hot/Warm/Cold, đo lường ROC-AUC/Precision/Recall/Calibration & Trợ lý AI tra cứu phụ tùng chỉ đọc AI Parts Assistant).
 - **SV10 (QA / DevOps):** `devops/` & `tests/` (Hạ tầng Docker, CI/CD GitHub Actions, Mockoon cổng hãng, Kiểm thử đồng thời giữ VIN).
 
 ---

@@ -1,0 +1,27 @@
+$kind: http-request
+name: '02. [AUTH] Đăng nhập Thủ kho phụ tùng (parts.wh) lấy RS256 JWT'
+description: 'Đăng nhập qua Identity Service qua API Gateway bằng tài khoản seed parts.wh (ROLE_WAREHOUSE_STAFF).'
+url: '{{gateway_base_url}}/api/v1/auth/internal/login'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "identifier": "parts.wh",
+      "password": "{{seed_password}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('E2E_AI_PA_02 - Đăng nhập parts.wh thành công và nhận JWT có role WAREHOUSE_STAFF', function () {
+          pm.response.to.have.status(200);
+          var data = pm.response.json().data;
+          pm.expect(data.accessToken).to.be.a('string').and.not.empty;
+          pm.expect(data.user.roles).to.include('WAREHOUSE_STAFF');
+          pm.collectionVariables.set('parts_wh_token', data.accessToken);
+      });
+    language: text/javascript
+order: 2000

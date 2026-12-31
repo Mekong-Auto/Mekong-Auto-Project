@@ -145,6 +145,11 @@
       transform 0.22s ease-out;
   }
 
+  .cv-auto {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 560px;
+  }
+
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }

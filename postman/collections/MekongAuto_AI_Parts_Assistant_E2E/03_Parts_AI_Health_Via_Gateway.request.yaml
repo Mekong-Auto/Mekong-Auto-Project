@@ -1,0 +1,21 @@
+$kind: http-request
+name: '03. [HEALTH] Kiểm tra AI Parts Assistant Health qua API Gateway có JWT'
+description: 'Xác minh Gateway định tuyến /api/v1/ai/parts-assistant/health sang ai-service sau khi xác thực RS256 JWT.'
+url: '{{gateway_base_url}}/api/v1/ai/parts-assistant/health'
+method: GET
+headers:
+  Accept: application/json
+  Authorization: 'Bearer {{parts_wh_token}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('E2E_AI_PA_03 - Health qua Gateway trả 200 với status UP và cờ enabled/llm_configured', function () {
+          pm.response.to.have.status(200);
+          var json = pm.response.json();
+          pm.expect(json.status).to.eql('UP');
+          pm.expect(json.enabled).to.be.a('boolean');
+          pm.expect(json.llm_configured).to.be.a('boolean');
+          pm.collectionVariables.set('parts_ai_enabled', String(json.enabled));
+      });
+    language: text/javascript
+order: 3000

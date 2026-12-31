@@ -12,6 +12,9 @@ const VehicleCatalogPage = lazy(() =>
 const VehicleDetailPage = lazy(() =>
   import('../pages/VehicleDetailPage').then((m) => ({ default: m.VehicleDetailPage })),
 );
+const Showroom3DPage = lazy(() =>
+  import('../pages/Showroom3DPage').then((m) => ({ default: m.Showroom3DPage })),
+);
 const TestDrivePage = lazy(() =>
   import('../pages/TestDrivePage').then((m) => ({ default: m.TestDrivePage })),
 );
@@ -91,6 +94,8 @@ export const customerRoutes: RouteObject[] = [
   { path: '/register', element: <RegisterPage /> },
   { path: '/forgot-password', element: <ForgotPasswordPage /> },
   { path: '/parts', element: <Navigate to="/customer/parts" replace /> },
+  { path: '/showroom-3d', element: <Navigate to="/customer/showroom-3d" replace /> },
+  { path: '/customer/showroom-3d', element: <Showroom3DPage /> },
 
   {
     element: <PublicLayout />,

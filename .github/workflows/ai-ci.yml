@@ -44,8 +44,15 @@ jobs:
       - name: Compile & Module Import Check
         run: |
           cd ai-service
-          python -m compileall -q app src tests
+          python -m compileall -q app src tests scripts
           python -c "import app.main, src.data.extract_sales_db, src.evaluation.final_evaluation, src.models.predict, src.models.train"
+
+      - name: Lint & Security SAST (Ruff + Bandit)
+        run: |
+          cd ai-service
+          pip install --retries 5 --timeout 60 --quiet ruff==0.9.6 bandit==1.8.3
+          ruff check app src tests scripts
+          bandit -r app src scripts -ll -q
 
       - name: Run Pytest
         run: |

@@ -17,10 +17,25 @@ import { Container, Eyebrow } from '../components/ui/Section';
 const MODELS = [
   { code: 'COROLLA-CROSS', label: 'Corolla Cross' },
   { code: 'COROLLA-ALTIS', label: 'Corolla Altis' },
-  { code: 'HILUX-REVO', label: 'Hilux Revo' },
+  { code: 'CAMRY', label: 'Camry' },
+  { code: 'VIOS', label: 'Vios' },
+  { code: 'FORTUNER', label: 'Fortuner' },
+  { code: 'INNOVA-CROSS', label: 'Innova Cross' },
+  { code: 'VELOZ-CROSS', label: 'Veloz Cross' },
+  { code: 'HILUX', label: 'Hilux' },
 ] as const;
 
-const CATEGORY_ORDER = ['ENGINE', 'BRAKE', 'CHASSIS', 'STEERING', 'DRIVETRAIN', 'TRANSMISSION', 'HVAC'];
+const CATEGORY_ORDER = [
+  'ENGINE',
+  'BRAKE',
+  'CHASSIS',
+  'STEERING',
+  'DRIVETRAIN',
+  'TRANSMISSION',
+  'HVAC',
+  'ELECTRICAL',
+  'DIAGNOSTIC',
+];
 const CATEGORY_LABELS: Record<string, string> = {
   ENGINE: 'Động cơ & bảo dưỡng',
   BRAKE: 'Hệ thống phanh',
@@ -29,6 +44,8 @@ const CATEGORY_LABELS: Record<string, string> = {
   DRIVETRAIN: 'Hệ truyền động',
   TRANSMISSION: 'Hộp số',
   HVAC: 'Điều hòa & thông gió',
+  ELECTRICAL: 'Điện & điện tử',
+  DIAGNOSTIC: 'Kiểm tra & chẩn đoán',
 };
 
 function hoursLabel(value: number): string {
@@ -47,9 +64,10 @@ function parseRecommendedItems(raw: string): string[] {
 function groupByCategory(operations: ServicePriceOperation[]) {
   const groups = new Map<string, ServicePriceOperation[]>();
   for (const operation of operations) {
-    const list = groups.get(operation.category) ?? [];
+    const categoryKey = operation.category.trim().toUpperCase();
+    const list = groups.get(categoryKey) ?? [];
     list.push(operation);
-    groups.set(operation.category, list);
+    groups.set(categoryKey, list);
   }
   const rank = (category: string) => {
     const index = CATEGORY_ORDER.indexOf(category);
@@ -132,6 +150,7 @@ export function ServicePricePage() {
             <button
               key={item.code}
               type="button"
+              aria-pressed={item.code === model}
               onClick={() => setModel(item.code)}
               className={cn(
                 'rounded-full border px-4 py-2 text-[13px] font-semibold transition-colors',

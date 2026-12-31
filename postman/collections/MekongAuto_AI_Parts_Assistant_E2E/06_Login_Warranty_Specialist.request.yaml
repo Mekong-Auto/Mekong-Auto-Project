@@ -1,0 +1,27 @@
+$kind: http-request
+name: '06. [RBAC] Đăng nhập Chuyên viên bảo hành (warranty) lấy RS256 JWT'
+description: 'Đăng nhập tài khoản seed warranty (ROLE_WARRANTY_SPECIALIST) để kiểm tra đồng bộ phân quyền với parts-service.'
+url: '{{gateway_base_url}}/api/v1/auth/internal/login'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "identifier": "warranty",
+      "password": "{{seed_password}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('E2E_AI_PA_06 - Đăng nhập warranty thành công và có role WARRANTY_SPECIALIST', function () {
+          pm.response.to.have.status(200);
+          var data = pm.response.json().data;
+          pm.expect(data.accessToken).to.be.a('string').and.not.empty;
+          pm.expect(data.user.roles).to.include('WARRANTY_SPECIALIST');
+          pm.collectionVariables.set('warranty_token', data.accessToken);
+      });
+    language: text/javascript
+order: 6000

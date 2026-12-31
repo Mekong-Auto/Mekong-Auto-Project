@@ -477,8 +477,8 @@ export function VehicleShowcaseSection({ onActiveModelChange }: VehicleShowcaseS
                       <img
                         src={model.showcaseImage}
                         alt={`${model.name} góc ngang thân xe`}
-                        width={1810}
-                        height={960}
+                        width={1280}
+                        height={679}
                         draggable={false}
                         loading="lazy"
                         decoding="async"
@@ -490,10 +490,11 @@ export function VehicleShowcaseSection({ onActiveModelChange }: VehicleShowcaseS
                     <img
                       src={model.showcaseImage}
                       alt={`${model.name} góc ngang thân xe`}
-                      width={1810}
-                      height={960}
+                      width={1280}
+                      height={679}
                       draggable={false}
                       loading="lazy"
+                      fetchPriority="low"
                       decoding="async"
                       style={CAR_SHADOW_FEATHER_MASK}
                       className="h-full w-full object-contain"

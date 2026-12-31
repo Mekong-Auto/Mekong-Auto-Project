@@ -1,0 +1,24 @@
+$kind: http-request
+name: '1.14 [Parts AI] Chan field thua tren ChatRequest (POST /api/v1/ai/parts-assistant/chat)'
+description: 'Xác minh ChatRequest áp dụng extra=forbid chặn field nhạy cảm truyền lén trong body (422) hoặc 503 khi tính năng đang tắt.'
+url: '{{ai_base_url}}/api/v1/ai/parts-assistant/chat'
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+  X-User-Roles: WAREHOUSE_STAFF
+body:
+  type: json
+  content: |-
+    {
+      "message": "Tìm phụ tùng lọc gió",
+      "access_token": "forged-body-token"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('TC_AI_01.14 - Chặn field access_token trong body trả 422 (hoặc 503 nếu đang tắt)', function () {
+          pm.expect([422, 503]).to.include(pm.response.code);
+      });
+    language: text/javascript
+order: 14000

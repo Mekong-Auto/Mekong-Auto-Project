@@ -53,9 +53,9 @@ let cachedTier: DeviceTier | null = null;
 
 /**
  * Phân tầng hiệu năng thiết bị (`low` / `mid` / `high`) để thích ứng cấu hình 3D:
- * - `low`: mobile màn hình nhỏ (<768px), RAM <= 4 GB, CPU <= 4 luồng, Data Saver, hoặc GPU giả lập phần mềm.
- * - `mid`: laptop GPU tích hợp (Intel UHD/HD/Iris, Mesa...) hoặc RAM/CPU tầm trung.
- * - `high`: PC / laptop GPU rời / Apple Silicon.
+ * - `low`: mobile màn hình nhỏ (<768px), RAM <= 4 GB, CPU <= 4 luồng, Data Saver, mạng 2G/3G, hoặc GPU giả lập phần mềm.
+ * - `mid`: laptop GPU tích hợp (Intel UHD/HD/Iris, AMD tích hợp, Mesa), tablet, hoặc trình duyệt ẩn GPU string -> mở Trang chủ 2D tức thì (<1s) + nút "Mở chế độ 3D" 1 chạm, tắt ShadowMap để giữ 60fps.
+ * - `high`: PC / laptop có GPU rời rõ ràng (NVIDIA GeForce/RTX/GTX/Quadro, AMD Radeon RX/Pro, Intel Arc) hoặc Apple Silicon trên desktop (>=1024px) + mạng ổn định.
  */
 export function detectDeviceTier(): DeviceTier {
   if (cachedTier) return cachedTier;
@@ -63,9 +63,12 @@ export function detectDeviceTier(): DeviceTier {
 
   const nav = navigator as NavigatorWithDeviceHints;
   const isMobileViewport = window.innerWidth < 768;
+  const isDesktopViewport = window.innerWidth >= 1024;
   const saveData = Boolean(nav.connection?.saveData);
   const slowNet =
-    nav.connection?.effectiveType === '2g' || nav.connection?.effectiveType === 'slow-2g';
+    nav.connection?.effectiveType === '2g' ||
+    nav.connection?.effectiveType === 'slow-2g' ||
+    nav.connection?.effectiveType === '3g';
   const lowMem = typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 4;
   const lowCpu = typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency <= 4;
 
@@ -81,15 +84,25 @@ export function detectDeviceTier(): DeviceTier {
   }
 
   const midMem = typeof nav.deviceMemory === 'number' && nav.deviceMemory < 8;
-  const midCpu = typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency < 8;
-  const integratedGpu = /intel.*(uhd|hd graphics|iris)|mesa|radeon\(tm\) graphics/i.test(gpu);
+  const midCpu = typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency < 6;
+  const integratedGpu =
+    /intel.*(uhd|hd graphics|iris)|mesa|radeon\(tm\) graphics|vega\s*\d*|radeon\s*(610m|660m|680m|740m|760m|780m|880m|890m)/i.test(
+      gpu,
+    );
 
-  if (midMem || midCpu || integratedGpu) {
+  if (midMem || midCpu || integratedGpu || !isDesktopViewport) {
     cachedTier = 'mid';
     return cachedTier;
   }
 
-  cachedTier = 'high';
+  // Chỉ tự kích hoạt Hero 3D trên máy xác nhận có GPU hiệu năng cao (GPU rời / Apple Silicon).
+  // Mọi trường hợp GPU ẩn hoặc không rõ danh tính đều rơi về `mid` để tránh làm đơ máy người dùng phổ thông.
+  const confirmedStrongGpu =
+    /nvidia|geforce|\brtx\b|\bgtx\b|quadro|titan|radeon\s*(rx|pro|r9|vii|fury)|intel.*arc|apple\s*(m[1-9]|gpu)/i.test(
+      gpu,
+    );
+
+  cachedTier = confirmedStrongGpu ? 'high' : 'mid';
   return cachedTier;
 }
 
@@ -115,13 +128,13 @@ export function getDevice3DProfile(): Device3DProfile {
     return {
       tier,
       isMobileViewport,
-      autoStartHero3D: true,
+      autoStartHero3D: false,
       autoWarmConfigurator3D: false,
-      maxPixelRatio: 1.25,
+      maxPixelRatio: 1,
       antialias: true,
-      enableShadows: true,
-      shadowMapSize: 512,
-      gltfCacheMaxEntries: 2,
+      enableShadows: false,
+      shadowMapSize: 0,
+      gltfCacheMaxEntries: 1,
     };
   }
 
@@ -129,11 +142,11 @@ export function getDevice3DProfile(): Device3DProfile {
     tier,
     isMobileViewport,
     autoStartHero3D: true,
-    autoWarmConfigurator3D: true,
-    maxPixelRatio: 1.5,
+    autoWarmConfigurator3D: false,
+    maxPixelRatio: 1.35,
     antialias: true,
     enableShadows: true,
-    shadowMapSize: 1024,
+    shadowMapSize: 768,
     gltfCacheMaxEntries: 2,
   };
 }

@@ -1,16 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { cn } from '../../lib/cn';
-import { getDevice3DProfile } from '../../lib/deviceTier';
 import {
   isSitePreloaderRevealed,
   notifySitePreloaderRevealed,
 } from '../../lib/sitePreloaderState';
-import {
-  getHeroPreloadState,
-  preloadCamryHeroAsset,
-  subscribeHeroLoadState,
-  warmCamryHeroController,
-} from '../home/camryHeroRig';
 
 const LOGO_URL = '/images/brand/logo-lockup.webp';
 
@@ -32,12 +25,10 @@ const LOGO_MASK_STYLE: CSSProperties = {
 };
 
 /**
- * Bespoke Mekong Auto Logo Preloader:
- * - Chỉ hiển thị tại Trang chủ (`/` hoặc `/customer`); các trang con vào thẳng 0ms.
- * - Trên Desktop (`mid`/`high`): khởi tạo & biên dịch 3D Camry ngay trong lúc màn chớp chạy
- *   (giới hạn tối đa ~3,2s nếu mạng chậm) để vừa mở rèm ra là có ngay xe 3D mượt 60fps,
- *   không bị đứng chờ & giật thêm một nhịp sau khi mở màn!
- * - Trên Mobile / máy yếu (`low`): mở màn gọn trong ~0,8s với ảnh Camry HD sắc nét.
+ * Bespoke Mekong Auto Logo Preloader (nhẹ, không khóa trang chờ 3D):
+ * - Chỉ hiển thị tại Trang chủ (`/` hoặc `/customer`) tối đa ~0,6s; các trang con vào thẳng 0ms.
+ * - KHÔNG import tĩnh Three.js hay tải ngầm model GLB để giữ bundle khởi đầu gọn nhẹ nhất
+ *   và không làm đơ máy yếu/mạng chậm; 3D trên máy cấu hình cao tự tải nền sau khi trang đã mở!
  */
 export function SitePreloader() {
   const shouldShowOnBoot = !isSitePreloaderRevealed() && isHomePathname();
@@ -49,76 +40,24 @@ export function SitePreloader() {
   const logoFillRef = useRef<HTMLImageElement>(null);
   const reflectionRef = useRef<HTMLImageElement>(null);
 
-  const targetProgressRef = useRef(20);
-  const currentProgressRef = useRef(12);
+  const targetProgressRef = useRef(35);
+  const currentProgressRef = useRef(18);
   const allReadyRef = useRef(false);
   const ignitedTriggeredRef = useRef(false);
 
-  // Trên các trang con (không chắn màn loading để mở trang tức thì 0ms):
-  // thông báo sẵn sàng ngay, sau đó âm thầm tải & biên dịch sẵn 3D Camry lúc trình duyệt rảnh
-  // (chỉ trên Desktop đủ cấu hình 3D) để khi quay về Trang chủ là có ngay 3D không phải đợi!
+  // Trên các trang con: thông báo sẵn sàng ngay 0ms, không tải ngầm 3D làm tốn băng thông người dùng.
   useEffect(() => {
     if (shouldShowOnBoot) return;
     notifySitePreloaderRevealed();
-
-    const profile = getDevice3DProfile();
-    if (!profile.autoStartHero3D) return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-
-    const existing = getHeroPreloadState();
-    if (existing.sceneReady || existing.failed) return;
-
-    let cancelled = false;
-    let idleId: number | null = null;
-
-    const startBackgroundWarmup = () => {
-      if (cancelled) return;
-      const current = getHeroPreloadState();
-      if (current.sceneReady || current.failed) return;
-      void preloadCamryHeroAsset().catch(() => {});
-      warmCamryHeroController();
-    };
-
-    // Nếu đang ở trang chi tiết xe (có ảnh/model 3D riêng), nhường băng thông trước ~3.2s
-    const isVehicleDetail = /^\/customer\/vehicles\/[^/]+/.test(window.location.pathname);
-    const delayMs = isVehicleDetail ? 3200 : 1400;
-
-    const timer = window.setTimeout(() => {
-      if (cancelled) return;
-      const win = window as Window & {
-        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-        cancelIdleCallback?: (id: number) => void;
-      };
-      if (typeof win.requestIdleCallback === 'function') {
-        idleId = win.requestIdleCallback(startBackgroundWarmup, { timeout: 2500 });
-      } else {
-        startBackgroundWarmup();
-      }
-    }, delayMs);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      if (idleId !== null) {
-        const win = window as Window & { cancelIdleCallback?: (id: number) => void };
-        win.cancelIdleCallback?.(idleId);
-      }
-    };
   }, [shouldShowOnBoot]);
 
   useEffect(() => {
     if (!visible) return;
 
-    const profile = getDevice3DProfile();
-    const waitHero3D = profile.autoStartHero3D;
-
     let cancelled = false;
     let fontsReady = false;
     let minSweepDone = false;
-    let softRevealUnlocked = !waitHero3D;
-    let heroState = getHeroPreloadState();
     let rafId = 0;
-    let hardIgniteTimer = 0;
 
     const paintProgress = (value: number) => {
       const fill = Math.min(100, Math.max(8, value));
@@ -138,44 +77,18 @@ export function SitePreloader() {
       if (cancelled || ignitedTriggeredRef.current) return;
       ignitedTriggeredRef.current = true;
       cancelAnimationFrame(rafId);
-      window.clearTimeout(hardIgniteTimer);
       currentProgressRef.current = 100;
       paintProgress(100);
       setIgnited(true);
     };
 
     const syncTarget = () => {
-      const heroDone = !waitHero3D || heroState.sceneReady || heroState.failed;
-      const ready = fontsReady && minSweepDone && (heroDone || softRevealUnlocked);
+      const ready = fontsReady && minSweepDone;
       allReadyRef.current = ready;
-      if (ready) {
-        targetProgressRef.current = 100;
-      } else if (waitHero3D) {
-        targetProgressRef.current = Math.min(92, Math.max(18, heroState.progress));
-      } else {
-        targetProgressRef.current = fontsReady ? 84 : 62;
-      }
+      targetProgressRef.current = ready ? 100 : fontsReady ? 86 : 68;
     };
 
     syncTarget();
-
-    // Trên Desktop đủ cấu hình 3D: bắt đầu tải & dựng sẵn 3D Camry ngay trong màn loading
-    // để lúc tách rèm ra là xe 3D đã hiển thị mượt mà luôn, không phải đứng chờ thêm lần 2!
-    const warmTimer = waitHero3D
-      ? window.setTimeout(() => {
-          if (cancelled) return;
-          void preloadCamryHeroAsset().catch(() => {});
-          warmCamryHeroController();
-        }, 16)
-      : 0;
-
-    const unsubHero = waitHero3D
-      ? subscribeHeroLoadState((s) => {
-          if (cancelled) return;
-          heroState = s;
-          syncTarget();
-        })
-      : () => {};
 
     if (document.fonts?.ready) {
       document.fonts.ready.then(() => {
@@ -188,37 +101,21 @@ export function SitePreloader() {
       syncTarget();
     }
 
-    // Nhịp quét ánh sáng logo tối thiểu 420ms -> tạo cảm giác mượt mà
+    // Nhịp quét logo gọn trong 300ms -> mở trang tức thì không để khách phải đợi
     const minSweepTimer = window.setTimeout(() => {
       if (cancelled) return;
       minSweepDone = true;
       syncTarget();
-    }, 420);
+    }, 300);
 
-    // Nếu mạng chậm quá 3,2s (Desktop) hoặc 900ms (Mobile), mở màn với ảnh Camry HD thay vì khóa lâu
-    const softRevealTimer = waitHero3D
-      ? window.setTimeout(() => {
-          if (cancelled) return;
-          softRevealUnlocked = true;
-          syncTarget();
-          hardIgniteTimer = window.setTimeout(() => {
-            if (!cancelled && allReadyRef.current) igniteNow();
-          }, 350);
-        }, 3200)
-      : 0;
-
-    // Chốt fail-open tuyệt đối nếu font ngoài mạng phản hồi chậm
-    const safetyTimer = window.setTimeout(
-      () => {
-        if (cancelled) return;
-        fontsReady = true;
-        minSweepDone = true;
-        softRevealUnlocked = true;
-        syncTarget();
-        igniteNow();
-      },
-      waitHero3D ? 3700 : 900,
-    );
+    // Chốt fail-open tuyệt đối sau 600ms kể cả khi font ngoài mạng phản hồi chậm
+    const safetyTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      fontsReady = true;
+      minSweepDone = true;
+      syncTarget();
+      igniteNow();
+    }, 600);
 
     let lastTs = performance.now();
     paintProgress(currentProgressRef.current);
@@ -231,7 +128,7 @@ export function SitePreloader() {
 
       const target = targetProgressRef.current;
       const curr = currentProgressRef.current;
-      const rate = allReadyRef.current ? 15.0 : 5.2;
+      const rate = allReadyRef.current ? 18.0 : 8.0;
       const next =
         Math.abs(target - curr) < 0.25 ? target : curr + (target - curr) * (1 - Math.exp(-rate * dt));
 
@@ -250,13 +147,9 @@ export function SitePreloader() {
 
     return () => {
       cancelled = true;
-      window.clearTimeout(warmTimer);
       window.clearTimeout(minSweepTimer);
-      window.clearTimeout(softRevealTimer);
-      window.clearTimeout(hardIgniteTimer);
       window.clearTimeout(safetyTimer);
       cancelAnimationFrame(rafId);
-      unsubHero();
     };
   }, [visible]);
 
@@ -275,12 +168,13 @@ export function SitePreloader() {
     };
   }, [visible, exiting]);
 
-  // Brief crystalline logo flash at full illumination, then theatrical top/bottom shutter split!
+  // Brief crystalline logo flash at full illumination, then fast shutter split
   useEffect(() => {
     if (!visible || !ignited || exiting) return;
     const splitTimer = window.setTimeout(() => {
       setExiting(true);
-    }, 160);
+      notifySitePreloaderRevealed();
+    }, 100);
     return () => window.clearTimeout(splitTimer);
   }, [visible, ignited, exiting]);
 
@@ -288,9 +182,7 @@ export function SitePreloader() {
     if (!exiting) return;
     const unmountTimer = window.setTimeout(() => {
       setVisible(false);
-      // Bắt đầu dựng WebGL / compile shader sau khi cửa chớp đã tách xong -> giữ 60fps tuyệt đối!
-      notifySitePreloaderRevealed();
-    }, 760);
+    }, 520);
     return () => window.clearTimeout(unmountTimer);
   }, [exiting]);
 
@@ -310,7 +202,7 @@ export function SitePreloader() {
       <div
         aria-hidden="true"
         className={cn(
-          'absolute inset-x-0 top-0 h-1/2 overflow-hidden bg-[#06080c] transition-transform duration-[860ms] ease-[cubic-bezier(0.76,0,0.24,1)] will-change-transform motion-reduce:transition-opacity',
+          'absolute inset-x-0 top-0 h-1/2 overflow-hidden bg-[#06080c] transition-transform duration-[520ms] ease-[cubic-bezier(0.76,0,0.24,1)] will-change-transform motion-reduce:transition-opacity',
           exiting ? '-translate-y-full motion-reduce:translate-y-0 motion-reduce:opacity-0' : 'translate-y-0',
         )}
       >
@@ -328,7 +220,7 @@ export function SitePreloader() {
       <div
         aria-hidden="true"
         className={cn(
-          'absolute inset-x-0 bottom-0 h-1/2 overflow-hidden bg-[#06080c] transition-transform duration-[860ms] ease-[cubic-bezier(0.76,0,0.24,1)] will-change-transform motion-reduce:transition-opacity',
+          'absolute inset-x-0 bottom-0 h-1/2 overflow-hidden bg-[#06080c] transition-transform duration-[520ms] ease-[cubic-bezier(0.76,0,0.24,1)] will-change-transform motion-reduce:transition-opacity',
           exiting ? 'translate-y-full motion-reduce:translate-y-0 motion-reduce:opacity-0' : 'translate-y-0',
         )}
       >
@@ -347,9 +239,11 @@ export function SitePreloader() {
               ref={reflectionRef}
               src={LOGO_URL}
               alt=""
+              width={520}
+              height={128}
               crossOrigin="anonymous"
               loading="eager"
-              decoding="sync"
+              decoding="async"
               draggable={false}
               className="size-full object-contain brightness-0 invert"
               style={{
@@ -429,9 +323,11 @@ export function SitePreloader() {
           <img
             src={LOGO_URL}
             alt="Mekong Auto"
+            width={520}
+            height={128}
             crossOrigin="anonymous"
             loading="eager"
-            decoding="sync"
+            decoding="async"
             draggable={false}
             className="absolute inset-0 size-full object-contain brightness-0 invert opacity-[0.18]"
           />
@@ -441,10 +337,12 @@ export function SitePreloader() {
             ref={logoFillRef}
             src={LOGO_URL}
             alt=""
+            width={520}
+            height={128}
             aria-hidden="true"
             crossOrigin="anonymous"
             loading="eager"
-            decoding="sync"
+            decoding="async"
             draggable={false}
             className="absolute inset-0 size-full object-contain brightness-0 invert"
             style={{

@@ -316,4 +316,37 @@ class LeadScoringClientTest {
             logbackLogger.detachAppender(appender);
         }
     }
+
+    @Test void attachesInternalApiKeyHeaderWhenConfiguredAndOmitsWhenBlank() throws Exception {
+        var authBuilder = RestClient.builder().baseUrl("http://ai.example");
+        var authServer = MockRestServiceServer.bindTo(authBuilder).build();
+        var authClient = new LeadScoringClient(authBuilder.build(), true, List.of(1, 2, 3), "dummy-internal-key");
+
+        authServer.expect(requestTo("http://ai.example/api/ai/lead-score"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(header(LeadScoringClient.INTERNAL_API_KEY_HEADER, "dummy-internal-key"))
+                .andRespond(request -> {
+                    String json = ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString();
+                    var id = new ObjectMapper().readTree(json).get("lead_id").asText();
+                    return withSuccess("{\"lead_id\":\"" + id + "\",\"probability\":0.75,\"level\":\"HOT\",\"model_version\":\"rf-clean-v2\"}",
+                            MediaType.APPLICATION_JSON).createResponse(request);
+                });
+
+        var result = authClient.scoreNew(LeadSource.WEBSITE, 1, min, max);
+        assertThat(result.status()).isEqualTo(SCORED);
+        assertThat(result.score()).isEqualByComparingTo("75.00");
+        authServer.verify();
+
+        // Blank key omits the header completely.
+        server.expect(requestTo("http://ai.example/api/ai/lead-score"))
+                .andExpect(headerDoesNotExist(LeadScoringClient.INTERNAL_API_KEY_HEADER))
+                .andRespond(request -> {
+                    String json = ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString();
+                    var id = new ObjectMapper().readTree(json).get("lead_id").asText();
+                    return withSuccess("{\"lead_id\":\"" + id + "\",\"probability\":0.45,\"level\":\"WARM\",\"model_version\":\"rf-clean-v2\"}",
+                            MediaType.APPLICATION_JSON).createResponse(request);
+                });
+        assertThat(client.scoreNew(LeadSource.WEBSITE, 1, min, max).status()).isEqualTo(SCORED);
+        server.verify();
+    }
 }

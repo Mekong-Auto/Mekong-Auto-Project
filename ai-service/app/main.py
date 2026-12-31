@@ -27,9 +27,13 @@ from app.config import (
     MODEL_PATH,
     MODEL_VERSION,
     get_internal_api_key,
+    is_internal_api_key_required,
     level_from_probability,
 )
-from app.parts_assistant.api.router import router as parts_assistant_router
+from app.parts_assistant.api.router import (
+    close_parts_assistant_resources,
+    router as parts_assistant_router,
+)
 from app.services.lead_scoring_service import LeadScoringService
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -42,7 +46,10 @@ async def lifespan(app: FastAPI):
         app.state.lead_scoring_service = LeadScoringService(str(MODEL_PATH))
     except RuntimeError as exc:
         raise RuntimeError(f"Failed to load model at startup: {exc}") from exc
-    yield
+    try:
+        yield
+    finally:
+        close_parts_assistant_resources()
 
 
 app = FastAPI(
@@ -134,8 +141,20 @@ def readiness() -> dict:
 
 
 def _require_internal_api_key(request: Request) -> None:
+    # End-user requests proxied through API Gateway carry Gateway-injected identity headers;
+    # Lead Scoring endpoints are strictly internal service-to-service (sales-service -> ai-service).
+    if request.headers.get("X-User-Id") is not None or request.headers.get("X-User-Roles") is not None:
+        raise HTTPException(
+            status_code=403,
+            detail="Internal Lead Scoring endpoint is restricted to internal services",
+        )
     expected_key = get_internal_api_key()
     if not expected_key:
+        if is_internal_api_key_required():
+            raise HTTPException(
+                status_code=503,
+                detail="AI_INTERNAL_API_KEY is required when APP_ENV is not development",
+            )
         return
     provided_key = (request.headers.get("X-AI-Api-Key") or "").strip()
     if not provided_key or not hmac.compare_digest(provided_key, expected_key):
