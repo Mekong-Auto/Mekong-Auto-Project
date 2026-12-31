@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { apiEndpoints } from '@mekong/api-client';
+import { PARTS_API_BASE } from '@mekong/api-client';
 import { useAuth } from '@mekong/auth';
 import { ChevronRight, FileSpreadsheet, Printer, RefreshCw, AlertCircle } from 'lucide-react';
 import {
   calculate,
+  validateReport,
+  totals,
   dateVN,
   daysBetween,
   group,
@@ -20,7 +22,7 @@ import './dashboard.css';
 
 const tabs = [
   'Tổng quan',
-  'Doanh thu & lợi nhuận',
+  'Doanh thu & giá vốn',
   'Tồn kho',
   'Nhập – xuất',
   'Đặt hàng hãng',
@@ -79,36 +81,26 @@ export function PartsDashboard() {
   const valid = from >= '1970-01-01' && from <= to && to <= today && daysBetween(from, to) < 366;
   useEffect(() => {
     setData(null);
+  }, [token, from, to]);
+  useEffect(() => {
     setError('');
     if (!valid || !token) return;
     const controller = new AbortController();
     let active = true;
     const timer = setTimeout(() => controller.abort(), 30000);
-    fetch(
-      apiEndpoints.auth +
-        '/api/v1/parts/analytics/director/dashboard?' +
-        new URLSearchParams({ from, to }),
-      {
-        headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
-        signal: controller.signal,
-        cache: 'no-store',
-      },
-    )
+    fetch(PARTS_API_BASE + '/analytics/director/dashboard?' + new URLSearchParams({ from, to }), {
+      headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+      signal: controller.signal,
+      cache: 'no-store',
+    })
       .then(async (res) => {
         if (!res.ok) throw new Error(String(res.status));
         const { data } = await res.json();
-        if (
-          !data?.asOf ||
-          !data.previousFrom ||
-          ![data.inventory, data.sales, data.orders, data.movements, data.waiting].every(
-            Array.isArray,
-          )
-        )
-          throw new Error();
-        if (active) setData(data);
+        if (active) setData(validateReport(data));
       })
       .catch((err) => {
-        if (active)
+        if (active) {
+          setData(null);
           setError(
             err.message === '403'
               ? 'Tài khoản chưa có quyền xem báo cáo phụ tùng.'
@@ -116,6 +108,7 @@ export function PartsDashboard() {
                 ? 'Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.'
                 : 'Không tải được báo cáo. Hãy kiểm tra kết nối và phiên bản dịch vụ Parts.',
           );
+        }
       })
       .finally(() => clearTimeout(timer));
     return () => {
@@ -124,6 +117,17 @@ export function PartsDashboard() {
       controller.abort();
     };
   }, [token, from, to, refresh, valid]);
+  useEffect(() => {
+    const sync = () => {
+      if (document.visibilityState === 'visible') setRefresh((n) => n + 1);
+    };
+    document.addEventListener('visibilitychange', sync);
+    const timer = setInterval(sync, 60000);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, []);
   function navigate(i: number, category = '') {
     setTab(i);
     setFilter(category);
@@ -235,15 +239,23 @@ function Content({ data, from, to, tab, compare, setCompare, navigate, filter }:
   const r = s.revenue,
     b = s.before;
   const inPeriod = s.orders.filter((o) => o.day >= from && o.day <= to);
+  const pos = totals(s.sales.filter((i) => i.channel === 'POS'));
   const sales: Metric[] = [
-    ['Doanh thu chưa VAT', r.net, '₫', b.net],
-    ['Lãi gộp ước tính', r.profit, '₫', b.profit],
-    ['Biên lãi ước tính', r.margin, '%', b.margin],
+    ['Tổng doanh số', r.gross, '₫', b.gross],
+    ['Bán tại quầy', pos.gross, '₫'],
+    [
+      'Đơn khách hoàn tất',
+      sum(
+        s.sales.filter((i) => i.channel !== 'POS'),
+        (i) => i.amount,
+      ),
+      '₫',
+    ],
     ['Giao dịch', r.count, '', b.count],
   ];
   const stock: Metric[] = [
     ['Giá trị tồn hiện tại', s.value, '₫'],
-    ['Dưới ngưỡng an toàn', s.low.length, 'mã'],
+    ['Đến ngưỡng an toàn', s.low.length, 'mã'],
     ['Hết khả dụng', s.empty.length, 'mã'],
     ['Đơn hãng còn mở', s.active.length],
   ];
@@ -259,16 +271,16 @@ function Content({ data, from, to, tab, compare, setCompare, navigate, filter }:
   ];
   const revenue: Metric[] = [
     ...sales,
-    ['Doanh số có VAT', r.gross, '₫', b.gross],
-    ['VAT 8%', r.gross - r.net, '₫', b.gross - b.net],
-    ['Giá vốn ước tính', r.cost, '₫', b.cost],
+    ['Vốn xuất tại quầy', pos.cost, '₫'],
+    ['Số lượng bán', r.qty, '', b.qty],
+    ['Mã đã bán', s.best.length],
     ['Trung bình / giao dịch', r.average, '₫', b.average],
   ];
   const move: Metric[] = [
-    ['Tồn đầu kỳ ước tính', s.opening, '₫'],
-    ['Nhập và tăng kho', s.incoming, '₫'],
-    ['Xuất và giảm kho', s.outgoing, '₫'],
-    ['Tồn cuối kỳ ước tính', s.closing, '₫'],
+    ['Dòng giao dịch', data.movements.length],
+    ['Nhập và tăng kho', s.incoming],
+    ['Xuất và giảm kho', s.outgoing],
+    ['Thay đổi số lượng', s.incoming - s.outgoing],
   ];
   const po: Metric[] = [
     ['Đơn tạo trong kỳ', inPeriod.length],
@@ -292,7 +304,7 @@ function Content({ data, from, to, tab, compare, setCompare, navigate, filter }:
   const metrics = [sales.concat(stock), revenue, inventory, move, po, alerts][tab];
   const stamp = new Date(data.asOf).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
   const note =
-    'Giá vốn và lãi gộp ước tính theo giá vốn danh mục hiện tại. Doanh thu gồm bán tại quầy và đơn khách hoàn tất, chưa tách giảm trừ. Phiếu xuất xưởng không được cộng vào doanh thu.';
+    'Doanh số theo phiếu bán tại quầy và đơn khách đã hoàn tất. Không cộng xuất xưởng. Giá vốn chỉ hiện khi có giao dịch xuất khớp mã phiếu, phụ tùng và số lượng. Chưa đủ dữ liệu thuế và giá vốn để tính lãi gộp.';
   const overview: Sheet = {
     title: tabs[tab],
     columns: ['Chỉ tiêu', 'Giá trị', 'Đơn vị', 'Kỳ trước'],
@@ -301,17 +313,6 @@ function Content({ data, from, to, tab, compare, setCompare, navigate, filter }:
       ['Cập nhật', stamp, '', ''],
       ...metrics.map(([k, v, u, prev]) => [k, v, u ?? '', compare ? (prev ?? null) : null]),
       ['Cơ sở tính', note, '', ''],
-      ...(tab === 2 ? [['Vòng quay ước tính', s.turnover, 'lần', null]] : []),
-      ...(tab === 3
-        ? [
-            [
-              'Định giá',
-              'Xuất xưởng và tồn đầu, cuối kỳ theo giá vốn hiện tại. Các giao dịch khác theo đơn giá ghi sổ.',
-              null,
-              null,
-            ],
-          ]
-        : []),
     ],
   };
   const detail: Sheet[] = [
@@ -403,7 +404,8 @@ function Content({ data, from, to, tab, compare, setCompare, navigate, filter }:
           <p className="pd-small">
             Tồn kho tại lần cập nhật gần nhất, độc lập với kỳ báo cáo.{' '}
             {s.stock.filter((i) => i.stock === null).length} mã thiếu bản ghi kho được loại khỏi
-            tổng. Vòng quay ước tính trong kỳ · {display(s.turnover)} lần.
+            tổng. Có {s.stock.filter((i) => i.status === 'ACTIVE').length} mã đang bán trên danh mục
+            khách hàng.
           </p>
         </>
       )}
@@ -411,8 +413,8 @@ function Content({ data, from, to, tab, compare, setCompare, navigate, filter }:
         <>
           <Trend {...chart} warehouse />
           <p className="pd-small">
-            Tồn đầu và cuối kỳ suy từ nhật ký và giá vốn hiện tại. Xuất xưởng dùng giá vốn hiện tại,
-            các dòng khác dùng đơn giá ghi sổ. Chênh lệch có thể do thay đổi giá hoặc thiếu lịch sử.
+            Số lượng theo nhật ký kho. Giá trị xuất xưởng để trống vì đơn giá lưu ở nguồn chưa xác
+            nhận là giá vốn.
           </p>
         </>
       )}

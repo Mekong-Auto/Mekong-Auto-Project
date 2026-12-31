@@ -38,17 +38,30 @@ public class PartsDirectorService {
         // Same sources and timestamp conventions as PartAnalyticsService.
         // Workshop issues are warehouse movements, not proof of a sale.
         var sales = jdbc.queryForList("""
-                select (s.created_at at time zone 'Asia/Ho_Chi_Minh')::date::text as day, 'POS' as channel, s.sale_id as receipt,
-                       p.part_number as sku, p.part_name as name, i.quantity as qty,
-                       i.total_price as amount, p.unit_cost * i.quantity as cost
-                from public.part_counter_sales s
-                join public.part_counter_sale_items i on i.sale_id = s.sale_id
-                join public.parts p on p.part_id = i.part_id
-                where s.created_at >= ? and s.created_at < ?
+                with lines as (
+                    select s.sale_id, s.sale_number, s.created_at, s.total_amount, i.part_id,
+                           sum(i.quantity) as qty, sum(i.total_price) as amount
+                    from public.part_counter_sales s
+                    left join public.part_counter_sale_items i using(sale_id)
+                    where s.created_at >= ? and s.created_at < ?
+                    group by s.sale_id, i.part_id
+                )
+                select (l.created_at at time zone 'Asia/Ho_Chi_Minh')::date::text as day,
+                       'POS' as channel, l.sale_number as receipt, p.part_number as sku, p.part_name as name,
+                       l.qty, l.amount, l.total_amount as receipt_total,
+                       case when t.qty = l.qty then t.cost end as cost
+                from lines l left join public.parts p using(part_id)
+                left join lateral (
+                    select sum(-quantity_changed) as qty, sum(-quantity_changed * unit_cost) as cost
+                    from public.part_stock_transactions
+                    where transaction_type = 'OUTBOUND_POS' and reference_number = l.sale_number
+                      and part_id = l.part_id and quantity_changed < 0
+                ) t on true
                 union all
-                select (o.updated_at + interval '7 hours')::date::text, o.order_type, o.order_id,
-                       o.part_number, o.part_name, o.quantity, o.unit_price * o.quantity, p.unit_cost * o.quantity
-                from public.part_customer_orders o join public.parts p on p.part_id = o.part_id
+                select (o.updated_at + interval '7 hours')::date::text, o.order_type, o.order_number,
+                       o.part_number, o.part_name, o.quantity, o.unit_price * o.quantity,
+                       o.unit_price * o.quantity, null
+                from public.part_customer_orders o
                 where o.status = 'COMPLETED' and o.updated_at >= ? and o.updated_at < ?
                 """, previous.atStartOfDay(zone).toOffsetDateTime(), end.atZone(zone).toOffsetDateTime(),
                 previous.atStartOfDay().minusHours(7), end.minusHours(7));
@@ -56,20 +69,15 @@ public class PartsDirectorService {
                 select p.part_number as sku, p.part_name as name, p.unit_cost as cost, p.unit,
                        p.min_safety_stock as minimum, i.warehouse_location as location,
                        i.quantity_on_hand as stock, i.quantity_reserved as held, i.quantity_available as available,
-                       t.last_out::text as last_out, coalesce(t.after_start,0) as after_start,
-                       coalesce(t.after_end,0) as after_end
+                       t.last_out::text as last_out, p.status
                 from public.parts p left join public.part_inventory i using(part_id)
                 left join (
-                    select part_id, max(created_at::date) filter(where transaction_type like 'OUTBOUND%') as last_out,
-                           sum(quantity_changed) filter(where created_at >= ?) as after_start,
-                           sum(quantity_changed) filter(where created_at >= ?) as after_end
-                    from (select part_id, transaction_type, quantity_changed,
-                                 case when transaction_type = 'INBOUND_PO' then created_at + interval '7 hours'
-                                      else created_at end as created_at
-                          from public.part_stock_transactions) dated group by part_id
+                    select part_id, max(created_at::date) as last_out
+                    from public.part_stock_transactions where transaction_type like 'OUTBOUND%'
+                    group by part_id
                 ) t using(part_id)
                 order by p.part_number
-                """, from.atStartOfDay(), end);
+                """);
         var movements = jdbc.queryForList("""
                 with dated as (
                     select *, case when transaction_type = 'INBOUND_PO' then created_at + interval '7 hours'
@@ -78,7 +86,7 @@ public class PartsDirectorService {
                 select t.local_at::text as stamp, t.transaction_type as kind, t.reference_number as ref,
                        p.part_number as sku, p.part_name as name, t.quantity_changed as qty,
                        t.balance_quantity as balance, t.performed_by as actor, t.warehouse_location as location,
-                       case when t.transaction_type = 'OUTBOUND_WORKSHOP' then p.unit_cost
+                       case when t.transaction_type = 'OUTBOUND_WORKSHOP' then null
                             else t.unit_cost end as cost
                 from dated t join public.parts p using(part_id)
                 where t.local_at >= ? and t.local_at < ? order by t.local_at desc

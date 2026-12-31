@@ -26,14 +26,14 @@ export function Trend({
   if (warehouse) {
     for (const m of data.movements) {
       const row = point(m.stamp);
-      if (row) row[m.qty > 0 ? 'a' : 'b'] += Math.abs(m.qty * m.cost);
+      if (row) row[m.qty > 0 ? 'a' : 'b'] += Math.abs(m.qty);
     }
   } else
     for (const sale of s.sales) {
       const row = point(sale.day);
       if (row) {
-        row.a += sale.amount / 1.08;
-        row.b += sale.amount / 1.08 - sale.cost;
+        row.a += sale.amount;
+        if (sale.channel === 'POS') row.b += sale.amount;
       }
     }
   const values = buckets.flatMap((i) => [i.a, i.b]);
@@ -42,10 +42,10 @@ export function Trend({
   const y = (v: number) => 164 - ((v - min) / (max - min)) * 144;
   const width = 500 / buckets.length,
     x = (i: number) => 72 + (i + 0.5) * width;
-  const names = warehouse ? ['Nhập', 'Xuất'] : ['Chưa VAT', 'Lãi gộp ước tính'];
+  const names = warehouse ? ['Nhập', 'Xuất'] : ['Tổng doanh số', 'Trong đó tại quầy'];
   return (
     <section className="pd-panel">
-      <h2>{warehouse ? 'Biến động giá trị kho' : 'Doanh thu và lãi gộp'}</h2>
+      <h2>{warehouse ? 'Số lượng nhập và xuất' : 'Doanh số theo chứng từ'}</h2>
       <div className="pd-legend">
         {names.map((n, i) => (
           <span key={n}>
@@ -62,7 +62,9 @@ export function Trend({
           <svg
             viewBox="0 0 590 198"
             role="img"
-            aria-label={names.join(' và ') + ' theo kỳ, đơn vị đồng'}
+            aria-label={
+              names.join(' và ') + (warehouse ? ' theo số lượng' : ' theo kỳ, đơn vị đồng')
+            }
           >
             {[0, 1, 2, 3, 4].map((i) => {
               const n = min + ((max - min) * i) / 4;
@@ -90,7 +92,8 @@ export function Trend({
                 {buckets.map((r, i) => (
                   <g key={i}>
                     <title>
-                      {dateVN(r.day)} – {dateVN(r.end)} · {names[j]} {display(r[k])} ₫
+                      {dateVN(r.day)} – {dateVN(r.end)} · {names[j]} {display(r[k])}{' '}
+                      {warehouse ? '' : '₫'}
                     </title>
                     {warehouse ? (
                       <rect
@@ -121,7 +124,7 @@ export function Trend({
                   {dateVN(r.day)} – {dateVN(r.end)}
                 </span>
                 <b>
-                  {display(r.a)} / {display(r.b)} ₫
+                  {display(r.a)} / {display(r.b)} {warehouse ? '' : '₫'}
                 </b>
               </div>
             ))}
@@ -147,7 +150,7 @@ export function Sources({ s }: { s: Summary }) {
   return (
     <section className="pd-panel">
       <h2>Nguồn doanh thu</h2>
-      <p className="pd-small">Giá trị bán đã gồm VAT</p>
+      <p className="pd-small">Phiếu tại quầy và đơn đã hoàn tất</p>
       <div
         className="pd-ring"
         style={{

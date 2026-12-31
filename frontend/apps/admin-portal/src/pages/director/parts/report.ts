@@ -5,7 +5,8 @@ export type Sale = Line & {
   receipt: string;
   qty: number;
   amount: number;
-  cost: number;
+  receipt_total: number;
+  cost: number | null;
 };
 type Stock = Line & {
   unit: string;
@@ -16,8 +17,7 @@ type Stock = Line & {
   held: number | null;
   available: number | null;
   last_out: string | null;
-  after_start: number;
-  after_end: number;
+  status: 'ACTIVE' | 'DISCONTINUED';
 };
 type Movement = Line & {
   stamp: string;
@@ -25,7 +25,7 @@ type Movement = Line & {
   ref: string | null;
   actor: string | null;
   qty: number;
-  cost: number;
+  cost: number | null;
   location: string | null;
   balance: number;
 };
@@ -93,19 +93,62 @@ export function presetStart(preset: string, today: string) {
       return today.slice(0, 8) + '01';
   }
 }
+function cents(v: number) {
+  const n = Math.round(v * 100);
+  if (!Number.isFinite(v) || v < 0 || !Number.isSafeInteger(n))
+    throw new Error('Số tiền chứng từ không hợp lệ');
+  return n;
+}
+export function validateReport(data: Report) {
+  if (
+    !data?.asOf ||
+    !data.previousFrom ||
+    ![data.inventory, data.sales, data.orders, data.movements, data.waiting].every(Array.isArray)
+  )
+    throw new Error('Thiếu dữ liệu Parts');
+  for (const receipt of group(data.sales, (i) => i.channel + ':' + i.receipt)) {
+    const total = cents(receipt[0].receipt_total);
+    if (
+      receipt.some(
+        (i) =>
+          !i.receipt ||
+          !i.sku ||
+          !Object.hasOwn(channels, i.channel) ||
+          !Number.isSafeInteger(i.qty) ||
+          i.qty <= 0 ||
+          cents(i.receipt_total) !== total,
+      ) ||
+      sum(receipt, (i) => cents(i.amount)) !== total
+    )
+      throw new Error('Chênh lệch chứng từ');
+  }
+  for (const i of data.inventory) {
+    if (
+      !i.sku ||
+      !Number.isFinite(i.cost) ||
+      !Number.isFinite(i.minimum) ||
+      !['ACTIVE', 'DISCONTINUED'].includes(i.status) ||
+      (i.stock === null
+        ? i.held !== null || i.available !== null
+        : !Number.isInteger(i.stock) ||
+          !Number.isInteger(i.held) ||
+          i.available !== i.stock - i.held!)
+    )
+      throw new Error('Sai số lượng tồn kho');
+  }
+  return data;
+}
 export function totals(items: Sale[]) {
-  const gross = sum(items, (i) => i.amount),
-    net = gross / 1.08,
-    cost = sum(items, (i) => i.cost),
-    profit = net - cost,
-    count = new Set(items.map((i) => i.channel + i.receipt)).size;
+  const gross = sum(items, (i) => cents(i.amount)) / 100;
+  const count = new Set(items.map((i) => i.channel + ':' + i.receipt)).size;
+  const cost =
+    items.length && items.every((i) => i.channel === 'POS' && i.cost != null)
+      ? sum(items, (i) => cents(i.cost!)) / 100
+      : null;
   return {
     gross,
-    net,
     cost,
-    profit,
     count,
-    margin: net ? (profit / net) * 100 : null,
     average: count ? gross / count : null,
     qty: sum(items, (i) => i.qty),
   };
@@ -147,19 +190,16 @@ export function calculate(data: Report, from: string, to: string) {
         ? 'Thiếu dữ liệu'
         : i.available === 0
           ? 'Hết khả dụng'
-          : i.available < i.minimum
-            ? 'Dưới ngưỡng'
+          : i.available <= i.minimum
+            ? 'Đến ngưỡng'
             : 'Đủ hàng';
     return { ...i, state, ageBand, age, value: i.stock === null ? null : i.stock * i.cost };
   });
   const known = stock.filter((i) => i.stock !== null);
-  const low = stock.filter((i) => i.state === 'Dưới ngưỡng'),
+  const low = stock.filter((i) => i.state === 'Đến ngưỡng'),
     empty = stock.filter((i) => i.available === 0);
   const stale = known.filter((i) => i.stock && i.age !== null && i.age >= 90);
   const value = known.length ? sum(known, (i) => i.value!) : null;
-  const opening = known.length ? sum(known, (i) => (i.stock! - i.after_start) * i.cost) : null;
-  const closing = known.length ? sum(known, (i) => (i.stock! - i.after_end) * i.cost) : null;
-  const average = opening !== null && closing !== null ? (opening + closing) / 2 : 0;
   const orders = group(data.orders, (i) => i.po).map((lines) => {
     const first = lines[0],
       qty = sum(lines, (i) => i.qty),
@@ -229,11 +269,11 @@ export function calculate(data: Report, from: string, to: string) {
   const movements = data.movements;
   const incoming = sum(
     movements.filter((m) => m.qty > 0),
-    (i) => i.cost * i.qty,
+    (i) => i.qty,
   );
   const outgoing = sum(
     movements.filter((m) => m.qty < 0),
-    (i) => -i.cost * i.qty,
+    (i) => -i.qty,
   );
   return {
     sales,
@@ -245,9 +285,6 @@ export function calculate(data: Report, from: string, to: string) {
     empty,
     stale,
     value,
-    opening,
-    closing,
-    turnover: average > 0 ? revenue.cost / average : null,
     orders,
     active,
     overdue,

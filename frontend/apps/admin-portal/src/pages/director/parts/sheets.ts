@@ -23,29 +23,8 @@ export function sheets(s: Summary, data: Report, from: string, to: string) {
   return {
     sku: {
       title: 'Hiệu quả theo mã phụ tùng',
-      columns: [
-        'Mã',
-        'Tên phụ tùng',
-        'SL bán',
-        'Có VAT',
-        'Chưa VAT',
-        'Vốn ước tính',
-        'Lãi ước tính',
-        'Biên (%)',
-        'Kết quả',
-      ],
-      filter: 8,
-      rows: s.best.map((i) => [
-        i.sku,
-        i.name,
-        i.qty,
-        i.gross,
-        i.net,
-        i.cost,
-        i.profit,
-        i.margin,
-        i.profit < 0 ? 'Lỗ' : i.profit > 0 ? 'Có lãi' : 'Hòa vốn',
-      ]),
+      columns: ['Mã', 'Tên phụ tùng', 'SL bán', 'Doanh số', 'Giá vốn có chứng từ'],
+      rows: s.best.map((i) => [i.sku, i.name, i.qty, i.gross, i.cost]),
     },
     inventory: {
       title: 'Tồn kho hiện tại',
@@ -63,6 +42,7 @@ export function sheets(s: Summary, data: Report, from: string, to: string) {
         'Vị trí',
         'Lần xuất cuối',
         'Thời gian tồn',
+        'Kinh doanh',
       ],
       filter: 2,
       rows: s.stock.map((i) => [
@@ -79,6 +59,7 @@ export function sheets(s: Summary, data: Report, from: string, to: string) {
         i.location,
         i.last_out ? dateVN(i.last_out) : null,
         i.ageBand,
+        i.status === 'ACTIVE' ? 'Đang bán' : 'Ngừng bán',
       ]),
     },
     transactions: {
@@ -104,7 +85,7 @@ export function sheets(s: Summary, data: Report, from: string, to: string) {
         i.name,
         i.qty,
         i.balance,
-        i.qty * i.cost,
+        i.cost == null ? null : i.qty * i.cost,
         i.location,
         i.actor,
       ]),
@@ -189,8 +170,8 @@ export function sheets(s: Summary, data: Report, from: string, to: string) {
         'Mã',
         'Tên phụ tùng',
         'Số lượng',
-        'Có VAT',
-        'Vốn ước tính',
+        'Doanh số',
+        'Giá vốn có chứng từ',
       ],
       filter: 1,
       rows: s.sales.map((i) => [
@@ -214,24 +195,14 @@ export function sheets(s: Summary, data: Report, from: string, to: string) {
     },
     channels: {
       title: 'Kết quả theo nguồn bán',
-      columns: [
-        'Nguồn',
-        'Giao dịch',
-        'Có VAT',
-        'Chưa VAT',
-        'Vốn ước tính',
-        'Lãi ước tính',
-        'Tỷ trọng (%)',
-      ],
+      columns: ['Nguồn', 'Giao dịch', 'Doanh số', 'Giá vốn có chứng từ', 'Tỷ trọng (%)'],
       rows: Object.entries(channels).map(([key, label]) => {
         const t = totals(s.sales.filter((i) => i.channel === key));
         return [
           label,
           t.count,
           t.gross,
-          t.net,
           t.cost,
-          t.profit,
           s.revenue.gross ? (t.gross / s.revenue.gross) * 100 : null,
         ];
       }),
