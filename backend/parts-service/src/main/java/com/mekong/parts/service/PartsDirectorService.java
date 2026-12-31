@@ -27,7 +27,8 @@ public class PartsDirectorService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Report read(LocalDate from, LocalDate to) {
-        var now = ZonedDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        var zone = ZoneId.of("Asia/Ho_Chi_Minh");
+        var now = ZonedDateTime.now(zone);
         long days = ChronoUnit.DAYS.between(from, to) + 1;
         if (days < 1 || days > 366 || to.isAfter(now.toLocalDate()) || from.getYear() < 1970) {
             throw new IllegalArgumentException("Chọn từ 1 đến 366 ngày đã bắt đầu, từ năm 1970.");
@@ -37,7 +38,7 @@ public class PartsDirectorService {
         // Same sources and timestamp conventions as PartAnalyticsService.
         // Workshop issues are warehouse movements, not proof of a sale.
         var sales = jdbc.queryForList("""
-                select s.created_at::date::text as day, 'POS' as channel, s.sale_id as receipt,
+                select (s.created_at at time zone 'Asia/Ho_Chi_Minh')::date::text as day, 'POS' as channel, s.sale_id as receipt,
                        p.part_number as sku, p.part_name as name, i.quantity as qty,
                        i.total_price as amount, p.unit_cost * i.quantity as cost
                 from public.part_counter_sales s
@@ -49,7 +50,8 @@ public class PartsDirectorService {
                        o.part_number, o.part_name, o.quantity, o.unit_price * o.quantity, p.unit_cost * o.quantity
                 from public.part_customer_orders o join public.parts p on p.part_id = o.part_id
                 where o.status = 'COMPLETED' and o.updated_at >= ? and o.updated_at < ?
-                """, previous.atStartOfDay(), end, previous.atStartOfDay().minusHours(7), end.minusHours(7));
+                """, previous.atStartOfDay(zone).toOffsetDateTime(), end.atZone(zone).toOffsetDateTime(),
+                previous.atStartOfDay().minusHours(7), end.minusHours(7));
         var inventory = jdbc.queryForList("""
                 select p.part_number as sku, p.part_name as name, p.unit_cost as cost, p.unit,
                        p.min_safety_stock as minimum, i.warehouse_location as location,
