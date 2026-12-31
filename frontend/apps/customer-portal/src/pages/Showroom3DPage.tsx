@@ -224,6 +224,15 @@ export function Showroom3DPage() {
     );
   };
 
+  const hasDoors =
+    ui.panels.doorFL.available ||
+    ui.panels.doorFR.available ||
+    ui.panels.doorRL.available ||
+    ui.panels.doorRR.available;
+  const availablePanelCount = (
+    ['hood', 'doorFL', 'doorFR', 'doorRL', 'doorRR', 'sunroof', 'trunk'] as ShowroomPanelKey[]
+  ).filter((k) => ui.panels[k].available).length;
+
   const headLightLabel =
     ui.lights.headMode === 0
       ? 'Đèn pha: Tắt'
@@ -629,35 +638,62 @@ export function Showroom3DPage() {
             <section role="tabpanel">
               <div className="sr-panel-group">
                 <div className="sr-group-head">
-                  <h2>Đóng / mở cửa, ca-pô &amp; cốp</h2>
+                  <h2>
+                    {hasDoors
+                      ? 'Đóng / mở cửa, ca-pô & cốp'
+                      : ui.panels.trunk.available
+                        ? 'Mở nắp ca-pô & bửng thùng sau'
+                        : 'Mở nắp ca-pô khám phá khoang máy'}
+                  </h2>
                 </div>
 
                 <div className="sr-car-schematic" aria-label="Điều khiển đóng mở các cửa xe">
-                  {renderPanelBtn('hood', 'Nắp ca-pô', true)}
-                  {renderPanelBtn('doorFL', 'Cửa lái')}
-                  {renderPanelBtn('doorFR', 'Cửa phụ')}
-                  {renderPanelBtn('doorRL', 'Sau trái')}
-                  {renderPanelBtn('doorRR', 'Sau phải')}
-                  {ui.hasSunroof ? renderPanelBtn('sunroof', 'Cửa sổ trời', true) : null}
-                  {renderPanelBtn('trunk', ui.isPickup ? 'Bửng thùng sau' : 'Cốp sau', true)}
+                  {ui.panels.hood.available ? renderPanelBtn('hood', 'Nắp ca-pô', true) : null}
+                  {hasDoors ? (
+                    <>
+                      {renderPanelBtn('doorFL', 'Cửa lái')}
+                      {renderPanelBtn('doorFR', 'Cửa phụ')}
+                      {renderPanelBtn('doorRL', 'Sau trái')}
+                      {renderPanelBtn('doorRR', 'Sau phải')}
+                    </>
+                  ) : null}
+                  {ui.hasSunroof && ui.panels.sunroof.available
+                    ? renderPanelBtn('sunroof', 'Cửa sổ trời', true)
+                    : null}
+                  {ui.panels.trunk.available
+                    ? renderPanelBtn(
+                        'trunk',
+                        ui.isPickup ? 'Bửng thùng sau' : 'Cốp sau',
+                        true,
+                      )
+                    : null}
                 </div>
 
-                <div className="sr-action-pair">
-                  <button
-                    type="button"
-                    className="sr-pill-btn is-primary"
-                    onClick={() => engineRef.current?.openAllPanels()}
-                  >
-                    Mở toàn bộ
-                  </button>
-                  <button
-                    type="button"
-                    className="sr-pill-btn is-secondary"
-                    onClick={() => engineRef.current?.closeAllPanels()}
-                  >
-                    Đóng tất cả
-                  </button>
-                </div>
+                {availablePanelCount > 1 ? (
+                  <div className="sr-action-pair">
+                    <button
+                      type="button"
+                      className="sr-pill-btn is-primary"
+                      onClick={() => engineRef.current?.openAllPanels()}
+                    >
+                      Mở toàn bộ
+                    </button>
+                    <button
+                      type="button"
+                      className="sr-pill-btn is-secondary"
+                      onClick={() => engineRef.current?.closeAllPanels()}
+                    >
+                      Đóng tất cả
+                    </button>
+                  </div>
+                ) : null}
+
+                {!hasDoors ? (
+                  <p className="sr-panel-note">
+                    Mô hình thân vỏ liền khối — hỗ trợ mở nắp ca-pô xem chi tiết khoang động cơ.
+                    Chọn Camry hoặc Fortuner để trải nghiệm mở đủ 4 cửa &amp; cốp xe.
+                  </p>
+                ) : null}
               </div>
 
               <div className="sr-panel-group">

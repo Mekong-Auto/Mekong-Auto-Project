@@ -13,6 +13,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Box,
+  Image as ImageIcon,
   Layers,
   Lock,
   Move3d,
@@ -285,6 +286,8 @@ export function CamryHeroExperience() {
   const freeOrbitRef = useRef(false);
   const orbitEntryScrollYRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
+  const activePaintRef = useRef<CamryPaintPreset>(CAMRY_HERO_PAINTS[0]);
+  const userToggled3DRef = useRef(false);
 
   const isNight = atmosphere === 'night';
   const isScrollRunwayActive = !reducedMotion && hero3DEnabled && heroReady && !heroLocked;
@@ -302,10 +305,13 @@ export function CamryHeroExperience() {
   // Trên máy có GPU rời xác nhận (`high` tier): đợi màn rèm mở xong rồi mới tải ngầm chunk Three.js + GLB
   // để không tranh CPU/băng thông với LCP ảnh 2D lúc mới vào trang!
   useEffect(() => {
-    if (!deviceProfile.autoStartHero3D || reducedMotion) return;
+    if (!deviceProfile.autoStartHero3D || reducedMotion || userToggled3DRef.current) return;
     let timer = 0;
     const arm = () => {
-      timer = window.setTimeout(() => setHero3DEnabled(true), 120);
+      if (userToggled3DRef.current) return;
+      timer = window.setTimeout(() => {
+        if (!userToggled3DRef.current) setHero3DEnabled(true);
+      }, 120);
     };
     if (isSitePreloaderRevealed()) {
       arm();
@@ -407,7 +413,14 @@ export function CamryHeroExperience() {
         setWebglUnavailable(false);
         controllerRef.current = controller;
         controller.setPaused(!heroInViewRef.current);
-        setActivePaint(controller.getActivePaint());
+        // Đồng bộ màu sơn 2 chiều: ưu tiên màu người dùng vừa chọn (hoặc đọc màu đã lưu trên bộ điều khiển ấm)
+        const targetPaint =
+          activePaintRef.current.code !== CAMRY_HERO_PAINTS[0].code
+            ? activePaintRef.current
+            : controller.getActivePaint();
+        activePaintRef.current = targetPaint;
+        controller.applyPaint(targetPaint);
+        setActivePaint(targetPaint);
 
         const postMountRaf = window.requestAnimationFrame(() => {
           if (cancelled || !controllerRef.current) return;
@@ -731,9 +744,39 @@ export function CamryHeroExperience() {
   };
 
   const handleSelectPaint = (preset: CamryPaintPreset) => {
+    activePaintRef.current = preset;
     setActivePaint(preset);
     controllerRef.current?.applyPaint(preset);
+    if (typeof window !== 'undefined') {
+      const pre = new window.Image();
+      pre.src = preset.image;
+    }
   };
+
+  const handleEnableHero3D = useCallback(() => {
+    userToggled3DRef.current = true;
+    writeHeroLocked(false);
+    setHeroLocked(false);
+    setHero3DEnabled(true);
+  }, []);
+
+  const handleDisableHero3D = useCallback(() => {
+    userToggled3DRef.current = true;
+    if (freeOrbitRef.current) {
+      freeOrbitRef.current = false;
+      setFreeOrbit(false);
+      controllerRef.current?.setFreeOrbit(false);
+    }
+    setHero3DEnabled(false);
+    setHeroReady(false);
+    setHero3DLoading(false);
+    setActiveBeat(0);
+    setAtmosphere('sky');
+    applyWatermarkTransform(watermarkRef.current, 0, reducedMotion);
+    if (typeof window !== 'undefined' && window.scrollY > 0) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
+  }, [reducedMotion]);
 
   const jumpToChapter = (targetProgress: number) => {
     const section = sectionRef.current;
@@ -836,8 +879,8 @@ export function CamryHeroExperience() {
           {webglUnavailable ? (
             <div className="flex size-full items-center justify-center px-6 pt-16 pb-20 sm:px-14">
               <img
-                src="/images/vehicles/camry/colors/3u5-red.webp"
-                alt="Toyota Camry trưng bày Mekong Auto"
+                src={activePaint.image}
+                alt={`Toyota Camry màu ${activePaint.name} trưng bày Mekong Auto`}
                 width={1600}
                 height={800}
                 fetchPriority="high"
@@ -848,7 +891,7 @@ export function CamryHeroExperience() {
           ) : null}
         </div>
 
-        {/* Seamless HD Camry Studio Backdrop (luôn hiện sắc nét ở máy yếu/mobile hoặc trong lúc 3D tải ngầm) */}
+        {/* Seamless HD Camry Studio Backdrop (luôn đồng bộ đúng màu sơn khi ở chế độ ảnh tĩnh hoặc lúc 3D tải ngầm) */}
         {!webglUnavailable ? (
           <div
             aria-hidden={hero3DEnabled && heroReady}
@@ -858,8 +901,8 @@ export function CamryHeroExperience() {
             )}
           >
             <img
-              src="/images/vehicles/camry/colors/3u5-red.webp"
-              alt="Toyota Camry trưng bày Mekong Auto"
+              src={activePaint.image}
+              alt={`Toyota Camry màu ${activePaint.name} trưng bày Mekong Auto`}
               width={1600}
               height={800}
               fetchPriority="high"
@@ -993,11 +1036,7 @@ export function CamryHeroExperience() {
                   {!hero3DEnabled && !webglUnavailable ? (
                     <button
                       type="button"
-                      onClick={() => {
-                        writeHeroLocked(false);
-                        setHeroLocked(false);
-                        setHero3DEnabled(true);
-                      }}
+                      onClick={handleEnableHero3D}
                       className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-ink/15 bg-white/85 px-4 py-2.5 text-[12px] font-bold text-ink shadow-xs backdrop-blur-sm transition-colors hover:border-ink hover:bg-ink hover:text-white"
                     >
                       <Box size={14} />
@@ -1012,24 +1051,38 @@ export function CamryHeroExperience() {
                       <span className="size-3.5 animate-spin rounded-full border-2 border-ink/20 border-t-ink" />
                       Đang chuẩn bị 3D...
                     </span>
-                  ) : isScrollRunwayActive ? (
-                    <button
-                      type="button"
-                      onClick={() => jumpToChapter(0.42)}
-                      className="inline-flex cursor-pointer items-center gap-1.5 px-2 py-2 text-[11.5px] font-bold tracking-[0.14em] text-ink/60 uppercase transition-colors hover:text-ink"
-                    >
-                      <ArrowDown size={13} />
-                      Cuộn để lắp ráp
-                    </button>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={scrollPastHero}
-                      className="inline-flex cursor-pointer items-center gap-1.5 px-2 py-2 text-[11.5px] font-bold tracking-[0.14em] text-ink/65 uppercase transition-colors hover:text-ink"
-                    >
-                      <ArrowDown size={13} />
-                      Xem các dòng xe
-                    </button>
+                    <>
+                      {hero3DEnabled && !webglUnavailable ? (
+                        <button
+                          type="button"
+                          onClick={handleDisableHero3D}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-ink/15 bg-white/85 px-4 py-2.5 text-[12px] font-bold text-ink shadow-xs backdrop-blur-sm transition-colors hover:border-ink hover:bg-ink hover:text-white"
+                        >
+                          <ImageIcon size={14} />
+                          Về ảnh tĩnh
+                        </button>
+                      ) : null}
+                      {isScrollRunwayActive ? (
+                        <button
+                          type="button"
+                          onClick={() => jumpToChapter(0.42)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 px-2 py-2 text-[11.5px] font-bold tracking-[0.14em] text-ink/60 uppercase transition-colors hover:text-ink"
+                        >
+                          <ArrowDown size={13} />
+                          Cuộn để lắp ráp
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={scrollPastHero}
+                          className="inline-flex cursor-pointer items-center gap-1.5 px-2 py-2 text-[11.5px] font-bold tracking-[0.14em] text-ink/65 uppercase transition-colors hover:text-ink"
+                        >
+                          <ArrowDown size={13} />
+                          Xem các dòng xe
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               </StaggerItem>
@@ -1226,14 +1279,24 @@ export function CamryHeroExperience() {
                   </div>
                 </StaggerItem>
                 {!webglUnavailable && heroReady ? (
-                  <button
-                    type="button"
-                    onClick={handleToggleFreeOrbit}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-ink/15 bg-white/90 px-4 py-2 text-[12px] font-semibold text-ink backdrop-blur-md transition-colors hover:bg-ink hover:text-white"
-                  >
-                    <Move3d size={14} />
-                    <span>Xoay 360°</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDisableHero3D}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-ink/15 bg-white/90 px-3.5 py-2 text-[12px] font-semibold text-ink backdrop-blur-md transition-colors hover:bg-ink hover:text-white"
+                    >
+                      <ImageIcon size={14} />
+                      <span>Về ảnh tĩnh</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleToggleFreeOrbit}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-ink/15 bg-white/90 px-4 py-2 text-[12px] font-semibold text-ink backdrop-blur-md transition-colors hover:bg-ink hover:text-white"
+                    >
+                      <Move3d size={14} />
+                      <span>Xoay 360°</span>
+                    </button>
+                  </div>
                 ) : null}
               </div>
             </div>
@@ -1270,6 +1333,41 @@ export function CamryHeroExperience() {
               )}
 
               <div className="ml-auto flex items-center gap-2">
+                {!hero3DEnabled && !webglUnavailable ? (
+                  <div
+                    className="flex items-center gap-2 rounded-full border border-ink/10 bg-white/82 px-3 py-1.5 backdrop-blur-md"
+                    role="radiogroup"
+                    aria-label="Chọn màu sơn xe trưng bày"
+                  >
+                    <span className="hidden text-[11px] font-semibold text-ink/65 sm:inline">
+                      {activePaint.name}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {CAMRY_HERO_PAINTS.map((p) => {
+                        const selected = p.code === activePaint.code;
+                        return (
+                          <button
+                            key={p.code}
+                            type="button"
+                            onClick={() => handleSelectPaint(p)}
+                            aria-label={`Màu ${p.name}`}
+                            aria-checked={selected}
+                            role="radio"
+                            title={p.name}
+                            className={cn(
+                              'size-4 cursor-pointer rounded-full border transition-transform duration-200 hover:scale-115',
+                              selected
+                                ? 'scale-115 border-brand-600 ring-2 ring-brand-600/35 ring-offset-1 ring-offset-white'
+                                : 'border-ink/20',
+                            )}
+                            style={{ backgroundColor: p.hex }}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+
                 {!reducedMotion && hero3DEnabled && heroLocked ? (
                   <button
                     type="button"
@@ -1427,6 +1525,21 @@ export function CamryHeroExperience() {
                 )}
               >
                 <RotateCcw size={13} />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDisableHero3D}
+                title="Chuyển về chế độ ảnh tĩnh giữ nguyên màu sơn đang chọn"
+                className={cn(
+                  'inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-bold transition-colors',
+                  isNight
+                    ? 'border-white/18 bg-white/10 text-white hover:bg-white hover:text-ink'
+                    : 'border-ink/12 bg-mist text-ink hover:bg-ink hover:text-white',
+                )}
+              >
+                <ImageIcon size={13} />
+                <span>Ảnh tĩnh</span>
               </button>
 
               <button
