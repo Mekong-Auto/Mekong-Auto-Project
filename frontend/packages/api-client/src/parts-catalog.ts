@@ -1,7 +1,10 @@
 import { env } from '@mekong/config';
 import type { PartQueryParams, PartSummaryDTO, PartsPageResponse } from '@mekong/types';
 
-export const PARTS_API_BASE = `${env.partsApiUrl || 'http://localhost:8085'}/api/v1/parts`;
+const partsOrigin = (env.partsApiUrl || 'http://localhost:8085')
+  .replace(/\/+$/, '')
+  .replace(/\/api\/v1\/parts$/, '');
+export const PARTS_API_BASE = `${partsOrigin}/api/v1/parts`;
 
 export class PartsApiError extends Error {
   status: number;

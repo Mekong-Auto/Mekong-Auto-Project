@@ -415,6 +415,12 @@ export function CounterSalesTab() {
       queryClient.invalidateQueries({ queryKey: ['parts', 'inventory'] });
       queryClient.invalidateQueries({ queryKey: ['parts', 'low-stock'] });
       queryClient.invalidateQueries({ queryKey: ['counter-sales'] });
+      for (const key of [
+        'staff-parts-revenue', 'staff-parts-catalog', 'staff-part-detail', 'staff-parts-inventory',
+        'staff-parts-inventory-total', 'staff-parts-low-stock-count', 'staff-parts-out-stock-count',
+      ]) {
+        void queryClient.invalidateQueries({ queryKey: [key] });
+      }
 
       setFeedback({
         type: 'success',
