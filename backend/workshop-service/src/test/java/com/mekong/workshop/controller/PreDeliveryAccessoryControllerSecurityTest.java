@@ -1,12 +1,15 @@
 package com.mekong.workshop.controller;
 
 import com.mekong.workshop.dto.WorkshopSummarySnapshot;
+import com.mekong.workshop.exception.BusinessException;
+import com.mekong.workshop.exception.GlobalExceptionHandler;
 import com.mekong.workshop.service.PreDeliveryAccessoryService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -27,7 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = PreDeliveryAccessoryController.class)
-@Import(com.mekong.workshop.config.SecurityConfig.class)
+@Import({com.mekong.workshop.config.SecurityConfig.class, GlobalExceptionHandler.class})
 @TestPropertySource(properties = "workshop.cors.allowed-origins=http://localhost:5173")
 class PreDeliveryAccessoryControllerSecurityTest {
     private static final UUID REQUEST_ID = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
@@ -186,6 +189,50 @@ class PreDeliveryAccessoryControllerSecurityTest {
                         .content("{\"shortageItems\":[{\"partNumber\":\"\",\"partName\":\"Phim\",\"missingQuantity\":0}]}"))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(service);
+    }
+
+    @Test
+    void globalExceptionHandlerRendersApiErrorJsonForSharedConflictBadGatewayAndServiceUnavailable() throws Exception {
+        UUID jobCardId = UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+        when(service.cancel(eq(REQUEST_ID), any(), any()))
+                .thenThrow(new BusinessException(HttpStatus.CONFLICT, "SHARED_JOB_CARD_CANCELLATION_BLOCKED",
+                        "Cannot cancel linked Job Card because another active task shares this Job Card."));
+        when(service.syncExecution(eq(REQUEST_ID), any()))
+                .thenThrow(new BusinessException(HttpStatus.BAD_GATEWAY, "PARTS_VERIFICATION_FAILED",
+                        "Parts service returned mismatched keys"))
+                .thenThrow(new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "PARTS_UNAVAILABLE",
+                        "Parts service is unavailable."));
+
+        mockMvc.perform(post("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/cancel")
+                        .with(user("sales.manager").roles("SALES_MANAGER"))
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestVersion\":1,\"reason\":\"cancel\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.code").value("SHARED_JOB_CARD_CANCELLATION_BLOCKED"))
+                .andExpect(jsonPath("$.message").isNotEmpty())
+                .andExpect(jsonPath("$.timestamp").isNotEmpty());
+
+        mockMvc.perform(post("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/sync-execution")
+                        .with(user("advisor").roles("SERVICE_ADVISOR"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"jobCardId\":\"" + jobCardId + "\"}"))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.status").value(502))
+                .andExpect(jsonPath("$.code").value("PARTS_VERIFICATION_FAILED"))
+                .andExpect(jsonPath("$.message").value("Parts service returned mismatched keys"))
+                .andExpect(jsonPath("$.timestamp").isNotEmpty());
+
+        mockMvc.perform(post("/api/v1/services/pre-delivery-accessories/" + REQUEST_ID + "/sync-execution")
+                        .with(user("advisor").roles("SERVICE_ADVISOR"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"jobCardId\":\"" + jobCardId + "\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.code").value("PARTS_UNAVAILABLE"))
+                .andExpect(jsonPath("$.message").value("Parts service is unavailable."))
+                .andExpect(jsonPath("$.timestamp").isNotEmpty());
     }
 
     private WorkshopSummarySnapshot snapshot() {

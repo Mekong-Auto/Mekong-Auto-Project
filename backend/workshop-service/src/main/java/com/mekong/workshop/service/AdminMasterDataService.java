@@ -16,6 +16,9 @@ import java.util.*;
 
 @Service
 public class AdminMasterDataService {
+    private static final String DEFAULT_BAY_TYPE = "QUICK_SERVICE";
+    private static final Set<String> BAY_TYPES = Set.of(
+            "QUICK_SERVICE", "HEAVY_REPAIR", "PAINT_BODY", "WASH");
     private static final Set<String> RECALL_STATUSES = Set.of("ACTIVE", "INACTIVE", "CLOSED", "COMPLETED");
     private static final List<String> ACTIVE_JOB_CARD_STATUSES =
             List.of("IN_PROGRESS", "QC_PENDING", "QC_PASSED");
@@ -85,12 +88,27 @@ public class AdminMasterDataService {
                 .filter(item -> item.getBayNumber().equalsIgnoreCase(number))
                 .findAny()
                 .ifPresent(item -> fail(HttpStatus.CONFLICT, "BAY_NUMBER_EXISTS", "Mã khoang đã tồn tại."));
+        String bayType = resolveBayType(request.bayType(), id == null ? null : bay.getBayType());
         if (id != null && Boolean.FALSE.equals(request.active())) {
             ensureBayCanBeDeactivated(id);
         }
         bay.setBayNumber(number);
+        bay.setBayType(bayType);
         bay.setActive(request.active() == null || request.active());
         return bays.save(bay);
+    }
+
+    private String resolveBayType(String requestedBayType, String existingBayType) {
+        if (requestedBayType == null || requestedBayType.isBlank()) {
+            if (existingBayType != null && !existingBayType.isBlank()) {
+                return existingBayType;
+            }
+            return DEFAULT_BAY_TYPE;
+        }
+        String normalized = requestedBayType.trim().toUpperCase(Locale.ROOT);
+        require(BAY_TYPES.contains(normalized), HttpStatus.BAD_REQUEST, "BAY_TYPE_INVALID",
+                "Loại khoang không hợp lệ. Chỉ chấp nhận: QUICK_SERVICE, HEAVY_REPAIR, PAINT_BODY, WASH.");
+        return normalized;
     }
 
     @Transactional

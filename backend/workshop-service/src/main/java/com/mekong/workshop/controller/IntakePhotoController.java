@@ -1,5 +1,6 @@
 package com.mekong.workshop.controller;
 
+import com.mekong.workshop.config.WorkshopCustomerIdentity;
 import com.mekong.workshop.dto.JobCardResponse;
 import com.mekong.workshop.dto.IntakeImageDTO;
 import com.mekong.workshop.service.JobCardIntakePhotoService;
@@ -33,7 +34,7 @@ public class IntakePhotoController {
     }
 
     @PostMapping("/{id}/intake-photos")
-    public JobCardResponse upload(@PathVariable UUID id,
+    public JobCardResponse upload(@PathVariable(name = "id") UUID id,
                                   @RequestPart("files") List<MultipartFile> files,
                                   Authentication authentication) {
         photoService.upload(id, files);
@@ -41,14 +42,16 @@ public class IntakePhotoController {
     }
 
     @PostMapping("/{id}/intake-images")
-    public List<IntakeImageDTO> uploadImages(@PathVariable UUID id,
+    public List<IntakeImageDTO> uploadImages(@PathVariable(name = "id") UUID id,
                                              @RequestPart("files") List<MultipartFile> files) {
         return toDtos(photoService.upload(id, files));
     }
 
     @org.springframework.web.bind.annotation.GetMapping("/{id}/intake-images")
-    public List<IntakeImageDTO> listImages(@PathVariable UUID id) {
-        return toDtos(photoService.list(id));
+    public List<IntakeImageDTO> listImages(@PathVariable(name = "id") UUID id,
+                                           Authentication authentication) {
+        UUID customerId = authentication == null ? null : WorkshopCustomerIdentity.customerId(authentication);
+        return toDtos(photoService.list(id, customerId));
     }
 
     private List<IntakeImageDTO> toDtos(List<com.mekong.workshop.entity.JobCardIntakePhoto> photos) {

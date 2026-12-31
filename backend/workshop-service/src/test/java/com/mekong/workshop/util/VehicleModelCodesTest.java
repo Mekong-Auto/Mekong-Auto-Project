@@ -16,7 +16,11 @@ class VehicleModelCodesTest {
                 "COROLLA-CROSS", "COROLLA-ALTIS", "HILUX", "CAMRY",
                 "VIOS", "FORTUNER", "INNOVA-CROSS", "VELOZ-CROSS")));
         assertEquals("COROLLA-CROSS", VehicleModelCodes.normalize(" corolla_cross "));
+        assertEquals("COROLLA-CROSS", VehicleModelCodes.normalize("Corolla Cross"));
+        assertEquals("INNOVA-CROSS", VehicleModelCodes.normalize("  Innova   Cross  "));
         assertEquals("HILUX", VehicleModelCodes.normalize("hilux-revo"));
+        assertEquals("HILUX", VehicleModelCodes.normalize("HILUX REVO"));
+        assertEquals("HILUX", VehicleModelCodes.normalize("HILUX_REVO"));
         assertNull(VehicleModelCodes.normalize(""));
         assertNull(VehicleModelCodes.normalize("   "));
     }

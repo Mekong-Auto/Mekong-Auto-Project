@@ -25,6 +25,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -68,6 +69,9 @@ public class RestPartsClient implements PartsClient {
     @Override
     public List<PartsBackorderResponse> getBackorders(UUID jobCardId) {
         JsonNode data = getForData("/api/v1/parts/job-cards/{jobCardId}/backorders", jobCardId);
+        if (data == null || !data.isArray()) {
+            throw invalidResponse("backorder", null);
+        }
         try {
             return Arrays.asList(objectMapper.treeToValue(data, PartsBackorderResponse[].class));
         } catch (JsonProcessingException exception) {
@@ -78,6 +82,9 @@ public class RestPartsClient implements PartsClient {
     @Override
     public PartsBackorderResponse getBackorder(UUID poId) {
         JsonNode data = getForData("/api/v1/parts/backorders/{poId}", poId);
+        if (data == null || !data.isObject()) {
+            throw invalidResponse("backorder", null);
+        }
         try {
             return objectMapper.treeToValue(data, PartsBackorderResponse.class);
         } catch (JsonProcessingException exception) {
@@ -102,6 +109,9 @@ public class RestPartsClient implements PartsClient {
     @Override
     public PartsCatalogItemDTO getPartCatalogItem(String partNumber) {
         JsonNode data = getForData("/api/v1/parts/code/{partNumber}", partNumber, "catalog lookup");
+        if (data == null || !data.isObject()) {
+            throw invalidResponse("catalog lookup", null);
+        }
         try {
             return objectMapper.treeToValue(data, PartsCatalogItemDTO.class);
         } catch (JsonProcessingException exception) {
@@ -111,11 +121,46 @@ public class RestPartsClient implements PartsClient {
 
     @Override
     public List<PartsJobCardItemResponse> getJobCardParts(UUID jobCardId) {
-        JsonNode data = getForData("/api/v1/parts/job-cards/{jobCardId}", jobCardId);
+        JsonNode data = getForData("/api/v1/parts/job-cards/{jobCardId}", jobCardId, "job-card parts");
+        if (data == null || !data.isArray()) {
+            throw invalidResponse("job-card parts", null);
+        }
         try {
             return Arrays.asList(objectMapper.treeToValue(data, PartsJobCardItemResponse[].class));
         } catch (JsonProcessingException exception) {
             throw invalidResponse("job-card parts", exception);
+        }
+    }
+
+    @Override
+    public List<PartsJobCardItemResponse> getJobCardParts(
+            UUID jobCardId, UUID quotationId, Integer quotationVersion) {
+        if (jobCardId == null || quotationId == null || quotationVersion == null || quotationVersion < 1) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "PARTS_LOOKUP_KEYS_INVALID",
+                    "jobCardId, quotationId, and positive quotationVersion are required.");
+        }
+        JsonNode data;
+        try {
+            RestClient.RequestHeadersSpec<?> request = restClient.get()
+                    .uri("/api/v1/parts/job-cards/{jobCardId}?quotationId={quotationId}&quotationVersion={quotationVersion}",
+                            jobCardId, quotationId, quotationVersion);
+            addAuthorization(request);
+            JsonNode root = request.retrieve().body(JsonNode.class);
+            data = dataNode(root, "filtered job-card parts");
+        } catch (RestClientResponseException exception) {
+            throw mapHttpException(exception, "filtered job-card parts");
+        } catch (ResourceAccessException exception) {
+            throw unavailable(exception);
+        } catch (RestClientException exception) {
+            throw invalidResponse("filtered job-card parts", exception);
+        }
+        if (data == null || !data.isArray()) {
+            throw invalidResponse("filtered job-card parts", null);
+        }
+        try {
+            return Arrays.asList(objectMapper.treeToValue(data, PartsJobCardItemResponse[].class));
+        } catch (JsonProcessingException exception) {
+            throw invalidResponse("filtered job-card parts", exception);
         }
     }
 
@@ -134,9 +179,14 @@ public class RestPartsClient implements PartsClient {
             if (exception.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
                 throw notFound(exception);
             }
+            if (exception.getStatusCode().value() == HttpStatus.SERVICE_UNAVAILABLE.value()) {
+                throw unavailable(exception);
+            }
             throw badGateway(operation, exception);
         } catch (ResourceAccessException exception) {
             throw unavailable(exception);
+        } catch (RestClientException exception) {
+            throw invalidResponse(operation, exception);
         }
     }
 
@@ -148,11 +198,17 @@ public class RestPartsClient implements PartsClient {
                 request.body(body);
             }
             JsonNode root = request.retrieve().body(JsonNode.class);
-            return objectMapper.treeToValue(dataNode(root), responseType);
+            JsonNode data = dataNode(root, "backorder");
+            if (data == null || !data.isObject()) {
+                throw invalidResponse("backorder", null);
+            }
+            return objectMapper.treeToValue(data, responseType);
         } catch (RestClientResponseException exception) {
             throw mapHttpException(exception, "backorder");
         } catch (ResourceAccessException exception) {
             throw unavailable(exception);
+        } catch (RestClientException exception) {
+            throw invalidResponse("backorder", exception);
         } catch (JsonProcessingException exception) {
             throw invalidResponse(exception);
         }
@@ -167,11 +223,13 @@ public class RestPartsClient implements PartsClient {
             RestClient.RequestHeadersSpec<?> request = restClient.get().uri(uri, pathId);
             addAuthorization(request);
             JsonNode root = request.retrieve().body(JsonNode.class);
-            return dataNode(root);
+            return dataNode(root, operation);
         } catch (RestClientResponseException exception) {
             throw mapHttpException(exception, operation);
         } catch (ResourceAccessException exception) {
             throw unavailable(exception);
+        } catch (RestClientException exception) {
+            throw invalidResponse(operation, exception);
         }
     }
 
@@ -186,11 +244,30 @@ public class RestPartsClient implements PartsClient {
         }
     }
 
-    private JsonNode dataNode(JsonNode root) {
-        if (root == null || root.path("data").isMissingNode() || root.path("data").isNull()) {
-            return root;
+    private JsonNode dataNode(JsonNode root, String operation) {
+        if (root == null || root.isNull() || root.isMissingNode()) {
+            throw invalidResponse(operation, null);
         }
-        return root.path("data");
+        if (root.has("success")) {
+            JsonNode successNode = root.get("success");
+            boolean ok = successNode != null && !successNode.isNull()
+                    && (successNode.isBoolean()
+                    ? successNode.asBoolean()
+                    : "true".equalsIgnoreCase(successNode.asText()));
+            if (!ok) {
+                String upstreamMessage = root.path("message").isTextual()
+                        && !root.path("message").asText().isBlank()
+                        ? root.path("message").asText().trim()
+                        : "success=false";
+                throw new BusinessException(HttpStatus.BAD_GATEWAY, "PARTS_VERIFICATION_FAILED",
+                        "Parts service reported failure during " + operation + ": " + upstreamMessage);
+            }
+        }
+        if (root.has("data")) {
+            JsonNode data = root.get("data");
+            return data == null || data.isNull() || data.isMissingNode() ? null : data;
+        }
+        return root;
     }
 
     private RuntimeException mapHttpException(RestClientResponseException exception, String operation) {
@@ -198,9 +275,12 @@ public class RestPartsClient implements PartsClient {
             return conflict(operation, exception.getResponseBodyAsString());
         }
         if (exception.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
-            throw notFound(exception);
+            return notFound(exception);
         }
-        throw badGateway(operation, exception);
+        if (exception.getStatusCode().value() == HttpStatus.SERVICE_UNAVAILABLE.value()) {
+            return unavailable(exception);
+        }
+        return badGateway(operation, exception);
     }
 
     private ResponseStatusException notFound(RestClientResponseException exception) {
@@ -208,23 +288,23 @@ public class RestPartsClient implements PartsClient {
                 "Không tìm thấy dữ liệu tương ứng trên Parts service", exception);
     }
 
-    private ResponseStatusException badGateway(String operation, RestClientResponseException exception) {
-        return new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+    private BusinessException badGateway(String operation, RestClientResponseException exception) {
+        return new BusinessException(HttpStatus.BAD_GATEWAY, "PARTS_VERIFICATION_FAILED",
                 "Parts service returned HTTP " + exception.getStatusCode().value()
                         + " during " + operation, exception);
     }
 
-    private BusinessException unavailable(ResourceAccessException exception) {
+    private BusinessException unavailable(Throwable exception) {
         return new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "PARTS_UNAVAILABLE",
                 "Parts service is unavailable. Phụ tùng đang tạm gián đoạn. Vui lòng thử lại sau hoặc liên hệ cố vấn dịch vụ.", exception);
     }
 
-    private ResponseStatusException invalidResponse(JsonProcessingException exception) {
+    private BusinessException invalidResponse(Throwable exception) {
         return invalidResponse("backorder", exception);
     }
 
-    private ResponseStatusException invalidResponse(String operation, JsonProcessingException exception) {
-        return new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+    private BusinessException invalidResponse(String operation, Throwable exception) {
+        return new BusinessException(HttpStatus.BAD_GATEWAY, "PARTS_VERIFICATION_FAILED",
                 "Parts service returned an invalid " + operation + " response", exception);
     }
 
