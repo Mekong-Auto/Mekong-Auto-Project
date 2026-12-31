@@ -1,6 +1,10 @@
 package com.mekong.parts.config;
 
 import com.mekong.parts.controller.JobCardOutboundController;
+import com.mekong.parts.dto.ReservationPartResponse;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import com.mekong.parts.controller.PartBackorderController;
 import com.mekong.parts.controller.PartCatalogController;
 import com.mekong.parts.controller.PartCounterSaleController;
@@ -291,5 +295,53 @@ class PartsSecurityRbacUnitTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SERVICE_ADVISOR", "FOREMAN_QC", "ADMIN", "SYSTEM_ADMIN",
+            "GENERAL_MANAGER", "MANAGER", "GM", "SERVICE_MANAGER", "CAR_SALES_STAFF", "SALES_MANAGER"})
+    void workshopBearerReadsOnlyRequestedVersion(String role) throws Exception {
+        UUID job = UUID.randomUUID(), quote = UUID.randomUUID();
+        String url = "/api/v1/parts/job-cards/" + job;
+        when(jwtDecoder.decode("b8")).thenReturn(Jwt.withTokenValue("b8").header("alg", "RS256")
+                .claim("roles", List.of("ROLE_" + role)).subject("user").build());
+        when(jobCardOutboundService.getReservationParts(job, quote, 2)).thenReturn(List.of(
+                new ReservationPartResponse(UUID.randomUUID(), job, quote, 2, UUID.randomUUID(),
+                        "PT-000001", "Lọc dầu", 1, 1, ReservationPartResponse.Status.ISSUED)));
+        mockMvc.perform(get(url).header("Authorization", "Bearer b8")
+                        .param("quotationId", quote.toString()).param("quotationVersion", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].quotationId").value(quote.toString()))
+                .andExpect(jsonPath("$.data[0].quotationVersion").value(2))
+                .andExpect(jsonPath("$.data[0].quantityIssued").value(1))
+                .andExpect(jsonPath("$.data[0].status").value("ISSUED"))
+                .andExpect(jsonPath("$.data[0].unitCost").doesNotExist());
+        if (List.of("MANAGER", "GM", "SERVICE_MANAGER", "CAR_SALES_STAFF", "SALES_MANAGER").contains(role)) {
+            mockMvc.perform(get(url).header("Authorization", "Bearer b8")).andExpect(status().isForbidden());
+            mockMvc.perform(get(url + "/backorders").header("Authorization", "Bearer b8")
+                            .param("quotationId", quote.toString()).param("quotationVersion", "2"))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
+    @Test
+    void filteredReadRequiresAuthorizedBearer() throws Exception {
+        String url = "/api/v1/parts/job-cards/" + UUID.randomUUID()
+                + "?quotationId=" + UUID.randomUUID() + "&quotationVersion=1";
+        mockMvc.perform(get(url)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(url).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER"))))
+                .andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"quotationId={id}", "quotationVersion=2", "quotationId=&quotationVersion=",
+            "quotationId=bad&quotationVersion=1", "quotationId={id}&quotationVersion=0",
+            "quotationId={id}&quotationVersion=1&quotationVersion=2"})
+    void invalidFiltersNeverFallBackToLegacy(String query) throws Exception {
+        String url = "/api/v1/parts/job-cards/" + UUID.randomUUID() + "?"
+                + query.replace("{id}", UUID.randomUUID().toString());
+        mockMvc.perform(get(url).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_FOREMAN_QC"))))
+                .andExpect(status().isBadRequest());
+        org.mockito.Mockito.verifyNoInteractions(jobCardOutboundService);
     }
 }

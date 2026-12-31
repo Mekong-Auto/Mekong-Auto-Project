@@ -2,6 +2,7 @@ package com.mekong.parts.service;
 
 import com.mekong.parts.dto.JobCardOutboundPreviewDTO;
 import com.mekong.parts.dto.JobCardPartResponseDTO;
+import com.mekong.parts.dto.ReservationPartResponse;
 
 import java.util.List;
 import java.util.UUID;
@@ -18,6 +19,8 @@ public interface JobCardOutboundService {
      * @return Danh sách các dòng phụ tùng chi tiết (kèm thông tin SKU, tên, số lượng, trạng thái)
      */
     List<JobCardPartResponseDTO> getJobCardParts(UUID jobCardId);
+
+    List<ReservationPartResponse> getReservationParts(UUID jobCardId, UUID quotationId, int version);
 
     /**
      * Xem trước (Preview) khả năng cấp phát phụ tùng cho Lệnh sửa chữa dựa trên tồn kho thực tế.

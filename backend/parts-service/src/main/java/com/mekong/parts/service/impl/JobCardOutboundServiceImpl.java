@@ -5,6 +5,7 @@ import com.mekong.parts.common.exception.ResourceNotFoundException;
 import com.mekong.parts.dto.JobCardOutboundPreviewDTO;
 import com.mekong.parts.dto.JobCardPartPreviewItemDTO;
 import com.mekong.parts.dto.JobCardPartResponseDTO;
+import com.mekong.parts.dto.ReservationPartResponse;
 import com.mekong.parts.dto.JobCardPartStatus;
 import com.mekong.parts.dto.PartReservationConflictResponseDTO;
 import com.mekong.parts.dto.PartReservationItemRequestDTO;
@@ -171,6 +172,41 @@ public class JobCardOutboundServiceImpl implements JobCardOutboundService {
                     .issuedAt(item.getIssuedAt())
                     .build();
         }).collect(Collectors.toList());
+    }
+
+    @Override
+    public List<ReservationPartResponse> getReservationParts(UUID jobCardId, UUID quotationId, int version) {
+        return partReservationRepository
+                .findByJobCardIdAndQuotationIdAndQuotationVersion(jobCardId, quotationId, version)
+                .map(this::reservationRows)
+                .orElseGet(List::of);
+    }
+
+    private List<ReservationPartResponse> reservationRows(PartReservation reservation) {
+        List<PartReservationItem> items = reservation.getItems();
+        var ids = items.stream().map(PartReservationItem::getPartId).distinct().toList();
+        var parts = partRepository.findAllById(ids).stream().collect(Collectors.toMap(Part::getPartId, p -> p));
+        return items.stream().map(item -> {
+            Part part = parts.get(item.getPartId());
+            int requested = item.getQuantityReserved();
+            int issued = item.getQuantityIssued();
+            return new ReservationPartResponse(item.getItemId(), reservation.getJobCardId(),
+                    reservation.getQuotationId(), reservation.getQuotationVersion(),
+                    item.getPartId(), item.getPartNumber(), part == null ? null : part.getPartName(),
+                    requested, issued, reservationStatus(reservation.getStatus(), requested, issued));
+        }).toList();
+    }
+
+    private static ReservationPartResponse.Status reservationStatus(
+            PartReservationStatus status, int requested, int issued) {
+        // Releasing the remaining balance does not undo a physical issue.
+        if (issued == requested) return ReservationPartResponse.Status.ISSUED;
+        if (issued > 0 && issued < requested) return ReservationPartResponse.Status.PARTIALLY_ISSUED;
+        if (issued != 0 || status == PartReservationStatus.FULFILLED) {
+            throw new IllegalStateException("Số lượng xuất không khớp phiếu giữ chỗ");
+        }
+        return status == PartReservationStatus.ACTIVE
+                ? ReservationPartResponse.Status.RESERVED : ReservationPartResponse.Status.RELEASED;
     }
 
     @Override

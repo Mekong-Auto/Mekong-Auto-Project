@@ -26,6 +26,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.access.AccessDeniedHandler;
 
 import java.nio.charset.StandardCharsets;
@@ -43,6 +44,9 @@ public class SecurityConfig {
 
     private static final Set<String> SUPPORTED_ROLES = Set.of(
             "CUSTOMER",
+            "SERVICE_MANAGER",
+            "MANAGER",
+            "GM",
             "CAR_SALES_STAFF",
             "SERVICE_ADVISOR",
             "FOREMAN_QC",
@@ -74,6 +78,8 @@ public class SecurityConfig {
             JwtAuthenticationConverter partsJwtAuthenticationConverter,
             AuthenticationEntryPoint partsAuthenticationEntryPoint,
             AccessDeniedHandler partsAccessDeniedHandler) throws Exception {
+        var jobCardRead = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.GET, "/api/v1/parts/job-cards/{jobCardId}");
         http.csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -102,6 +108,13 @@ public class SecurityConfig {
                         .hasAnyRole("CUSTOMER", "WAREHOUSE_STAFF", "SERVICE_ADVISOR", "SYSTEM_ADMIN")
 
                         // 2. Job Card Outbound & Reservations & Backorder Holds
+                        // Additional callers may only read the filtered B8 projection.
+                        .requestMatchers(request -> jobCardRead.matches(request)
+                                && request.getParameter("quotationId") != null
+                                && request.getParameter("quotationVersion") != null)
+                        .hasAnyRole("WAREHOUSE_STAFF", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN",
+                                "WARRANTY_SPECIALIST", "GENERAL_MANAGER", "SYSTEM_ADMIN", "SERVICE_MANAGER",
+                                "MANAGER", "GM", "CAR_SALES_STAFF", "SALES_MANAGER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/parts/job-cards/**")
                         .hasAnyRole("WAREHOUSE_STAFF", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN", "WARRANTY_SPECIALIST", "GENERAL_MANAGER", "SYSTEM_ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/parts/job-cards/*/preview")
