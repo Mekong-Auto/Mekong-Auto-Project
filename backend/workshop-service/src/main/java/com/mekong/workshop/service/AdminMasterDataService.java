@@ -6,6 +6,7 @@ import com.mekong.workshop.dto.AdminMasterDataRequests;
 import com.mekong.workshop.entity.*;
 import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.repository.*;
+import com.mekong.workshop.util.VehicleModelCodes;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -201,10 +202,10 @@ public class AdminMasterDataService {
         operation.setName(requiredText(request.name(), 128, "OPERATION_NAME_REQUIRED",
                 "Tên thao tác là bắt buộc."));
         operation.setCategory(requiredText(request.category(), 64, "OPERATION_CATEGORY_REQUIRED",
-                "Nhóm thao tác là bắt buộc."));
+                "Nhóm thao tác là bắt buộc.").toUpperCase(Locale.ROOT));
         operation.setStandardLaborHours(request.standardLaborHours());
         operation.setDefaultHourlyRate(request.defaultHourlyRate());
-        operation.setModel(trimToNull(request.model()));
+        operation.setModel(VehicleModelCodes.normalize(request.model()));
         operation.setActive(request.active() == null || request.active());
         if (operation.getCreatedAt() == null) {
             operation.setCreatedAt(OffsetDateTime.now());
@@ -289,6 +290,7 @@ public class AdminMasterDataService {
         }
         packageOperations.deleteAll(packageOperations
                 .findByMaintenancePackageIdOrderBySortOrderAscOperationIdAsc(packageId));
+        packageOperations.flush();
         List<MaintenancePackageOperation> links = new ArrayList<>();
         for (int i = 0; i < uniqueIds.size(); i++) {
             MaintenancePackageOperation link = new MaintenancePackageOperation();
@@ -309,8 +311,8 @@ public class AdminMasterDataService {
                 .orElseThrow(() -> missing("MAINTENANCE_PACKAGE_NOT_FOUND", "Không tìm thấy gói bảo dưỡng."));
         validateNonNegative(request.laborCost(), "PACKAGE_PRICE_INVALID", "Tiền công không hợp lệ.");
         validateNonNegative(request.partsCost(), "PACKAGE_PRICE_INVALID", "Tiền phụ tùng không hợp lệ.");
-        String modelCode = requiredText(request.modelCode(), 64, "MODEL_CODE_REQUIRED",
-                "Model code là bắt buộc.").toUpperCase(Locale.ROOT);
+        String modelCode = VehicleModelCodes.normalize(requiredText(request.modelCode(), 64,
+                "MODEL_CODE_REQUIRED", "Model code là bắt buộc."));
         MaintenancePackageModelPrice price = modelPrices
                 .findByMaintenancePackageIdInAndModelCodeIgnoreCase(List.of(packageId), modelCode)
                 .stream().findFirst().orElseGet(MaintenancePackageModelPrice::new);
@@ -332,8 +334,10 @@ public class AdminMasterDataService {
 
     @Transactional
     public void deleteMaintenanceModelPrice(UUID packageId, String modelCode) {
+        String normalizedModel = VehicleModelCodes.normalize(modelCode);
+        String lookupModel = normalizedModel == null ? modelCode : normalizedModel;
         List<MaintenancePackageModelPrice> matches = modelPrices
-                .findByMaintenancePackageIdInAndModelCodeIgnoreCase(List.of(packageId), modelCode);
+                .findByMaintenancePackageIdInAndModelCodeIgnoreCase(List.of(packageId), lookupModel);
         if (matches.isEmpty()) {
             fail(HttpStatus.NOT_FOUND, "PACKAGE_MODEL_PRICE_NOT_FOUND", "Không tìm thấy giá gói theo model.");
         }
@@ -475,8 +479,8 @@ public class AdminMasterDataService {
             fail(HttpStatus.BAD_REQUEST, "WARRANTY_POLICY_CODE_IMMUTABLE",
                     "Không được đổi mã chính sách qua endpoint cập nhật.");
         }
-        String modelCode = requiredText(request.modelCode(), 64, "WARRANTY_MODEL_CODE_REQUIRED",
-                "Model code là bắt buộc.").toUpperCase(Locale.ROOT);
+        String modelCode = VehicleModelCodes.normalize(requiredText(request.modelCode(), 64,
+                "WARRANTY_MODEL_CODE_REQUIRED", "Model code là bắt buộc."));
         WarrantyPolicy item = warrantyPolicies.findById(policyCode).orElseGet(WarrantyPolicy::new);
         if (code == null && warrantyPolicies.existsById(policyCode)) {
             fail(HttpStatus.CONFLICT, "WARRANTY_POLICY_EXISTS", "Mã chính sách đã tồn tại.");

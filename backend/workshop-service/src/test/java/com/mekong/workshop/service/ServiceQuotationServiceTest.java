@@ -44,7 +44,7 @@ class ServiceQuotationServiceTest {
             mock(WorkshopPersonnelRepository.class), mock(IdentityCustomerClient.class));
 
     @Test
-    void quotationTotalsExcludeCancelledRejectedPendingAndDiagnosisTasks() {
+    void quotationGenerateIncludesPendingApprovalCustomerTasksAndExcludesCancelledRejectedDiagnosisAndPolicyTasks() {
         UUID jobCardId = UUID.randomUUID();
         JobCard jobCard = new JobCard();
         jobCard.setId(jobCardId);
@@ -54,7 +54,7 @@ class ServiceQuotationServiceTest {
                 task("PENDING", "NOT_REQUIRED", "2.00", "100.00"),
                 task("CANCELLED", "NOT_REQUIRED", "8.00", "200.00"),
                 task("PENDING", "REJECTED", "10.00", "300.00"),
-                task("PENDING", "PENDING_APPROVAL", "9.00", "400.00"),
+                task("PENDING", "PENDING_APPROVAL", "1.00", "400.00"),
                 task("PENDING", "NOT_REQUIRED", "3.00", "500.00", "DIAGNOSIS"),
                 policyTask("WARRANTY", "PENDING", "NOT_REQUIRED", "40.00", "900.00"),
                 policyTask("RECALL", "PENDING", "NOT_REQUIRED", "30.00", "800.00")));
@@ -66,10 +66,73 @@ class ServiceQuotationServiceTest {
         ServiceQuotation quotation = service.generate(
                 jobCardId, new BigDecimal("50.00"), new BigDecimal("0.10"));
 
-        assertEquals(new BigDecimal("200.00"), quotation.getTotalLaborCost());
+        assertEquals(new BigDecimal("600.00"), quotation.getTotalLaborCost());
         assertEquals(new BigDecimal("0.10"), quotation.getTaxRate());
-        assertEquals(new BigDecimal("25.00"), quotation.getTaxAmount());
-        assertEquals(new BigDecimal("275.00"), quotation.getGrandTotal());
+        assertEquals(new BigDecimal("65.00"), quotation.getTaxAmount());
+        assertEquals(new BigDecimal("715.00"), quotation.getGrandTotal());
+    }
+
+    @Test
+    void generateAndFullApproveProduceIdenticalGrandTotalWhenPendingApprovalTasksExist() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        UUID pendingTaskId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+
+        JobCard jobCard = new JobCard();
+        jobCard.setId(jobCardId);
+        jobCard.setCustomerId(customerId);
+        jobCard.setStatus("INSPECTING");
+
+        JobTask pendingRepair = task("PENDING", "PENDING_APPROVAL", "2.00", "350000.00");
+        pendingRepair.setId(pendingTaskId);
+        pendingRepair.setJobCardId(jobCardId);
+
+        QuotationPart partReq = new QuotationPart();
+        partReq.setPartNumber("PT-BRAKE-01");
+        partReq.setQuantity(1);
+        partReq.setTaskId(pendingTaskId);
+        GenerateQuotationRequest request = new GenerateQuotationRequest();
+        request.setParts(List.of(partReq));
+        request.setTaxRate(new BigDecimal("0.10"));
+
+        when(jobCardRepository.existsById(jobCardId)).thenReturn(true);
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobCardRepository.findById(jobCardId)).thenReturn(Optional.of(jobCard));
+        when(jobTaskRepository.findById(pendingTaskId)).thenReturn(Optional.of(pendingRepair));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(pendingRepair));
+        when(partsClient.getPartCatalogItem("PT-BRAKE-01")).thenReturn(
+                new com.mekong.workshop.dto.PartsCatalogItemDTO(UUID.randomUUID(), "PT-BRAKE-01",
+                        "Má phanh trước", new BigDecimal("800000.00"), "ACTIVE"));
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(quotationRepository.findByJobCardIdAndStatus(jobCardId, "APPROVED")).thenReturn(List.of());
+        when(quotationRepository.save(any(ServiceQuotation.class))).thenAnswer(inv -> {
+            ServiceQuotation q = inv.getArgument(0);
+            if (q.getId() == null) q.setId(quotationId);
+            return q;
+        });
+
+        ServiceQuotation generated = service.generate(jobCardId, request);
+        // Labor 700,000 + Parts 800,000 = 1,500,000 + 10% VAT = 1,650,000
+        assertEquals(new BigDecimal("700000.00"), generated.getTotalLaborCost());
+        assertEquals(new BigDecimal("800000.00"), generated.getTotalPartsCost());
+        assertEquals(new BigDecimal("1650000.00"), generated.getGrandTotal());
+
+        generated.setStatus("SENT_TO_CUSTOMER");
+        jobCard.setStatus("QUOTED");
+        when(quotationRepository.findById(quotationId)).thenReturn(Optional.of(generated));
+        when(quotationRepository.findByIdForUpdate(quotationId)).thenReturn(Optional.of(generated));
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(generated));
+        when(quotationRepository.saveAndFlush(any(ServiceQuotation.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(jobCardRepository.save(any(JobCard.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var advisorAuth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                UUID.randomUUID().toString(), "token",
+                List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_SERVICE_ADVISOR")));
+        ServiceQuotation approved = service.approveAsActor(quotationId, advisorAuth, null);
+
+        assertEquals(generated.getGrandTotal(), approved.getGrandTotal());
+        assertEquals(new BigDecimal("1650000.00"), approved.getGrandTotal());
     }
 
     @Test
@@ -232,20 +295,44 @@ class ServiceQuotationServiceTest {
     }
 
     @Test
-    void settlementReadsOnlyApprovedQuotationsForPaymentPendingJobCards() {
+    void settlementReadsCurrentApprovedAndPartiallyApprovedQuotationsForPaymentPendingJobCards() {
         UUID id = UUID.randomUUID();
         JobCard card = new JobCard();
         card.setStatus("PAYMENT_PENDING");
         var approved = new ServiceQuotation();
         approved.setStatus("APPROVED");
+        approved.setCurrent(true);
+        var partial = new ServiceQuotation();
+        partial.setStatus("PARTIALLY_APPROVED");
+        partial.setCurrent(true);
+        var historicalApproved = new ServiceQuotation();
+        historicalApproved.setStatus("APPROVED");
+        historicalApproved.setCurrent(false);
         var draft = new ServiceQuotation();
         draft.setStatus("DRAFT");
+        draft.setCurrent(true);
         when(jobCardRepository.findById(id)).thenReturn(Optional.of(card));
-        when(quotationRepository.findByJobCardId(id)).thenReturn(List.of(approved, draft));
+        when(quotationRepository.findByJobCardId(id))
+                .thenReturn(List.of(approved, partial, historicalApproved, draft));
 
-        assertEquals(List.of(approved), service.getForSettlement(id));
+        assertEquals(List.of(approved, partial), service.getForSettlement(id));
         card.setStatus("IN_PROGRESS");
         assertEquals(HttpStatus.NOT_FOUND, assertThrows(BusinessException.class, () -> service.getForSettlement(id)).getStatus());
+    }
+
+    @Test
+    void generateRejectsInspectionCompletedJobCard() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard card = new JobCard();
+        card.setId(jobCardId);
+        card.setStatus("INSPECTION_COMPLETED");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.generate(jobCardId, BigDecimal.ZERO, new BigDecimal("0.10")));
+
+        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+        assertEquals("JOB_CARD_INVALID_STATE", ex.getCode());
     }
 
     private JobTask task(String status, String approvalStatus, String hours, String hourlyRate) {

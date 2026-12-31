@@ -600,7 +600,7 @@ public class JobTaskService {
     @Transactional
     public JobTask updateStatus(UUID jobCardId, UUID taskId, String status, Authentication authentication) {
         JobCard card = lockJobCard(jobCardId);
-        if (Set.of("COMPLETED", "CLOSED", "CANCELLED", "PAYMENT_PENDING", "QUOTED")
+        if (Set.of("COMPLETED", "CLOSED", "CANCELLED", "PAYMENT_PENDING", "QUOTED", "INSPECTION_COMPLETED")
                 .contains(card.getStatus())) {
             throw business(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
                     "Không thể cập nhật hạng mục trên Job Card đã đóng, đã hủy, đang thanh toán hoặc chờ duyệt báo giá.");
@@ -768,7 +768,7 @@ public class JobTaskService {
             if (jobTaskRepository.existsByBayIdAndStatusInAndJobCardIdNot(
                     bayId, RESOURCE_OCCUPYING_STATUSES, jobCardId)
                     || jobCardRepository.countActiveJobCardsUsingBay(
-                    bayId, jobCardId, List.of("DISPATCHED", "IN_PROGRESS", "QC_PENDING")) > 0) {
+                    bayId, jobCardId, List.of("IN_PROGRESS", "QC_PENDING", "QC_PASSED")) > 0) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Khoang sửa chữa đang bận");
             }
         }
@@ -1368,6 +1368,8 @@ public class JobTaskService {
                 .anyMatch(task -> "REJECTED".equals(task.getApprovalStatus()));
         if (pending) {
             quotation.setStatus(approved || rejected ? "PARTIALLY_APPROVED" : "SENT_TO_CUSTOMER");
+        } else if (approved && !rejected) {
+            quotation.setStatus("APPROVED");
         } else if (approved) {
             quotation.setStatus("PARTIALLY_APPROVED");
         } else if (rejected) {
@@ -1416,11 +1418,19 @@ public class JobTaskService {
         quotation.setTaxAmount(tax);
         quotation.setGrandTotal(labor.add(parts).add(inspectionFee).add(tax)
                 .setScale(2, java.math.RoundingMode.HALF_UP));
-        if ("PARTIALLY_APPROVED".equals(quotation.getStatus())) {
-            quotation.setApprovedBy(null);
-            quotation.setApprovalChannel(null);
-            quotation.setApprovedAt(null);
-            quotation.setCustomerApprovedAt(null);
+        if (Set.of("APPROVED", "PARTIALLY_APPROVED").contains(quotation.getStatus())) {
+            if ("APPROVED".equals(quotation.getStatus())) {
+                quotation.setApprovedBy(decidedTask.getDecidedBy() == null
+                        ? null : parseUuidOrNull(decidedTask.getDecidedBy()));
+                quotation.setApprovalChannel(channel);
+                quotation.setApprovedAt(decidedTask.getDecidedAt());
+                quotation.setCustomerApprovedAt(decidedTask.getDecidedAt());
+            } else {
+                quotation.setApprovedBy(null);
+                quotation.setApprovalChannel(null);
+                quotation.setApprovedAt(null);
+                quotation.setCustomerApprovedAt(null);
+            }
             if (partsClient != null) {
                 releaseSupersededQuotationsBeforeItemReserve(quotation);
                 if (!quotationParts.isEmpty()) {
@@ -1435,7 +1445,8 @@ public class JobTaskService {
                                 quotation.getId(),
                                 targetVersion,
                                 items,
-                                "Quotation partially approved"));
+                                "APPROVED".equals(quotation.getStatus())
+                                        ? "Quotation approved" : "Quotation partially approved"));
                         quotation.setQuotationVersion(targetVersion);
                         quotation.setPartsReservedAt(LocalDateTime.now(VIETNAM_ZONE));
                     } else if (quotation.getPartsReservedAt() != null) {
@@ -1458,11 +1469,10 @@ public class JobTaskService {
                         "Giải phóng giữ chỗ do khách hàng từ chối hạng mục"));
                 quotation.setPartsReservedAt(null);
             }
-            quotation.setApprovedBy(decidedTask.getDecidedBy() == null
-                    ? null : parseUuidOrNull(decidedTask.getDecidedBy()));
-            quotation.setApprovalChannel(channel);
-            quotation.setApprovedAt(decidedTask.getDecidedAt());
-            quotation.setCustomerApprovedAt(decidedTask.getDecidedAt());
+            quotation.setApprovedBy(null);
+            quotation.setApprovalChannel(null);
+            quotation.setApprovedAt(null);
+            quotation.setCustomerApprovedAt(null);
         }
         quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
         quotationRepository.save(quotation);
@@ -1560,28 +1570,42 @@ public class JobTaskService {
     }
 
     private void recalculateLaborAndQuotation(UUID jobCardId) {
-        BigDecimal laborCost = jobTaskRepository.findByJobCardId(jobCardId).stream()
-                .filter(task -> "CUSTOMER".equals(task.getBillingParty()))
-                .filter(task -> !"CANCELLED".equals(task.getStatus()))
-                .filter(task -> Set.of("APPROVED", "NOT_REQUIRED").contains(task.getApprovalStatus()))
-                .filter(task -> !"DIAGNOSIS".equals(task.getTaskType()))
+        List<JobTask> allTasks = jobTaskRepository.findByJobCardId(jobCardId);
+        BigDecimal approvedLaborCost = allTasks.stream()
+                .filter(QuotationLineEligibility::isEligibleTask)
+                .map(task -> (task.getStandardLaborHours() == null ? BigDecimal.ZERO : task.getStandardLaborHours())
+                        .multiply(task.getHourlyRate() == null ? BigDecimal.ZERO : task.getHourlyRate()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal quotableLaborCost = allTasks.stream()
+                .filter(QuotationLineEligibility::isQuotableTask)
                 .map(task -> (task.getStandardLaborHours() == null ? BigDecimal.ZERO : task.getStandardLaborHours())
                         .multiply(task.getHourlyRate() == null ? BigDecimal.ZERO : task.getHourlyRate()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
         for (ServiceQuotation quotation : quotationRepository.findByJobCardId(jobCardId)) {
-            if (!"APPROVED".equals(quotation.getStatus()) && !"REJECTED".equals(quotation.getStatus())) {
+            if (quotation != null
+                    && quotation.isCurrent()
+                    && !"APPROVED".equals(quotation.getStatus())
+                    && !"REJECTED".equals(quotation.getStatus())) {
+                BigDecimal laborCost = "PARTIALLY_APPROVED".equals(quotation.getStatus())
+                        ? approvedLaborCost : quotableLaborCost;
+                BigDecimal taxRate = (quotation.getTaxRate() == null
+                        ? new BigDecimal("0.10") : quotation.getTaxRate())
+                        .setScale(2, RoundingMode.HALF_UP);
                 quotation.setTotalLaborCost(laborCost);
                 BigDecimal totalPartsCost = quotation.getTotalPartsCost() == null
                         ? BigDecimal.ZERO : quotation.getTotalPartsCost();
                 BigDecimal inspectionFee = quotation.getTotalInspectionFee() == null
                         ? BigDecimal.ZERO : quotation.getTotalInspectionFee();
                 BigDecimal taxAmount = laborCost.add(totalPartsCost).add(inspectionFee)
-                        .multiply(new BigDecimal("0.10"))
+                        .multiply(taxRate)
                         .setScale(2, RoundingMode.HALF_UP);
+                quotation.setTaxRate(taxRate);
                 quotation.setTaxAmount(taxAmount);
                 quotation.setGrandTotal(laborCost.add(totalPartsCost).add(inspectionFee).add(taxAmount)
                         .setScale(2, RoundingMode.HALF_UP));
+                quotation.setUpdatedAt(LocalDateTime.now(VIETNAM_ZONE));
                 quotationRepository.save(quotation);
             }
         }

@@ -10,6 +10,9 @@ import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.security.access.AccessDeniedException;
@@ -58,21 +61,52 @@ public class GlobalExceptionHandler {
                 .body(error(415, "UNSUPPORTED_MEDIA_TYPE", "Kiểu nội dung của request không được hỗ trợ."));
     }
 
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiError> handlePayloadTooLarge(MaxUploadSizeExceededException exception) {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                .body(error(413, "PAYLOAD_TOO_LARGE", "Tệp tải lên vượt quá dung lượng cho phép."));
+    }
+
     @ExceptionHandler({
             MethodArgumentNotValidException.class,
             IllegalArgumentException.class,
             HttpMessageNotReadableException.class,
             MethodArgumentTypeMismatchException.class,
             MissingServletRequestParameterException.class,
-            MissingRequestHeaderException.class
+            MissingRequestHeaderException.class,
+            MissingServletRequestPartException.class,
+            MultipartException.class
     })
     public ResponseEntity<ApiError> handleBadRequest(Exception exception) {
-        return ResponseEntity.badRequest().body(error(400, "INVALID_REQUEST",
-                exception instanceof MethodArgumentNotValidException validation
-                        ? validation.getBindingResult().getAllErrors().get(0).getDefaultMessage()
-                        : exception instanceof HttpMessageNotReadableException
-                                ? "Request body is missing or malformed"
-                                : exception.getMessage()));
+        return ResponseEntity.badRequest().body(error(400, "INVALID_REQUEST", resolveBadRequestMessage(exception)));
+    }
+
+    private String resolveBadRequestMessage(Exception exception) {
+        if (exception instanceof MethodArgumentNotValidException validation) {
+            var allErrors = validation.getBindingResult().getAllErrors();
+            return allErrors.isEmpty()
+                    ? "Dữ liệu yêu cầu không hợp lệ."
+                    : allErrors.get(0).getDefaultMessage();
+        }
+        if (exception instanceof HttpMessageNotReadableException) {
+            return "Request body is missing or malformed";
+        }
+        if (exception instanceof MethodArgumentTypeMismatchException mismatch) {
+            String paramName = mismatch.getName();
+            return paramName == null || paramName.isBlank()
+                    ? "Tham số yêu cầu không đúng định dạng."
+                    : "Tham số '" + paramName + "' không đúng định dạng.";
+        }
+        if (exception instanceof MissingServletRequestPartException missingPart) {
+            String partName = missingPart.getRequestPartName();
+            return partName == null || partName.isBlank()
+                    ? "Thiếu phần tệp bắt buộc trong yêu cầu tải lên."
+                    : "Thiếu phần dữ liệu '" + partName + "' trong yêu cầu tải lên.";
+        }
+        if (exception instanceof MultipartException) {
+            return "Yêu cầu tải lên multipart không hợp lệ.";
+        }
+        return exception.getMessage();
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
@@ -97,7 +131,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleUnexpected(Exception exception) {
         logger.error("Unhandled workshop API exception", exception);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(error(500, null, "Hệ thống đang gặp sự cố. Vui lòng thử lại sau."));
+                .body(error(500, "INTERNAL_SERVER_ERROR", "Hệ thống đang gặp sự cố. Vui lòng thử lại sau."));
     }
 
     private ApiError error(int status, String code, String message) {
@@ -117,9 +151,12 @@ public class GlobalExceptionHandler {
             case 404 -> "RESOURCE_NOT_FOUND";
             case 405 -> "METHOD_NOT_ALLOWED";
             case 409 -> "DATA_CONFLICT";
+            case 413 -> "PAYLOAD_TOO_LARGE";
             case 415 -> "UNSUPPORTED_MEDIA_TYPE";
             case 422 -> "VALIDATION_FAILED";
             case 429 -> "TOO_MANY_REQUESTS";
+            case 500 -> "INTERNAL_SERVER_ERROR";
+            case 502 -> "BAD_GATEWAY";
             case 503 -> "SERVICE_UNAVAILABLE";
             default -> status >= 400 && status < 500 ? "REQUEST_REJECTED" : null;
         };

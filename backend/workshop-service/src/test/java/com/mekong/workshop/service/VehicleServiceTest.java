@@ -219,13 +219,38 @@ class VehicleServiceTest {
     void createsNewCustomerVehicleAndNormalizesVin() {
         CustomerVehicle vehicle = vehicle(UUID.randomUUID());
         vehicle.setVin("rl4bz3cdx00000050");
+        vehicle.setModelCode("Hilux Revo");
         when(vehicleRepository.existsById("RL4BZ3CDX00000050")).thenReturn(false);
         when(vehicleRepository.save(any(CustomerVehicle.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         CustomerVehicle saved = service.create(vehicle);
 
         assertEquals("RL4BZ3CDX00000050", saved.getVin());
+        assertEquals("HILUX", saved.getModelCode());
         verify(vehicleRepository).save(saved);
+    }
+
+    @Test
+    void getWarrantyPolicyNormalizesLegacyVehicleModelCode() {
+        UUID customerId = UUID.randomUUID();
+        CustomerVehicle vehicle = vehicle(customerId);
+        vehicle.setModelCode("Corolla Cross");
+        vehicle.setDeliveredAt(java.time.LocalDate.now().minusMonths(3));
+        vehicle.setCurrentMileage(5000);
+        var policyRepo = mock(com.mekong.workshop.repository.WarrantyPolicyRepository.class);
+        service.setWarrantyPolicyRepository(policyRepo);
+
+        com.mekong.workshop.entity.WarrantyPolicy policy = new com.mekong.workshop.entity.WarrantyPolicy();
+        policy.setModelCode("COROLLA-CROSS");
+        policy.setWarrantyMonths(36);
+        policy.setWarrantyKmLimit(100000);
+        when(vehicleRepository.findById(VIN)).thenReturn(Optional.of(vehicle));
+        when(policyRepo.findByModelCodeIgnoreCaseAndActiveTrue("COROLLA-CROSS"))
+                .thenReturn(Optional.of(policy));
+
+        var result = service.getWarrantyPolicy(VIN, customerId);
+        org.junit.jupiter.api.Assertions.assertTrue(result.eligible());
+        verify(policyRepo).findByModelCodeIgnoreCaseAndActiveTrue("COROLLA-CROSS");
     }
 
     @Test

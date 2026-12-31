@@ -293,7 +293,7 @@ class JobCardServiceTest {
         when(serviceQuotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
         when(serviceBayRepository.findActiveByIdForUpdate(bayId)).thenReturn(Optional.of(bay));
         when(jobCardRepository.countActiveJobCardsUsingTechnician(
-                technicianId, jobCardId, List.of("IN_PROGRESS")))
+                technicianId, jobCardId, List.of("IN_PROGRESS", "QC_PENDING", "QC_PASSED")))
                 .thenReturn(1L);
 
         BusinessException exception = assertThrows(BusinessException.class,
@@ -321,7 +321,7 @@ class JobCardServiceTest {
         when(serviceQuotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
         when(serviceBayRepository.findActiveByIdForUpdate(bayId)).thenReturn(Optional.of(bay));
         when(jobCardRepository.countActiveJobCardsUsingBay(
-                bayId, jobCardId, List.of("DISPATCHED", "IN_PROGRESS", "QC_PENDING")))
+                bayId, jobCardId, List.of("IN_PROGRESS", "QC_PENDING", "QC_PASSED")))
                 .thenReturn(1L);
 
         BusinessException exception = assertThrows(BusinessException.class,
@@ -2683,6 +2683,82 @@ class JobCardServiceTest {
         assertEquals("IN_PROGRESS", resumed.getStatus());
         assertEquals(originalStartTime, resumed.getStartTime());
         verify(statusHistoryRepository, times(2)).save(any(JobCardStatusHistory.class));
+    }
+
+    @Test
+    void dispatchRejectsHelperTechnicianBusyOnAnotherOpenJobCard() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID leadId = UUID.randomUUID();
+        UUID helperId = UUID.randomUUID();
+        Short bayId = 4;
+        JobCard card = new JobCard();
+        card.setId(jobCardId);
+        card.setStatus("INTAKE");
+        JobCard otherOpenCard = new JobCard();
+        otherOpenCard.setId(UUID.randomUUID());
+        otherOpenCard.setStatus("CUSTOMER_APPROVED");
+        otherOpenCard.setHelperTechnicianId(helperId);
+        ServiceBay bay = mock(ServiceBay.class);
+        when(bay.getId()).thenReturn(bayId);
+        when(workshopPersonnelRepository.findByIdForUpdate(leadId)).thenReturn(Optional.of(
+                new WorkshopPersonnel(leadId, "KTV chính", "TECHNICIAN")));
+        when(workshopPersonnelRepository.findByIdForUpdate(helperId)).thenReturn(Optional.of(
+                new WorkshopPersonnel(helperId, "KTV phụ", "TECHNICIAN")));
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(serviceQuotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(serviceBayRepository.findActiveByIdForUpdate(bayId)).thenReturn(Optional.of(bay));
+        when(jobCardRepository.findByLeadTechnicianIdOrHelperTechnicianId(leadId, leadId))
+                .thenReturn(List.of());
+        when(jobCardRepository.findByLeadTechnicianIdOrHelperTechnicianId(helperId, helperId))
+                .thenReturn(List.of(otherOpenCard));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobCardService.dispatch(
+                        jobCardId, new JobCardDispatchRequest(bayId, leadId, helperId), "foreman"));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+        assertEquals("TECHNICIAN_BUSY", exception.getCode());
+        verify(jobCardRepository, never()).save(card);
+    }
+
+    @Test
+    void inspectionCompletedJobCardRejectsUpdateDetailsCancelAndReservePolicyParts() {
+        UUID jobCardId = UUID.randomUUID();
+        JobCard card = jobCard(jobCardId, "INSPECTION_COMPLETED");
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+
+        BusinessException update = assertThrows(BusinessException.class,
+                () -> jobCardService.updateDetails(jobCardId,
+                        new com.mekong.workshop.dto.JobCardUpdateRequest(null, 12000, null, null), "advisor"));
+        BusinessException cancel = assertThrows(BusinessException.class,
+                () -> jobCardService.cancel(jobCardId, "Hủy", "advisor"));
+        BusinessException reserve = assertThrows(BusinessException.class,
+                () -> jobCardService.reservePolicyParts(jobCardId,
+                        new com.mekong.workshop.dto.PolicyPartsRequest(List.of(), null), "advisor"));
+
+        for (BusinessException exception : List.of(update, cancel, reserve)) {
+            assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+            assertEquals("JOB_CARD_INVALID_STATE", exception.getCode());
+        }
+        verify(jobCardRepository, never()).save(card);
+        verifyNoInteractions(partsClient);
+    }
+
+    @Test
+    void createTrimsAndUppercasesVinBeforeLookupAndPersist() {
+        JobCard card = jobCard(UUID.randomUUID(), "COMPLETED");
+        card.setVin("  rl4bz3cdx00000001 ");
+        card.setServiceAdvisorId(UUID.randomUUID());
+        card.setForemanId(UUID.randomUUID());
+        card.setIntakeOdometer(1000);
+        card.setFuelLevel("HALF");
+        card.setInitialSymptoms("Test");
+        when(customerVehicleRepository.existsById("RL4BZ3CDX00000001")).thenReturn(true);
+
+        JobCard created = jobCardService.create(card, "advisor");
+
+        assertEquals("RL4BZ3CDX00000001", created.getVin());
+        verify(customerVehicleRepository).findByVinForUpdate("RL4BZ3CDX00000001");
     }
 
     private JobCard jobCard(UUID id, String status) {

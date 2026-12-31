@@ -43,6 +43,33 @@ class WarrantyPolicySummaryServiceTest {
         assertEquals(0, summary.kmRemaining());
     }
 
+    @Test
+    void normalizesVehicleModelCodesWhenResolvingActiveWarrantyPolicy() {
+        var vehicleRepo = org.mockito.Mockito.mock(com.mekong.workshop.repository.CustomerVehicleRepository.class);
+        var policyRepo = org.mockito.Mockito.mock(com.mekong.workshop.repository.WarrantyPolicyRepository.class);
+        WarrantyPolicySummaryService service = new WarrantyPolicySummaryService(vehicleRepo, policyRepo);
+
+        CustomerVehicle hilux = vehicle(LocalDate.of(2020, 1, 1), 15000);
+        hilux.setModelCode("Hilux Revo");
+        hilux.setDeliveredAt(LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).minusMonths(6));
+
+        WarrantyPolicy hiluxPolicy = new WarrantyPolicy();
+        hiluxPolicy.setModelCode("HILUX");
+        hiluxPolicy.setWarrantyMonths(36);
+        hiluxPolicy.setWarrantyKmLimit(100000);
+        hiluxPolicy.setActive(true);
+
+        org.mockito.Mockito.when(policyRepo.findByModelCodeIgnoreCaseAndActiveTrue("HILUX"))
+                .thenReturn(java.util.Optional.of(hiluxPolicy));
+        org.mockito.Mockito.when(policyRepo.findByActiveTrueOrderByModelCodeAsc())
+                .thenReturn(java.util.List.of(hiluxPolicy));
+        org.mockito.Mockito.when(vehicleRepo.findByVinIn(java.util.List.of(hilux.getVin())))
+                .thenReturn(java.util.List.of(hilux));
+
+        assertTrue(service.forVehicle(hilux).eligible());
+        assertTrue(service.forVins(java.util.List.of(hilux.getVin())).get(hilux.getVin()).eligible());
+    }
+
     private CustomerVehicle vehicle(LocalDate warrantyEndDate, Integer currentMileage) {
         CustomerVehicle vehicle = new CustomerVehicle();
         vehicle.setVin("RL4BZ3CDX00000001");

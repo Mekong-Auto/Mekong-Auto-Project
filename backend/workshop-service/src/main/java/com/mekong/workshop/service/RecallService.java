@@ -80,6 +80,32 @@ public class RecallService {
                                     internal.getRemedyType(),
                                     link.getCompletionStatus() == null ? "NOT_STARTED" : link.getCompletionStatus()));
                 });
+        List<com.mekong.workshop.entity.RecallCampaignVin> allVinRecords = vinRepository.findByVin(normalizedVin);
+        if (allVinRecords != null && !allVinRecords.isEmpty()) {
+            java.util.Set<UUID> resolvedCampaignIds = allVinRecords.stream()
+                    .filter(link -> link != null && link.getCampaignId() != null
+                            && (link.isResolved() || "COMPLETED".equalsIgnoreCase(link.getCompletionStatus())))
+                    .map(com.mekong.workshop.entity.RecallCampaignVin::getCampaignId)
+                    .collect(java.util.stream.Collectors.toSet());
+            if (!resolvedCampaignIds.isEmpty()) {
+                java.util.Set<UUID> missingCampaignIds = new java.util.HashSet<>();
+                for (UUID resolvedCampaignId : resolvedCampaignIds) {
+                    RecallCampaignEntity known = active.get(resolvedCampaignId);
+                    if (known != null && known.getCampaignCode() != null) {
+                        campaignsByCode.remove(normalizeCampaignCode(known.getCampaignCode()));
+                    } else {
+                        missingCampaignIds.add(resolvedCampaignId);
+                    }
+                }
+                if (!missingCampaignIds.isEmpty()) {
+                    campaignRepository.findAllById(missingCampaignIds).forEach(resolvedCampaign -> {
+                        if (resolvedCampaign != null && resolvedCampaign.getCampaignCode() != null) {
+                            campaignsByCode.remove(normalizeCampaignCode(resolvedCampaign.getCampaignCode()));
+                        }
+                    });
+                }
+            }
+        }
         if (campaignsByCode.isEmpty() && oemUnavailable) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                     "Unable to retrieve recall campaigns");
