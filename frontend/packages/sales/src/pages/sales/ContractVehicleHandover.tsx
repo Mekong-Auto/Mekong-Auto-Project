@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   BadgeCheck,
@@ -8,12 +9,14 @@ import {
   ExternalLink,
   Pencil,
   Plus,
+  Printer,
   RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { Badge, Button, Card, Modal } from '@mekong/ui';
 import { SalesApiError } from '../../features/sales/services/sales-api';
 import type { SalesContract } from '../../features/sales/services/contracts';
+import type { VinInventoryItem } from '../../features/sales/services/vin-reservations';
 import {
   handoverGateReasons,
   listContractAccessoryInstallations,
@@ -29,6 +32,7 @@ import {
   useCompleteVehicleHandover,
   useCreateVehicleHandover,
   useUpdateVehicleHandover,
+  useVehicleHandover,
   useVehicleHandoverByContract,
 } from '../../features/sales/hooks/use-vehicle-handovers';
 
@@ -303,14 +307,23 @@ function serverMatchesPatch(server: HandoverResponse, patch: UpdateHandoverReque
 export function ContractVehicleHandover({
   contract,
   accessToken,
+  handoverId,
+  startDraft = false,
+  vehicle,
+  refreshVehicle,
 }: {
   contract: SalesContract;
   accessToken: string;
+  handoverId?: string;
+  startDraft?: boolean;
+  vehicle?: VinInventoryItem;
+  refreshVehicle?: () => void;
 }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const signatureBlockedId = useId();
   const signatureUrlHelpId = useId();
+  const draftFormId = useId();
 
   const roles = (user?.roles ?? []).map((r) => r.replace(/^ROLE_/, ''));
   const isSalesManager = roles.includes('SALES_MANAGER');
@@ -320,7 +333,9 @@ export function ContractVehicleHandover({
     (isSalesManager || (isCarSalesStaff && isOwnerStaff)) &&
     contract.contractStatus !== 'CANCELLED';
 
-  const handoverQuery = useVehicleHandoverByContract(contract.id);
+  const byContract = useVehicleHandoverByContract(contract.id, !handoverId);
+  const byId = useVehicleHandover(handoverId);
+  const handoverQuery = handoverId ? byId : byContract;
   const accessoriesQuery = useQuery({
     queryKey: ['sales', 'accessory-installations', contract.id],
     queryFn: () => listContractAccessoryInstallations(contract.id, accessToken),
@@ -360,7 +375,7 @@ export function ContractVehicleHandover({
     submittingRef.current = false;
     editBaselineRef.current = null;
     dirtyChecklistKeysRef.current = new Set();
-    setFormMode(null);
+    setFormMode(startDraft ? 'create' : null);
     setHandoverDateInput('');
     setOdometerInput('0');
     setSignatureUrlInput('');
@@ -370,7 +385,7 @@ export function ContractVehicleHandover({
     setActionNotice('');
     setActionError(null);
     setPendingReconcile(null);
-  }, [contract.id, user?.id]);
+  }, [contract.id, startDraft, user?.id]);
 
   const isSameScope = (targetContractId: string, targetUserId?: string) =>
     activeScopeRef.current.contractId === targetContractId &&
@@ -389,6 +404,7 @@ export function ContractVehicleHandover({
   const totalAmount = Number(contract.totalPrice) || 0;
   const paidAmount = Number(contract.paidAmount) || 0;
   const isFullyPaid = contract.contractStatus === 'FULLY_PAID' && paidAmount >= totalAmount;
+  const pdiPassed = isCompleted || (vehicle ? vehicle.pdiStatus === 'PASSED' : contract.pdiPassedSnapshot);
 
   const accessoriesReadyForComplete =
     accessoriesQuery.isSuccess && (!activeAccessory || activeAccessory.handoverGateSatisfied === true);
@@ -400,6 +416,7 @@ export function ContractVehicleHandover({
     !handoverQuery.isPending &&
     !handoverQuery.isError &&
     handover?.status === 'DRAFT' &&
+    (!vehicle || pdiPassed) &&
     pendingReconcile === null &&
     accessoriesReadyForComplete;
 
@@ -535,6 +552,10 @@ export function ContractVehicleHandover({
     }
     if (!isFullyPaid) {
       setFormError('Hợp đồng cần ở trạng thái FULLY_PAID và thanh toán đủ 100% để lưu biên bản.');
+      return;
+    }
+    if (formMode === 'create' && !hasVerifiedSignature) {
+      setFormError(UNVERIFIED_CONTRACT_MESSAGE);
       return;
     }
     if (handoverQuery.isError || handoverQuery.isPending) {
@@ -791,9 +812,10 @@ export function ContractVehicleHandover({
   const handleReconcile = async () => {
     const targetContractId = contract.id;
     const targetUserId = user?.id;
+    refreshVehicle?.();
     const [refreshed] = await Promise.all([
       handoverQuery.refetch(),
-      !canWrite && accessoriesQuery.isError ? accessoriesQuery.refetch() : undefined,
+      accessoriesQuery.isError ? accessoriesQuery.refetch() : undefined,
     ]);
     if (!isSameScope(targetContractId, targetUserId)) return;
     if (refreshed.isError) return;
@@ -811,20 +833,9 @@ export function ContractVehicleHandover({
   const mutationBusy =
     createMutation.isPending || updateMutation.isPending || completeMutation.isPending;
 
-  return (
+  const actionsAndConditions = (
     <Card className="overflow-hidden print:hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3.5">
-        <div className="flex items-center gap-3">
-          <span className="grid size-9 place-items-center rounded-xl bg-emerald-50 text-emerald-700">
-            <ClipboardCheck size={17} />
-          </span>
-          <div>
-            <h2 className="text-[13px] font-extrabold text-ink">Bàn giao xe</h2>
-            <p className="text-[10px] text-muted">
-              Biên bản bàn giao thực tế và kiểm tra điều kiện từ Sales BE
-            </p>
-          </div>
-        </div>
+      <div className="border-b border-line px-3 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
@@ -841,7 +852,7 @@ export function ContractVehicleHandover({
           !handover &&
           formMode === null &&
           pendingReconcile === null ? (
-            <Button size="sm" disabled={!isFullyPaid} onClick={openCreateForm}>
+            <Button size="sm" disabled={!isFullyPaid || !hasVerifiedSignature} onClick={openCreateForm}>
               <Plus size={14} /> Tạo biên bản bàn giao
             </Button>
           ) : null}
@@ -872,10 +883,20 @@ export function ContractVehicleHandover({
               </Button>
             </>
           ) : null}
+          {formMode !== null && canWrite && !isCompleted && !handoverQuery.isError && !handoverQuery.isPending && (
+            <Button type="submit" form={draftFormId} disabled={mutationBusy || pendingReconcile !== null || !isFullyPaid}>
+              {createMutation.isPending || updateMutation.isPending ? 'Đang lưu…' : 'Lưu bản nháp'}
+            </Button>
+          )}
+          {handover && !handoverQuery.isError && (
+            <Button type="button" variant="outline" size="sm" onClick={() => window.print()}>
+              <Printer size={14} /> In biên bản bàn giao
+            </Button>
+          )}
         </div>
       </div>
 
-      <div className="space-y-3 p-4 text-[11px]">
+      <div className="space-y-3 p-3 text-[11px]">
         <div className="overflow-hidden rounded-xl border border-line">
           <table className="w-full table-fixed text-left">
             <caption className="bg-slate-50 px-3 py-2.5 text-left text-[12px] font-extrabold text-ink">
@@ -947,12 +968,17 @@ export function ContractVehicleHandover({
               <tr>
                 <th scope="row" className="font-semibold text-ink">Kiểm tra PDI xe</th>
                 <td>
-                  {contract.pdiPassedSnapshot || isCompleted ? (
+                  {pdiPassed ? (
                     <>
                       <Badge tone="success">Đạt</Badge>
                       <p className="mt-1 text-muted">
-                        {contract.pdiPassedSnapshot ? 'Đã ghi nhận PDI PASSED' : 'PDI đã được xác nhận khi hoàn tất biên bản.'}
+                        {contract.pdiPassedSnapshot || vehicle?.pdiStatus === 'PASSED' ? 'Đã ghi nhận PDI PASSED' : 'PDI đã được xác nhận khi hoàn tất biên bản.'}
                       </p>
+                    </>
+                  ) : vehicle ? (
+                    <>
+                      <Badge tone="warn">Chưa đạt</Badge>
+                      <p className="mt-1 text-muted">Trạng thái kho xe: {vehicle.pdiStatus}</p>
                     </>
                   ) : (
                     <>
@@ -976,7 +1002,58 @@ export function ContractVehicleHandover({
             </ul>
           </div>
         ) : null}
+      </div>
+    </Card>
+  );
 
+  const contractDetails = [
+    ['Mã hợp đồng', contract.contractNumber],
+    ['Tên khách hàng', contract.customer?.fullName],
+    ['SĐT', contract.customer?.phone],
+    ['VIN', contract.vin],
+    ['Dòng xe', vehicle?.modelName],
+    ['Phiên bản', vehicle?.variantName],
+  ];
+  const accessoryItems = activeAccessory?.items ?? [];
+  const quotedAccessories = contract.items?.filter((item) => item.itemType === 'ACCESSORY') ?? [];
+  const accessoryLines = accessoryItems.length
+    ? accessoryItems.map((item) => ({ id: item.salesItemId, name: item.itemName || item.partNumber, quantity: item.quantityRequested }))
+    : quotedAccessories.map((item) => ({ id: item.id, name: item.itemName, quantity: item.quantity }));
+
+  return (
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="min-w-0 space-y-4 print:hidden">
+        <Card className="space-y-4 p-4">
+          <h2 className="text-sm font-extrabold text-ink">Thông tin xe và hợp đồng</h2>
+          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+            {contractDetails.map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-xs text-muted">{label}</dt>
+                <dd className="mt-1 break-all font-semibold text-ink">{value || 'Chưa ghi nhận'}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="border-t border-line pt-3 text-xs">
+            <h3 className="font-extrabold text-ink">Phụ kiện trước bàn giao (Workshop)</h3>
+            {accessoryLines.length ? (
+              <ul className="mt-2 list-disc space-y-1 pl-4 text-ink">
+                {accessoryLines.map((item) => <li key={item.id}>{item.name} · {item.quantity}</li>)}
+              </ul>
+            ) : (
+              <p className="mt-1 text-muted">
+                {accessoriesQuery.isPending ? 'Đang tải phụ kiện…'
+                  : accessoriesQuery.isError ? 'Chưa tải được dữ liệu phụ kiện.'
+                  : 'Chưa có danh sách phụ kiện.'}
+              </p>
+            )}
+          </div>
+        </Card>
+        <Card className="overflow-hidden">
+          <div className="flex items-center gap-2 border-b border-line px-4 py-3.5">
+            <ClipboardCheck size={17} className="text-brand-700" />
+            <h2 className="text-sm font-extrabold text-ink">Biên bản bàn giao</h2>
+          </div>
+      <div className="space-y-3 p-4 text-[11px]">
         {!isFullyPaid && canWrite && !isCompleted ? (
           <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[10.5px] text-amber-900">
             Cần trạng thái hợp đồng Đã thanh toán đủ (FULLY_PAID) và thanh toán đủ 100% giá trị để tạo, sửa hoặc hoàn tất biên bản bàn giao.
@@ -1002,7 +1079,7 @@ export function ContractVehicleHandover({
             <p className="font-semibold">{actionError.message}</p>
             {actionError.isAccessoryIssue ? (
               <p className="text-[10.5px]">
-                Hướng dẫn: Vui lòng kiểm tra lại khối <strong>Phụ kiện trước bàn giao (Workshop)</strong> ở phía trên và bấm <strong>Làm mới trạng thái</strong> để đồng bộ kết quả từ Workshop trước khi hoàn tất bàn giao.
+                Hướng dẫn: Vui lòng kiểm tra lại khối <strong>Phụ kiện trước bàn giao (Workshop)</strong> trong chi tiết hợp đồng và đồng bộ kết quả từ Workshop trước khi hoàn tất bàn giao.
               </p>
             ) : null}
           </div>
@@ -1024,7 +1101,7 @@ export function ContractVehicleHandover({
             )}
           </div>
         ) : canWrite && !isCompleted && formMode !== null ? (
-          <form onSubmit={handleSaveDraft} className="space-y-3 rounded-xl border border-line bg-slate-50/70 p-3.5">
+          <form id={draftFormId} onSubmit={handleSaveDraft} className="space-y-3 rounded-xl border border-line bg-slate-50/70 p-3.5">
             <p className="text-[12px] font-extrabold text-ink">
               {formMode === 'edit' ? 'Chỉnh sửa bản nháp biên bản bàn giao' : 'Tạo bản nháp biên bản bàn giao'}
             </p>
@@ -1129,9 +1206,6 @@ export function ContractVehicleHandover({
               >
                 Hủy
               </Button>
-              <Button type="submit" size="sm" disabled={mutationBusy || pendingReconcile !== null}>
-                {createMutation.isPending || updateMutation.isPending ? 'Đang lưu…' : 'Lưu bản nháp'}
-              </Button>
             </div>
           </form>
         ) : !handover ? (
@@ -1207,6 +1281,49 @@ export function ContractVehicleHandover({
           </div>
         )}
       </div>
+        </Card>
+      </div>
+      <aside className="xl:sticky xl:top-4 print:hidden">{actionsAndConditions}</aside>
+      {handover && createPortal(
+        <section id="vehicle-handover-print-sheet" aria-hidden="true">
+          <style>{`
+            #vehicle-handover-print-sheet { display: none; }
+            @media print {
+              @page { size: A4; margin: 18mm; }
+              body:has(> #vehicle-handover-print-sheet) > :not(#vehicle-handover-print-sheet) { display: none !important; }
+              #vehicle-handover-print-sheet { display: block; color: #111; font: 12pt/1.45 Arial, sans-serif; }
+              #vehicle-handover-print-sheet header { text-align: center; margin-bottom: 16pt; }
+              #vehicle-handover-print-sheet h1 { font-size: 18pt; font-weight: bold; }
+              #vehicle-handover-print-sheet h2 { margin-top: 12pt; font-weight: bold; }
+              #vehicle-handover-print-sheet dl > div { display: grid; grid-template-columns: 36% 1fr; padding: 4pt 0; border-bottom: 1px solid #ddd; }
+              #vehicle-handover-print-sheet dt { font-weight: bold; }
+              #vehicle-handover-print-sheet li { margin-left: 16pt; list-style: disc; }
+              #vehicle-handover-print-sheet footer { display: flex; justify-content: space-around; margin-top: 24pt; text-align: center; break-inside: avoid; }
+            }
+          `}</style>
+          <header>
+            <p>MEKONG AUTO</p>
+            <h1>BIÊN BẢN BÀN GIAO XE</h1>
+            <p>{isCompleted ? 'Đã hoàn tất bàn giao' : 'Bản nháp'}</p>
+          </header>
+          <dl>
+            {[
+              ...contractDetails,
+              ['Ngày giờ bàn giao (VN)', formatVietnamDateTime(handover.handoverDate)],
+              ['Số ODO', handover.odometerReading == null ? undefined : `${handover.odometerReading.toLocaleString('vi-VN')} km`],
+            ].map(([label, value]) => (
+              <div key={label}><dt>{label}</dt><dd>{value || 'Chưa ghi nhận'}</dd></div>
+            ))}
+          </dl>
+          <h2>Checklist bàn giao</h2>
+          {checklistLines.length ? <ul>{checklistLines.map((line) => <li key={line}>{line}</li>)}</ul>
+            : <p>Chưa ghi nhận checklist.</p>}
+          <footer>
+            <div><strong>ĐẠI DIỆN BÀN GIAO</strong><p>Ký và ghi rõ họ tên</p></div>
+            <div><strong>KHÁCH HÀNG</strong><p>Ký và ghi rõ họ tên</p></div>
+          </footer>
+        </section>, document.body,
+      )}
 
       <Modal
         open={confirmCompleteOpen && canWrite && hasVerifiedSignature && !isCompleted}
@@ -1243,6 +1360,6 @@ export function ContractVehicleHandover({
           </div>
         </div>
       </Modal>
-    </Card>
+    </div>
   );
 }

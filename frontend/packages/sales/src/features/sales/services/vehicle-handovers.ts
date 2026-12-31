@@ -1,5 +1,6 @@
 import { getSalesApi, patchSalesApi, postSalesApi, SalesApiError } from './sales-api';
 import type { CustomerHandoverResponse, PaginationMeta } from '../types';
+import type { SalesContract } from './contracts';
 
 export type HandoverStatus = 'DRAFT' | 'COMPLETED';
 
@@ -35,6 +36,11 @@ export interface HandoverListResult {
 }
 
 export const HANDOVER_REQUEST_TIMEOUT_MS = 15_000;
+
+export function isHandoverContractEligible(contract: SalesContract): boolean {
+  return contract.signedAt != null && contract.contractStatus === 'FULLY_PAID'
+    && Number(contract.paidAmount) >= Number(contract.totalPrice);
+}
 
 const HANDOVER_ERROR_MESSAGES: Record<string, string> = {
   INVALID_REQUEST:
