@@ -37,4 +37,7 @@ public interface PartsClient {
     PartsCatalogItemDTO getPartCatalogItem(String partNumber);
 
     List<PartsJobCardItemResponse> getJobCardParts(UUID jobCardId);
+
+    List<PartsJobCardItemResponse> getJobCardParts(
+            UUID jobCardId, UUID quotationId, Integer quotationVersion);
 }
