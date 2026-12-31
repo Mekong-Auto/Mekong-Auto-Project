@@ -182,7 +182,7 @@ services:
               "Sid": "SalesContractDocumentsReadWriteDeleteOnly",
               "Effect": "Allow",
               "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
-              "Resource": ["arn:aws:s3:::$$SALES_BUCKET/sales/contracts/*"]
+              "Resource": ["arn:aws:s3:::$$SALES_BUCKET/sales/contracts/*", "arn:aws:s3:::$$SALES_BUCKET/sales/handovers/*"]
             }
           ]
         }
@@ -192,7 +192,7 @@ services:
         mc admin policy create local sales-license-images-policy /tmp/sales-license-policy.json >/dev/null
         mc admin policy attach local sales-license-images-policy --user "$$SALES_ACCESS_KEY" >/dev/null || true
         rm -f /tmp/sales-license-policy.json
-        echo "Scoped IAM policy 'sales-license-images-policy' attached for Sales license-image credential on $$SALES_BUCKET/sales/license-images/*."
+        echo "Scoped Sales policy attached for license images, signed contracts and signed vehicle handovers in $$SALES_BUCKET."
     environment:
       MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
@@ -386,7 +386,7 @@ services:
       - SALES_LICENSE_STORAGE_ACCESS_KEY=${SALES_LICENSE_STORAGE_ACCESS_KEY:-}
       - SALES_LICENSE_STORAGE_SECRET_KEY=${SALES_LICENSE_STORAGE_SECRET_KEY:-}
       - SALES_LICENSE_STORAGE_PUBLIC_ORIGIN=${SALES_LICENSE_STORAGE_PUBLIC_ORIGIN:-}
-      # Tài liệu hợp đồng dùng prefix riêng; chỉ bật sau khi cấp quyền MinIO sales/contracts/*.
+      # Bản scan hợp đồng và bàn giao dùng các prefix MinIO riêng sales/contracts/* và sales/handovers/*.
       - SALES_CONTRACT_DOCUMENT_STORAGE_ENABLED=${SALES_CONTRACT_DOCUMENT_STORAGE_ENABLED:-false}
     depends_on:
       postgres:

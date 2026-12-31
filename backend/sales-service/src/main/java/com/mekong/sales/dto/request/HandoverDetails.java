@@ -3,7 +3,6 @@ package com.mekong.sales.dto.request;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.mekong.sales.exception.HandoverException;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -11,11 +10,10 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.Set;
 
-public record HandoverDetails(OffsetDateTime handoverDate, int odometerReading,
-        JsonNode checklistResult, String customerSignatureUrl) {
+public record HandoverDetails(OffsetDateTime handoverDate, int odometerReading, JsonNode checklistResult) {
     private static final int MAX_CHECKLIST_BYTES = 16 * 1024;
     private static final Set<String> FIELDS =
-            Set.of("handoverDate", "odometerReading", "checklistResult", "customerSignatureUrl");
+            Set.of("handoverDate", "odometerReading", "checklistResult");
 
     public HandoverDetails {
         handoverDate = handoverDate.withOffsetSameInstant(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
@@ -28,26 +26,23 @@ public record HandoverDetails(OffsetDateTime handoverDate, int odometerReading,
 
     public static HandoverDetails merge(ObjectNode body, HandoverDetails previous) {
         body.fieldNames().forEachRemaining(name -> {
-            if (!FIELDS.contains(name)) throw invalid();
+            // Older clients can still save draft details. A legacy URL never counts as a scan.
+            if (!FIELDS.contains(name) && !"customerSignatureUrl".equals(name)) throw invalid();
         });
         var date = body.has("handoverDate") ? date(body.get("handoverDate")) : previous.handoverDate();
         int odometer = body.has("odometerReading") ? odometer(body.get("odometerReading")) : previous.odometerReading();
         var checklist = body.has("checklistResult") ? checklist(body.get("checklistResult")) : previous.checklistResult();
-        var signature = body.has("customerSignatureUrl")
-                ? signature(body.get("customerSignatureUrl")) : previous.customerSignatureUrl();
-        return new HandoverDetails(date, odometer, checklist, signature);
+        return new HandoverDetails(date, odometer, checklist);
     }
 
     public boolean sameValues(HandoverDetails other) {
         return handoverDate.equals(other.handoverDate) && odometerReading == other.odometerReading
-                && customerSignatureUrl.equals(other.customerSignatureUrl)
                 && checklistResult.equals((a, b) -> a.isNumber() && b.isNumber()
                         ? a.decimalValue().compareTo(b.decimalValue()) : a.equals(b) ? 0 : 1, other.checklistResult);
     }
 
     public void validateForCompletion() {
         checklist(checklistResult);
-        validateSignature(customerSignatureUrl);
     }
 
     private static OffsetDateTime date(JsonNode node) {
@@ -79,24 +74,6 @@ public record HandoverDetails(OffsetDateTime handoverDate, int odometerReading,
             if (containsNul(child)) return true;
         }
         return false;
-    }
-
-    private static String signature(JsonNode node) {
-        var value = text(node).strip();
-        validateSignature(value);
-        return value;
-    }
-
-    private static void validateSignature(String value) {
-        try {
-            var uri = URI.create(value);
-            if (uri.getHost() == null || uri.getUserInfo() != null
-                    || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) {
-                throw invalid();
-            }
-        } catch (IllegalArgumentException exception) {
-            throw invalid();
-        }
     }
 
     private static String text(JsonNode node) {

@@ -84,10 +84,12 @@ public class SecurityConfig {
                                 "/api/v1/sales/contracts/*/confirm-payment")
                         .hasRole("FINANCE_CASHIER")
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
-                                "/api/v1/sales/vehicle-handovers", "/api/v1/sales/vehicle-handovers/*")
+                                "/api/v1/sales/vehicle-handovers", "/api/v1/sales/vehicle-handovers/*",
+                                "/api/v1/sales/vehicle-handovers/*/signed-document")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER", "GENERAL_MANAGER", "FINANCE_CASHIER", "CUSTOMER")
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/sales/vehicle-handovers/*/complete",
+                                "/api/v1/sales/vehicle-handovers/*/signed-document",
                                 "/api/v1/sales/contracts/*/vehicle-handover")
                         .hasAnyRole("CAR_SALES_STAFF", "SALES_MANAGER")
                         .requestMatchers(org.springframework.http.HttpMethod.PATCH, "/api/v1/sales/vehicle-handovers/*")

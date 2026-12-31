@@ -30,6 +30,7 @@ export async function getSalesApiFile(
   accessToken: string,
   accept: string,
   allowedContentTypes: string[],
+  signal?: AbortSignal,
 ): Promise<Blob> {
   if (accessToken.startsWith('demo.')) {
     throw new SalesApiError('Phiên Staff Portal hiện tại là phiên demo, chưa có token đăng nhập Sales API hợp lệ.');
@@ -43,6 +44,7 @@ export async function getSalesApiFile(
     window.location.origin,
   );
   const response = await fetch(url, {
+    ...(signal ? { signal } : {}),
     headers: {
       Accept: accept,
       Authorization: `Bearer ${accessToken}`,
@@ -103,10 +105,12 @@ export async function postMultipartSalesApi<T>(
   accessToken: string,
   params: URLSearchParams,
   body: FormData,
+  signal?: AbortSignal,
 ): Promise<ApiEnvelope<T>> {
   return requestSalesApi<T>(path, accessToken, params, {
     method: 'POST',
     body,
+    ...(signal ? { signal } : {}),
   });
 }
 

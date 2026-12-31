@@ -1,15 +1,24 @@
-import { getSalesApi, patchSalesApi, postSalesApi, SalesApiError } from './sales-api';
+import { getSalesApi, getSalesApiFile, patchSalesApi, postMultipartSalesApi, postSalesApi, SalesApiError } from './sales-api';
 import type { CustomerHandoverResponse, PaginationMeta } from '../types';
 import type { SalesContract } from './contracts';
 
 export type HandoverStatus = 'DRAFT' | 'COMPLETED';
 
 export type HandoverChecklistResult = Record<string, unknown> | unknown[];
+const SIGNED_DOCUMENT_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
+const MAX_SIGNED_DOCUMENT_BYTES = 10 * 1024 * 1024;
+
+export interface HandoverSignedDocument {
+  id: string;
+  contentType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+}
 
 export interface HandoverResponse extends CustomerHandoverResponse {
   status: HandoverStatus;
   checklistResult?: HandoverChecklistResult | null;
-  customerSignatureUrl?: string | null;
+  latestSignedDocument?: HandoverSignedDocument | null;
   updatedAt?: string | null;
 }
 
@@ -17,7 +26,6 @@ export interface CreateHandoverRequest {
   handoverDate: string;
   odometerReading: number;
   checklistResult: HandoverChecklistResult;
-  customerSignatureUrl: string;
 }
 
 export type UpdateHandoverRequest = Partial<CreateHandoverRequest>;
@@ -44,7 +52,7 @@ export function isHandoverContractEligible(contract: SalesContract): boolean {
 
 const HANDOVER_ERROR_MESSAGES: Record<string, string> = {
   INVALID_REQUEST:
-    'Dữ liệu biên bản bàn giao không hợp lệ. Vui lòng kiểm tra lại ngày, ODO, checklist và URL chữ ký.',
+    'Dữ liệu biên bản bàn giao không hợp lệ. Vui lòng kiểm tra lại ngày, ODO và checklist.',
   UNAUTHORIZED: 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.',
   FORBIDDEN: 'Bạn không có quyền thực hiện thao tác trên hợp đồng hoặc biên bản bàn giao này.',
   CONTRACT_NOT_FOUND: 'Không tìm thấy hợp đồng liên quan.',
@@ -52,6 +60,14 @@ const HANDOVER_ERROR_MESSAGES: Record<string, string> = {
   HANDOVER_ALREADY_EXISTS:
     'Hợp đồng đã có biên bản bàn giao với nội dung khác. Vui lòng tải lại biên bản hiện có.',
   HANDOVER_NOT_EDITABLE: 'Biên bản bàn giao đã hoàn tất và không thể chỉnh sửa.',
+  HANDOVER_SIGNED_DOCUMENT_REQUIRED: 'Cần tải lên bản scan biên bản đã ký trước khi hoàn tất bàn giao.',
+  HANDOVER_SIGNED_DOCUMENT_NOT_FOUND: 'Không tìm thấy bản scan đã ký. Vui lòng tải lại biên bản.',
+  CONTRACT_DOCUMENT_STORAGE_UNAVAILABLE: 'Kho lưu bản scan đang tạm thời không khả dụng. Vui lòng thử lại sau.',
+  CONTRACT_DOCUMENT_EMPTY: 'File bản scan đang trống.',
+  CONTRACT_DOCUMENT_UNSUPPORTED_TYPE: 'Chỉ nhận file PDF, JPG hoặc PNG.',
+  CONTRACT_DOCUMENT_INVALID: 'Nội dung file bản scan không hợp lệ hoặc sai định dạng.',
+  CONTRACT_DOCUMENT_TOO_LARGE: 'Dung lượng file vượt quá 10 MB.',
+  PAYLOAD_TOO_LARGE: 'Dung lượng file vượt quá 10 MB.',
   HANDOVER_CONTRACT_NOT_FULLY_PAID:
     'Hợp đồng chưa thanh toán đủ 100% giá trị nên chưa thể lập hoặc hoàn tất bàn giao xe.',
   HANDOVER_VIN_MISMATCH: 'VIN trên biên bản hoặc lượt giữ xe không khớp với hợp đồng.',
@@ -99,7 +115,6 @@ function buildCreatePayload(input: CreateHandoverRequest): CreateHandoverRequest
     handoverDate: input.handoverDate,
     odometerReading: input.odometerReading,
     checklistResult: input.checklistResult,
-    customerSignatureUrl: input.customerSignatureUrl,
   };
 }
 
@@ -108,9 +123,6 @@ function buildUpdatePayload(input: UpdateHandoverRequest): UpdateHandoverRequest
   if (input.handoverDate !== undefined) payload.handoverDate = input.handoverDate;
   if (input.odometerReading !== undefined) payload.odometerReading = input.odometerReading;
   if (input.checklistResult !== undefined) payload.checklistResult = input.checklistResult;
-  if (input.customerSignatureUrl !== undefined) {
-    payload.customerSignatureUrl = input.customerSignatureUrl;
-  }
   return payload;
 }
 
@@ -290,4 +302,38 @@ export async function completeVehicleHandover(
     throw new SalesApiError('Sales API trả về biên bản bàn giao không đúng cấu trúc mong đợi.');
   }
   return envelope.data;
+}
+
+export function handoverSignedDocumentFileError(file: File): string | undefined {
+  if (file.size === 0) return HANDOVER_ERROR_MESSAGES.CONTRACT_DOCUMENT_EMPTY;
+  if (file.size > MAX_SIGNED_DOCUMENT_BYTES) return HANDOVER_ERROR_MESSAGES.CONTRACT_DOCUMENT_TOO_LARGE;
+  if (!SIGNED_DOCUMENT_TYPES.includes(file.type)) return HANDOVER_ERROR_MESSAGES.CONTRACT_DOCUMENT_UNSUPPORTED_TYPE;
+}
+
+function signedDocumentPath(handoverId: string) {
+  return `vehicle-handovers/${encodeURIComponent(handoverId)}/signed-document`;
+}
+
+export async function uploadHandoverSignedDocument(
+  handoverId: string, file: File, accessToken: string,
+): Promise<HandoverSignedDocument> {
+  const error = handoverSignedDocumentFileError(file);
+  if (error) throw new SalesApiError(error);
+  const form = new FormData();
+  form.append('file', file);
+  const { data } = await withTimeoutSignal((signal) => postMultipartSalesApi<HandoverSignedDocument>(
+    signedDocumentPath(handoverId), accessToken, new URLSearchParams(), form, signal,
+  ), 60_000);
+  if (!data || typeof data.id !== 'string' || !SIGNED_DOCUMENT_TYPES.includes(data.contentType)
+    || !Number.isSafeInteger(data.sizeBytes) || data.sizeBytes <= 0 || data.sizeBytes > MAX_SIGNED_DOCUMENT_BYTES
+    || !Number.isFinite(Date.parse(data.uploadedAt))) {
+    throw new SalesApiError('Sales API trả về thông tin bản scan không hợp lệ.');
+  }
+  return data;
+}
+
+export function downloadHandoverSignedDocument(handoverId: string, accessToken: string): Promise<Blob> {
+  return withTimeoutSignal((signal) => getSalesApiFile(
+    signedDocumentPath(handoverId), accessToken, SIGNED_DOCUMENT_TYPES.join(','), SIGNED_DOCUMENT_TYPES, signal,
+  ), 60_000);
 }

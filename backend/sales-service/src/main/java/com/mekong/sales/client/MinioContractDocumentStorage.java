@@ -26,14 +26,28 @@ public final class MinioContractDocumentStorage implements ContractDocumentStora
 
     private final MinioClient minioClient;
     private final String bucket;
+    private final String keyPrefix;
+    private final String ownerMetadataKey;
 
     public MinioContractDocumentStorage(MinioClient minioClient, LicenseImageStorageProperties properties) {
+        this(minioClient, properties, KEY_PREFIX, "contract-id");
+    }
+
+    public static HandoverDocumentStorage forHandovers(MinioClient minioClient, LicenseImageStorageProperties properties) {
+        return new HandoverDocumentStorage(
+                new MinioContractDocumentStorage(minioClient, properties, HandoverDocumentStorage.KEY_PREFIX, "handover-id"));
+    }
+
+    private MinioContractDocumentStorage(MinioClient minioClient, LicenseImageStorageProperties properties,
+            String keyPrefix, String ownerMetadataKey) {
         this.minioClient = Objects.requireNonNull(minioClient, "minioClient must not be null");
         Objects.requireNonNull(properties, "properties must not be null");
         if (properties.bucket() == null || properties.bucket().isBlank()) {
             throw new IllegalArgumentException("bucket must not be blank");
         }
         this.bucket = properties.bucket().trim();
+        this.keyPrefix = keyPrefix;
+        this.ownerMetadataKey = ownerMetadataKey;
     }
 
     @Override
@@ -46,10 +60,10 @@ public final class MinioContractDocumentStorage implements ContractDocumentStora
         try (var input = new ByteArrayInputStream(content)) {
             minioClient.putObject(PutObjectArgs.builder()
                     .bucket(bucket)
-                    .object(objectKey(contractId, documentId))
+                    .object(objectKey(keyPrefix, contractId, documentId))
                     .contentType(normalizedType)
                     .userMetadata(Map.of(
-                            "contract-id", contractId.toString(),
+                            ownerMetadataKey, contractId.toString(),
                             "document-id", documentId.toString()))
                     .stream(input, content.length, -1)
                     .build());
@@ -61,7 +75,7 @@ public final class MinioContractDocumentStorage implements ContractDocumentStora
     @Override
     public StoredContent openRead(UUID contractId, UUID documentId) {
         validateIds(contractId, documentId);
-        String key = objectKey(contractId, documentId);
+        String key = objectKey(keyPrefix, contractId, documentId);
         StatObjectResponse stat;
         try {
             stat = minioClient.statObject(StatObjectArgs.builder().bucket(bucket).object(key).build());
@@ -85,7 +99,7 @@ public final class MinioContractDocumentStorage implements ContractDocumentStora
         try {
             minioClient.removeObject(RemoveObjectArgs.builder()
                     .bucket(bucket)
-                    .object(objectKey(contractId, documentId))
+                    .object(objectKey(keyPrefix, contractId, documentId))
                     .build());
         } catch (Exception exception) {
             throw unavailable("delete", exception);
@@ -93,11 +107,15 @@ public final class MinioContractDocumentStorage implements ContractDocumentStora
     }
 
     public static String objectKey(UUID contractId, UUID documentId) {
-        validateIds(contractId, documentId);
-        return KEY_PREFIX + contractId + "/" + documentId;
+        return objectKey(KEY_PREFIX, contractId, documentId);
     }
 
-    private static Metadata validateMetadata(UUID contractId, UUID documentId, StatObjectResponse stat) {
+    static String objectKey(String prefix, UUID ownerId, UUID documentId) {
+        validateIds(ownerId, documentId);
+        return prefix + ownerId + "/" + documentId;
+    }
+
+    private Metadata validateMetadata(UUID contractId, UUID documentId, StatObjectResponse stat) {
         if (stat == null || stat.size() <= 0 || stat.size() > MAX_DOCUMENT_BYTES) {
             throw new StorageUnavailableException("Contract document metadata is invalid", null);
         }
@@ -109,7 +127,7 @@ public final class MinioContractDocumentStorage implements ContractDocumentStora
         }
         Map<String, String> metadata = stat.userMetadata();
         if (metadata == null
-                || !contractId.toString().equals(metadata.get("contract-id"))
+                || !contractId.toString().equals(metadata.get(ownerMetadataKey))
                 || !documentId.toString().equals(metadata.get("document-id"))) {
             throw new StorageUnavailableException("Contract document ownership metadata is invalid", null);
         }
