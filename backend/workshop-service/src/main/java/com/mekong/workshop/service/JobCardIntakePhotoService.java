@@ -1,5 +1,6 @@
 package com.mekong.workshop.service;
 
+import com.mekong.workshop.entity.JobCard;
 import com.mekong.workshop.entity.JobCardIntakePhoto;
 import com.mekong.workshop.exception.BusinessException;
 import com.mekong.workshop.repository.JobCardIntakePhotoRepository;
@@ -81,9 +82,17 @@ public class JobCardIntakePhotoService {
 
     @Transactional(readOnly = true)
     public List<JobCardIntakePhoto> list(UUID jobCardId) {
-        if (!jobCardRepository.existsById(jobCardId)) {
-            throw new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
-                    "Không tìm thấy phiếu sửa chữa.");
+        return list(jobCardId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<JobCardIntakePhoto> list(UUID jobCardId, UUID customerId) {
+        JobCard jobCard = jobCardRepository.findById(jobCardId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
+                        "Không tìm thấy phiếu sửa chữa."));
+        if (customerId != null && !customerId.equals(jobCard.getCustomerId())) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                    "Bạn không có quyền xem ảnh tiếp nhận của phiếu sửa chữa này.");
         }
         return photoRepository.findByJobCardIdOrderByCreatedAtAsc(jobCardId);
     }

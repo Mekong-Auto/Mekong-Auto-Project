@@ -142,6 +142,22 @@ class SecurityConfigTest {
     }
 
     @Test
+    void jwtMapsFinanceCashierRoleForSettlementEndpoints() {
+        JwtAuthenticationConverter converter = new SecurityConfig()
+                .workshopJwtAuthenticationConverter("roles");
+        Jwt jwt = Jwt.withTokenValue("token")
+                .header("alg", "none")
+                .subject("cashier-user")
+                .claim("roles", java.util.List.of("FINANCE_CASHIER"))
+                .build();
+
+        var authorities = converter.convert(jwt).getAuthorities();
+
+        assertTrue(authorities.stream().anyMatch(a -> a.getAuthority().equals("ROLE_FINANCE_CASHIER")));
+        assertTrue(authorities.stream().noneMatch(a -> a.getAuthority().equals("ROLE_SERVICE_ADVISOR")));
+    }
+
+    @Test
     void productionProfileFailsFastWithoutJwtConfiguration() {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles("prod");

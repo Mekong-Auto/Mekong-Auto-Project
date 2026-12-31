@@ -21,7 +21,11 @@ public final class AdminMasterDataRequests {
 
     public record ServiceBayRequest(
             @NotBlank @Size(max = 16) String bayNumber,
+            @Size(max = 20) String bayType,
             Boolean active) {
+        public ServiceBayRequest(String bayNumber, Boolean active) {
+            this(bayNumber, null, active);
+        }
     }
 
     public record TechnicianRequest(

@@ -13,7 +13,7 @@ public class DashboardController {
     private final DashboardService service;
     public DashboardController(DashboardService service) { this.service = service; }
     @GetMapping("/summary")
-    @PreAuthorize("hasAnyRole('SERVICE_ADVISOR','FOREMAN_QC','ADMIN','SYSTEM_ADMIN','GENERAL_MANAGER')")
+    @PreAuthorize("hasAnyRole('SERVICE_ADVISOR','FOREMAN_QC','SERVICE_MANAGER','MANAGER','GM','ADMIN','SYSTEM_ADMIN','GENERAL_MANAGER','SALES_MANAGER')")
     public DashboardSummaryDTO summary(@RequestParam(required = false) String from,
                                        @RequestParam(required = false) String to) {
         return service.summary(parse(from, false), parse(to, true));

@@ -11,6 +11,8 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -20,6 +22,7 @@ import java.util.UUID;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.mock;
 import static org.mockito.ArgumentMatchers.any;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -34,6 +37,9 @@ class JobCardStatusSecurityTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private JwtAuthenticationConverter workshopJwtAuthenticationConverter;
 
     @MockBean
     private JobCardService jobCardService;
@@ -66,6 +72,40 @@ class JobCardStatusSecurityTest {
                 .andExpect(jsonPath("$.status").value("PAYMENT_PENDING"))
                 .andExpect(jsonPath("$.initialSymptoms").doesNotExist());
         mockMvc.perform(post(base + "/" + UUID.randomUUID() + "/checkout").with(cashier))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void financeCashierJwtPassesConverterAndAccessesSettlementEndpoints() throws Exception {
+        String base = "/api/v1/services/job-cards";
+        Jwt cashierJwt = Jwt.withTokenValue("cashier-jwt-token")
+                .header("alg", "none")
+                .subject("11111111-1111-4111-8111-111111111301")
+                .claim("roles", List.of("FINANCE_CASHIER"))
+                .build();
+        var jwtAuth = authentication(workshopJwtAuthenticationConverter.convert(cashierJwt));
+
+        when(jobCardService.listForSettlement(any())).thenReturn(Page.empty());
+        when(responseMapper.toListResponses(any())).thenReturn(Page.empty());
+        mockMvc.perform(get(base + "/settlement-queue").with(jwtAuth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasNext").value(false));
+
+        UUID id = UUID.randomUUID();
+        var job = new JobCard();
+        var payload = mock(JobCardResponse.class);
+        when(payload.id()).thenReturn(id);
+        when(payload.status()).thenReturn("PAYMENT_PENDING");
+        when(jobCardService.getVisibleToStaff(org.mockito.ArgumentMatchers.eq(id), any())).thenReturn(job);
+        when(responseMapper.toResponse(job)).thenReturn(payload);
+        mockMvc.perform(get(base + "/" + id).with(jwtAuth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PAYMENT_PENDING"))
+                .andExpect(jsonPath("$.initialSymptoms").doesNotExist());
+
+        mockMvc.perform(get(base).with(jwtAuth))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post(base + "/" + id + "/checkout").with(jwtAuth))
                 .andExpect(status().isForbidden());
     }
 

@@ -43,7 +43,8 @@ class DashboardControllerSecurityTest {
         when(dashboardService.summary(any(), any())).thenReturn(sample);
 
         for (String role : new String[]{
-                "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER", "SERVICE_ADVISOR", "FOREMAN_QC"}) {
+                "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER", "SERVICE_ADVISOR", "FOREMAN_QC",
+                "SALES_MANAGER", "SERVICE_MANAGER", "MANAGER", "GM"}) {
             mockMvc.perform(get("/api/v1/services/dashboard/summary")
                             .param("from", "2026-12-01")
                             .param("to", "2026-12-23")

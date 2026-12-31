@@ -17,6 +17,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -113,5 +114,36 @@ class AdminMasterDataServiceTest {
 
         assertEquals(false, saved.isActive());
         verify(bays).save(bay);
+    }
+
+    @Test
+    void saveBayDefaultsBayTypeToQuickServiceNormalizesValidEnumAndRejectsInvalidEnum() {
+        when(bays.findAll()).thenReturn(List.of());
+        when(bays.save(any(ServiceBay.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ServiceBay defaulted = service.saveBay(null,
+                new AdminMasterDataRequests.ServiceBayRequest("BAY-26", true));
+        assertEquals("BAY-26", defaulted.getBayNumber());
+        assertEquals("QUICK_SERVICE", defaulted.getBayType());
+
+        ServiceBay normalized = service.saveBay(null,
+                new AdminMasterDataRequests.ServiceBayRequest("BAY-27", " heavy_repair ", true));
+        assertEquals("HEAVY_REPAIR", normalized.getBayType());
+
+        ServiceBay existing = new ServiceBay();
+        existing.setId((short) 8);
+        existing.setBayNumber("BAY-08");
+        existing.setBayType("PAINT_BODY");
+        existing.setActive(true);
+        when(bays.findById((short) 8)).thenReturn(Optional.of(existing));
+        ServiceBay preserved = service.saveBay((short) 8,
+                new AdminMasterDataRequests.ServiceBayRequest("BAY-08", null, true));
+        assertEquals("PAINT_BODY", preserved.getBayType());
+
+        BusinessException invalid = assertThrows(BusinessException.class,
+                () -> service.saveBay(null,
+                        new AdminMasterDataRequests.ServiceBayRequest("BAY-28", "INVALID_TYPE", true)));
+        assertEquals(HttpStatus.BAD_REQUEST, invalid.getStatus());
+        assertEquals("BAY_TYPE_INVALID", invalid.getCode());
     }
 }

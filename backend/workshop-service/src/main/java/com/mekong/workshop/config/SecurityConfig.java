@@ -95,8 +95,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/admin/service-bays/*/active")
                                 .hasAnyRole("FOREMAN_QC", "SERVICE_MANAGER", "ADMIN", "SYSTEM_ADMIN",
                                         "GENERAL_MANAGER")
-                        .requestMatchers("/api/v1/services/admin/**")
+                        .requestMatchers("/api/v1/services/admin/warranty-policies/**",
+                                "/api/v1/services/admin/recall-campaigns/**")
                                 .hasAnyRole("ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER", "WARRANTY_SPECIALIST")
+                        .requestMatchers("/api/v1/services/admin/**")
+                                .hasAnyRole("ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/public/recalls/check/**").permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/services/maintenance-packages",
@@ -221,14 +224,9 @@ public class SecurityConfig {
                                 .hasAnyRole("ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER", "WARRANTY_SPECIALIST")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/recalls/campaigns/*/invite")
                                 .hasAnyRole("ADMIN", "SYSTEM_ADMIN", "SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST")
-                        .requestMatchers("/api/v1/services/admin/warranty-policies/**",
-                                "/api/v1/services/admin/recall-campaigns/**")
-                                .hasAnyRole("ADMIN", "SYSTEM_ADMIN")
-                        .requestMatchers("/api/v1/services/admin/**")
-                                .hasAnyRole("ADMIN", "SYSTEM_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/dashboard/summary")
-                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "ADMIN",
-                                        "SYSTEM_ADMIN", "GENERAL_MANAGER", "SALES_MANAGER")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "SERVICE_MANAGER", "MANAGER", "GM",
+                                        "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER", "SALES_MANAGER")
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/services/reports/kpi",
                                 "/api/v1/services/reports/kpi/export",
@@ -305,6 +303,15 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/status").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/services/job-cards/*/assignment").hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/settlement-queue").hasRole("FINANCE_CASHIER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/inspection-reports")
+                                .hasAnyRole("TECHNICIAN", "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN",
+                                        "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/backorders")
+                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "CUSTOMER", "WARRANTY_SPECIALIST")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/intake-images")
+                                .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "TECHNICIAN", "FOREMAN_QC",
+                                        "WARRANTY_SPECIALIST", "MANAGER", "GM", "ADMIN", "SYSTEM_ADMIN",
+                                        "GENERAL_MANAGER", "SERVICE_MANAGER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/{id:[A-Fa-f0-9-]+}")
                                 .hasAnyRole("CUSTOMER", "SERVICE_ADVISOR", "TECHNICIAN", "FOREMAN_QC", "WARRANTY_SPECIALIST",
                                         "MANAGER", "GM", "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER", "SERVICE_MANAGER", "FINANCE_CASHIER")
@@ -319,9 +326,6 @@ public class SecurityConfig {
                                 "/api/v1/services/job-cards/*/policy-parts/issue")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "WARRANTY_SPECIALIST",
                                         "SERVICE_MANAGER", "ADMIN", "SYSTEM_ADMIN", "GENERAL_MANAGER")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/inspection-reports")
-                                .hasAnyRole("TECHNICIAN", "FOREMAN_QC", "SERVICE_ADVISOR", "ADMIN",
-                                        "SYSTEM_ADMIN", "GENERAL_MANAGER", "MANAGER", "GM")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/inspection-reports",
                                 "/api/v1/services/job-cards/*/inspection-reports/*/generate-repair-tasks")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "ADMIN", "SYSTEM_ADMIN",
@@ -338,8 +342,6 @@ public class SecurityConfig {
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/job-cards/*/intake-images")
                                 .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/services/job-cards/*/backorders")
-                                .hasAnyRole("SERVICE_ADVISOR", "FOREMAN_QC", "CUSTOMER", "WARRANTY_SPECIALIST")
 
                         .requestMatchers(HttpMethod.POST, "/api/v1/services/warranty-claims")
                                 .hasAnyRole("ADMIN", "SYSTEM_ADMIN", "CUSTOMER", "SERVICE_ADVISOR",
@@ -414,7 +416,7 @@ public class SecurityConfig {
                 }
                 if (Set.of("USER", "CUSTOMER", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN", "ADMIN",
                         "SYSTEM_ADMIN", "GENERAL_MANAGER", "WARRANTY_SPECIALIST", "MANAGER", "GM",
-                        "SERVICE_MANAGER", "CAR_SALES_STAFF", "SALES_MANAGER")
+                        "SERVICE_MANAGER", "CAR_SALES_STAFF", "SALES_MANAGER", "FINANCE_CASHIER")
                         .contains(normalized)) {
                     authorities.add(new SimpleGrantedAuthority("ROLE_" + normalized));
                 }
