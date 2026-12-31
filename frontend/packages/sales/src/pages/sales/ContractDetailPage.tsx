@@ -334,12 +334,7 @@ export function ContractDetailPage() {
     PENDING_SIGNATURE_VERIFICATION: 'Chờ quản lý xác minh bản ký',
     VERIFIED: 'Đã xác minh bản ký',
   };
-  const workflowSteps = [
-    { label: 'Chốt bản in', detail: 'Bản nháp khớp báo giá đã duyệt được chốt tự động. Hồ sơ cần kiểm tra được chuyển cho quản lý.' },
-    { label: 'In và ký với khách', detail: 'In hợp đồng 3 trang để hai bên ký tươi.' },
-    { label: 'Nộp bản scan', detail: 'Tải bản đã ký lên và gửi cho quản lý bán hàng.' },
-    { label: 'Quản lý xác minh chữ ký', detail: 'Thu ngân xác nhận cọc trước khi quản lý xác minh và hệ thống ghi nhận ngày ký.' },
-  ];
+
   const workflowStepIndex: Record<ContractWorkflowStatus, number> = {
     DRAFT: 0,
     CHANGES_REQUESTED: 0,
@@ -418,7 +413,6 @@ export function ContractDetailPage() {
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
             <Link to={`${salesBasePath}/contracts`} className={buttonClass('outline', 'sm')}><ArrowLeft size={14} /> Danh sách</Link>
-            <Button variant="outline" size="sm" onClick={legalPrint.printSummary}><Printer size={14} /> In tóm tắt</Button>
             <Button
               variant={canPrintOfficial ? 'primary' : 'outline'}
               size="sm"
@@ -426,7 +420,7 @@ export function ContractDetailPage() {
               disabled={!canPrintOfficial || waitingForPrintData}
               aria-describedby={printBlockedReason ? 'contract-print-availability' : undefined}
             >
-              <Printer size={14} /> In hợp đồng (3 trang)
+              <Printer size={14} /> in hợp đồng
             </Button>
             {canWrite && <Button variant="ghost" size="sm" onClick={() => { printMutation.reset(); setEditingLegalPrintFor(contract.id); }}>Chỉnh bản in</Button>}
             <Button variant="outline" size="sm" onClick={legalPrint.printSummary}><Download size={14} /> Tải tóm tắt PDF</Button>
@@ -458,22 +452,7 @@ export function ContractDetailPage() {
       )}
       {legalPrint.printSheet}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10px] font-bold ${signature.tone}`}>
-          <FileCheck2 size={12} /> Ký kết: {signature.label}
-        </span>
-        <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10px] font-bold ${payment.tone}`}>
-          <Wallet size={12} /> Thanh toán: {payment.label}
-        </span>
-        {workflowStatus ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1.5 text-[10px] font-bold text-indigo-800">
-            <BadgeCheck size={12} /> Quy trình: {workflowLabels[workflowStatus]}
-          </span>
-        ) : null}
-        <span className="rounded-full bg-slate-100 px-3 py-1.5 text-[10px] font-bold text-slate-600">
-          Tạo lúc {dateTime(contract.createdAt)}
-        </span>
-      </div>
+
 
       {paymentMutation.isError || submitMutation.isError || uploadMutation.isError ? (
         <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-800">
@@ -500,25 +479,6 @@ export function ContractDetailPage() {
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-4">
-          {(sharedPrintDetails.length > 0 || hasLegacySupplement) && (
-            <Card className="space-y-3 p-4">
-              <h2 className="text-[13px] font-extrabold text-ink">Thông tin bổ sung hợp đồng</h2>
-              {sharedPrintDetails.length > 0 && <dl className="grid gap-3 sm:grid-cols-2">
-                {sharedPrintDetails.map(({ label, content }) => (
-                  <div key={label}>
-                    <dt className="text-xs font-semibold text-muted">{label}</dt>
-                    <dd className="mt-1 whitespace-pre-wrap break-words text-xs text-ink">{content}</dd>
-                  </div>
-                ))}
-              </dl>}
-              {hasLegacySupplement && <p className="text-xs text-muted">Dữ liệu bản in cũ trên máy này chưa được đồng bộ vào hợp đồng.</p>}
-              {hasLegacySupplement && canEditSupplement && <Button type="button" size="sm" variant="outline"
-                disabled={printMutation.isPending} onClick={() => printMutation.mutate(legacySupplement)}>Lưu thông tin cũ vào hợp đồng</Button>}
-              {printMutation.isError && editingLegalPrintFor !== contract.id && (
-                <p role="alert" className="text-xs text-red-800">{contractErrorMessage(printMutation.error)}</p>
-              )}
-            </Card>
-          )}
           <Card className="overflow-hidden">
             <div className="flex items-center gap-3 border-b border-line px-4 py-3.5">
               <span className="grid size-9 place-items-center rounded-xl bg-blue-50 text-blue-700"><UserRound size={17} /></span>
@@ -552,7 +512,6 @@ export function ContractDetailPage() {
               <div className="sm:col-span-2">
                 <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Mã khách CRM</p>
                 <p className="mt-1 font-mono text-[10px] text-ink">{contract.customerId}</p>
-                <p className="mt-1 text-[9px] text-muted">CRM chưa có loại khách cá nhân/doanh nghiệp, ngày sinh hoặc thông tin đại diện doanh nghiệp.</p>
               </div>
             </div>
           </Card>
@@ -668,15 +627,6 @@ export function ContractDetailPage() {
                   <p className="mt-1 text-[14px] font-black tabular-nums text-amber-900">{formatVND(remaining)}</p>
                 </div>
               </div>
-              <div
-                data-testid="finance-reconciliation-note"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700"
-              >
-                <span className="font-bold">Trạng thái đối soát Finance: </span>
-                {paid > 0
-                  ? `Sales đã ghi nhận ${formatVND(paid)}; trạng thái đối soát từng phiếu thu (PENDING/APPLIED) được quản lý tại màn Thu ngân Finance (màn chỉ đọc này không tự gọi sync-balance).`
-                  : 'Chưa có số dư Finance đã đối soát trên màn hợp đồng. Số liệu trên đây là số dư ghi nhận tại Sales (paidAmount = 0 một mình chưa phản ánh trạng thái thu cọc tại quầy thu ngân).'}
-              </div>
               <div>
                 <div className="mb-1.5 flex justify-between text-[10px] font-semibold text-muted">
                   <span>Tiến độ thanh toán</span><span>{Math.round(progress)}%</span>
@@ -734,6 +684,7 @@ export function ContractDetailPage() {
             <div id="vehicle-handover" className="scroll-mt-20">
               <ContractHandoverSummary
                 contract={contract}
+                accessToken={accessToken}
                 workflowStatus={workflowQuery.isError ? undefined : workflowStatus}
                 canOpen={canReview || (canWrite && contract.salesStaffId === user?.id)}
               />
@@ -756,28 +707,7 @@ export function ContractDetailPage() {
               {canLoadReservation && reservationQuery.data?.status === 'PENDING_DEPOSIT' && (
                 <ContractDepositNotice cashierReservationId={cashier ? reservationId ?? undefined : undefined} />
               )}
-              <ol className="space-y-3 border-l border-line pl-3">
-                {workflowSteps.map((step, index) => {
-                  const activeIndex = workflowStatus ? workflowStepIndex[workflowStatus] : -1;
-                  const complete = workflowStatus !== undefined
-                    && contract.contractStatus !== 'CANCELLED'
-                    && index < activeIndex;
-                  const active = workflowStatus !== undefined
-                    && contract.contractStatus !== 'CANCELLED'
-                    && index === activeIndex;
-                  return (
-                    <li key={step.label} className="relative" aria-current={active ? 'step' : undefined}>
-                      <span className={`absolute -left-[17px] top-1 size-2 rounded-full ${
-                        complete || active ? 'bg-brand-600' : 'bg-slate-300'
-                      }`} />
-                      <p className={`text-[10.5px] font-bold ${active ? 'text-brand-700' : 'text-ink'}`}>
-                        {index + 1}. {step.label}
-                      </p>
-                      <p className="text-[9.5px] text-muted">{step.detail}</p>
-                    </li>
-                  );
-                })}
-              </ol>
+
               {contract.contractStatus === 'CANCELLED' ? (
                 <p role="status" className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[10px] leading-5 text-slate-700">
                   Hợp đồng đã hủy; quy trình duyệt và ký không tiếp tục.
@@ -847,11 +777,7 @@ export function ContractDetailPage() {
                           Quản lý yêu cầu nộp lại bản scan. {latestSignedDocument.verificationNote}
                         </p>
                       )}
-                      <ol className="list-decimal space-y-1.5 pl-5 text-xs leading-relaxed text-emerald-950">
-                        <li>Bấm <strong>In hợp đồng (3 trang)</strong> để hai bên ký tươi.</li>
-                        <li>Scan hoặc chụp bản đã ký dưới dạng PDF, JPG hoặc PNG, tối đa 10 MB.</li>
-                        <li>Chọn file và bấm <strong>Tải lên &amp; gửi xác minh</strong>. Quản lý bán hàng sẽ kiểm tra và xác minh chữ ký để hợp đồng chuyển sang <strong>Đã xác minh bản ký</strong>.</li>
-                      </ol>
+                      
                       <label className="block text-xs font-bold text-emerald-900">
                         Bản scan đã ký với khách
                         <input

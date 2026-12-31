@@ -77,9 +77,6 @@ export function ContractRegistrationExpense({
     <Card className="space-y-3 p-4">
       <div>
         <h2 className="text-sm font-extrabold">Chi phí đăng ký ngoài hợp đồng</h2>
-        <p className="text-xs text-muted">
-          Theo dõi dự toán, số đã thu hộ và chi thực tế riêng với tiền mua xe.
-        </p>
       </div>
       {query.isPending && (
         <p role="status" className="text-sm">

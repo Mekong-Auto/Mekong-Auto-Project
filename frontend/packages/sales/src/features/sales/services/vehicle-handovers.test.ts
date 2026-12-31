@@ -47,7 +47,6 @@ const sampleHandover: HandoverResponse = {
   handoverDate: '2026-12-25T03:00:00Z',
   odometerReading: 12,
   checklistResult: { exterior: 'OK', interior: 'OK' },
-  customerSignatureUrl: 'https://cdn.mekong.test/signatures/ho-1.png',
   createdAt: '2026-12-25T03:00:00Z',
   updatedAt: '2026-12-25T03:00:00Z',
 };
@@ -56,7 +55,6 @@ const sampleCreate: CreateHandoverRequest = {
   handoverDate: '2026-12-25T10:00:00+07:00',
   odometerReading: 12,
   checklistResult: { exterior: 'OK', interior: 'OK' },
-  customerSignatureUrl: 'https://cdn.mekong.test/signatures/ho-1.png',
 };
 
 beforeEach(() => {

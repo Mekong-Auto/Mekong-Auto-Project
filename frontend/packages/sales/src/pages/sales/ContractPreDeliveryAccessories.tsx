@@ -436,9 +436,6 @@ export function ContractPreDeliveryAccessories({
           </span>
           <div>
             <h2 className="text-[13px] font-extrabold text-ink">Phụ kiện trước bàn giao (Workshop)</h2>
-            <p className="text-[10px] text-muted">
-              Trạng thái đủ điều kiện bàn giao lấy trực tiếp từ Sales BE
-            </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">

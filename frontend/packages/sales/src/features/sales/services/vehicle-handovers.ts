@@ -60,6 +60,7 @@ const HANDOVER_ERROR_MESSAGES: Record<string, string> = {
   HANDOVER_ALREADY_EXISTS:
     'Hợp đồng đã có biên bản bàn giao với nội dung khác. Vui lòng tải lại biên bản hiện có.',
   HANDOVER_NOT_EDITABLE: 'Biên bản bàn giao đã hoàn tất và không thể chỉnh sửa.',
+  HANDOVER_CONTRACT_NOT_SIGNED: 'Hợp đồng chưa được ký và xác minh bản scan (VERIFIED).',
   HANDOVER_SIGNED_DOCUMENT_REQUIRED: 'Cần tải lên bản scan biên bản đã ký trước khi hoàn tất bàn giao.',
   HANDOVER_SIGNED_DOCUMENT_NOT_FOUND: 'Không tìm thấy bản scan đã ký. Vui lòng tải lại biên bản.',
   CONTRACT_DOCUMENT_STORAGE_UNAVAILABLE: 'Kho lưu bản scan đang tạm thời không khả dụng. Vui lòng thử lại sau.',

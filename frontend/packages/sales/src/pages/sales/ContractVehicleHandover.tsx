@@ -1,22 +1,27 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createPortal, flushSync } from 'react-dom';
 import {
   AlertTriangle,
   BadgeCheck,
   CheckCircle2,
   ClipboardCheck,
-  ExternalLink,
+  Download,
   Pencil,
   Plus,
   Printer,
   RefreshCw,
+  Upload,
 } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { Badge, Button, Card, Modal } from '@mekong/ui';
 import { SalesApiError } from '../../features/sales/services/sales-api';
+import { getCustomer } from '../../features/sales/services/customers';
 import type { SalesContract } from '../../features/sales/services/contracts';
 import type { VinInventoryItem } from '../../features/sales/services/vin-reservations';
+import { contractPrintDraftKey, readContractPrintDraft } from '../../features/sales/lib/contract-print-draft';
+import { HandoverLegalPrintSheet, readHandoverPrintDraft, type HandoverPrintDraft } from './HandoverLegalPrintSheet';
+import { HandoverPrintFields } from './HandoverPrintFields';
 import {
   handoverGateReasons,
   listContractAccessoryInstallations,
@@ -24,6 +29,9 @@ import {
 } from '../../features/sales/services/pre-delivery-accessories';
 import {
   describeHandoverError,
+  downloadHandoverSignedDocument,
+  handoverSignedDocumentFileError,
+  uploadHandoverSignedDocument,
   type HandoverChecklistResult,
   type HandoverResponse,
   type UpdateHandoverRequest,
@@ -34,6 +42,9 @@ import {
   useUpdateVehicleHandover,
   useVehicleHandover,
   useVehicleHandoverByContract,
+  vehicleHandoversRootKey,
+  vehicleHandoverByContractKey,
+  vehicleHandoverDetailKey,
 } from '../../features/sales/hooks/use-vehicle-handovers';
 
 const VIETNAM_TIMEZONE = 'Asia/Ho_Chi_Minh';
@@ -82,7 +93,6 @@ interface EditBaseline {
   handoverDateRaw: string | null;
   handoverDateInput: string;
   odometerReading: number | null;
-  signatureUrl: string;
   checklistChecks: Record<string, boolean>;
   checklistRaw: HandoverChecklistResult | null;
 }
@@ -111,21 +121,6 @@ function vietnamLocalToIsoOffset(localValue: string): string | null {
   const iso = `${match[1]}T${match[2]}:00+07:00`;
   const parsed = new Date(iso);
   return Number.isNaN(parsed.getTime()) ? null : iso;
-}
-
-function isValidHttpUrlWithoutUserInfo(raw: string): boolean {
-  try {
-    const parsed = new URL(raw.trim());
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return false;
-    }
-    if (parsed.username || parsed.password) {
-      return false;
-    }
-    return Boolean(parsed.hostname);
-  } catch {
-    return false;
-  }
 }
 
 function extractChecklistChecks(result: HandoverChecklistResult | null | undefined): Record<string, boolean> {
@@ -290,12 +285,6 @@ function serverMatchesPatch(server: HandoverResponse, patch: UpdateHandoverReque
     return false;
   }
   if (
-    patch.customerSignatureUrl !== undefined &&
-    (server.customerSignatureUrl ?? '') !== patch.customerSignatureUrl
-  ) {
-    return false;
-  }
-  if (
     patch.checklistResult !== undefined &&
     !deepEqualJson(server.checklistResult ?? null, patch.checklistResult)
   ) {
@@ -324,24 +313,32 @@ export function ContractVehicleHandover({
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const signatureBlockedId = useId();
-  const signatureUrlHelpId = useId();
+  const scanStatusId = useId();
   const draftFormId = useId();
 
   const roles = (user?.roles ?? []).map((r) => r.replace(/^ROLE_/, ''));
   const isSalesManager = roles.includes('SALES_MANAGER');
   const isCarSalesStaff = roles.includes('CAR_SALES_STAFF');
   const isOwnerStaff = Boolean(user?.id && contract.salesStaffId === user.id);
-  const canWrite =
-    (isSalesManager || (isCarSalesStaff && isOwnerStaff)) &&
-    contract.contractStatus !== 'CANCELLED';
+  const canManage = isSalesManager || (isCarSalesStaff && isOwnerStaff);
+  const canWrite = canManage && contract.contractStatus !== 'CANCELLED';
 
   const byContract = useVehicleHandoverByContract(contract.id, !handoverId);
   const byId = useVehicleHandover(handoverId);
   const handoverQuery = handoverId ? byId : byContract;
+  const handover = handoverQuery.data;
+  const latestScan = handover?.latestSignedDocument;
+  const isCompleted = handover?.status === 'COMPLETED';
   const accessoriesQuery = useQuery({
     queryKey: ['sales', 'accessory-installations', contract.id],
     queryFn: () => listContractAccessoryInstallations(contract.id, accessToken),
     enabled: Boolean(accessToken && contract.id),
+    retry: false,
+  });
+  const customerQuery = useQuery({
+    queryKey: ['sales', 'customer', contract.customerId],
+    queryFn: () => getCustomer(contract.customerId, accessToken),
+    enabled: canManage && Boolean(accessToken && contract.customerId),
     retry: false,
   });
 
@@ -358,7 +355,6 @@ export function ContractVehicleHandover({
   const [formMode, setFormMode] = useState<'create' | 'edit' | null>(null);
   const [handoverDateInput, setHandoverDateInput] = useState('');
   const [odometerInput, setOdometerInput] = useState('0');
-  const [signatureUrlInput, setSignatureUrlInput] = useState('');
   const [checklistChecks, setChecklistChecks] = useState<Record<string, boolean>>(() =>
     extractChecklistChecks(null),
   );
@@ -372,6 +368,59 @@ export function ContractVehicleHandover({
   } | null>(null);
   const [pendingReconcile, setPendingReconcile] = useState<ReconcileOperation | null>(null);
   const [printing, setPrinting] = useState(false);
+  const [signedFile, setSignedFile] = useState<File>();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const fileError = signedFile && handoverSignedDocumentFileError(signedFile);
+  const contractDraft = readContractPrintDraft(contractPrintDraftKey(user?.id, contract.id));
+  const printPendingKey = `sales:handover-print:${user?.id ?? ''}:${contract.id}:new`;
+  const printKey = handoverId ? `sales:handover-print:${user?.id ?? ''}:${contract.id}:${handoverId}` : printPendingKey;
+  const [localPrintDraft, setLocalPrintDraft] = useState<{ key: string; value: HandoverPrintDraft }>();
+  const printDraft = localPrintDraft?.key === printKey ? localPrintDraft.value : readHandoverPrintDraft(printKey, printPendingKey, {
+    deliveryLocation: contract.printSupplement?.deliveryLocation ?? '',
+    standardEquipment: contract.printSupplement?.deliveryItems ?? '',
+    engineNumber: contractDraft.engineNumber ?? '',
+    manufactureYear: contractDraft.manufactureYear ?? '',
+    plateNumber: contractDraft.plateNumber ?? '',
+  });
+
+  function updatePrintDraft(value: HandoverPrintDraft) {
+    setLocalPrintDraft({ key: printKey, value });
+    try {
+      sessionStorage.setItem(printKey, JSON.stringify(value));
+    } catch {
+      // Keep the draft in memory when session storage is unavailable.
+    }
+  }
+
+  const upload = useMutation({
+    mutationFn: ({ id, file }: { id: string; file: File }) => uploadHandoverSignedDocument(id, file, accessToken),
+    onSuccess: async (scan, { id }) => {
+      if (activeScopeRef.current.contractId === contract.id && activeScopeRef.current.userId === user?.id) {
+        setSignedFile(undefined);
+        if (fileInput.current) fileInput.current.value = '';
+      }
+      const updateScan = (previous: HandoverResponse | null | undefined) =>
+        previous?.id === id ? { ...previous, latestSignedDocument: scan } : previous;
+      queryClient.setQueryData(vehicleHandoverDetailKey(user?.id, id), updateScan);
+      queryClient.setQueryData(vehicleHandoverByContractKey(user?.id, contract.id), updateScan);
+      await queryClient.invalidateQueries({ queryKey: vehicleHandoversRootKey(user?.id) });
+    },
+    onError: async (error) => {
+      if (isUnknownOutcomeError(error)) await handoverQuery.refetch();
+    },
+  });
+  const download = useMutation({
+    mutationFn: (id: string) => downloadHandoverSignedDocument(id, accessToken),
+    onSuccess: (file) => {
+      const extension = file.type === 'application/pdf' ? 'pdf' : file.type === 'image/jpeg' ? 'jpg' : 'png';
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `bien-ban-ban-giao-${contract.contractNumber.replace(/[^A-Za-z0-9._-]/g, '_')}.${extension}`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+  });
 
   useEffect(() => {
     const clearPrintSheet = () => setPrinting(false);
@@ -387,7 +436,7 @@ export function ContractVehicleHandover({
     setFormMode(startDraft ? 'create' : null);
     setHandoverDateInput('');
     setOdometerInput('0');
-    setSignatureUrlInput('');
+    setSignedFile(undefined);
     setChecklistChecks(extractChecklistChecks(null));
     setFormError('');
     setConfirmCompleteOpen(false);
@@ -401,8 +450,6 @@ export function ContractVehicleHandover({
     activeScopeRef.current.contractId === targetContractId &&
     activeScopeRef.current.userId === targetUserId;
 
-  const handover: HandoverResponse | null | undefined = handoverQuery.data;
-  const isCompleted = handover?.status === 'COMPLETED';
   const hasVerifiedSignature = contract.signedAt != null;
   const hasContractAccessory = contract.items?.some((item) => item.itemType === 'ACCESSORY');
   const accessorySummary = accessoriesQuery.isSuccess
@@ -426,6 +473,8 @@ export function ContractVehicleHandover({
     !handoverQuery.isPending &&
     !handoverQuery.isError &&
     handover?.status === 'DRAFT' &&
+    Boolean(latestScan) &&
+    !upload.isPending &&
     (!vehicle || pdiPassed) &&
     pendingReconcile === null &&
     accessoriesReadyForComplete;
@@ -443,22 +492,21 @@ export function ContractVehicleHandover({
     setActionError(null);
     setHandoverDateInput('');
     setOdometerInput('0');
-    setSignatureUrlInput('');
     setChecklistChecks(extractChecklistChecks(null));
     setFormMode('create');
   };
 
   const openEditForm = () => {
     if (!handover || handover.status !== 'DRAFT' || handoverQuery.isError) return;
+    setSignedFile(undefined);
+    upload.reset();
     const dateInput = toVietnamDatetimeLocalInput(handover.handoverDate);
-    const sigUrl = handover.customerSignatureUrl ?? '';
     const checks = extractChecklistChecks(handover.checklistResult);
     editBaselineRef.current = {
       handoverId: handover.id,
       handoverDateRaw: handover.handoverDate,
       handoverDateInput: dateInput,
       odometerReading: handover.odometerReading,
-      signatureUrl: sigUrl,
       checklistChecks: checks,
       checklistRaw: handover.checklistResult ?? null,
     };
@@ -472,7 +520,6 @@ export function ContractVehicleHandover({
         ? String(handover.odometerReading)
         : '0',
     );
-    setSignatureUrlInput(sigUrl);
     setChecklistChecks(checks);
     setFormMode('edit');
   };
@@ -580,14 +627,6 @@ export function ContractVehicleHandover({
       return;
     }
 
-    const trimmedUrl = signatureUrlInput.trim();
-    if (!isValidHttpUrlWithoutUserInfo(trimmedUrl)) {
-      setFormError(
-        'URL chữ ký khách hàng phải là đường dẫn HTTP/HTTPS hợp lệ và không chứa thông tin đăng nhập.',
-      );
-      return;
-    }
-
     const targetContractId = contract.id;
     const targetUserId = user?.id;
 
@@ -618,9 +657,6 @@ export function ContractVehicleHandover({
       }
       if (odometer !== baseline.odometerReading) {
         patch.odometerReading = odometer;
-      }
-      if (trimmedUrl !== baseline.signatureUrl.trim()) {
-        patch.customerSignatureUrl = trimmedUrl;
       }
       if (dirtyChecklistKeysRef.current.size > 0) {
         patch.checklistResult = buildPatchChecklistPayload(
@@ -706,7 +742,6 @@ export function ContractVehicleHandover({
           handoverDate: isoDate,
           odometerReading: odometer,
           checklistResult: buildCreateChecklistPayload(checklistChecks),
-          customerSignatureUrl: trimmedUrl,
         },
       });
       if (!isSameScope(targetContractId, targetUserId)) return;
@@ -842,7 +877,7 @@ export function ContractVehicleHandover({
 
   const checklistLines = renderChecklistSummary(handover?.checklistResult);
   const mutationBusy =
-    createMutation.isPending || updateMutation.isPending || completeMutation.isPending;
+    createMutation.isPending || updateMutation.isPending || completeMutation.isPending || upload.isPending;
 
   const actionsAndConditions = (
     <Card className="overflow-hidden print:hidden">
@@ -873,38 +908,13 @@ export function ContractVehicleHandover({
           handover?.status === 'DRAFT' &&
           formMode === null &&
           pendingReconcile === null ? (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!isFullyPaid || mutationBusy}
-                onClick={openEditForm}
-              >
-                <Pencil size={13} /> Sửa nháp
-              </Button>
-              <Button
-                size="sm"
-                disabled={!canCompleteHandover || mutationBusy}
-                aria-describedby={!hasVerifiedSignature ? signatureBlockedId : undefined}
-                onClick={() => {
-                  if (canCompleteHandover && !mutationBusy) setConfirmCompleteOpen(true);
-                }}
-              >
-                <BadgeCheck size={14} /> Hoàn tất bàn giao
-              </Button>
-            </>
+            <Button variant="outline" size="sm" disabled={!isFullyPaid || mutationBusy} onClick={openEditForm}>
+              <Pencil size={13} /> Sửa nháp
+            </Button>
           ) : null}
           {formMode !== null && canWrite && !isCompleted && !handoverQuery.isError && !handoverQuery.isPending && (
             <Button type="submit" form={draftFormId} disabled={mutationBusy || pendingReconcile !== null || !isFullyPaid}>
               {createMutation.isPending || updateMutation.isPending ? 'Đang lưu…' : 'Lưu bản nháp'}
-            </Button>
-          )}
-          {handover && (isSalesManager || (isCarSalesStaff && isOwnerStaff)) && !handoverQuery.isError && (
-            <Button type="button" variant="outline" size="sm" onClick={() => {
-              flushSync(() => setPrinting(true));
-              window.print();
-            }}>
-              <Printer size={14} /> In biên bản bàn giao
             </Button>
           )}
         </div>
@@ -1155,24 +1165,6 @@ export function ContractVehicleHandover({
               </label>
             </div>
 
-            <label className="block space-y-1">
-              <span className="block text-[10px] font-bold uppercase tracking-wide text-muted">
-                URL chữ ký khách hàng (HTTP/HTTPS) *
-              </span>
-              <input
-                type="url"
-                aria-label="URL chữ ký khách hàng"
-                aria-describedby={signatureUrlHelpId}
-                value={signatureUrlInput}
-                onChange={(event) => setSignatureUrlInput(event.target.value)}
-                placeholder="https://..."
-                className="h-9 w-full rounded-lg border border-line bg-white px-2.5 text-[11px] text-ink"
-              />
-              <span id={signatureUrlHelpId} className="block text-[10px] text-muted">
-                Dán đường dẫn HTTP/HTTPS đến ảnh hoặc PDF của biên bản giao xe đã ký, ví dụ https://…
-              </span>
-            </label>
-
             <div className="space-y-1.5">
               <span className="block text-[10px] font-bold uppercase tracking-wide text-muted">
                 Checklist bàn giao xe
@@ -1207,6 +1199,7 @@ export function ContractVehicleHandover({
               </div>
             </div>
 
+            <HandoverPrintFields value={printDraft} onChange={updatePrintDraft} />
             <div className="flex flex-wrap justify-end gap-2 pt-1">
               <Button
                 type="button"
@@ -1258,26 +1251,6 @@ export function ContractVehicleHandover({
                     : 'Chưa ghi nhận'}
                 </dd>
               </div>
-              <div>
-                <dt className="text-[10px] font-bold uppercase tracking-wide text-muted">
-                  Chữ ký khách hàng
-                </dt>
-                <dd className="mt-1 truncate">
-                  {handover.customerSignatureUrl &&
-                  isValidHttpUrlWithoutUserInfo(handover.customerSignatureUrl) ? (
-                    <a
-                      href={handover.customerSignatureUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-semibold text-brand-700 hover:underline"
-                    >
-                      Xem chữ ký <ExternalLink size={11} />
-                    </a>
-                  ) : (
-                    <span className="text-muted">Chưa ghi nhận</span>
-                  )}
-                </dd>
-              </div>
             </dl>
 
             <div className="rounded-xl border border-line p-3">
@@ -1297,46 +1270,76 @@ export function ContractVehicleHandover({
       </div>
         </Card>
       </div>
-      <aside className="xl:sticky xl:top-4 print:hidden">{actionsAndConditions}</aside>
+      <aside className="space-y-4 xl:sticky xl:top-4 print:hidden">
+        {actionsAndConditions}
+        {canManage && !handoverQuery.isError && (
+          <Card className="space-y-3 p-3 text-xs">
+            <h2 className="font-extrabold text-ink">In &amp; Nộp bản scan đã ký</h2>
+            {!handover || formMode !== null ? (
+              <p className="text-muted">Lưu nháp để in biên bản và nộp bản scan đã ký.</p>
+            ) : (
+              <>
+                <Button type="button" variant="outline" size="sm" disabled={mutationBusy} onClick={() => {
+                  flushSync(() => setPrinting(true));
+                  window.print();
+                }}>
+                  <Printer size={14} /> In biên bản bàn giao
+                </Button>
+                {canWrite && handover.status === 'DRAFT' && (
+                  <>
+                    <label className="block space-y-1 text-ink">
+                      <span>Chọn bản scan đã ký (PDF, JPG, PNG · tối đa 10 MB)</span>
+                      <input ref={fileInput} type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
+                        className="block w-full text-xs text-muted" disabled={mutationBusy || pendingReconcile !== null}
+                        onChange={(event) => {
+                          upload.reset();
+                          setSignedFile(event.target.files?.[0]);
+                        }} />
+                    </label>
+                    {fileError && <p role="alert" className="text-red-800">{fileError}</p>}
+                    <Button type="button" variant="outline" size="sm"
+                      disabled={!signedFile || Boolean(fileError) || mutationBusy || pendingReconcile !== null}
+                      onClick={() => {
+                        if (signedFile && !fileError) upload.mutate({ id: handover.id, file: signedFile });
+                      }}>
+                      <Upload size={14} /> {upload.isPending ? 'Đang tải lên…' : 'Tải lên bản scan'}
+                    </Button>
+                    {upload.isError && <p role="alert" className="text-red-800">{describeHandoverError(upload.error)}</p>}
+                  </>
+                )}
+                <p id={scanStatusId} className={latestScan ? 'text-ink' : 'text-muted'}>
+                  {latestScan ? `Đã nộp bản scan · ${formatVietnamDateTime(latestScan.uploadedAt)}`
+                    : isCompleted ? 'Biên bản này chưa có bản scan trong kho.'
+                    : 'Cần nộp bản scan đã ký trước khi hoàn tất bàn giao.'}
+                </p>
+                {latestScan && (
+                  <div>
+                    <Button type="button" variant="outline" size="sm" disabled={download.isPending}
+                      onClick={() => download.mutate(handover.id)}>
+                      <Download size={14} /> {download.isPending ? 'Đang tải…' : 'Tải bản scan đã ký'}
+                    </Button>
+                    {download.isError && <p role="alert" className="mt-1 text-red-800">{describeHandoverError(download.error)}</p>}
+                  </div>
+                )}
+                {canWrite && handover.status === 'DRAFT' && pendingReconcile === null && (
+                  <Button type="button" size="sm" disabled={!canCompleteHandover || mutationBusy}
+                    aria-describedby={!hasVerifiedSignature ? signatureBlockedId : !latestScan ? scanStatusId : undefined}
+                    onClick={() => {
+                      if (canCompleteHandover && !mutationBusy) setConfirmCompleteOpen(true);
+                    }}>
+                    <BadgeCheck size={14} /> Hoàn tất bàn giao
+                  </Button>
+                )}
+              </>
+            )}
+          </Card>
+        )}
+      </aside>
       {printing && handover && createPortal(
-        <section id="vehicle-handover-print-sheet" aria-hidden="true">
-          <style>{`
-            #vehicle-handover-print-sheet { display: none; }
-            @media print {
-              @page { size: A4; margin: 18mm; }
-              body:has(> #vehicle-handover-print-sheet) > :not(#vehicle-handover-print-sheet) { display: none !important; }
-              #vehicle-handover-print-sheet { display: block; color: #111; font: 12pt/1.45 Arial, sans-serif; }
-              #vehicle-handover-print-sheet header { text-align: center; margin-bottom: 16pt; }
-              #vehicle-handover-print-sheet h1 { font-size: 18pt; font-weight: bold; }
-              #vehicle-handover-print-sheet h2 { margin-top: 12pt; font-weight: bold; }
-              #vehicle-handover-print-sheet dl > div { display: grid; grid-template-columns: 36% 1fr; padding: 4pt 0; border-bottom: 1px solid #ddd; }
-              #vehicle-handover-print-sheet dt { font-weight: bold; }
-              #vehicle-handover-print-sheet li { margin-left: 16pt; list-style: disc; }
-              #vehicle-handover-print-sheet footer { display: flex; justify-content: space-around; margin-top: 24pt; text-align: center; break-inside: avoid; }
-            }
-          `}</style>
-          <header>
-            <p>MEKONG AUTO</p>
-            <h1>BIÊN BẢN BÀN GIAO XE</h1>
-            <p>{isCompleted ? 'Đã hoàn tất bàn giao' : 'Bản nháp'}</p>
-          </header>
-          <dl>
-            {[
-              ...contractDetails,
-              ['Ngày giờ bàn giao (VN)', formatVietnamDateTime(handover.handoverDate)],
-              ['Số ODO', handover.odometerReading == null ? undefined : `${handover.odometerReading.toLocaleString('vi-VN')} km`],
-            ].map(([label, value]) => (
-              <div key={label}><dt>{label}</dt><dd>{value || 'Chưa ghi nhận'}</dd></div>
-            ))}
-          </dl>
-          <h2>Checklist bàn giao</h2>
-          {checklistLines.length ? <ul>{checklistLines.map((line) => <li key={line}>{line}</li>)}</ul>
-            : <p>Chưa ghi nhận checklist.</p>}
-          <footer>
-            <div><strong>ĐẠI DIỆN BÀN GIAO</strong><p>Ký và ghi rõ họ tên</p></div>
-            <div><strong>KHÁCH HÀNG</strong><p>Ký và ghi rõ họ tên</p></div>
-          </footer>
-        </section>, document.body,
+        <HandoverLegalPrintSheet contract={contract} vehicle={vehicle} customer={customerQuery.data}
+          printDraft={printDraft} contractDraft={contractDraft} handoverDate={formatVietnamDateTime(handover.handoverDate)}
+          odometer={handover.odometerReading} checks={checklistLines} accessories={accessoryLines} />,
+        document.body,
       )}
 
       <Modal

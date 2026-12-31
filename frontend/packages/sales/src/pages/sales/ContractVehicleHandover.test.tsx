@@ -30,6 +30,7 @@ vi.mock('@mekong/auth', () => ({
 const CONTRACT_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_CONTRACT_ID = '99999999-9999-4999-8999-999999999999';
 const HANDOVER_ID = '22222222-2222-4222-8222-222222222222';
+const SCAN = { id: 'scan-1', contentType: 'application/pdf', sizeBytes: 105, uploadedAt: '2026-12-25T07:00:00Z' };
 
 function makeContract(overrides: Partial<SalesContract> = {}): SalesContract {
   return {
@@ -71,7 +72,7 @@ function makeHandover(overrides: Partial<HandoverResponse> = {}): HandoverRespon
       chiaKhoa: true,
       huongDanSuDung: false,
     },
-    customerSignatureUrl: 'https://cdn.example.com/sign/sig-1.png',
+    latestSignedDocument: SCAN,
     createdAt: '2026-12-25T07:00:00Z',
     updatedAt: '2026-12-25T07:00:00Z',
     ...overrides,
@@ -102,6 +103,7 @@ describe('ContractVehicleHandover', () => {
 
   afterEach(() => {
     cleanup();
+    sessionStorage.clear();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -155,14 +157,24 @@ describe('ContractVehicleHandover', () => {
     expect(screen.getByText('2.5 HEV')).toBeTruthy();
     expect(screen.getAllByRole('checkbox')).toHaveLength(5);
     fireEvent.change(screen.getByLabelText('Ngày giờ bàn giao'), { target: { value: '2026-12-25T14:30' } });
-    fireEvent.change(screen.getByLabelText('URL chữ ký khách hàng'), {
-      target: { value: 'https://cdn.example.com/sign/sig-1.png' },
-    });
+    fireEvent.change(screen.getByLabelText('Địa điểm giao xe'), { target: { value: 'Showroom Biên Hòa' } });
+    fireEvent.change(screen.getByLabelText('Nhóm hồ sơ xe'), { target: { value: 'UNREGISTERED' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Hóa đơn mua xe · Bản chính' }));
+    fireEvent.change(screen.getByLabelText('Quà tặng khuyến mãi'), { target: { value: 'Thảm sàn' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
     expect(await screen.findByRole('heading', { name: 'Biên bản bàn giao xe' })).toBeTruthy();
     expect(await screen.findByRole('button', { name: 'Sửa nháp' })).toBeTruthy();
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+    const body = JSON.parse(String(fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body));
+    expect(body).not.toHaveProperty('customerSignatureUrl');
+    expect(body).not.toHaveProperty('deliveryLocation');
     expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith(`/vehicle-handovers/${HANDOVER_ID}`))).toBe(true);
+    vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'In biên bản bàn giao' }));
+    const sheet = within(document.getElementById('vehicle-handover-print-sheet')!);
+    expect(sheet.getByText(/Showroom Biên Hòa/)).toBeTruthy();
+    expect(sheet.getByText('Thảm sàn')).toBeTruthy();
+    expect(sheet.getByText('Hóa đơn mua xe').closest('tr')?.textContent).toContain('✓');
   });
 
   it('đổi liên kết tóm tắt từ tạo biên bản sang mở đúng biên bản khi đã có nháp', async () => {
@@ -191,18 +203,85 @@ describe('ContractVehicleHandover', () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async (input) =>
       Response.json({ data: String(input).includes('/vehicle-handovers') ? [makeHandover({ status: 'COMPLETED' })] : [] }),
     ));
-    renderHandover();
+    renderHandover(makeContract({
+      printSupplement: {
+        sellerName: 'Mekong Auto', sellerRepresentative: 'Trần Văn B',
+        companyName: 'Công ty An Phú', companyRepresentative: 'Lê Văn C', companyTaxCode: '1234567890',
+      },
+    }));
 
     fireEvent.click(await screen.findByRole('button', { name: 'In biên bản bàn giao' }));
     expect(print).toHaveBeenCalledOnce();
     const sheet = document.getElementById('vehicle-handover-print-sheet')!;
     expect(within(sheet).getByText(makeContract().contractNumber)).toBeTruthy();
     expect(within(sheet).getByText('12 km')).toBeTruthy();
+    expect(within(sheet).getAllByRole('heading', { level: 2, hidden: true })).toHaveLength(8);
+    expect(within(sheet).getByText(/Công ty An Phú/)).toBeTruthy();
+    expect(within(sheet).getByText(/Lê Văn C/)).toBeTruthy();
+    expect(within(sheet).getByText(/Trần Văn B/)).toBeTruthy();
     expect(sheet.querySelector('style')?.textContent).toContain('size: A4');
     fireEvent(window, new Event('afterprint'));
     expect(document.getElementById('vehicle-handover-print-sheet')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Sửa nháp' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Hoàn tất bàn giao' })).toBeNull();
+  });
+
+  it('chặn hoàn tất trước khi nộp scan và tải lại bản đã ký sau khi hoàn tất', async () => {
+    let row = makeHandover({ latestSignedDocument: null });
+    const file = new File(['%PDF-1.7\n%%EOF'], 'bien-ban.pdf', { type: 'application/pdf' });
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith('/signed-document')) {
+        if (init?.method === 'POST') {
+          expect((init.body as FormData).get('file')).toMatchObject({ name: 'bien-ban.pdf', type: 'application/pdf' });
+          expect(new Headers(init.headers).get('Authorization')).toBe('Bearer valid.jwt.token');
+          row = { ...row, latestSignedDocument: SCAN };
+          return Response.json({ data: SCAN }, { status: 201 });
+        }
+        return new Response(file, { headers: { 'Content-Type': 'application/pdf' } });
+      }
+      if (path.endsWith('/complete')) {
+        row = { ...row, status: 'COMPLETED' };
+        return Response.json({ data: row });
+      }
+      return Response.json({ data: path.endsWith('/vehicle-handovers') ? [row] : [] });
+    });
+    const createObjectURL = vi.fn().mockReturnValue('blob:http://localhost/scan');
+    const revokeObjectURL = vi.fn();
+    const NativeURL = URL;
+    vi.stubGlobal('URL', class extends NativeURL {
+      static createObjectURL = createObjectURL;
+      static revokeObjectURL = revokeObjectURL;
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    vi.stubGlobal('fetch', fetchMock);
+    renderHandover();
+
+    const complete = await screen.findByRole<HTMLButtonElement>('button', { name: 'Hoàn tất bàn giao' });
+    expect(complete.disabled).toBe(true);
+    expect(screen.getByText('Cần nộp bản scan đã ký trước khi hoàn tất bàn giao.')).toBeTruthy();
+    fireEvent.click(complete);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/complete'))).toBe(false);
+
+    const picker = screen.getByLabelText(/Chọn bản scan đã ký/);
+    fireEvent.change(picker, { target: { files: [new File(['file'], 'wrong.txt', { type: 'text/plain' })] } });
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Tải lên bản scan' }).disabled).toBe(true);
+    expect(screen.getByText('Chỉ nhận file PDF, JPG hoặc PNG.')).toBeTruthy();
+    fireEvent.change(picker, { target: { files: [file] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tải lên bản scan' }));
+    await waitFor(() => expect(complete.disabled).toBe(false));
+    expect(screen.getByText(/Đã nộp bản scan/)).toBeTruthy();
+    fireEvent.click(complete);
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hoàn tất' }));
+    expect(await screen.findByText('Đã hoàn tất bàn giao')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Tải lên bản scan' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tải bản scan đã ký' }));
+    await waitFor(() => expect(createObjectURL).toHaveBeenCalledOnce());
+    const request = fetchMock.mock.calls.find(([input, init]) => String(input).endsWith('/signed-document') && !init?.method);
+    expect(new Headers(request?.[1]?.headers).get('Authorization')).toBe('Bearer valid.jwt.token');
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledOnce(), { timeout: 2500 });
   });
 
   it('tạo nháp thành công khi không có nghĩa vụ phụ kiện và sửa nháp vẫn giữ nguyên checklist cũ', async () => {
@@ -259,12 +338,6 @@ describe('ContractVehicleHandover', () => {
     fireEvent.change(screen.getByLabelText('Số km Odometer'), {
       target: { value: '15' },
     });
-    const signatureInput = screen.getByLabelText('URL chữ ký khách hàng');
-    const signatureHelp = screen.getByText(/ảnh hoặc PDF của biên bản giao xe đã ký/);
-    expect(signatureInput.getAttribute('aria-describedby')).toBe(signatureHelp.id);
-    fireEvent.change(signatureInput, {
-      target: { value: 'https://cdn.example.com/sig.png' },
-    });
     fireEvent.click(checkboxes[0]!);
     fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
 
@@ -272,7 +345,6 @@ describe('ContractVehicleHandover', () => {
     expect(createdPayload).toMatchObject({
       handoverDate: '2026-12-25T14:30:00+07:00',
       odometerReading: 15,
-      customerSignatureUrl: 'https://cdn.example.com/sig.png',
     });
 
     // Sửa nháp giữ dữ liệu cũ (gắn thêm customWorkshopNote vào currentHandover để kiểm chứng bảo toàn)
@@ -641,7 +713,6 @@ describe('ContractVehicleHandover', () => {
     const { rerender, queryClient } = renderHandover();
     fireEvent.click(await screen.findByRole('button', { name: /Tạo biên bản bàn giao/i }));
     fireEvent.change(screen.getByLabelText('Ngày giờ bàn giao'), { target: { value: '2026-12-25T14:30' } });
-    fireEvent.change(screen.getByLabelText('URL chữ ký khách hàng'), { target: { value: 'https://cdn.example.com/sig.png' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
 
     expect(await screen.findByText('Hệ thống đã ghi nhận bản nháp biên bản bàn giao.')).toBeDefined();
@@ -674,7 +745,6 @@ describe('ContractVehicleHandover', () => {
     renderHandover();
     fireEvent.click(await screen.findByRole('button', { name: /Tạo biên bản bàn giao/i }));
     fireEvent.change(screen.getByLabelText('Ngày giờ bàn giao'), { target: { value: '2026-12-25T14:30' } });
-    fireEvent.change(screen.getByLabelText('URL chữ ký khách hàng'), { target: { value: 'https://cdn.example.com/sig.png' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
     expect(await screen.findByText('Đã tải lại bản nháp biên bản bàn giao hiện có.')).toBeDefined();
     expect(rerender).toBeDefined();

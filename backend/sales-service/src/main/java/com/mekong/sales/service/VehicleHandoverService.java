@@ -167,6 +167,7 @@ public class VehicleHandoverService {
         var row = lockHandover(id, contract);
         if (row.getStatus() == HandoverStatus.COMPLETED) return response(row);
         requirePaid(contract);
+        if (contract.getSignedAt() == null) throw new HandoverException(422, "HANDOVER_CONTRACT_NOT_SIGNED");
         row.details().validateForCompletion();
         if (documents.latest(id) == null) throw new HandoverException(422, "HANDOVER_SIGNED_DOCUMENT_REQUIRED");
         // Lock order: contract -> handover -> accessory_request -> reservation.
@@ -199,7 +200,8 @@ public class VehicleHandoverService {
     public HandoverSignedDocumentResponse uploadSignedDocument(UUID id, MultipartFile file) {
         var actor = actors.current();
         requireWriteRole(actor);
-        requireDraft(visibleHandover(id, actor, view(actor)));
+        var writeView = actor.roles().contains("SALES_MANAGER") ? View.INTERNAL : View.STAFF;
+        requireDraft(visibleHandover(id, actor, writeView));
         var validated = documentValidation.validate(file);
         var storage = requireDocumentStorage();
         var documentId = UUID.randomUUID();

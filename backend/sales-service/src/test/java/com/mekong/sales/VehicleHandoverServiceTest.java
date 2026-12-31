@@ -45,6 +45,7 @@ class VehicleHandoverServiceTest {
     private static final String VIN = "MR0BA8CD4N0024202";
     private static final Instant NOW = Instant.parse("2026-11-25T01:00:00Z");
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+    private static final byte[] PDF_BYTES = "%PDF-1.7\n%%EOF".getBytes(StandardCharsets.US_ASCII);
     private final UUID owner = UUID.randomUUID();
     private final UUID id = UUID.randomUUID();
     private final UUID contractId = UUID.randomUUID();
@@ -66,8 +67,7 @@ class VehicleHandoverServiceTest {
     private final ObjectProvider<HandoverDocumentStorage> storageProvider = mock();
     private final HandoverSignedDocumentResponse scan = new HandoverSignedDocumentResponse(
             UUID.randomUUID(), "application/pdf", 18, OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC));
-    private final MockMultipartFile pdf = new MockMultipartFile("file", "scan.pdf", "application/pdf",
-            "%PDF-1.7\n%%EOF".getBytes(StandardCharsets.US_ASCII));
+    private final MockMultipartFile pdf = new MockMultipartFile("file", "scan.pdf", "application/pdf", PDF_BYTES);
     private final AbstractPlatformTransactionManager transactions = new AbstractPlatformTransactionManager() {
         @Override protected Object doGetTransaction() { return new Object(); }
         @Override protected void doBegin(Object transaction, TransactionDefinition definition) { }
@@ -92,6 +92,7 @@ class VehicleHandoverServiceTest {
         ReflectionTestUtils.setField(contract, "id", contractId);
         ReflectionTestUtils.setField(contract, "contractStatus", ContractStatus.FULLY_PAID);
         ReflectionTestUtils.setField(contract, "paidAmount", new BigDecimal("100.00"));
+        ReflectionTestUtils.setField(contract, "signedAt", OffsetDateTime.ofInstant(NOW.minusSeconds(60), ZoneOffset.UTC));
         body.putObject("checklistResult").put("keys", true);
         row = new VehicleHandover(contract, HandoverDetails.create(body));
         ReflectionTestUtils.setField(row, "id", id);
@@ -200,7 +201,7 @@ class VehicleHandoverServiceTest {
         when(documents.insert(eq(id), any(), eq("application/pdf"), eq(pdf.getSize()), eq(owner))).thenReturn(scan);
         assertThat(service.uploadSignedDocument(id, pdf)).isEqualTo(scan);
         var documentId = org.mockito.ArgumentCaptor.forClass(UUID.class);
-        verify(storage).store(eq(id), documentId.capture(), eq("application/pdf"), aryEq(pdf.getBytes()));
+        verify(storage).store(eq(id), documentId.capture(), eq("application/pdf"), aryEq(PDF_BYTES));
         verify(documents).insert(id, documentId.getValue(), "application/pdf", pdf.getSize(), owner);
     }
 
@@ -211,7 +212,7 @@ class VehicleHandoverServiceTest {
         });
         assertCode(() -> service.uploadSignedDocument(id, pdf), 422, "HANDOVER_NOT_EDITABLE");
         var documentId = org.mockito.ArgumentCaptor.forClass(UUID.class);
-        verify(storage).store(eq(id), documentId.capture(), eq("application/pdf"), aryEq(pdf.getBytes()));
+        verify(storage).store(eq(id), documentId.capture(), eq("application/pdf"), aryEq(PDF_BYTES));
         verify(storage).delete(id, documentId.getValue());
         verify(documents, never()).insert(any(), any(), any(), anyLong(), any());
     }
@@ -220,11 +221,13 @@ class VehicleHandoverServiceTest {
         when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(), Set.of("CAR_SALES_STAFF")));
         assertThatThrownBy(() -> service.uploadSignedDocument(id, pdf)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.openSignedDocument(id)).isInstanceOf(AccessDeniedException.class);
+        when(actors.current()).thenReturn(new CurrentActor(UUID.randomUUID(), Set.of("CAR_SALES_STAFF", "GENERAL_MANAGER")));
+        assertThatThrownBy(() -> service.uploadSignedDocument(id, pdf)).isInstanceOf(AccessDeniedException.class);
         when(actors.current()).thenReturn(new CurrentActor(owner, Set.of("CAR_SALES_STAFF")));
         var badFile = new MockMultipartFile("file", "scan.pdf", "application/pdf", new byte[] { 1 });
         assertThatThrownBy(() -> service.uploadSignedDocument(id, badFile))
-                .isInstanceOf(com.mekong.sales.exception.ContractException.class)
-                .hasMessage("CONTRACT_DOCUMENT_INVALID");
+                .isInstanceOfSatisfying(com.mekong.sales.exception.ContractException.class,
+                        failure -> assertThat(failure.getCode()).isEqualTo("CONTRACT_DOCUMENT_INVALID"));
         when(storageProvider.getIfAvailable()).thenReturn(null);
         assertCode(() -> service.uploadSignedDocument(id, pdf), 503, "CONTRACT_DOCUMENT_STORAGE_UNAVAILABLE");
         verifyNoInteractions(storage);
@@ -233,7 +236,7 @@ class VehicleHandoverServiceTest {
     @Test void downloadsLatestScanOnlyForAuthorizedHandover() {
         var content = mock(ContractDocumentStorage.StoredContent.class);
         when(content.metadata()).thenReturn(new ContractDocumentStorage.Metadata("application/pdf", scan.sizeBytes()));
-        when(content.stream()).thenReturn(new ByteArrayInputStream(pdf.getBytes()));
+        when(content.stream()).thenReturn(new ByteArrayInputStream(PDF_BYTES));
         when(storage.openRead(id, scan.id())).thenReturn(content);
         assertThat(service.openSignedDocument(id)).isSameAs(content);
         when(documents.latest(id)).thenReturn(null);
@@ -329,17 +332,22 @@ class VehicleHandoverServiceTest {
         assertThat(reservation.getStatus()).isEqualTo(VinReservationStatus.CONVERTED_CONTRACT);
     }
 
-    @Test void createAndCompleteSucceedWithoutSignedAt() {
+    @Test void unsignedContractCanSaveDraftButMustBeSignedBeforeCompletion() {
+        ReflectionTestUtils.setField(contract, "signedAt", null);
         assertThat(contract.getSignedAt()).isNull();
         when(handovers.findByContractId(contractId)).thenReturn(Optional.empty());
         var created = service.create(contractId, body);
         assertThat(created.response().status()).isEqualTo(HandoverStatus.DRAFT);
 
         when(handovers.lockByContractId(contractId)).thenReturn(Optional.of(row));
+        assertCode(() -> service.complete(id), 422, "HANDOVER_CONTRACT_NOT_SIGNED");
+        assertThat(row.getStatus()).isEqualTo(HandoverStatus.DRAFT);
+        verifyNoInteractions(client);
+
+        ReflectionTestUtils.setField(contract, "signedAt", OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC));
         when(client.findByVin(VIN)).thenReturn(Optional.of(new VehicleInfo(VIN, "SOLD", "PASSED", 1, 1)));
         var completed = service.complete(id);
         assertThat(completed.status()).isEqualTo(HandoverStatus.COMPLETED);
-        assertThat(contract.getSignedAt()).isNull();
     }
 
     @Test void completeBlockedWhenActiveAccessoryRequestNotReady() {

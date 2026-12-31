@@ -112,7 +112,22 @@ describe('Sales Manager trong Admin Portal', () => {
     expect(screen.getByRole('link', { name: 'Bàn giao xe' }).getAttribute('aria-current')).toBe('page');
   });
 
-  it('mở trực tiếp trang biên bản theo mã và giữ menu Bàn giao xe được chọn', () => {
+  it('mở trực tiếp biên bản của quản lý và yêu cầu nộp bản scan trước khi hoàn tất', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith('/vehicle-handovers/handover-1')) return Response.json({ data: {
+        id: 'handover-1', contractId: 'contract-1', vin: 'RLLAB12C3S0000001', status: 'DRAFT',
+        handoverDate: '2026-12-26T09:00:00Z', odometerReading: 18, checklistResult: { chiaKhoa: true },
+      } });
+      if (path.endsWith('/contracts/contract-1')) return Response.json({ data: {
+        id: 'contract-1', contractNumber: 'HD-01', quotationId: null, reservationId: null,
+        leadId: 'lead-1', customerId: 'customer-1', salesStaffId: 'staff-1', vin: 'RLLAB12C3S0000001',
+        contractStatus: 'FULLY_PAID', paymentMethodExpected: 'CASH', totalPrice: 700_000_000, paidAmount: 700_000_000,
+        pdiPassedSnapshot: true, signedAt: '2026-12-20T09:00:00Z', createdAt: '2026-12-20T09:00:00Z',
+        updatedAt: '2026-12-26T09:00:00Z',
+      } });
+      return Response.json({ data: [] });
+    });
     window.history.replaceState(null, '', '/admin/sales-manager/vehicle-handovers/handover-1');
     render(<App />);
 
@@ -120,5 +135,8 @@ describe('Sales Manager trong Admin Portal', () => {
     expect(screen.getByRole('link', { name: 'Bàn giao xe' }).getAttribute('aria-current')).toBe('page');
     expect(fetchMock.mock.calls.some(([input]) => new URL(String(input)).pathname.endsWith('/vehicle-handovers/handover-1')))
       .toBe(true);
+    expect(await screen.findByRole('heading', { name: 'In & Nộp bản scan đã ký' })).toBeTruthy();
+    expect(screen.getByLabelText(/Chọn bản scan đã ký/)).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Hoàn tất bàn giao' }).disabled).toBe(true);
   });
 });
