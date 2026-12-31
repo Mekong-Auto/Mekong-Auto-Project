@@ -8,4 +8,6 @@ import java.util.UUID;
 
 public interface JobCardChangeLogRepository extends JpaRepository<JobCardChangeLog, UUID> {
     List<JobCardChangeLog> findByJobCardIdOrderByChangedAtAscIdAsc(UUID jobCardId);
+
+    boolean existsByJobCardIdAndActionType(UUID jobCardId, String actionType);
 }

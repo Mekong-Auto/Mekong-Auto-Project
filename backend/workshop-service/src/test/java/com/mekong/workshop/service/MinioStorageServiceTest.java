@@ -108,6 +108,27 @@ class MinioStorageServiceTest {
         verify(client).removeObject(any(RemoveObjectArgs.class));
     }
 
+    @Test
+    void mapsMinioRuntimeFailuresToServiceUnavailableBusinessException() throws Exception {
+        MinioClient client = mock(MinioClient.class);
+        org.mockito.Mockito.when(client.bucketExists(any(BucketExistsArgs.class)))
+                .thenThrow(new RuntimeException("MinIO down"));
+        org.mockito.Mockito.doThrow(new RuntimeException("MinIO delete failed"))
+                .when(client).removeObject(any(RemoveObjectArgs.class));
+        MinioStorageService service = new MinioStorageService(client, "mekong-workshop", "http://localhost:9000");
+
+        var uploadEx = assertThrows(com.mekong.workshop.exception.BusinessException.class,
+                () -> service.upload(UUID.randomUUID(),
+                        new MockMultipartFile("files", "vehicle.png", "image/png", validPng())));
+        assertEquals(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, uploadEx.getStatus());
+        assertEquals("STORAGE_UNAVAILABLE", uploadEx.getCode());
+
+        var deleteEx = assertThrows(com.mekong.workshop.exception.BusinessException.class,
+                () -> service.delete("job-cards/demo/intake/photo.png"));
+        assertEquals(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, deleteEx.getStatus());
+        assertEquals("STORAGE_UNAVAILABLE", deleteEx.getCode());
+    }
+
     private byte[] validPng() {
         return Base64.getDecoder().decode(
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC");

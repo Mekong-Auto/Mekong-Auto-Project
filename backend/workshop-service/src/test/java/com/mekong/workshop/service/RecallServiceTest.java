@@ -130,6 +130,60 @@ class RecallServiceTest {
         assertEquals("IN_PROGRESS", response.campaigns().get(0).completionStatus());
     }
 
+    @Test
+    void resolvedInternalRecallExcludesMatchingOemCampaignSoHasRecallIsFalse() {
+        UUID activeCampaignId = UUID.randomUUID();
+        RecallCampaignEntity activeCampaign = new RecallCampaignEntity();
+        activeCampaign.setId(activeCampaignId);
+        activeCampaign.setCampaignCode("RC-2026-TAKATA-01");
+        activeCampaign.setTitle("Airbag replacement");
+        activeCampaign.setStatus("ACTIVE");
+
+        RecallCampaignVin resolvedVin = new RecallCampaignVin();
+        resolvedVin.setCampaignId(activeCampaignId);
+        resolvedVin.setVin("RL4BZ3CDX00000001");
+        resolvedVin.setResolved(true);
+        resolvedVin.setCompletionStatus("COMPLETED");
+
+        when(campaigns.findByStatus("ACTIVE")).thenReturn(List.of(activeCampaign));
+        when(campaignVins.findByVinAndResolvedFalseAndCampaignIdIn(
+                "RL4BZ3CDX00000001", List.of(activeCampaignId))).thenReturn(List.of());
+        when(campaignVins.findByVin("RL4BZ3CDX00000001")).thenReturn(List.of(resolvedVin));
+        mockServer.expect(requestTo("http://oem.test/api/v1/oem/recalls"))
+                .andRespond(withSuccess(campaignJson(), MediaType.APPLICATION_JSON));
+
+        RecallCheckResponse response = recallService.checkByVin("RL4BZ3CDX00000001");
+
+        assertFalse(response.recallFound());
+        assertTrue(response.campaigns().isEmpty());
+    }
+
+    @Test
+    void resolvedClosedInternalCampaignAlsoExcludesMatchingOemCampaign() {
+        UUID closedCampaignId = UUID.randomUUID();
+        RecallCampaignEntity closedCampaign = new RecallCampaignEntity();
+        closedCampaign.setId(closedCampaignId);
+        closedCampaign.setCampaignCode("RC-2026-TAKATA-01");
+        closedCampaign.setStatus("CLOSED");
+
+        RecallCampaignVin resolvedVin = new RecallCampaignVin();
+        resolvedVin.setCampaignId(closedCampaignId);
+        resolvedVin.setVin("RL4BZ3CDX00000001");
+        resolvedVin.setResolved(true);
+        resolvedVin.setCompletionStatus("COMPLETED");
+
+        when(campaigns.findByStatus("ACTIVE")).thenReturn(List.of());
+        when(campaignVins.findByVin("RL4BZ3CDX00000001")).thenReturn(List.of(resolvedVin));
+        when(campaigns.findAllById(java.util.Set.of(closedCampaignId))).thenReturn(List.of(closedCampaign));
+        mockServer.expect(requestTo("http://oem.test/api/v1/oem/recalls"))
+                .andRespond(withSuccess(campaignJson(), MediaType.APPLICATION_JSON));
+
+        RecallCheckResponse response = recallService.checkByVin("RL4BZ3CDX00000001");
+
+        assertFalse(response.recallFound());
+        assertTrue(response.campaigns().isEmpty());
+    }
+
     private String campaignJson() {
         return """
                 {

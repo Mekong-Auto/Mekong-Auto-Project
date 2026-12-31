@@ -184,8 +184,9 @@ public class AppointmentService {
                     .findByOperationCodeAndActiveTrue("INSPECTION_FEE")
                     .orElseThrow(() -> business(HttpStatus.SERVICE_UNAVAILABLE, "INSPECTION_FEE_UNAVAILABLE",
                             "Chưa cấu hình thao tác phí kiểm tra."));
-            require(inspectionFee.getModel() == null
-                            || modelCode.equalsIgnoreCase(inspectionFee.getModel()),
+            String inspectionFeeModel = normalizeModel(inspectionFee.getModel());
+            require(inspectionFeeModel == null
+                            || modelCode.equalsIgnoreCase(inspectionFeeModel),
                     HttpStatus.UNPROCESSABLE_ENTITY, "INSPECTION_FEE_NOT_APPLICABLE",
                     "Phí kiểm tra không áp dụng cho model xe đã chọn.");
             List<ResolvedItem> inspectionItems = new ArrayList<>(resolvedItems.items());
@@ -644,7 +645,8 @@ public class AppointmentService {
                         .findByOperationCodeAndActiveTrue(code)
                         .orElseThrow(() -> business(HttpStatus.BAD_REQUEST, "SERVICE_OPERATION_NOT_FOUND",
                                 "Không tìm thấy thao tác dịch vụ đang hoạt động."));
-                require(operation.getModel() == null || modelCode.equalsIgnoreCase(operation.getModel()),
+                String operationModel = normalizeModel(operation.getModel());
+                require(operationModel == null || modelCode.equalsIgnoreCase(operationModel),
                         HttpStatus.UNPROCESSABLE_ENTITY, "OPERATION_NOT_APPLICABLE",
                         "Thao tác dịch vụ không áp dụng cho model xe đã chọn.");
                 require(selectedOperationCodes.add(operation.getOperationCode()), HttpStatus.BAD_REQUEST,

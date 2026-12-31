@@ -21,6 +21,14 @@ public final class QuotationLineEligibility {
                 && Set.of("APPROVED", "NOT_REQUIRED").contains(task.getApprovalStatus());
     }
 
+    public static boolean isQuotableTask(JobTask task) {
+        return task != null
+                && "CUSTOMER".equals(task.getBillingParty())
+                && !"CANCELLED".equals(task.getStatus())
+                && !"DIAGNOSIS".equals(task.getTaskType())
+                && !"REJECTED".equals(task.getApprovalStatus());
+    }
+
     public static boolean isPolicyTask(JobTask task) {
         return task != null
                 && Set.of("WARRANTY", "RECALL").contains(task.getBillingParty())
