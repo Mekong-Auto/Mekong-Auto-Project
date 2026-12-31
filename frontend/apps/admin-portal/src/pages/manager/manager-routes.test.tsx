@@ -93,8 +93,10 @@ describe('Sales Manager trong Admin Portal', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Bàn giao xe' }));
     expect(screen.getByRole('heading', { name: 'Bàn giao xe' })).toBeTruthy();
     expect(await screen.findByText('RLLAB12C3S0000001')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Tạo bàn giao xe' }).getAttribute('href'))
+      .toBe('/admin/sales-manager/vehicle-handovers/new');
     expect(screen.getByRole('link', { name: 'Mở biên bản' }).getAttribute('href'))
-      .toBe('/admin/sales-manager/contracts/contract-1#vehicle-handover');
+      .toBe('/admin/sales-manager/vehicle-handovers/handover-1');
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Trạng thái' }), { target: { value: 'DRAFT' } });
     expect(await screen.findByText('Không có biên bản ở trạng thái này')).toBeTruthy();
@@ -104,5 +106,19 @@ describe('Sales Manager trong Admin Portal', () => {
     });
     expect(draftRequest).toBeDefined();
     expect(new Headers(draftRequest?.[1]?.headers).get('Authorization')).toBe('Bearer manager-test-token');
+
+    fireEvent.click(screen.getByRole('link', { name: 'Tạo bàn giao xe' }));
+    expect(screen.getByRole('heading', { name: 'Tạo bàn giao xe' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Bàn giao xe' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('mở trực tiếp trang biên bản theo mã và giữ menu Bàn giao xe được chọn', () => {
+    window.history.replaceState(null, '', '/admin/sales-manager/vehicle-handovers/handover-1');
+    render(<App />);
+
+    expect(screen.getByRole('heading', { name: 'Biên bản bàn giao xe' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Bàn giao xe' }).getAttribute('aria-current')).toBe('page');
+    expect(fetchMock.mock.calls.some(([input]) => new URL(String(input)).pathname.endsWith('/vehicle-handovers/handover-1')))
+      .toBe(true);
   });
 });

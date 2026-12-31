@@ -15,7 +15,7 @@ vi.mock('@mekong/auth', () => ({
 vi.mock('@mekong/api-client', () => ({ apiEndpoints: { sales: 'http://gateway.test' } }));
 vi.mock('./ContractPreDeliveryAccessories', () => ({ ContractPreDeliveryAccessories: () => null }));
 vi.mock('./ContractRegistrationExpense', () => ({ ContractRegistrationExpense: () => null }));
-vi.mock('./ContractVehicleHandover', () => ({ ContractVehicleHandover: () => null }));
+vi.mock('./ContractHandoverSummary', () => ({ ContractHandoverSummary: () => null }));
 
 const contract: SalesContract = {
   id: 'contract-1', contractNumber: 'HDMB-2026-0208', leadId: 'lead-1', customerId: 'customer-1',

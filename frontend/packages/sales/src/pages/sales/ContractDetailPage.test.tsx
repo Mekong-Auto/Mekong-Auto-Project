@@ -11,7 +11,7 @@ vi.mock('@mekong/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@mekong/auth')>()),
   useAuth: () => ({ user: { id: auth.id, roles: auth.roles }, session: { accessToken: 'test-token' } }),
 }));
-vi.mock('./ContractVehicleHandover', () => ({ ContractVehicleHandover: () => null }));
+vi.mock('./ContractHandoverSummary', () => ({ ContractHandoverSummary: () => null }));
 vi.mock('./ContractRegistrationExpense', () => ({ ContractRegistrationExpense: () => null }));
 vi.mock('./ContractPreDeliveryAccessories', () => ({ ContractPreDeliveryAccessories: () => null }));
 
