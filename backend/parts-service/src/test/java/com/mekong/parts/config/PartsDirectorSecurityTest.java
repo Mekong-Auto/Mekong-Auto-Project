@@ -3,6 +3,8 @@ package com.mekong.parts.config;
 import com.mekong.parts.controller.PartsDirectorController;
 import com.mekong.parts.service.PartsDirectorService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -35,15 +37,22 @@ class PartsDirectorSecurityTest {
     @Test
     void reportAlwaysRequiresDirectorAccess() throws Exception {
         mvc.perform(get(PATH + "2025-01-31")).andExpect(status().isUnauthorized());
-        token("WAREHOUSE_STAFF");
+        verifyNoInteractions(jdbc);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"WAREHOUSE_STAFF", "ROLE_CUSTOMER", "SALES_MANAGER", "FINANCE_CASHIER"})
+    void nonDirectorRolesCannotReadFinancialReport(String role) throws Exception {
+        token(role);
         mvc.perform(get(PATH + "2025-01-31").header("Authorization", "Bearer token"))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(jdbc);
     }
 
-    @Test
-    void limitsRangeAndComparesEqualPeriods() throws Exception {
-        token("ROLE_GENERAL_MANAGER");
+    @ParameterizedTest
+    @ValueSource(strings = {"ROLE_GENERAL_MANAGER", "SYSTEM_ADMIN"})
+    void limitsRangeAndComparesEqualPeriods(String role) throws Exception {
+        token(role);
         for (String end : List.of("2024-12-31", "2026-01-02")) {
             mvc.perform(get(PATH + end).header("Authorization", "Bearer token")).andExpect(status().isBadRequest());
         }
