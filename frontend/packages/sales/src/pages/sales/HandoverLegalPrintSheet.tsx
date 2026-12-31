@@ -2,10 +2,15 @@ import type { SalesContract } from '../../features/sales/services/contracts';
 import type { VinInventoryItem } from '../../features/sales/services/vin-reservations';
 import type { CustomerResponse } from '../../features/sales/types';
 import { customerPrintFields, type ContractPrintDraftPatch } from '../../features/sales/lib/contract-print-draft';
+import { HandoverCheckTable, HandoverDocumentsTable, HandoverSignatures, HandoverVehicleTable, handoverTextRows,
+  type HandoverCheckRow } from './HandoverRecordTables';
 
 export const HANDOVER_DOCUMENT_GROUPS = {
-  UNREGISTERED: ['Hóa đơn mua xe', 'Phiếu kiểm tra chất lượng xuất xưởng', 'Hồ sơ nguồn gốc xe'],
-  REGISTERED: ['Giấy chứng nhận đăng ký xe', 'Giấy chứng nhận kiểm định', 'Giấy chứng nhận bảo hiểm'],
+  UNREGISTERED: ['Hóa đơn mua xe', 'Hóa đơn của nhà sản xuất', 'Hồ sơ nguồn gốc xe',
+    'Giấy chứng nhận chất lượng an toàn kỹ thuật và bảo vệ môi trường',
+    'Phiếu kiểm tra chất lượng xuất xưởng', 'Bản cà số khung / số máy'],
+  REGISTERED: ['Giấy chứng nhận đăng ký xe', 'Giấy chứng nhận kiểm định', 'Giấy chứng nhận bảo hiểm',
+    'Hóa đơn đăng kiểm', 'Biên lai lệ phí đăng ký', 'Biên lai lệ phí trước bạ'],
 };
 
 export interface HandoverPrintDraft {
@@ -79,7 +84,7 @@ const vietnamDate = new Intl.DateTimeFormat('vi-VN', {
 const empty = '................................';
 
 export function HandoverLegalPrintSheet({ contract, vehicle, customer, printDraft, contractDraft, handoverDate,
-  odometer, checks, accessories }: {
+  odometer, checks, accessories, accessoryEmpty = 'Không có phụ kiện bàn giao' }: {
   contract: SalesContract;
   vehicle?: VinInventoryItem;
   customer?: CustomerResponse;
@@ -87,8 +92,9 @@ export function HandoverLegalPrintSheet({ contract, vehicle, customer, printDraf
   contractDraft: ContractPrintDraftPatch;
   handoverDate: string;
   odometer: number | null | undefined;
-  checks: string[];
-  accessories: { id: string; name: string; quantity: number }[];
+  checks: HandoverCheckRow[];
+  accessories: HandoverCheckRow[];
+  accessoryEmpty?: string;
 }) {
   const supplement = contract.printSupplement;
   const buyer = customerPrintFields(customer);
@@ -96,7 +102,7 @@ export function HandoverLegalPrintSheet({ contract, vehicle, customer, printDraf
   const person = supplement?.deliveryRecipient || (isCompany ? supplement?.companyRepresentative : buyer.buyerName)
     || contract.customer?.fullName;
   const signedDate = contract.signedAt ? new Date(contract.signedAt) : null;
-  const vehicleDetails = [
+  const vehicleDetails: [string, string | undefined][] = [
     ['Dòng xe', vehicle?.modelName || contractDraft.vehicleModel],
     ['Phiên bản', vehicle?.variantName || contractDraft.vehicleVariant],
     ['Số VIN', contract.vin],
@@ -132,38 +138,29 @@ export function HandoverLegalPrintSheet({ contract, vehicle, customer, printDraf
           <p>{isCompany ? 'Người đại diện' : 'Ông/Bà'} {person || empty}{isCompany && supplement?.companyRepresentativeTitle
             ? ` · ${supplement.companyRepresentativeTitle}` : ''}</p>
           {!isCompany && buyer.identityNumber && <p>CCCD {buyer.identityNumber}</p>}
+          {!isCompany && buyer.identityIssueDate && <p>Ngày cấp {buyer.identityIssueDate.split('-').reverse().join('/')}</p>}
+          {!isCompany && buyer.identityIssuePlace && <p>Nơi cấp {buyer.identityIssuePlace}</p>}
           <p>Địa chỉ {(isCompany ? supplement?.companyAddress : buyer.permanentAddress) || empty}</p>
           <p>Điện thoại {buyer.buyerPhone || contract.customer?.phone || empty}</p>
         </div>
       </div>
       <h2>1. Thông tin xe</h2>
-      <dl className="handover-print-grid">
-        {vehicleDetails.map(([label, value]) => <div key={label}><dt className="inline font-bold">{label} </dt><dd className="inline">{value || empty}</dd></div>)}
-      </dl>
+      <HandoverVehicleTable fields={vehicleDetails} />
       <h2>2. Tình trạng xe</h2>
-      {checks.length > 0 && <ul className="handover-print-grid">{checks.map((item, index) => <li key={index}>{item}</li>)}</ul>}
+      <HandoverCheckTable label="Tình trạng xe" rows={checks} empty="Chưa ghi nhận kết quả kiểm tra." />
       <p className="handover-print-text">Ghi chú {printDraft.notes || empty}</p>
       <h2>3. Trang bị theo xe và phụ kiện lắp thêm</h2>
-      <p className="handover-print-text">Trang bị tiêu chuẩn {printDraft.standardEquipment || empty}</p>
-      {accessories.length > 0 && <ul>{accessories.map((item) => <li key={item.id}>{item.name} × {item.quantity}</li>)}</ul>}
+      {printDraft.standardEquipment.trim() && (
+        <HandoverCheckTable label="Trang bị tiêu chuẩn" rows={handoverTextRows(printDraft.standardEquipment)} empty="Không có" />
+      )}
+      <HandoverCheckTable label="Phụ kiện bàn giao" rows={accessories} empty={accessoryEmpty} quantities />
       <h2>4. Bộ hồ sơ xe</h2>
-      {documents.length > 0 ? (
-        <table>
-          <thead><tr><th>{printDraft.registrationStatus === 'REGISTERED' ? 'Xe đã đăng ký' : 'Xe chưa đăng ký'}</th><th>Bản chính</th><th>Bản sao</th></tr></thead>
-          <tbody>{documents.map((name) => (
-            <tr key={name}><th scope="row">{name}</th><td>{printDraft.documents[name]?.original ? '✓' : '—'}</td>
-              <td>{printDraft.documents[name]?.copy ? '✓' : '—'}</td></tr>
-          ))}</tbody>
-        </table>
-      ) : <p>Tình trạng bộ hồ sơ {empty}</p>}
+      {printDraft.registrationStatus && <p>{printDraft.registrationStatus === 'REGISTERED' ? 'Xe đã đăng ký' : 'Xe chưa đăng ký'}</p>}
+      <HandoverDocumentsTable names={documents} documents={printDraft.documents} />
       <h2>5. Quà tặng khuyến mãi</h2>
-      <p className="handover-print-text">{printDraft.promotionGifts || 'Không ghi nhận.'}</p>
+      <HandoverCheckTable label="Quà tặng khuyến mãi" rows={handoverTextRows(printDraft.promotionGifts)} empty="Không có quà tặng khuyến mãi." />
       <h2>6. Cam kết và chữ ký</h2>
-      <p>Hai bên xác nhận đã kiểm tra xe và giao nhận các hạng mục được ghi trên biên bản. Biên bản lập thành 02 bản có giá trị như nhau, mỗi bên giữ 01 bản.</p>
-      <footer className="handover-print-grid">
-        <div><strong>ĐẠI DIỆN BÊN GIAO</strong><p>Ký và ghi rõ họ tên</p></div>
-        <div><strong>ĐẠI DIỆN BÊN NHẬN</strong><p>Ký và ghi rõ họ tên</p></div>
-      </footer>
+      <HandoverSignatures />
     </section>
   );
 }

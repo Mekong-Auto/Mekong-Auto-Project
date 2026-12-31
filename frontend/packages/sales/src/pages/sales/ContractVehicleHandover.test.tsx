@@ -160,10 +160,14 @@ describe('ContractVehicleHandover', () => {
     fireEvent.change(screen.getByLabelText('Địa điểm giao xe'), { target: { value: 'Showroom Biên Hòa' } });
     fireEvent.change(screen.getByLabelText('Nhóm hồ sơ xe'), { target: { value: 'UNREGISTERED' } });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Hóa đơn mua xe · Bản chính' }));
-    fireEvent.change(screen.getByLabelText('Quà tặng khuyến mãi'), { target: { value: 'Thảm sàn' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Quà tặng khuyến mãi' }), { target: { value: 'Thảm sàn' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
     expect(await screen.findByRole('heading', { name: 'Biên bản bàn giao xe' })).toBeTruthy();
     expect(await screen.findByRole('button', { name: 'Sửa nháp' })).toBeTruthy();
+    const headerActions = within(screen.getByRole('link', { name: 'Danh sách bàn giao' }).parentElement!);
+    expect(headerActions.getByRole('button', { name: 'In biên bản bàn giao' })).toBeTruthy();
+    expect(headerActions.getByRole('button', { name: 'Tải bản scan đã ký' })).toBeTruthy();
+    expect(within(screen.getByRole('table', { name: 'Phụ kiện bàn giao' })).getByText('Không có phụ kiện bàn giao')).toBeTruthy();
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
     const body = JSON.parse(String(fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body));
     expect(body).not.toHaveProperty('customerSignatureUrl');
@@ -175,6 +179,50 @@ describe('ContractVehicleHandover', () => {
     expect(sheet.getByText(/Showroom Biên Hòa/)).toBeTruthy();
     expect(sheet.getByText('Thảm sàn')).toBeTruthy();
     expect(sheet.getByText('Hóa đơn mua xe').closest('tr')?.textContent).toContain('✓');
+    expect(sheet.getByText('Không có phụ kiện bàn giao')).toBeTruthy();
+  });
+
+  it('liệt kê phụ kiện theo yêu cầu Workshop, lưu xác nhận và đưa đúng dấu kiểm vào bản in', async () => {
+    const previous = { key: 'ngoaiThat', passed: true, note: 'Giữ nguyên ghi chú' };
+    let handover = makeHandover({ checklistResult: [previous] });
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/accessory-installations')) {
+        return Response.json({ data: [{
+          id: 'workshop-request', contractId: CONTRACT_ID, requestVersion: 1, controlState: 'SUBMITTED',
+          handoverGateSatisfied: true, items: [{
+            salesItemId: 'camera-line', itemName: 'Camera hành trình', partNumber: 'PK-CAM', quantityRequested: 2,
+          }],
+        }] });
+      }
+      if (url.endsWith(`/vehicle-handovers/${HANDOVER_ID}`) && init?.method === 'PATCH') {
+        handover = { ...handover, ...JSON.parse(String(init.body)) };
+        return Response.json({ data: handover });
+      }
+      return Response.json({ data: url.includes('/vehicle-handovers') ? [handover] : [] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderHandover();
+
+    const accessoryTable = within(await screen.findByRole('table', { name: 'Phụ kiện bàn giao' }));
+    expect(await accessoryTable.findByText('Camera hành trình')).toBeTruthy();
+    expect(accessoryTable.getByText('PK-CAM')).toBeTruthy();
+    expect(accessoryTable.getByText('2')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa nháp' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Camera hành trình · PK-CAM' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
+    expect(await screen.findByText('Đã cập nhật bản nháp biên bản bàn giao.')).toBeTruthy();
+    expect(handover.checklistResult).toEqual([
+      previous, { key: 'accessory:camera-line:2', label: 'Camera hành trình', passed: true },
+    ]);
+    const savedTable = within(screen.getByRole('table', { name: 'Phụ kiện bàn giao' }));
+    expect(savedTable.getByLabelText('Đã xác nhận').textContent).toBe('✓');
+    expect(within(screen.getByRole('table', { name: 'Tình trạng xe' })).queryByText('Camera hành trình')).toBeNull();
+
+    vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'In biên bản bàn giao' }));
+    const sheet = within(document.getElementById('vehicle-handover-print-sheet')!);
+    expect(sheet.getByText('Camera hành trình').closest('tr')?.textContent).toContain('✓');
   });
 
   it('đổi liên kết tóm tắt từ tạo biên bản sang mở đúng biên bản khi đã có nháp', async () => {

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@mekong/auth';
 import { Button, Card, EmptyState, PageHeader, buttonClass } from '@mekong/ui';
@@ -81,15 +82,17 @@ export function VehicleHandoverDetailPage() {
     || (!handoverId && Boolean(contract) && existing.isPending)
     || (checkWorkflow && workflow.isPending);
   const inventoryVehicle = vehicle.data?.find((item) => item.vin === contract?.vin);
+  const loadedContract = canRead && !failedQuery && !choosingContract && !waiting && (handoverId || eligible) && contract;
 
-  return (
-    <div className="space-y-5">
+  function renderHeader(documentActions?: ReactNode) {
+    return (
       <div className="print:hidden">
         <PageHeader
           eyebrow="Kinh doanh · Bàn giao xe"
           title={handoverId ? 'Biên bản bàn giao xe' : 'Tạo bàn giao xe'}
           actions={
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {documentActions}
               {!handoverId && contractId && (
                 <Link to={`${basePath}/new`} className={buttonClass('outline', 'sm')}>Chọn hợp đồng khác</Link>
               )}
@@ -98,6 +101,12 @@ export function VehicleHandoverDetailPage() {
           }
         />
       </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      {!loadedContract && renderHeader()}
       {!canRead ? (
         <Card className="p-4 text-sm text-muted">Cần tài khoản Sales có quyền truy cập biên bản bàn giao.</Card>
       ) : failedQuery ? (
@@ -130,14 +139,15 @@ export function VehicleHandoverDetailPage() {
         </Card>
       ) : waiting ? (
         <p role="status" className="text-sm text-muted">Đang tải hồ sơ bàn giao…</p>
-      ) : contract && (handoverId || eligible) ? (
+      ) : loadedContract ? (
         <ContractVehicleHandover
-          key={`${contract.id}:${handoverId ?? 'new'}`}
-          contract={contract}
+          key={`${loadedContract.id}:${handoverId ?? 'new'}`}
+          contract={loadedContract}
           accessToken={token}
           handoverId={handoverId}
           startDraft={!handoverId}
           vehicle={inventoryVehicle}
+          renderHeader={renderHeader}
           refreshVehicle={() => void vehicle.refetch()}
           onCreated={(handover) => navigate(`${basePath}/${encodeURIComponent(handover.id)}`, { replace: true })}
         />

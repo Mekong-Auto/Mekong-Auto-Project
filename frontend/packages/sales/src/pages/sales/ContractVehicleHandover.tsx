@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createPortal, flushSync } from 'react-dom';
 import {
@@ -22,6 +22,7 @@ import type { VinInventoryItem } from '../../features/sales/services/vin-reserva
 import { contractPrintDraftKey, readContractPrintDraft } from '../../features/sales/lib/contract-print-draft';
 import { HandoverLegalPrintSheet, readHandoverPrintDraft, type HandoverPrintDraft } from './HandoverLegalPrintSheet';
 import { HandoverPrintFields } from './HandoverPrintFields';
+import { HandoverCheckTable, HandoverSignatures, HandoverVehicleTable, type HandoverCheckRow } from './HandoverRecordTables';
 import {
   handoverGateReasons,
   listContractAccessoryInstallations,
@@ -77,6 +78,18 @@ const DEFAULT_CHECKLIST_ITEMS: Array<{ key: string; label: string }> = [
   { key: 'chiaKhoa', label: 'Chìa khóa, sách hướng dẫn & bộ đồ nghề' },
   { key: 'huongDanSuDung', label: 'Đã hướng dẫn vận hành cho khách hàng' },
 ];
+const ACCESSORY_CHECK_PREFIX = 'accessory:';
+
+function isAccessoryCheck(key: unknown): key is string {
+  return typeof key === 'string' && key.startsWith(ACCESSORY_CHECK_PREFIX);
+}
+
+function checklistEntryKey(entry: Record<string, unknown>): string | undefined {
+  if (isAccessoryCheck(entry.key)) return entry.key;
+  return DEFAULT_CHECKLIST_ITEMS.find(
+    (item) => entry.key === item.key || entry.code === item.key || entry.label === item.label,
+  )?.key;
+}
 
 const ACCESSORY_ERROR_CODES = new Set([
   'HANDOVER_ACCESSORIES_NOT_READY',
@@ -134,65 +147,53 @@ function extractChecklistChecks(result: HandoverChecklistResult | null | undefin
     for (const entry of result) {
       if (!entry || typeof entry !== 'object') continue;
       const obj = entry as Record<string, unknown>;
-      const matched = DEFAULT_CHECKLIST_ITEMS.find(
-        (item) => obj.key === item.key || obj.code === item.key || obj.label === item.label,
-      );
-      if (matched && typeof obj.passed === 'boolean') {
-        checks[matched.key] = obj.passed;
+      const key = checklistEntryKey(obj);
+      if (key && typeof obj.passed === 'boolean') {
+        checks[key] = obj.passed;
       }
     }
     return checks;
   }
 
   if (typeof result === 'object') {
-    for (const item of DEFAULT_CHECKLIST_ITEMS) {
-      if (typeof result[item.key] === 'boolean') {
-        checks[item.key] = result[item.key] as boolean;
+    for (const [key, value] of Object.entries(result)) {
+      if (typeof value === 'boolean' && (Object.hasOwn(checks, key) || isAccessoryCheck(key))) {
+        checks[key] = value;
       }
     }
   }
   return checks;
 }
 
-function buildCreateChecklistPayload(checks: Record<string, boolean>): Record<string, boolean> {
-  const payload: Record<string, boolean> = {};
-  for (const item of DEFAULT_CHECKLIST_ITEMS) {
-    payload[item.key] = Boolean(checks[item.key]);
-  }
-  return payload;
-}
-
 function buildPatchChecklistPayload(
   checks: Record<string, boolean>,
   dirtyKeys: Set<string>,
   existing: HandoverChecklistResult | null | undefined,
+  accessoryRows: HandoverCheckRow[],
 ): HandoverChecklistResult {
   if (Array.isArray(existing)) {
     const updatedArray = existing.map((entry) => {
       if (!entry || typeof entry !== 'object') return entry;
       const obj = entry as Record<string, unknown>;
-      const matched = DEFAULT_CHECKLIST_ITEMS.find(
-        (item) => obj.key === item.key || obj.code === item.key || obj.label === item.label,
-      );
-      if (matched && dirtyKeys.has(matched.key)) {
-        return { ...obj, passed: Boolean(checks[matched.key]) };
+      const key = checklistEntryKey(obj);
+      if (key && dirtyKeys.has(key)) {
+        return { ...obj, passed: Boolean(checks[key]) };
       }
       return { ...obj };
     });
 
     for (const key of dirtyKeys) {
-      const def = DEFAULT_CHECKLIST_ITEMS.find((item) => item.key === key);
-      if (!def) continue;
+      const label = DEFAULT_CHECKLIST_ITEMS.find((item) => item.key === key)?.label
+        ?? accessoryRows.find((item) => item.id === key)?.name;
+      if (!label) continue;
       const alreadyPresent = existing.some(
         (entry) =>
           entry &&
           typeof entry === 'object' &&
-          ((entry as Record<string, unknown>).key === def.key ||
-            (entry as Record<string, unknown>).code === def.key ||
-            (entry as Record<string, unknown>).label === def.label),
+          checklistEntryKey(entry as Record<string, unknown>) === key,
       );
       if (!alreadyPresent) {
-        updatedArray.push({ key: def.key, label: def.label, passed: Boolean(checks[key]) });
+        updatedArray.push({ key, label, passed: Boolean(checks[key]) });
       }
     }
     return updatedArray;
@@ -206,32 +207,31 @@ function buildPatchChecklistPayload(
   return baseObject;
 }
 
-function renderChecklistSummary(result: HandoverChecklistResult | null | undefined): string[] {
+function savedVehicleChecklist(result: HandoverChecklistResult | null | undefined): HandoverCheckRow[] {
   if (!result) return [];
   if (Array.isArray(result)) {
-    return result.map((entry, index) => {
+    return result.flatMap((entry, index) => {
       if (entry && typeof entry === 'object') {
         const record = entry as Record<string, unknown>;
-        const label =
+        if (isAccessoryCheck(record.key)) return [];
+        const name =
           typeof record.label === 'string'
             ? record.label
             : typeof record.key === 'string'
               ? record.key
               : `Hạng mục #${index + 1}`;
-        const statusText =
-          typeof record.passed === 'boolean' ? (record.passed ? 'Đạt' : 'Chưa đạt') : '';
-        return statusText ? `${label}: ${statusText}` : label;
+        return [{ id: String(index), name, checked: record.passed === true }];
       }
-      return String(entry);
+      return [{ id: String(index), name: String(entry) }];
     });
   }
-  return Object.entries(result).map(([key, val]) => {
+  return Object.entries(result).filter(([key]) => !isAccessoryCheck(key)).map(([key, val]) => {
     const known = DEFAULT_CHECKLIST_ITEMS.find((item) => item.key === key);
     const label = known?.label ?? key;
     if (typeof val === 'boolean') {
-      return `${label}: ${val ? 'Đạt' : 'Chưa đạt'}`;
+      return { id: key, name: label, checked: val };
     }
-    return `${label}: ${String(val)}`;
+    return { id: key, name: `${label}: ${String(val)}` };
   });
 }
 
@@ -301,6 +301,7 @@ export function ContractVehicleHandover({
   vehicle,
   refreshVehicle,
   onCreated,
+  renderHeader,
 }: {
   contract: SalesContract;
   accessToken: string;
@@ -309,6 +310,7 @@ export function ContractVehicleHandover({
   vehicle?: VinInventoryItem;
   refreshVehicle?: () => void;
   onCreated?: (handover: HandoverResponse) => void;
+  renderHeader?: (actions: ReactNode) => ReactNode;
 }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -456,6 +458,21 @@ export function ContractVehicleHandover({
     ? selectEffectiveAccessory(accessoriesQuery.data)
     : { active: null, hasCancelledOnly: false };
   const activeAccessory = accessorySummary.active;
+  const accessoryItems = activeAccessory?.items ?? [];
+  const quotedAccessories = contract.items?.filter((item) => item.itemType === 'ACCESSORY') ?? [];
+  const accessoryLines = accessoryItems.length
+    ? accessoryItems.map((item) => ({
+      id: item.salesItemId, name: item.itemName || item.partNumber, code: item.partNumber, quantity: item.quantityRequested,
+    }))
+    : quotedAccessories.map((item) => ({ id: item.id, name: item.itemName, quantity: item.quantity }));
+  const savedChecks = extractChecklistChecks(handover?.checklistResult);
+  const savedAccessoryRows = accessoryLines.map((item) => {
+    const id = `${ACCESSORY_CHECK_PREFIX}${item.id}:${item.quantity}`;
+    return { ...item, id, checked: Boolean(savedChecks[id]) };
+  });
+  const accessoryEmpty = accessoriesQuery.isPending ? 'Đang tải danh sách phụ kiện…'
+    : accessoriesQuery.isError ? 'Chưa tải được danh sách phụ kiện.'
+    : 'Không có phụ kiện bàn giao';
   const accessoryGateReasons = activeAccessory ? handoverGateReasons(activeAccessory) : [];
 
   const totalAmount = Number(contract.totalPrice) || 0;
@@ -478,6 +495,15 @@ export function ContractVehicleHandover({
     (!vehicle || pdiPassed) &&
     pendingReconcile === null &&
     accessoriesReadyForComplete;
+
+  const toggleChecklist = (key: string, checked: boolean) => {
+    if (formMode === 'edit' && editBaselineRef.current && checked === Boolean(editBaselineRef.current.checklistChecks[key])) {
+      dirtyChecklistKeysRef.current.delete(key);
+    } else {
+      dirtyChecklistKeysRef.current.add(key);
+    }
+    setChecklistChecks((previous) => ({ ...previous, [key]: checked }));
+  };
 
   useEffect(() => {
     if (!canWrite || isCompleted) setFormMode(null);
@@ -663,6 +689,7 @@ export function ContractVehicleHandover({
           checklistChecks,
           dirtyChecklistKeysRef.current,
           baseline.checklistRaw,
+          savedAccessoryRows,
         );
       }
 
@@ -741,7 +768,7 @@ export function ContractVehicleHandover({
         input: {
           handoverDate: isoDate,
           odometerReading: odometer,
-          checklistResult: buildCreateChecklistPayload(checklistChecks),
+          checklistResult: checklistChecks,
         },
       });
       if (!isSameScope(targetContractId, targetUserId)) return;
@@ -875,9 +902,25 @@ export function ContractVehicleHandover({
     }
   };
 
-  const checklistLines = renderChecklistSummary(handover?.checklistResult);
+  const checklistRows = savedVehicleChecklist(handover?.checklistResult);
   const mutationBusy =
     createMutation.isPending || updateMutation.isPending || completeMutation.isPending || upload.isPending;
+  const documentActions = canManage && !handoverQuery.isError && handover && formMode === null && (
+    <>
+      <Button type="button" variant="outline" size="sm" disabled={mutationBusy} onClick={() => {
+        flushSync(() => setPrinting(true));
+        window.print();
+      }}>
+        <Printer size={14} /> In biên bản bàn giao
+      </Button>
+      {latestScan && (
+        <Button type="button" variant="outline" size="sm" disabled={download.isPending}
+          onClick={() => download.mutate(handover.id)}>
+          <Download size={14} /> {download.isPending ? 'Đang tải…' : 'Tải bản scan đã ký'}
+        </Button>
+      )}
+    </>
+  );
 
   const actionsAndConditions = (
     <Card className="overflow-hidden print:hidden">
@@ -1030,47 +1073,54 @@ export function ContractVehicleHandover({
     </Card>
   );
 
-  const contractDetails = [
-    ['Mã hợp đồng', contract.contractNumber],
-    ['Tên khách hàng', contract.customer?.fullName],
-    ['SĐT', contract.customer?.phone],
-    ['VIN', contract.vin],
-    ['Dòng xe', vehicle?.modelName],
-    ['Phiên bản', vehicle?.variantName],
+  const vehicleDetails: [string, string | undefined][] = [
+    ['Dòng xe', vehicle?.modelName || contractDraft.vehicleModel],
+    ['Phiên bản', vehicle?.variantName || contractDraft.vehicleVariant],
+    ['Số khung (VIN)', contract.vin],
+    ['Số máy', printDraft.engineNumber],
+    ['Màu xe', vehicle?.color || contractDraft.color],
+    ['Năm sản xuất', printDraft.manufactureYear],
+    ['Biển số', printDraft.plateNumber],
+    ['Mức nhiên liệu', printDraft.fuelLevel],
   ];
-  const accessoryItems = activeAccessory?.items ?? [];
-  const quotedAccessories = contract.items?.filter((item) => item.itemType === 'ACCESSORY') ?? [];
-  const accessoryLines = accessoryItems.length
-    ? accessoryItems.map((item) => ({ id: item.salesItemId, name: item.itemName || item.partNumber, quantity: item.quantityRequested }))
-    : quotedAccessories.map((item) => ({ id: item.id, name: item.itemName, quantity: item.quantity }));
+  const readAccessories = <HandoverCheckTable label="Phụ kiện bàn giao" rows={savedAccessoryRows}
+    empty={accessoryEmpty} quantities />;
+  const parties = contract.printSupplement;
 
-  return (
+  const content = (
     <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0 space-y-4 print:hidden">
         <Card className="space-y-4 p-4">
           <h2 className="text-sm font-extrabold text-ink">Thông tin xe và hợp đồng</h2>
-          <dl className="grid gap-3 text-sm sm:grid-cols-2">
-            {contractDetails.map(([label, value]) => (
-              <div key={label}>
-                <dt className="text-xs text-muted">{label}</dt>
-                <dd className="mt-1 break-all font-semibold text-ink">{value || 'Chưa ghi nhận'}</dd>
-              </div>
-            ))}
-          </dl>
-          <div className="border-t border-line pt-3 text-xs">
-            <h3 className="font-extrabold text-ink">Phụ kiện trước bàn giao (Workshop)</h3>
-            {accessoryLines.length ? (
-              <ul className="mt-2 list-disc space-y-1 pl-4 text-ink">
-                {accessoryLines.map((item) => <li key={item.id}>{item.name} · {item.quantity}</li>)}
-              </ul>
-            ) : (
-              <p className="mt-1 text-muted">
-                {accessoriesQuery.isPending ? 'Đang tải phụ kiện…'
-                  : accessoriesQuery.isError ? 'Chưa tải được dữ liệu phụ kiện.'
-                  : 'Chưa có danh sách phụ kiện.'}
-              </p>
-            )}
+          <p className="text-xs text-muted">Hợp đồng <strong className="text-ink">{contract.contractNumber}</strong></p>
+          <div className="grid gap-3 text-xs sm:grid-cols-2">
+            <dl className="space-y-1 rounded-xl border border-line p-3">
+              <dt className="font-bold text-ink">Bên giao</dt>
+              <dd>{parties?.sellerName || 'Mekong Auto 3S'}</dd>
+              <dd className="text-muted">Đại diện {parties?.sellerRepresentative || '—'}</dd>
+              {parties?.sellerAddress && <dd className="text-muted">Địa chỉ {parties.sellerAddress}</dd>}
+            </dl>
+            <dl className="space-y-1 rounded-xl border border-line p-3">
+              <dt className="font-bold text-ink">Bên nhận</dt>
+              <dd>{parties?.companyName || parties?.deliveryRecipient || customerQuery.data?.fullName || contract.customer?.fullName || '—'}</dd>
+              {parties?.companyRepresentative && <dd className="text-muted">Đại diện {parties.companyRepresentative}</dd>}
+              <dd className="text-muted">Điện thoại {customerQuery.data?.phone || contract.customer?.phone || '—'}</dd>
+              {!parties?.companyName && customerQuery.data?.identityNumber && (
+                <dd className="text-muted">
+                  CCCD {customerQuery.data.identityNumber}
+                  {customerQuery.data.identityIssueDate && ` · Ngày cấp ${customerQuery.data.identityIssueDate.slice(0, 10).split('-').reverse().join('/')}`}
+                  {customerQuery.data.identityIssuePlace && ` · Nơi cấp ${customerQuery.data.identityIssuePlace}`}
+                </dd>
+              )}
+              {(parties?.companyAddress || customerQuery.data?.address) && (
+                <dd className="text-muted">Địa chỉ {parties?.companyAddress || customerQuery.data?.address}</dd>
+              )}
+            </dl>
           </div>
+          <section className="space-y-2 text-xs">
+            <h3 className="font-extrabold text-ink">1. Thông tin xe</h3>
+            <HandoverVehicleTable fields={vehicleDetails} />
+          </section>
         </Card>
         <Card className="overflow-hidden">
           <div className="flex items-center gap-2 border-b border-line px-4 py-3.5">
@@ -1165,41 +1215,16 @@ export function ContractVehicleHandover({
               </label>
             </div>
 
-            <div className="space-y-1.5">
-              <span className="block text-[10px] font-bold uppercase tracking-wide text-muted">
-                Checklist bàn giao xe
-              </span>
-              <div className="grid gap-2 rounded-lg border border-line bg-white p-3 sm:grid-cols-2">
-                {DEFAULT_CHECKLIST_ITEMS.map((item) => (
-                  <label key={item.key} className="flex items-center gap-2 text-[11px] text-ink">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(checklistChecks[item.key])}
-                      onChange={(event) => {
-                        const nextChecked = event.target.checked;
-                        const baseline = editBaselineRef.current;
-                        if (formMode === 'edit' && baseline) {
-                          if (nextChecked === Boolean(baseline.checklistChecks[item.key])) {
-                            dirtyChecklistKeysRef.current.delete(item.key);
-                          } else {
-                            dirtyChecklistKeysRef.current.add(item.key);
-                          }
-                        } else {
-                          dirtyChecklistKeysRef.current.add(item.key);
-                        }
-                        setChecklistChecks((prev) => ({
-                          ...prev,
-                          [item.key]: nextChecked,
-                        }));
-                      }}
-                    />
-                    <span>{item.label}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            <HandoverPrintFields value={printDraft} onChange={updatePrintDraft} />
+            <section className="space-y-2">
+              <h3 className="text-xs font-extrabold text-ink">2. Tình trạng xe</h3>
+              <HandoverCheckTable label="Tình trạng xe"
+                rows={DEFAULT_CHECKLIST_ITEMS.map(({ key, label }) => ({ id: key, name: label, checked: checklistChecks[key] }))}
+                empty="Chưa ghi nhận kết quả kiểm tra." onToggle={toggleChecklist} />
+            </section>
+            <HandoverPrintFields value={printDraft} onChange={updatePrintDraft}
+              accessories={<HandoverCheckTable label="Phụ kiện bàn giao" quantities empty={accessoryEmpty}
+                rows={savedAccessoryRows.map((row) => ({ ...row, checked: Boolean(checklistChecks[row.id]) }))}
+                onToggle={toggleChecklist} />} />
             <div className="flex flex-wrap justify-end gap-2 pt-1">
               <Button
                 type="button"
@@ -1251,21 +1276,24 @@ export function ContractVehicleHandover({
                     : 'Chưa ghi nhận'}
                 </dd>
               </div>
+              <div>
+                <dt className="text-[10px] font-bold uppercase tracking-wide text-muted">Địa điểm giao xe</dt>
+                <dd className="mt-1 font-semibold text-ink">{printDraft.deliveryLocation || '—'}</dd>
+              </div>
             </dl>
 
-            <div className="rounded-xl border border-line p-3">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Checklist bàn giao</p>
-              {checklistLines.length > 0 ? (
-                <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[10.5px] text-ink">
-                  {checklistLines.map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="mt-1 text-muted">Chưa có chi tiết checklist.</p>
-              )}
-            </div>
+            <section className="space-y-2">
+              <h3 className="text-xs font-extrabold text-ink">2. Tình trạng xe</h3>
+              <HandoverCheckTable label="Tình trạng xe" rows={checklistRows} empty="Chưa ghi nhận kết quả kiểm tra." />
+            </section>
+            <HandoverPrintFields value={printDraft} accessories={readAccessories} />
           </div>
+        )}
+        {(handover || formMode !== null) && (
+          <section className="space-y-2 text-xs text-ink">
+            <h3 className="font-extrabold">6. Cam kết và chữ ký</h3>
+            <HandoverSignatures />
+          </section>
         )}
       </div>
         </Card>
@@ -1279,12 +1307,7 @@ export function ContractVehicleHandover({
               <p className="text-muted">Lưu nháp để in biên bản và nộp bản scan đã ký.</p>
             ) : (
               <>
-                <Button type="button" variant="outline" size="sm" disabled={mutationBusy} onClick={() => {
-                  flushSync(() => setPrinting(true));
-                  window.print();
-                }}>
-                  <Printer size={14} /> In biên bản bàn giao
-                </Button>
+                {!renderHeader && <div className="flex flex-wrap gap-2">{documentActions}</div>}
                 {canWrite && handover.status === 'DRAFT' && (
                   <>
                     <label className="block space-y-1 text-ink">
@@ -1312,15 +1335,7 @@ export function ContractVehicleHandover({
                     : isCompleted ? 'Biên bản này chưa có bản scan trong kho.'
                     : 'Cần nộp bản scan đã ký trước khi hoàn tất bàn giao.'}
                 </p>
-                {latestScan && (
-                  <div>
-                    <Button type="button" variant="outline" size="sm" disabled={download.isPending}
-                      onClick={() => download.mutate(handover.id)}>
-                      <Download size={14} /> {download.isPending ? 'Đang tải…' : 'Tải bản scan đã ký'}
-                    </Button>
-                    {download.isError && <p role="alert" className="mt-1 text-red-800">{describeHandoverError(download.error)}</p>}
-                  </div>
-                )}
+                {download.isError && <p role="alert" className="mt-1 text-red-800">{describeHandoverError(download.error)}</p>}
                 {canWrite && handover.status === 'DRAFT' && pendingReconcile === null && (
                   <Button type="button" size="sm" disabled={!canCompleteHandover || mutationBusy}
                     aria-describedby={!hasVerifiedSignature ? signatureBlockedId : !latestScan ? scanStatusId : undefined}
@@ -1338,7 +1353,8 @@ export function ContractVehicleHandover({
       {printing && handover && createPortal(
         <HandoverLegalPrintSheet contract={contract} vehicle={vehicle} customer={customerQuery.data}
           printDraft={printDraft} contractDraft={contractDraft} handoverDate={formatVietnamDateTime(handover.handoverDate)}
-          odometer={handover.odometerReading} checks={checklistLines} accessories={accessoryLines} />,
+          odometer={handover.odometerReading} checks={checklistRows} accessories={savedAccessoryRows}
+          accessoryEmpty={accessoryEmpty} />,
         document.body,
       )}
 
@@ -1378,5 +1394,12 @@ export function ContractVehicleHandover({
         </div>
       </Modal>
     </div>
+  );
+
+  return (
+    <>
+      {renderHeader?.(documentActions)}
+      {content}
+    </>
   );
 }
