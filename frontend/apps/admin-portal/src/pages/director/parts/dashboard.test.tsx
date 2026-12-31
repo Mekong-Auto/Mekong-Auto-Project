@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { PartsDashboard } from './PartsDashboard';
 import { validateReport, calculate, presetStart, shift, type Report, type Sale } from './report';
 import { workbook } from './export';
+import { sheets } from './sheets';
 
 vi.mock('@mekong/auth', () => ({ useAuth: () => ({ session: { accessToken: 'test' } }) }));
 vi.mock('@mekong/api-client', () => ({ PARTS_API_BASE: 'https://test.invalid/api/v1/parts' }));
@@ -143,4 +144,42 @@ it('không dùng vốn hiện tại cho đơn khách và tính ngưỡng như kh
   expect(s.revenue.gross).toBe(108);
   expect(s.revenue.cost).toBeNull();
   expect(s.low).toHaveLength(1);
+});
+
+it('đối chiếu bảng xuất với doanh số ba kênh mà không tự điền vốn đơn khách', () => {
+  const report = validateReport({
+    ...data,
+    sales: [
+      ...data.sales,
+      { ...sale, channel: 'PICKUP', cost: null, receipt_total: 108 },
+      { ...sale, channel: 'SERVICE', cost: null, receipt_total: 108 },
+    ],
+  });
+  const summary = calculate(report, '2026-01-01', '2026-01-02');
+  const exported = sheets(summary, report, '2026-01-01', '2026-01-02');
+  expect(exported.channels.rows.map((row) => row.slice(1))).toEqual([
+    [1, 216, 160, 50],
+    [1, 108, null, 25],
+    [1, 108, null, 25],
+  ]);
+  expect(exported.sales.rows).toHaveLength(4);
+  expect(summary.revenue).toMatchObject({ count: 3, gross: 432, cost: null });
+});
+
+it('giữ chi tiết đơn hãng còn mở ngoài kỳ và gom các dòng cùng phiếu trong kỳ', () => {
+  const order = data.orders[0];
+  const report = {
+    ...data,
+    orders: [
+      order,
+      { ...order, sku: 'PT-002', qty: 6, received: 3 },
+      { ...order, po: 'PO2', day: '2025-12-31' },
+    ],
+  };
+  const summary = calculate(report, '2026-01-01', '2026-01-02');
+  const exported = sheets(summary, report, '2026-01-01', '2026-01-02');
+  expect(summary.active).toHaveLength(2);
+  expect(exported.orders.rows).toHaveLength(1);
+  expect(exported.orders.rows[0].slice(3, 6)).toEqual([10, 5, 50]);
+  expect(exported.orderDetails.rows.map((row) => row[0])).toEqual(['PO1', 'PO1', 'PO2']);
 });
