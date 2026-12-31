@@ -2,6 +2,7 @@ package com.mekong.parts.repository;
 
 import com.mekong.parts.dto.PartReservationStatus;
 import com.mekong.parts.entity.PartReservation;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -18,6 +19,10 @@ import java.util.UUID;
  */
 @Repository
 public interface PartReservationRepository extends JpaRepository<PartReservation, UUID> {
+
+    @EntityGraph(attributePaths = "items")
+    Optional<PartReservation> findByJobCardIdAndQuotationIdAndQuotationVersion(
+            UUID jobCardId, UUID quotationId, Integer quotationVersion);
 
     /**
      * Khóa dòng phiếu giữ chỗ theo reservationId bằng Pessimistic Write Lock.
