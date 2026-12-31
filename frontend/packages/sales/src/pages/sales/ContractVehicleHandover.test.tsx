@@ -286,7 +286,7 @@ describe('ContractVehicleHandover', () => {
           row = { ...row, latestSignedDocument: SCAN };
           return Response.json({ data: SCAN }, { status: 201 });
         }
-        return new Response(file, { headers: { 'Content-Type': 'application/pdf' } });
+        return new Response('%PDF-1.7\n%%EOF', { headers: { 'Content-Type': 'application/pdf' } });
       }
       if (path.endsWith('/complete')) {
         row = { ...row, status: 'COMPLETED' };
