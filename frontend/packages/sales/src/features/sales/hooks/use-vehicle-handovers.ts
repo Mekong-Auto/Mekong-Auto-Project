@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@mekong/auth';
+import { listContractAccessoryInstallations } from '../services/pre-delivery-accessories';
 import {
   completeVehicleHandover,
   createVehicleHandover,
@@ -34,27 +35,36 @@ export const vehicleHandoverByContractKey = (userId: string | undefined, contrac
 export const vehicleHandoverDetailKey = (userId: string | undefined, handoverId?: string) =>
   [...vehicleHandoversRootKey(userId), 'detail', handoverId ?? null] as const;
 
-function hasValidSalesSession(
-  isInitializing: boolean,
-  isAuthenticated: boolean,
-  userId?: string,
-  token?: string,
-): token is string {
-  return Boolean(
-    !isInitializing && isAuthenticated && userId && token && !token.startsWith('demo.'),
-  );
+function useHandoverSession() {
+  const { isInitializing, isAuthenticated, user, session } = useAuth();
+  const accessToken = session?.accessToken;
+  const userId = user?.id;
+  const token = !isInitializing && isAuthenticated && userId && accessToken && !accessToken.startsWith('demo.')
+    ? accessToken
+    : undefined;
+  return { userId, token };
+}
+
+export function useHandoverAccessories(contractId: string, accessToken?: string) {
+  return useQuery({
+    queryKey: ['sales', 'accessory-installations', contractId],
+    queryFn: () => {
+      if (!accessToken) throw new Error('Cần phiên đăng nhập Sales API hợp lệ để tải danh sách phụ kiện.');
+      return listContractAccessoryInstallations(contractId, accessToken);
+    },
+    enabled: Boolean(contractId && accessToken),
+    retry: false,
+  });
 }
 
 export function useVehicleHandovers(params: HandoverListParams = {}, enabled = true) {
-  const { isInitializing, isAuthenticated, user, session } = useAuth();
-  const token = session?.accessToken;
-  const sessionReady = hasValidSalesSession(isInitializing, isAuthenticated, user?.id, token);
+  const { userId, token } = useHandoverSession();
 
   return useQuery({
-    queryKey: vehicleHandoversListKey(user?.id, params),
-    enabled: enabled && sessionReady,
+    queryKey: vehicleHandoversListKey(userId, params),
+    enabled: enabled && Boolean(token),
     queryFn: ({ signal }) => {
-      if (!sessionReady) {
+      if (!token) {
         throw new Error('Cần phiên đăng nhập Sales API hợp lệ để tải danh sách bàn giao.');
       }
       return listVehicleHandovers(token, params, signal);
@@ -64,15 +74,13 @@ export function useVehicleHandovers(params: HandoverListParams = {}, enabled = t
 }
 
 export function useVehicleHandover(handoverId: string | undefined, enabled = true) {
-  const { isInitializing, isAuthenticated, user, session } = useAuth();
-  const token = session?.accessToken;
-  const sessionReady = hasValidSalesSession(isInitializing, isAuthenticated, user?.id, token);
+  const { userId, token } = useHandoverSession();
 
   return useQuery({
-    queryKey: vehicleHandoverDetailKey(user?.id, handoverId),
-    enabled: enabled && Boolean(handoverId) && sessionReady,
+    queryKey: vehicleHandoverDetailKey(userId, handoverId),
+    enabled: enabled && Boolean(handoverId) && Boolean(token),
     queryFn: ({ signal }) => {
-      if (!sessionReady || !handoverId) {
+      if (!token || !handoverId) {
         throw new Error('Cần phiên đăng nhập Sales API hợp lệ để tải chi tiết bàn giao.');
       }
       return getVehicleHandover(handoverId, token, signal);
@@ -82,15 +90,13 @@ export function useVehicleHandover(handoverId: string | undefined, enabled = tru
 }
 
 export function useVehicleHandoverByContract(contractId: string | undefined, enabled = true) {
-  const { isInitializing, isAuthenticated, user, session } = useAuth();
-  const token = session?.accessToken;
-  const sessionReady = hasValidSalesSession(isInitializing, isAuthenticated, user?.id, token);
+  const { userId, token } = useHandoverSession();
 
   return useQuery({
-    queryKey: vehicleHandoverByContractKey(user?.id, contractId),
-    enabled: enabled && Boolean(contractId) && sessionReady,
+    queryKey: vehicleHandoverByContractKey(userId, contractId),
+    enabled: enabled && Boolean(contractId) && Boolean(token),
     queryFn: ({ signal }) => {
-      if (!sessionReady || !contractId) {
+      if (!token || !contractId) {
         throw new Error('Cần phiên đăng nhập Sales API hợp lệ để tải biên bản bàn giao.');
       }
       return getVehicleHandoverByContract(contractId, token, signal);
@@ -103,14 +109,9 @@ async function invalidateHandoverRelatedQueries(
   queryClient: ReturnType<typeof useQueryClient>,
   userId: string | undefined,
   contractId: string,
-  handoverId?: string,
 ) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: vehicleHandoversRootKey(userId) }),
-    queryClient.invalidateQueries({ queryKey: vehicleHandoverByContractKey(userId, contractId) }),
-    ...(handoverId
-      ? [queryClient.invalidateQueries({ queryKey: vehicleHandoverDetailKey(userId, handoverId) })]
-      : []),
     queryClient.invalidateQueries({ queryKey: ['sales', 'customer-handovers', userId] }),
     queryClient.invalidateQueries({ queryKey: ['sales', 'customer-contracts', userId] }),
     queryClient.invalidateQueries({ queryKey: ['sales', 'contracts'] }),
@@ -119,81 +120,59 @@ async function invalidateHandoverRelatedQueries(
 }
 
 export function useCreateVehicleHandover() {
-  const { isInitializing, isAuthenticated, user, session } = useAuth();
+  const { userId, token } = useHandoverSession();
   const queryClient = useQueryClient();
 
   return useMutation({
     retry: false,
     mutationFn: ({ contractId, input }: { contractId: string; input: CreateHandoverRequest }) => {
-      const token = session?.accessToken;
-      if (!hasValidSalesSession(isInitializing, isAuthenticated, user?.id, token)) {
+      if (!token) {
         throw new Error('Cần phiên đăng nhập Sales API hợp lệ để tạo biên bản bàn giao.');
       }
       return createVehicleHandover(contractId, input, token);
     },
-    onSuccess: async (created, variables) => {
-      await invalidateHandoverRelatedQueries(
-        queryClient,
-        user?.id,
-        variables.contractId,
-        created.id,
-      );
-    },
+    onSuccess: (_handover, { contractId }) =>
+      invalidateHandoverRelatedQueries(queryClient, userId, contractId),
   });
 }
 
 export function useUpdateVehicleHandover() {
-  const { isInitializing, isAuthenticated, user, session } = useAuth();
+  const { userId, token } = useHandoverSession();
   const queryClient = useQueryClient();
 
   return useMutation({
     retry: false,
     mutationFn: ({
       handoverId,
-      contractId: _contractId,
       input,
     }: {
       handoverId: string;
       contractId: string;
       input: UpdateHandoverRequest;
     }) => {
-      const token = session?.accessToken;
-      if (!hasValidSalesSession(isInitializing, isAuthenticated, user?.id, token)) {
+      if (!token) {
         throw new Error('Cần phiên đăng nhập Sales API hợp lệ để cập nhật biên bản bàn giao.');
       }
       return updateVehicleHandover(handoverId, input, token);
     },
-    onSuccess: async (updated, variables) => {
-      await invalidateHandoverRelatedQueries(
-        queryClient,
-        user?.id,
-        variables.contractId,
-        updated.id,
-      );
-    },
+    onSuccess: (_handover, { contractId }) =>
+      invalidateHandoverRelatedQueries(queryClient, userId, contractId),
   });
 }
 
 export function useCompleteVehicleHandover() {
-  const { isInitializing, isAuthenticated, user, session } = useAuth();
+  const { userId, token } = useHandoverSession();
   const queryClient = useQueryClient();
 
   return useMutation({
     retry: false,
     mutationFn: ({ handoverId }: { handoverId: string; contractId: string }) => {
-      const token = session?.accessToken;
-      if (!hasValidSalesSession(isInitializing, isAuthenticated, user?.id, token)) {
+      if (!token) {
         throw new Error('Cần phiên đăng nhập Sales API hợp lệ để hoàn tất bàn giao xe.');
       }
       return completeVehicleHandover(handoverId, token);
     },
-    onSuccess: async (completed, variables) => {
-      await invalidateHandoverRelatedQueries(
-        queryClient,
-        user?.id,
-        variables.contractId,
-        completed.id,
-      );
-    },
+    onSuccess: (_handover, { contractId }) =>
+      invalidateHandoverRelatedQueries(queryClient, userId, contractId),
   });
 }

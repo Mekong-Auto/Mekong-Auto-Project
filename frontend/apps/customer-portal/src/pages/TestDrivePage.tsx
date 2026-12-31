@@ -18,7 +18,7 @@ import {
   type CustomerTestDriveRequest,
   type CustomerTestDriveRequestStatus,
 } from '../services/sales-test-drive-requests';
-import { formatDate, formatVND } from '../lib/format';
+import { formatVND } from '../lib/format';
 import { Badge } from '../components/ui/Badge';
 import { Button, buttonStyles } from '../components/ui/Button';
 import { Checkbox, Field, Input, Select, Textarea } from '../components/ui/Field';

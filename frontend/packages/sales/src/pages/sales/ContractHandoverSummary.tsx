@@ -1,10 +1,9 @@
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, Card, buttonClass } from '@mekong/ui';
-import { useVehicleHandoverByContract } from '../../features/sales/hooks/use-vehicle-handovers';
+import { useHandoverAccessories, useVehicleHandoverByContract } from '../../features/sales/hooks/use-vehicle-handovers';
+import { getHandoverAccessoryGate, getHandoverContractGates } from '../../features/sales/lib/handover-gates';
 import type { ContractWorkflowStatus, SalesContract } from '../../features/sales/services/contracts';
-import { describeHandoverError, isHandoverContractEligible } from '../../features/sales/services/vehicle-handovers';
-import { listContractAccessoryInstallations, selectEffectiveAccessory } from '../../features/sales/services/pre-delivery-accessories';
+import { describeHandoverError } from '../../features/sales/services/vehicle-handovers';
 import { useSalesBasePath } from './sales-navigation';
 
 export function ContractHandoverSummary({
@@ -18,28 +17,20 @@ export function ContractHandoverSummary({
   const basePath = `${useSalesBasePath()}/vehicle-handovers`;
   const query = useVehicleHandoverByContract(contract.id);
   const handover = query.data;
-  const accessories = useQuery({
-    queryKey: ['sales', 'accessory-installations', contract.id],
-    queryFn: () => listContractAccessoryInstallations(contract.id, accessToken!),
-    enabled: Boolean(accessToken),
-    retry: false,
-  });
-  const obligation = accessories.data ? selectEffectiveAccessory(accessories.data) : null;
+  const accessories = useHandoverAccessories(contract.id, accessToken);
+  const { active, needsReview, ready } = getHandoverAccessoryGate(contract, accessories.data);
+  const { hasVerifiedSignature, isFullyPaid, pdiPassed } = getHandoverContractGates(contract, handover?.status);
   let accessoryGate = 'Chưa xác định';
-  if (obligation?.active) accessoryGate = obligation.active.handoverGateSatisfied ? 'Đạt' : 'Chưa đạt';
-  else if (obligation) {
-    accessoryGate = obligation.hasCancelledOnly || contract.items?.some((item) => item.itemType === 'ACCESSORY')
-      ? 'Cần kiểm tra nghĩa vụ' : 'Không có yêu cầu';
-  }
+  if (active) accessoryGate = ready ? 'Đạt' : 'Chưa đạt';
+  else if (accessories.data) accessoryGate = needsReview ? 'Cần kiểm tra nghĩa vụ' : 'Không có yêu cầu';
   const checks = [
-    ['Xác minh chữ ký', contract.signedAt ? 'Đạt' : 'Chưa đạt'],
-    ['Thanh toán 100%', contract.contractStatus === 'FULLY_PAID' && Number(contract.paidAmount) >= Number(contract.totalPrice)
-      ? 'Đạt' : 'Chưa đạt'],
-    ['PDI', handover?.status === 'COMPLETED' || contract.pdiPassedSnapshot ? 'Đạt' : 'Kiểm tra khi hoàn tất'],
+    ['Xác minh chữ ký', hasVerifiedSignature ? 'Đạt' : 'Chưa đạt'],
+    ['Thanh toán 100%', isFullyPaid ? 'Đạt' : 'Chưa đạt'],
+    ['PDI', pdiPassed ? 'Đạt' : 'Kiểm tra khi hoàn tất'],
     ['Phụ kiện', accessoryGate],
   ];
   const canCreate = canOpen && query.isSuccess && !handover
-    && workflowStatus === 'VERIFIED' && isHandoverContractEligible(contract);
+    && workflowStatus === 'VERIFIED' && hasVerifiedSignature && isFullyPaid;
 
   return (
     <Card className="space-y-3 p-4 print:hidden">

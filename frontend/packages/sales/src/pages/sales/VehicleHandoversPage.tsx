@@ -12,7 +12,7 @@ const STATUS_LABELS: Record<HandoverStatus, string> = {
 };
 
 export function VehicleHandoversPage() {
-  const salesBasePath = useSalesBasePath();
+  const basePath = `${useSalesBasePath()}/vehicle-handovers`;
   const { session } = useAuth();
   const demo = session?.accessToken.startsWith('demo.');
   const [page, setPage] = useState(1);
@@ -31,7 +31,7 @@ export function VehicleHandoversPage() {
       key: 'actions', header: 'Thao tác', align: 'right',
       render: (row) => (
         <Link
-          to={`${salesBasePath}/vehicle-handovers/${encodeURIComponent(row.id)}`}
+          to={`${basePath}/${encodeURIComponent(row.id)}`}
           className={buttonClass('outline', 'sm')}
         >
           Mở biên bản
@@ -46,7 +46,7 @@ export function VehicleHandoversPage() {
         eyebrow="Kinh doanh · Giao dịch"
         title="Bàn giao xe"
         actions={!demo && (
-          <Link to={`${salesBasePath}/vehicle-handovers/new`} className={buttonClass('primary')}>Tạo bàn giao xe</Link>
+          <Link to={`${basePath}/new`} className={buttonClass('primary')}>Tạo bàn giao xe</Link>
         )}
       />
 

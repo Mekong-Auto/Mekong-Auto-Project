@@ -21,7 +21,6 @@ import {
   DataTable,
   Drawer,
   EmptyState,
-  Input,
   PageHeader,
   SearchInput,
   Segmented,

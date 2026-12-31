@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react';
-import { HANDOVER_DOCUMENT_GROUPS, type HandoverPrintDraft } from './HandoverLegalPrintSheet';
-import { HandoverCheckTable, HandoverDocumentsTable, handoverTextRows } from './HandoverRecordTables';
+import {
+  HANDOVER_DOCUMENT_GROUPS,
+  handoverTextRows,
+  type HandoverPrintDraft,
+} from '../../features/sales/lib/handover-print-draft';
+import { HandoverCheckTable, HandoverDocumentsTable } from './HandoverRecordTables';
 
 export function HandoverPrintFields({ value, onChange, accessories }: {
   value: HandoverPrintDraft;

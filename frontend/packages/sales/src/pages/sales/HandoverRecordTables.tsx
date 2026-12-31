@@ -1,10 +1,4 @@
-export interface HandoverCheckRow {
-  id: string;
-  name: string;
-  code?: string;
-  quantity?: number;
-  checked?: boolean;
-}
+import type { HandoverCheckRow } from '../../features/sales/lib/handover-print-draft';
 
 const tableClass = 'w-full border-collapse text-left text-ink';
 const cellClass = 'border border-line px-2.5 py-1.5 align-top';
@@ -103,11 +97,6 @@ export function HandoverVehicleTable({ fields }: { fields: [string, string | und
       </tbody>
     </table>
   );
-}
-
-export function handoverTextRows(value: string): HandoverCheckRow[] {
-  return value.split(/\r?\n/).map((name, index) => ({ id: String(index), name: name.trim() }))
-    .filter((row) => row.name);
 }
 
 export function HandoverSignatures() {

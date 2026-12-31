@@ -190,12 +190,13 @@ describe('Quản lý xử lý hợp đồng tại trang chi tiết', () => {
   it('duyệt ngay trong panel quy trình và mở bước in ký với khách', async () => {
     renderDetail();
     expect(await screen.findByRole('heading', { name: 'Quy trình duyệt & ký' })).toBeTruthy();
-    expect((await screen.findByRole<HTMLButtonElement>('button', { name: 'In hợp đồng (3 trang)' })).disabled).toBe(true);
+    const printButton = await screen.findByRole<HTMLButtonElement>('button', { name: /^in hợp đồng$/i });
+    expect(printButton.disabled).toBe(true);
     fireEvent.click(await screen.findByRole('button', { name: 'Duyệt hợp đồng' }));
     confirmAction();
     expect(await screen.findByText('Đã duyệt hợp đồng HD-001.')).toBeTruthy();
     expect(await screen.findByRole('heading', { name: 'Ký và nộp bản scan' })).toBeTruthy();
-    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'In hợp đồng (3 trang)' }).disabled).toBe(false));
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: /^in hợp đồng$/i }).disabled).toBe(false));
   });
 
   it('tải đúng bản scan và xác minh, sau đó cập nhật ngày ký từ API', async () => {
@@ -270,7 +271,7 @@ describe('Quản lý xử lý hợp đồng tại trang chi tiết', () => {
     const client = renderDetail();
     expect(await screen.findByText('Giữ VIN chưa khóa cọc.')).toBeTruthy();
     expect(screen.queryByRole('link', { name: '/staff/finance/sales' })).toBeNull();
-    const printButton = screen.getByRole<HTMLButtonElement>('button', { name: 'In hợp đồng (3 trang)' });
+    const printButton = screen.getByRole<HTMLButtonElement>('button', { name: /^in hợp đồng$/i });
     expect(printButton.disabled).toBe(true);
     fireEvent.click(await screen.findByRole('button', { name: 'Chốt bản in' }));
     expect(await screen.findByText('Hệ thống chốt bản in tự động')).toBeTruthy();

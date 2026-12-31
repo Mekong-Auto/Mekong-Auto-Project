@@ -25,7 +25,6 @@ export function Drawer({
   children,
   footer,
   width = 'md',
-  fitViewport = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -34,7 +33,6 @@ export function Drawer({
   children: ReactNode;
   footer?: ReactNode;
   width?: 'md' | 'lg';
-  fitViewport?: boolean;
 }) {
   useEscape(open, onClose);
   if (!open) return null;

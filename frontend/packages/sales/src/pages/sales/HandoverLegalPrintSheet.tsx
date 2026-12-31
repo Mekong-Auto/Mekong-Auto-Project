@@ -2,56 +2,14 @@ import type { SalesContract } from '../../features/sales/services/contracts';
 import type { VinInventoryItem } from '../../features/sales/services/vin-reservations';
 import type { CustomerResponse } from '../../features/sales/types';
 import { customerPrintFields, type ContractPrintDraftPatch } from '../../features/sales/lib/contract-print-draft';
-import { HandoverCheckTable, HandoverDocumentsTable, HandoverSignatures, HandoverVehicleTable, handoverTextRows,
-  type HandoverCheckRow } from './HandoverRecordTables';
-
-export const HANDOVER_DOCUMENT_GROUPS = {
-  UNREGISTERED: ['Hóa đơn mua xe', 'Hóa đơn của nhà sản xuất', 'Hồ sơ nguồn gốc xe',
-    'Giấy chứng nhận chất lượng an toàn kỹ thuật và bảo vệ môi trường',
-    'Phiếu kiểm tra chất lượng xuất xưởng', 'Bản cà số khung / số máy'],
-  REGISTERED: ['Giấy chứng nhận đăng ký xe', 'Giấy chứng nhận kiểm định', 'Giấy chứng nhận bảo hiểm',
-    'Hóa đơn đăng kiểm', 'Biên lai lệ phí đăng ký', 'Biên lai lệ phí trước bạ'],
-};
-
-export interface HandoverPrintDraft {
-  deliveryLocation: string;
-  fuelLevel: string;
-  engineNumber: string;
-  manufactureYear: string;
-  plateNumber: string;
-  notes: string;
-  standardEquipment: string;
-  promotionGifts: string;
-  registrationStatus: '' | keyof typeof HANDOVER_DOCUMENT_GROUPS;
-  documents: Record<string, { original?: boolean; copy?: boolean }>;
-}
-
-const emptyDraft: HandoverPrintDraft = {
-  deliveryLocation: '', fuelLevel: '', engineNumber: '', manufactureYear: '', plateNumber: '', notes: '',
-  standardEquipment: '', promotionGifts: '', registrationStatus: '', documents: {},
-};
-
-export function readHandoverPrintDraft(key: string, pendingKey: string, defaults: Partial<HandoverPrintDraft>) {
-  const draft = { ...emptyDraft, ...defaults };
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(key) ?? sessionStorage.getItem(pendingKey) ?? '{}');
-    if (!saved || typeof saved !== 'object') return draft;
-    for (const field of Object.keys(emptyDraft) as (keyof HandoverPrintDraft)[]) {
-      if (field !== 'registrationStatus' && field !== 'documents' && typeof saved[field] === 'string') {
-        draft[field] = saved[field];
-      }
-    }
-    if (saved.registrationStatus === 'UNREGISTERED' || saved.registrationStatus === 'REGISTERED') {
-      draft.registrationStatus = saved.registrationStatus;
-    }
-    draft.documents = Object.fromEntries(Object.values(HANDOVER_DOCUMENT_GROUPS).flat().map((name) => [
-      name, { original: saved.documents?.[name]?.original === true, copy: saved.documents?.[name]?.copy === true },
-    ]));
-  } catch {
-    // Printing remains available when the browser blocks session storage.
-  }
-  return draft;
-}
+import {
+  HANDOVER_DOCUMENT_GROUPS,
+  handoverTextRows,
+  type HandoverCheckRow,
+  type HandoverPrintDraft,
+} from '../../features/sales/lib/handover-print-draft';
+import { formatVietnamDate } from '../../features/sales/lib/handover-date-time';
+import { HandoverCheckTable, HandoverDocumentsTable, HandoverSignatures, HandoverVehicleTable } from './HandoverRecordTables';
 
 const pageStyles = `
   @media print {
@@ -78,9 +36,6 @@ const pageStyles = `
   }
 `;
 
-const vietnamDate = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric',
-});
 const empty = '................................';
 
 export function HandoverLegalPrintSheet({ contract, vehicle, customer, printDraft, contractDraft, handoverDate,
@@ -101,7 +56,6 @@ export function HandoverLegalPrintSheet({ contract, vehicle, customer, printDraf
   const isCompany = Boolean(supplement?.companyName || supplement?.companyTaxCode);
   const person = supplement?.deliveryRecipient || (isCompany ? supplement?.companyRepresentative : buyer.buyerName)
     || contract.customer?.fullName;
-  const signedDate = contract.signedAt ? new Date(contract.signedAt) : null;
   const vehicleDetails: [string, string | undefined][] = [
     ['Dòng xe', vehicle?.modelName || contractDraft.vehicleModel],
     ['Phiên bản', vehicle?.variantName || contractDraft.vehicleVariant],
@@ -123,7 +77,7 @@ export function HandoverLegalPrintSheet({ contract, vehicle, customer, printDraf
         <p className="font-bold">Độc lập – Tự do – Hạnh phúc</p>
         <h1>BIÊN BẢN BÀN GIAO XE Ô TÔ</h1>
       </header>
-      <p>Căn cứ Hợp đồng số <strong>{contract.contractNumber}</strong>, ký ngày {signedDate && Number.isFinite(signedDate.getTime()) ? vietnamDate.format(signedDate) : empty}.</p>
+      <p>Căn cứ Hợp đồng số <strong>{contract.contractNumber}</strong>, ký ngày {formatVietnamDate(contract.signedAt, empty)}.</p>
       <p>Thời gian bàn giao {handoverDate}. Địa điểm {printDraft.deliveryLocation || empty}.</p>
       <div className="handover-print-grid">
         <div>

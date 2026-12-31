@@ -94,29 +94,13 @@ function maskedIdentity(value: string | null | undefined): string {
   return value.length <= 4 ? '••••' : `${'•'.repeat(Math.min(value.length - 4, 12))}${value.slice(-4)}`;
 }
 
-function signatureState(
+function signatureLabel(
   contract: SalesContract,
   workflowStatus?: ContractWorkflowStatus,
-): { label: string; tone: string } {
-  if (contract.contractStatus === 'CANCELLED') {
-    return { label: 'Đã hủy', tone: 'bg-slate-100 text-slate-700' };
-  }
-  return contract.signedAt
-    ? { label: 'Đã ký', tone: 'bg-emerald-50 text-emerald-700' }
-    : workflowStatus === 'DRAFT'
-      ? { label: 'Nháp', tone: 'bg-amber-50 text-amber-800' }
-      : { label: 'Chưa ký', tone: 'bg-amber-50 text-amber-800' };
-}
-
-function paymentState(contract: SalesContract): { label: string; tone: string } {
-  if (contract.contractStatus === 'CANCELLED') {
-    return { label: 'Đã dừng giao dịch', tone: 'bg-slate-100 text-slate-700' };
-  }
-  const paid = amount(contract.paidAmount);
-  const total = amount(contract.totalPrice);
-  if (paid <= 0) return { label: 'Chưa ghi nhận thanh toán (theo Sales)', tone: 'bg-slate-100 text-slate-700' };
-  if (paid >= total) return { label: 'Đã thanh toán đủ', tone: 'bg-emerald-50 text-emerald-700' };
-  return { label: 'Đã thanh toán một phần', tone: 'bg-blue-50 text-blue-700' };
+): string {
+  if (contract.contractStatus === 'CANCELLED') return 'Đã hủy';
+  if (contract.signedAt) return 'Đã ký';
+  return workflowStatus === 'DRAFT' ? 'Nháp' : 'Chưa ký';
 }
 
 function workflowActionLabel({ action, previousStatus }: ContractWorkflowEvent): string {
@@ -304,8 +288,6 @@ export function ContractDetailPage() {
     );
   }
 
-  const signature = signatureState(contract, workflowStatus);
-  const payment = paymentState(contract);
   const total = amount(contract.totalPrice);
   const paid = amount(contract.paidAmount);
   const remaining = contractBalance(contract);
@@ -335,34 +317,14 @@ export function ContractDetailPage() {
     VERIFIED: 'Đã xác minh bản ký',
   };
 
-  const workflowStepIndex: Record<ContractWorkflowStatus, number> = {
-    DRAFT: 0,
-    CHANGES_REQUESTED: 0,
-    PENDING_REVIEW: 0,
-    APPROVED: 1,
-    PENDING_SIGNATURE_VERIFICATION: 3,
-    VERIFIED: 4,
-  };
-
   const signedAt = Date.parse(contract.signedAt ?? '');
   const draftKey = contractPrintDraftKey(user?.id, contract.id);
   const supplement = contract.printSupplement;
-  const legacySupplement = supplement ? {} : readLegacyPrintSupplement(draftKey);
-  const savedPrintDraft = { ...sessionPrintFields(readContractPrintDraft(draftKey)), ...(supplement ?? legacySupplement) };
+  const savedPrintDraft = {
+    ...sessionPrintFields(readContractPrintDraft(draftKey)),
+    ...(supplement ?? readLegacyPrintSupplement(draftKey)),
+  };
   const canEditSupplement = canEditPayment && !workflowQuery.isError && (canReview || contract.salesStaffId === user?.id);
-  const hasLegacySupplement = Object.values(legacySupplement).some((value) => value?.trim());
-  const supplementRows: [string, (string | undefined)[]][] = [
-    ['Bên bán', [supplement?.sellerName, supplement?.sellerRepresentative, supplement?.sellerAddress]],
-    ['Pháp nhân bên mua', [supplement?.companyName, supplement?.companyTaxCode ? `MST ${supplement.companyTaxCode}` : undefined,
-      supplement?.companyAddress, supplement?.companyRepresentative, supplement?.companyRepresentativeTitle]],
-    ['Ký kết', [supplement?.signingDate ? dateOnly(supplement.signingDate) : undefined, supplement?.signingLocation,
-      supplement?.numberOfCopies ? `${supplement.numberOfCopies} bản` : undefined]],
-    ['Lịch thanh toán dự kiến', [supplement?.paymentSchedule]],
-    ['Bàn giao xe', [supplement?.deliveryDate ? dateOnly(supplement.deliveryDate) : undefined, supplement?.deliveryLocation,
-      supplement?.deliveryRecipient, supplement?.deliveryItems, supplement?.deliveryConditions]],
-  ];
-  const sharedPrintDetails = supplementRows.map(([label, values]) => ({ label, content: values.filter(Boolean).join('\n') }))
-    .filter(({ content }) => content);
   const accessories = contract.items?.filter((item) => item.itemType === 'ACCESSORY').map((item) => (
     [item.itemName, formatVietnameseMoney(item.lineTotal)].filter(Boolean).join(': ')
   )) ?? [];
@@ -777,7 +739,6 @@ export function ContractDetailPage() {
                           Quản lý yêu cầu nộp lại bản scan. {latestSignedDocument.verificationNote}
                         </p>
                       )}
-                      
                       <label className="block text-xs font-bold text-emerald-900">
                         Bản scan đã ký với khách
                         <input
@@ -877,7 +838,7 @@ export function ContractDetailPage() {
         <div className="grid grid-cols-2 gap-6 py-6 text-[12px]">
           <div><p className="font-bold">Khách hàng</p><p className="mt-1">{displayedCustomerName}</p><p>{displayedPhone}</p></div>
           <div><p className="font-bold">Xe</p><p className="mt-1">VIN: {contract.vin}</p><p>Mã báo giá: {contract.quotationId ?? '—'}</p></div>
-          <div><p className="font-bold">Tình trạng ký</p><p className="mt-1">{signature.label} · {dateTime(contract.signedAt)}</p></div>
+          <div><p className="font-bold">Tình trạng ký</p><p className="mt-1">{signatureLabel(contract, workflowStatus)} · {dateTime(contract.signedAt)}</p></div>
           <div><p className="font-bold">Số dư ghi nhận tại Sales (paidAmount)</p><p className="mt-1">{formatVND(paid)} / {formatVND(total)} · {paymentMethodLabels[contract.paymentMethodExpected]}</p><p className="text-[10px] text-muted">{paid > 0 ? 'Chi tiết đối soát phiếu thu xem tại Finance' : 'Chưa có số dư Finance đã đối soát'}</p></div>
         </div>
         {contract.items?.length ? (

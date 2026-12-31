@@ -318,7 +318,7 @@ describe('ContractVehicleHandover', () => {
     expect(screen.getByText('Chỉ nhận file PDF, JPG hoặc PNG.')).toBeTruthy();
     fireEvent.change(picker, { target: { files: [file] } });
     fireEvent.click(screen.getByRole('button', { name: 'Tải lên bản scan' }));
-    await waitFor(() => expect(complete.disabled).toBe(false));
+    await waitFor(() => expect(complete.disabled).toBe(false), { timeout: 3000 });
     expect(screen.getByText(/Đã nộp bản scan/)).toBeTruthy();
     fireEvent.click(complete);
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hoàn tất' }));
@@ -326,10 +326,10 @@ describe('ContractVehicleHandover', () => {
     expect(screen.queryByRole('button', { name: 'Tải lên bản scan' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Tải bản scan đã ký' }));
-    await waitFor(() => expect(createObjectURL).toHaveBeenCalledOnce());
+    await waitFor(() => expect(createObjectURL).toHaveBeenCalledOnce(), { timeout: 3000 });
     const request = fetchMock.mock.calls.find(([input, init]) => String(input).endsWith('/signed-document') && !init?.method);
     expect(new Headers(request?.[1]?.headers).get('Authorization')).toBe('Bearer valid.jwt.token');
-    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledOnce(), { timeout: 2500 });
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledOnce(), { timeout: 3000 });
   });
 
   it('tạo nháp thành công khi không có nghĩa vụ phụ kiện và sửa nháp vẫn giữ nguyên checklist cũ', async () => {

@@ -4,8 +4,9 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-r
 import { useAuth } from '@mekong/auth';
 import { Button, Card, EmptyState, PageHeader, buttonClass } from '@mekong/ui';
 import { useVehicleHandover, useVehicleHandoverByContract } from '../../features/sales/hooks/use-vehicle-handovers';
+import { isHandoverContractEligible } from '../../features/sales/lib/handover-gates';
 import { getContract, getContractWorkflow, listAllContracts } from '../../features/sales/services/contracts';
-import { describeHandoverError, isHandoverContractEligible, listVehicleHandovers } from '../../features/sales/services/vehicle-handovers';
+import { describeHandoverError, listVehicleHandovers } from '../../features/sales/services/vehicle-handovers';
 import { listVinInventory } from '../../features/sales/services/vin-reservations';
 import { ContractVehicleHandover } from './ContractVehicleHandover';
 import { useSalesBasePath } from './sales-navigation';
@@ -33,9 +34,9 @@ export function VehicleHandoverDetailPage() {
     retry: false,
   });
   const contract = contractQuery.data;
+  const contractEligible = Boolean(contract && isHandoverContractEligible(contract));
   const existing = useVehicleHandoverByContract(contractId, canRead && !handoverId && Boolean(contract));
-  const checkWorkflow = Boolean(canRead && !handoverId && existing.isSuccess && !existing.data
-    && contract && isHandoverContractEligible(contract));
+  const checkWorkflow = canRead && !handoverId && existing.isSuccess && !existing.data && contractEligible;
   const workflow = useQuery({
     queryKey: ['sales', 'contract-workflow', contractId],
     enabled: checkWorkflow,
@@ -76,7 +77,7 @@ export function VehicleHandoverDetailPage() {
 
   const failedQuery = [detail, contractQuery, existing, workflow, candidates]
     .find((query) => query.isError && query.data === undefined);
-  const eligible = contract && isHandoverContractEligible(contract) && workflow.data?.status === 'VERIFIED';
+  const eligible = contractEligible && workflow.data?.status === 'VERIFIED';
   const waiting = (Boolean(handoverId) && detail.isPending)
     || (Boolean(contractId) && contractQuery.isPending)
     || (!handoverId && Boolean(contract) && existing.isPending)

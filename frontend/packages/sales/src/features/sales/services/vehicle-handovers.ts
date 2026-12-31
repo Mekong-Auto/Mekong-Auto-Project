@@ -1,6 +1,5 @@
 import { getSalesApi, getSalesApiFile, patchSalesApi, postMultipartSalesApi, postSalesApi, SalesApiError } from './sales-api';
 import type { CustomerHandoverResponse, PaginationMeta } from '../types';
-import type { SalesContract } from './contracts';
 
 export type HandoverStatus = 'DRAFT' | 'COMPLETED';
 
@@ -45,10 +44,7 @@ export interface HandoverListResult {
 
 export const HANDOVER_REQUEST_TIMEOUT_MS = 15_000;
 
-export function isHandoverContractEligible(contract: SalesContract): boolean {
-  return contract.signedAt != null && contract.contractStatus === 'FULLY_PAID'
-    && Number(contract.paidAmount) >= Number(contract.totalPrice);
-}
+export const HANDOVER_CONTRACT_NOT_SIGNED_MESSAGE = 'Hợp đồng chưa được ký và xác minh bản scan (VERIFIED).';
 
 const HANDOVER_ERROR_MESSAGES: Record<string, string> = {
   INVALID_REQUEST:
@@ -60,7 +56,7 @@ const HANDOVER_ERROR_MESSAGES: Record<string, string> = {
   HANDOVER_ALREADY_EXISTS:
     'Hợp đồng đã có biên bản bàn giao với nội dung khác. Vui lòng tải lại biên bản hiện có.',
   HANDOVER_NOT_EDITABLE: 'Biên bản bàn giao đã hoàn tất và không thể chỉnh sửa.',
-  HANDOVER_CONTRACT_NOT_SIGNED: 'Hợp đồng chưa được ký và xác minh bản scan (VERIFIED).',
+  HANDOVER_CONTRACT_NOT_SIGNED: HANDOVER_CONTRACT_NOT_SIGNED_MESSAGE,
   HANDOVER_SIGNED_DOCUMENT_REQUIRED: 'Cần tải lên bản scan biên bản đã ký trước khi hoàn tất bàn giao.',
   HANDOVER_SIGNED_DOCUMENT_NOT_FOUND: 'Không tìm thấy bản scan đã ký. Vui lòng tải lại biên bản.',
   CONTRACT_DOCUMENT_STORAGE_UNAVAILABLE: 'Kho lưu bản scan đang tạm thời không khả dụng. Vui lòng thử lại sau.',
@@ -134,6 +130,20 @@ function isAbortError(error: unknown): boolean {
     'name' in error &&
     (error as { name?: unknown }).name === 'AbortError'
   );
+}
+
+export function isUnknownHandoverOutcome(error: unknown): boolean {
+  if (error instanceof SalesApiError) {
+    return (
+      error.code === 'REQUEST_TIMEOUT' ||
+      error.code === 'NETWORK_ERROR' ||
+      error.status === 408 ||
+      error.status === 0 ||
+      error.status === 502 ||
+      error.status === 504
+    );
+  }
+  return error instanceof TypeError || (error instanceof Error && isAbortError(error));
 }
 
 function normalizeError(error: unknown, timedOut = false): SalesApiError {

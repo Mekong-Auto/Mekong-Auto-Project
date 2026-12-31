@@ -20,18 +20,27 @@ import { getCustomer } from '../../features/sales/services/customers';
 import type { SalesContract } from '../../features/sales/services/contracts';
 import type { VinInventoryItem } from '../../features/sales/services/vin-reservations';
 import { contractPrintDraftKey, readContractPrintDraft } from '../../features/sales/lib/contract-print-draft';
-import { HandoverLegalPrintSheet, readHandoverPrintDraft, type HandoverPrintDraft } from './HandoverLegalPrintSheet';
-import { HandoverPrintFields } from './HandoverPrintFields';
-import { HandoverCheckTable, HandoverSignatures, HandoverVehicleTable, type HandoverCheckRow } from './HandoverRecordTables';
 import {
-  handoverGateReasons,
-  listContractAccessoryInstallations,
-  selectEffectiveAccessory,
-} from '../../features/sales/services/pre-delivery-accessories';
+  readHandoverPrintDraft,
+  type HandoverCheckRow,
+  type HandoverPrintDraft,
+} from '../../features/sales/lib/handover-print-draft';
+import {
+  formatVietnamDateTime,
+  toVietnamDatetimeLocalInput,
+  vietnamLocalToIsoOffset,
+} from '../../features/sales/lib/handover-date-time';
+import { getHandoverAccessoryGate, getHandoverContractGates } from '../../features/sales/lib/handover-gates';
+import { HandoverLegalPrintSheet } from './HandoverLegalPrintSheet';
+import { HandoverPrintFields } from './HandoverPrintFields';
+import { HandoverCheckTable, HandoverSignatures, HandoverVehicleTable } from './HandoverRecordTables';
+import { handoverGateReasons } from '../../features/sales/services/pre-delivery-accessories';
 import {
   describeHandoverError,
   downloadHandoverSignedDocument,
+  HANDOVER_CONTRACT_NOT_SIGNED_MESSAGE,
   handoverSignedDocumentFileError,
+  isUnknownHandoverOutcome,
   uploadHandoverSignedDocument,
   type HandoverChecklistResult,
   type HandoverResponse,
@@ -40,6 +49,7 @@ import {
 import {
   useCompleteVehicleHandover,
   useCreateVehicleHandover,
+  useHandoverAccessories,
   useUpdateVehicleHandover,
   useVehicleHandover,
   useVehicleHandoverByContract,
@@ -47,29 +57,6 @@ import {
   vehicleHandoverByContractKey,
   vehicleHandoverDetailKey,
 } from '../../features/sales/hooks/use-vehicle-handovers';
-
-const VIETNAM_TIMEZONE = 'Asia/Ho_Chi_Minh';
-const UNVERIFIED_CONTRACT_MESSAGE = 'Hợp đồng chưa được ký và xác minh bản scan (VERIFIED).';
-
-const vnDateTimeFormatter = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: VIETNAM_TIMEZONE,
-  hour: '2-digit',
-  minute: '2-digit',
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-  hour12: false,
-});
-
-const vnInputPartsFormatter = new Intl.DateTimeFormat('en-CA', {
-  timeZone: VIETNAM_TIMEZONE,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
 
 const DEFAULT_CHECKLIST_ITEMS: Array<{ key: string; label: string }> = [
   { key: 'ngoaiThat', label: 'Ngoại thất, sơn xe & kính đạt yêu cầu' },
@@ -108,32 +95,6 @@ interface EditBaseline {
   odometerReading: number | null;
   checklistChecks: Record<string, boolean>;
   checklistRaw: HandoverChecklistResult | null;
-}
-
-function formatVietnamDateTime(value: string | null | undefined, emptyText = 'Chưa ghi nhận'): string {
-  if (!value) return emptyText;
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return '—';
-  return vnDateTimeFormatter.format(parsed);
-}
-
-function toVietnamDatetimeLocalInput(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return '';
-  const parts = vnInputPartsFormatter.formatToParts(parsed);
-  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
-  const hour = get('hour') === '24' ? '00' : get('hour');
-  return `${get('year')}-${get('month')}-${get('day')}T${hour}:${get('minute')}`;
-}
-
-function vietnamLocalToIsoOffset(localValue: string): string | null {
-  const trimmed = localValue.trim();
-  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/.exec(trimmed);
-  if (!match) return null;
-  const iso = `${match[1]}T${match[2]}:00+07:00`;
-  const parsed = new Date(iso);
-  return Number.isNaN(parsed.getTime()) ? null : iso;
 }
 
 function extractChecklistChecks(result: HandoverChecklistResult | null | undefined): Record<string, boolean> {
@@ -235,20 +196,6 @@ function savedVehicleChecklist(result: HandoverChecklistResult | null | undefine
   });
 }
 
-function isUnknownOutcomeError(error: unknown): boolean {
-  if (error instanceof SalesApiError) {
-    return (
-      error.code === 'REQUEST_TIMEOUT' ||
-      error.code === 'NETWORK_ERROR' ||
-      error.status === 408 ||
-      error.status === 0 ||
-      error.status === 502 ||
-      error.status === 504
-    );
-  }
-  return error instanceof TypeError || (error instanceof Error && error.name === 'AbortError');
-}
-
 function deepEqualJson(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') {
@@ -331,12 +278,7 @@ export function ContractVehicleHandover({
   const handover = handoverQuery.data;
   const latestScan = handover?.latestSignedDocument;
   const isCompleted = handover?.status === 'COMPLETED';
-  const accessoriesQuery = useQuery({
-    queryKey: ['sales', 'accessory-installations', contract.id],
-    queryFn: () => listContractAccessoryInstallations(contract.id, accessToken),
-    enabled: Boolean(accessToken && contract.id),
-    retry: false,
-  });
+  const accessoriesQuery = useHandoverAccessories(contract.id, accessToken);
   const customerQuery = useQuery({
     queryKey: ['sales', 'customer', contract.customerId],
     queryFn: () => getCustomer(contract.customerId, accessToken),
@@ -408,7 +350,7 @@ export function ContractVehicleHandover({
       await queryClient.invalidateQueries({ queryKey: vehicleHandoversRootKey(user?.id) });
     },
     onError: async (error) => {
-      if (isUnknownOutcomeError(error)) await handoverQuery.refetch();
+      if (isUnknownHandoverOutcome(error)) await handoverQuery.refetch();
     },
   });
   const download = useMutation({
@@ -452,12 +394,13 @@ export function ContractVehicleHandover({
     activeScopeRef.current.contractId === targetContractId &&
     activeScopeRef.current.userId === targetUserId;
 
-  const hasVerifiedSignature = contract.signedAt != null;
-  const hasContractAccessory = contract.items?.some((item) => item.itemType === 'ACCESSORY');
-  const accessorySummary = accessoriesQuery.isSuccess
-    ? selectEffectiveAccessory(accessoriesQuery.data)
-    : { active: null, hasCancelledOnly: false };
-  const activeAccessory = accessorySummary.active;
+  const { hasVerifiedSignature, isFullyPaid, pdiPassed } = getHandoverContractGates(contract, handover?.status, vehicle);
+  const {
+    active: activeAccessory,
+    hasContractAccessory,
+    needsReview: accessoryNeedsReview,
+    ready: accessoriesReadyForComplete,
+  } = getHandoverAccessoryGate(contract, accessoriesQuery.isSuccess ? accessoriesQuery.data : undefined);
   const accessoryItems = activeAccessory?.items ?? [];
   const quotedAccessories = contract.items?.filter((item) => item.itemType === 'ACCESSORY') ?? [];
   const accessoryLines = accessoryItems.length
@@ -474,14 +417,6 @@ export function ContractVehicleHandover({
     : accessoriesQuery.isError ? 'Chưa tải được danh sách phụ kiện.'
     : 'Không có phụ kiện bàn giao';
   const accessoryGateReasons = activeAccessory ? handoverGateReasons(activeAccessory) : [];
-
-  const totalAmount = Number(contract.totalPrice) || 0;
-  const paidAmount = Number(contract.paidAmount) || 0;
-  const isFullyPaid = contract.contractStatus === 'FULLY_PAID' && paidAmount >= totalAmount;
-  const pdiPassed = isCompleted || (vehicle ? vehicle.pdiStatus === 'PASSED' : contract.pdiPassedSnapshot);
-
-  const accessoriesReadyForComplete =
-    accessoriesQuery.isSuccess && (!activeAccessory || activeAccessory.handoverGateSatisfied === true);
 
   const canCompleteHandover =
     canWrite &&
@@ -638,7 +573,7 @@ export function ContractVehicleHandover({
       return;
     }
     if (formMode === 'create' && !hasVerifiedSignature) {
-      setFormError(UNVERIFIED_CONTRACT_MESSAGE);
+      setFormError(HANDOVER_CONTRACT_NOT_SIGNED_MESSAGE);
       return;
     }
     if (handoverQuery.isError || handoverQuery.isPending) {
@@ -714,7 +649,7 @@ export function ContractVehicleHandover({
         setActionNotice('Đã cập nhật bản nháp biên bản bàn giao.');
       } catch (error) {
         if (!isSameScope(targetContractId, targetUserId)) return;
-        if (isUnknownOutcomeError(error)) {
+        if (isUnknownHandoverOutcome(error)) {
           const op: ReconcileOperation = {
             type: 'UPDATE',
             contractId: targetContractId,
@@ -790,7 +725,7 @@ export function ContractVehicleHandover({
               : 'Đã tải lại bản nháp biên bản bàn giao hiện có.',
           );
         }
-      } else if (isUnknownOutcomeError(error)) {
+      } else if (isUnknownHandoverOutcome(error)) {
         const op: ReconcileOperation = { type: 'CREATE', contractId: targetContractId };
         setPendingReconcile(op);
         setFormError(
@@ -818,7 +753,7 @@ export function ContractVehicleHandover({
       setActionError({
         message: hasVerifiedSignature
           ? 'Điều kiện quyền, thanh toán, trạng thái biên bản hoặc phụ kiện vừa thay đổi nên không thể hoàn tất bàn giao.'
-          : UNVERIFIED_CONTRACT_MESSAGE,
+          : HANDOVER_CONTRACT_NOT_SIGNED_MESSAGE,
         isAccessoryIssue: Boolean(activeAccessory && !activeAccessory.handoverGateSatisfied),
       });
       return;
@@ -853,7 +788,7 @@ export function ContractVehicleHandover({
     } catch (error) {
       if (!isSameScope(targetContractId, targetUserId)) return;
       setConfirmCompleteOpen(false);
-      if (isUnknownOutcomeError(error)) {
+      if (isUnknownHandoverOutcome(error)) {
         const op: ReconcileOperation = {
           type: 'COMPLETE',
           contractId: targetContractId,
@@ -977,7 +912,7 @@ export function ContractVehicleHandover({
                   {hasVerifiedSignature ? (
                     <p className="mt-1 text-muted">{formatVietnamDateTime(contract.signedAt)}</p>
                   ) : (
-                    <p id={signatureBlockedId} className="mt-1 text-amber-800">{UNVERIFIED_CONTRACT_MESSAGE}</p>
+                    <p id={signatureBlockedId} className="mt-1 text-amber-800">{HANDOVER_CONTRACT_NOT_SIGNED_MESSAGE}</p>
                   )}
                 </td>
               </tr>
@@ -1018,7 +953,7 @@ export function ContractVehicleHandover({
                         {accessoriesReadyForComplete ? 'Đủ điều kiện phụ kiện & QC' : 'Chưa đủ điều kiện phụ kiện / QC'}
                       </p>
                     </>
-                  ) : accessorySummary.hasCancelledOnly || hasContractAccessory ? (
+                  ) : accessoryNeedsReview ? (
                     <>
                       <Badge tone="warn">Cần kiểm tra</Badge>
                       <p className="mt-1 text-muted">

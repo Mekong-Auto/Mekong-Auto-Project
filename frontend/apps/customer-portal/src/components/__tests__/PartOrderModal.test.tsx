@@ -3,6 +3,7 @@
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { CurrentUser, PartSummaryDTO } from '@mekong/types';
 import { PartOrderModal } from '../PartOrderModal';
 import { isValidVietnameseMobilePhone } from '../../lib/part-order-validation';
@@ -137,7 +138,15 @@ describe('PartOrderModal & Vietnamese phone validation', () => {
   });
 
   it('prompts guest user to log in before submitting an order', () => {
-    render(<PartOrderModal part={mockPart} initialOrderType="service" onClose={vi.fn()} />);
+    const onClose = vi.fn();
+    render(
+      <MemoryRouter>
+        <Routes>
+          <Route path="/" element={<PartOrderModal part={mockPart} initialOrderType="service" onClose={onClose} />} />
+          <Route path="/login" element={<h1>Đăng nhập tài khoản</h1>} />
+        </Routes>
+      </MemoryRouter>,
+    );
 
     const today = new Date();
     const yyyy = today.getFullYear();
@@ -162,6 +171,9 @@ describe('PartOrderModal & Vietnamese phone validation', () => {
 
     expect(screen.getByRole('alert').textContent).toContain('Vui lòng đăng nhập tài khoản khách hàng');
     expect(screen.queryByText('Yêu cầu đã được tiếp nhận!')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.getByRole('heading', { name: 'Đăng nhập tài khoản' })).toBeDefined();
   });
 
   it('auto-fills logged-in customer info by default and submits to backend API', async () => {
