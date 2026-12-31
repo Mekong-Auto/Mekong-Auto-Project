@@ -31,7 +31,7 @@ export function VehicleHandoversPage() {
       key: 'actions', header: 'Thao tác', align: 'right',
       render: (row) => (
         <Link
-          to={`${salesBasePath}/contracts/${encodeURIComponent(row.contractId)}#vehicle-handover`}
+          to={`${salesBasePath}/vehicle-handovers/${encodeURIComponent(row.id)}`}
           className={buttonClass('outline', 'sm')}
         >
           Mở biên bản
@@ -46,7 +46,7 @@ export function VehicleHandoversPage() {
         eyebrow="Kinh doanh · Giao dịch"
         title="Bàn giao xe"
         actions={!demo && (
-          <Link to={`${salesBasePath}/contracts`} className={buttonClass('outline')}>Chọn hợp đồng</Link>
+          <Link to={`${salesBasePath}/vehicle-handovers/new`} className={buttonClass('primary')}>Tạo bàn giao xe</Link>
         )}
       />
 

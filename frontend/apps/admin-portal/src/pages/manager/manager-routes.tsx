@@ -11,6 +11,7 @@ import { SalesApprovalsView } from '@mekong/sales/pages/SalesApprovalsView';
 import { SalesStaffReportPage } from '@mekong/sales/pages/SalesStaffReportPage';
 import { TestDrivesPage } from '@mekong/sales/pages/TestDrivesPage';
 import { VehicleHandoversPage } from '@mekong/sales/pages/VehicleHandoversPage';
+import { VehicleHandoverDetailPage } from '@mekong/sales/pages/VehicleHandoverDetailPage';
 import { VinHoldsPage } from '@mekong/sales/pages/VinHoldsPage';
 import { SalesNavigationProvider } from '@mekong/sales/pages/sales-navigation';
 import { Outlet, useParams, type RouteObject } from 'react-router-dom';
@@ -53,6 +54,8 @@ export const managerRoutes: RouteObject[] = [
   { path: 'contracts/new', element: <CreateContractPage /> },
   { path: 'contracts/:contractId', element: <ContractDetailPage /> },
   { path: 'vehicle-handovers', element: <VehicleHandoversPage /> },
+  { path: 'vehicle-handovers/new', element: <VehicleHandoverDetailPage /> },
+  { path: 'vehicle-handovers/:handoverId', element: <VehicleHandoverDetailPage /> },
   { path: 'approvals', element: <SalesApprovalsView /> },
   { path: 'reports', element: <SalesStaffReportPage /> },
 ];

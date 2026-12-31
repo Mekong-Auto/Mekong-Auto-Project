@@ -5,7 +5,7 @@ import { readLegacyPrintSupplement, saveSessionPrintFields, sessionPrintFields }
 import { useContractLegalPrint } from './use-contract-legal-print';
 import { ContractPreDeliveryAccessories } from './ContractPreDeliveryAccessories';
 import { ContractRegistrationExpense } from './ContractRegistrationExpense';
-import { ContractVehicleHandover } from './ContractVehicleHandover';
+import { ContractHandoverSummary } from './ContractHandoverSummary';
 import { ContractReviewActions, ContractScanDownload } from './ContractReviewActions';
 import { ContractCancellation } from './ContractCancellation';
 import { ContractDepositNotice } from './ContractDepositNotice';
@@ -730,12 +730,12 @@ export function ContractDetailPage() {
               contractCancelled={contract.contractStatus === 'CANCELLED'}
             />
           )}
-          {accessToken && (
+          {accessToken && !accessToken.startsWith('demo.') && (
             <div id="vehicle-handover" className="scroll-mt-20">
-              <ContractVehicleHandover
-                key={`handover-${contract.id}`}
+              <ContractHandoverSummary
                 contract={contract}
-                accessToken={accessToken}
+                workflowStatus={workflowQuery.isError ? undefined : workflowStatus}
+                canOpen={canReview || (canWrite && contract.salesStaffId === user?.id)}
               />
             </div>
           )}

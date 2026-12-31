@@ -11,6 +11,7 @@ import { CreateQuotePage } from '@mekong/sales/pages/CreateQuotePage';
 import { QuotesPage } from '@mekong/sales/pages/QuotesPage';
 import { TestDrivesPage } from '@mekong/sales/pages/TestDrivesPage';
 import { VehicleHandoversPage } from '@mekong/sales/pages/VehicleHandoversPage';
+import { VehicleHandoverDetailPage } from '@mekong/sales/pages/VehicleHandoverDetailPage';
 import { VinHoldsPage } from '@mekong/sales/pages/VinHoldsPage';
 
 /** Route module Sales/CRM — ownership của FE 1. */
@@ -64,6 +65,22 @@ export const salesRoutes: RouteObject[] = [
     element: (
       <RequireRole roles={['CAR_SALES_STAFF', 'SALES_MANAGER']}>
         <VehicleHandoversPage />
+      </RequireRole>
+    ),
+  },
+  {
+    path: 'sales/vehicle-handovers/new',
+    element: (
+      <RequireRole roles={['CAR_SALES_STAFF', 'SALES_MANAGER']}>
+        <VehicleHandoverDetailPage />
+      </RequireRole>
+    ),
+  },
+  {
+    path: 'sales/vehicle-handovers/:handoverId',
+    element: (
+      <RequireRole roles={['CAR_SALES_STAFF', 'SALES_MANAGER']}>
+        <VehicleHandoverDetailPage />
       </RequireRole>
     ),
   },
