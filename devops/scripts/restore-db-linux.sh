@@ -36,8 +36,10 @@ ALL_DATABASES=(
 APP_CONTAINERS=(
   mekong-identity-service
   mekong-sales-service
-  mekong-parts-service
+  mekong-vehicle-service
   mekong-workshop-service
+  mekong-parts-service
+  mekong-finance-service
 )
 
 usage() {
