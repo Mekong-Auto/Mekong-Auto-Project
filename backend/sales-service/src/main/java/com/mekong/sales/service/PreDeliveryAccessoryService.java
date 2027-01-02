@@ -825,7 +825,7 @@ public class PreDeliveryAccessoryService {
         if (node == null || node.isNull()) {
             return node;
         }
-        if (node.isFloatingPointNumber() || node.isBigDecimal()) {
+        if (node.isNumber()) {
             BigDecimal stripped = node.decimalValue().stripTrailingZeros();
             return new DecimalNode(stripped.compareTo(BigDecimal.ZERO) == 0 ? BigDecimal.ZERO : stripped);
         }

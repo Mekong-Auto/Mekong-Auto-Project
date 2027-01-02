@@ -54,6 +54,25 @@ afterEach(() => {
 });
 
 describe('Lead UI integration with Sales APIs', () => {
+  it('opens the linked Lead even when it is outside the current board page', async () => {
+    const linkedLead = { ...lead, id: 'linked-lead', contactFullName: 'Khách từ báo cáo' };
+    const fetchMock = vi.fn(async (input: unknown) => {
+      const { pathname } = new URL(String(input));
+      if (pathname.endsWith('/leads/linked-lead')) return response(linkedLead);
+      if (pathname.endsWith('/leads')) {
+        return response([lead], 200, { page: 1, pageSize: 10, total: 1, totalPages: 1 });
+      }
+      return response([]);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    mount(<LeadsPage />, '/staff/sales/leads?leadId=linked-lead');
+
+    const detail = await screen.findByRole('complementary');
+    expect(detail.textContent).toContain('Khách từ báo cáo');
+    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/leads/linked-lead'))).toBe(true);
+  });
+
   it('requests and displays ten leads per page across the board', async () => {
     const leads = Array.from({ length: 11 }, (_, index) => ({
       ...lead,
