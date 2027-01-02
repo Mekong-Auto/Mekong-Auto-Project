@@ -57,6 +57,15 @@ const QUICK_REJECT_REASONS = [
   'Khách hẹn đổi sang ngày khác',
 ] as const;
 
+const normalizeSearch = (value?: string | null) =>
+  (value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .toLowerCase()
+    .trim();
+
 const VIETNAM_TIME_FMT = new Intl.DateTimeFormat('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh',
   hour: '2-digit',
@@ -137,6 +146,8 @@ export function SalesTestDriveRequestsPanel({
   const [confirmTarget, setConfirmTarget] = useState<SalesTestDriveRequestRecord | null>(null);
   const [confirmMode, setConfirmMode] = useState<ConfirmMode>('NEW');
   const [selectedLeadId, setSelectedLeadId] = useState('');
+  const [leadSearchQuery, setLeadSearchQuery] = useState('');
+  const [showAllLeads, setShowAllLeads] = useState(false);
   const [selectedVin, setSelectedVin] = useState('');
   const [appointmentDate, setAppointmentDate] = useState(defaultSalesAppointment());
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -175,9 +186,37 @@ export function SalesTestDriveRequestsPanel({
   }, [requests, statusFilter]);
 
   const eligibleLeads = useMemo(
-    () => leads.filter((lead) => lead.lead_status !== 'LOST'),
+    () => leads.filter((lead) => lead.lead_status !== 'LOST' && lead.lead_status !== 'WON'),
     [leads],
   );
+
+  const prioritizedLeads = useMemo(() => {
+    const req = confirmTarget;
+    const scoreLead = (lead: Lead) => {
+      if (req?.customerId && lead.customer_id === req.customerId) return 3;
+      if (req?.contactPhone && lead.customer_phone === req.contactPhone) return 2;
+      if (lead.customer_id) return 1;
+      return 0;
+    };
+    const sorted = [...eligibleLeads].sort((a, b) => scoreLead(b) - scoreLead(a));
+    const norm = normalizeSearch(leadSearchQuery);
+    if (!norm) return sorted;
+    return sorted.filter((lead) =>
+      normalizeSearch(`${lead.customer_name} ${lead.customer_phone} ${lead.lead_code ?? ''}`).includes(norm),
+    );
+  }, [confirmTarget, eligibleLeads, leadSearchQuery]);
+
+  const selectedConfirmLead = useMemo(
+    () => eligibleLeads.find((lead) => lead.lead_id === selectedLeadId) ?? null,
+    [eligibleLeads, selectedLeadId],
+  );
+
+  const visibleConfirmLeads = useMemo(() => {
+    if (leadSearchQuery.trim() || showAllLeads || prioritizedLeads.length <= 15) {
+      return prioritizedLeads;
+    }
+    return prioritizedLeads.slice(0, 15);
+  }, [leadSearchQuery, prioritizedLeads, showAllLeads]);
 
   const scheduledAppointments = useMemo(
     () => appointments.filter((item) => item.status === 'SCHEDULED'),
@@ -186,11 +225,11 @@ export function SalesTestDriveRequestsPanel({
 
   const openConfirmModal = (req: SalesTestDriveRequestRecord) => {
     hapticSelection();
-    const matchedLead = eligibleLeads.find(
-      (lead) =>
-        (req.customerId && lead.customer_id === req.customerId) ||
-        (req.contactPhone && lead.customer_phone === req.contactPhone),
-    );
+    const matchedLead =
+      eligibleLeads.find((lead) => Boolean(req.customerId && lead.customer_id === req.customerId)) ??
+      eligibleLeads.find((lead) => Boolean(req.contactPhone && lead.customer_phone === req.contactPhone)) ??
+      eligibleLeads.find((lead) => Boolean(lead.customer_id)) ??
+      eligibleLeads[0];
     const matchedAppointment = scheduledAppointments.find(
       (item) => req.customerId && item.customer_id === req.customerId,
     );
@@ -201,7 +240,9 @@ export function SalesTestDriveRequestsPanel({
 
     setConfirmTarget(req);
     setConfirmMode('NEW');
-    setSelectedLeadId(matchedLead?.lead_id ?? eligibleLeads[0]?.lead_id ?? '');
+    setLeadSearchQuery('');
+    setShowAllLeads(false);
+    setSelectedLeadId(matchedLead?.lead_id ?? '');
     setSelectedVin(testDriveCars[0]?.vin ?? '');
     setAppointmentDate(preferredFuture);
     setPickerOpen(false);
@@ -230,7 +271,12 @@ export function SalesTestDriveRequestsPanel({
       }
       const res = camera
         ? await ImagePicker.launchCameraAsync({ quality: 0.7, allowsEditing: false })
-        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
+        : await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            quality: 0.7,
+            preferredAssetRepresentationMode:
+              ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+          });
       if (!res.canceled && res.assets[0]) {
         const asset = res.assets[0];
         setLicenseDraft({
@@ -598,42 +644,98 @@ export function SalesTestDriveRequestsPanel({
                       </Text>
                     ) : (
                       <View style={styles.optionList}>
-                        {eligibleLeads.slice(0, 12).map((lead) => {
-                          const active = lead.lead_id === selectedLeadId;
-                          return (
-                            <TouchableOpacity
-                              key={lead.lead_id}
-                              style={[
-                                styles.optionRow,
-                                { backgroundColor: theme.mist, borderColor: theme.line },
-                                active && { backgroundColor: theme.soft, borderColor: theme.interactiveAccent },
-                              ]}
-                              accessibilityRole="button"
-                              accessibilityState={{ selected: active }}
-                              onPress={() => {
-                                hapticSelection();
-                                setSelectedLeadId(lead.lead_id);
-                                setConfirmError('');
-                              }}
-                            >
-                              <View style={{ flex: 1, minWidth: 0 }}>
-                                <Text style={[styles.optionTitle, { color: theme.ink }]} numberOfLines={1}>
-                                  {lead.customer_name}
-                                </Text>
-                                <Text style={[styles.optionSub, { color: theme.muted }]} numberOfLines={1}>
-                                  {lead.customer_phone || 'Chưa có SĐT'}
-                                  {lead.lead_code ? ` · ${lead.lead_code}` : ''}
-                                </Text>
-                              </View>
-                              <Ionicons
-                                name={active ? 'radio-button-on' : 'radio-button-off'}
-                                size={18}
-                                color={active ? theme.interactiveAccent : theme.muted}
-                                accessible={false}
-                              />
-                            </TouchableOpacity>
-                          );
-                        })}
+                        {eligibleLeads.length > 5 && (
+                          <View style={[styles.leadSearchWrap, { backgroundColor: theme.mist, borderColor: theme.line }]}>
+                            <Ionicons name="search-outline" size={16} color={theme.muted} accessible={false} />
+                            <TextInput
+                              style={[styles.leadSearchInput, { color: theme.ink }]}
+                              value={leadSearchQuery}
+                              onChangeText={setLeadSearchQuery}
+                              placeholder="Tìm tên, SĐT hoặc mã Lead…"
+                              placeholderTextColor={theme.muted}
+                              accessibilityLabel="Tìm Lead khách hàng"
+                              returnKeyType="search"
+                            />
+                            {leadSearchQuery.length > 0 && (
+                              <TouchableOpacity
+                                accessibilityRole="button"
+                                accessibilityLabel="Xóa từ khóa tìm Lead"
+                                onPress={() => setLeadSearchQuery('')}
+                              >
+                                <Ionicons name="close-circle" size={17} color={theme.muted} accessible={false} />
+                              </TouchableOpacity>
+                            )}
+                          </View>
+                        )}
+                        {visibleConfirmLeads.length === 0 ? (
+                          <Text style={[styles.helperText, { color: theme.muted }]}>
+                            Không tìm thấy Lead khớp từ khóa &ldquo;{leadSearchQuery.trim()}&rdquo;.
+                          </Text>
+                        ) : (
+                          visibleConfirmLeads.map((lead) => {
+                            const active = lead.lead_id === selectedLeadId;
+                            const exactCustomerMatch = Boolean(
+                              confirmTarget?.customerId && lead.customer_id === confirmTarget.customerId,
+                            );
+                            const linkTag = exactCustomerMatch
+                              ? 'Khớp hồ sơ KH'
+                              : lead.customer_id
+                                ? 'Đã gắn hồ sơ KH'
+                                : 'Chưa gắn hồ sơ KH';
+                            return (
+                              <TouchableOpacity
+                                key={lead.lead_id}
+                                style={[
+                                  styles.optionRow,
+                                  { backgroundColor: theme.mist, borderColor: theme.line },
+                                  active && { backgroundColor: theme.soft, borderColor: theme.interactiveAccent },
+                                ]}
+                                accessibilityRole="button"
+                                accessibilityState={{ selected: active }}
+                                onPress={() => {
+                                  hapticSelection();
+                                  setSelectedLeadId(lead.lead_id);
+                                  setConfirmError('');
+                                }}
+                              >
+                                <View style={{ flex: 1, minWidth: 0 }}>
+                                  <Text style={[styles.optionTitle, { color: theme.ink }]} numberOfLines={1}>
+                                    {lead.customer_name}
+                                  </Text>
+                                  <Text style={[styles.optionSub, { color: theme.muted }]} numberOfLines={1}>
+                                    {lead.customer_phone || 'Chưa có SĐT'}
+                                    {lead.lead_code ? ` · ${lead.lead_code}` : ''}
+                                    {` · ${linkTag}`}
+                                  </Text>
+                                </View>
+                                <Ionicons
+                                  name={active ? 'radio-button-on' : 'radio-button-off'}
+                                  size={18}
+                                  color={active ? theme.interactiveAccent : theme.muted}
+                                  accessible={false}
+                                />
+                              </TouchableOpacity>
+                            );
+                          })
+                        )}
+                        {!leadSearchQuery.trim() && !showAllLeads && prioritizedLeads.length > 15 && (
+                          <TouchableOpacity
+                            style={styles.expandLeadsBtn}
+                            accessibilityRole="button"
+                            onPress={() => setShowAllLeads(true)}
+                          >
+                            <Text style={[styles.expandLeadsText, { color: theme.interactiveAccent }]}>
+                              Hiển thị tất cả {prioritizedLeads.length} Lead
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                        {selectedConfirmLead && !selectedConfirmLead.customer_id && (
+                          <InlineNotice
+                            tone="warning"
+                            icon="information-circle-outline"
+                            message="Lead này chưa gắn hồ sơ khách hàng trực tuyến. Nếu máy chủ yêu cầu liên kết khách hàng, hãy tạo Lead từ tab Khách hàng."
+                          />
+                        )}
                       </View>
                     )}
 
@@ -1082,6 +1184,30 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   },
   optionList: {
     gap: 8,
+  },
+  leadSearchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 42,
+    paddingHorizontal: 10,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+  },
+  leadSearchInput: {
+    flex: 1,
+    fontFamily: FONTS.medium,
+    fontSize: 13.5,
+    paddingVertical: 8,
+  },
+  expandLeadsBtn: {
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  expandLeadsText: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
   },
   optionRow: {
     flexDirection: 'row',

@@ -17,9 +17,17 @@ type HistoryItem = {
   receipt: LuxuryReceiptData;
   summary: string;
   scheduledAt?: string | null;
+  badgeTone?: 'default' | 'warning' | 'danger' | 'success';
+  callout?: {
+    tone: 'warning' | 'error' | 'info';
+    title: string;
+    message: string;
+  };
   onOpenLicense?: () => void;
   openingLicense?: boolean;
   licenseNotice?: string;
+  onEdit?: () => void;
+  editLabel?: string;
   onSubmit?: () => void;
   promotionActions?: ReactNode;
   extraActions?: ReactNode;
@@ -62,8 +70,22 @@ export function SalesHistoryPanel({
     onNavigate();
   }
 
+  const badgeColorFor = (tone?: HistoryItem['badgeTone']) => {
+    if (tone === 'warning') return theme.warning;
+    if (tone === 'danger') return theme.error;
+    if (tone === 'success') return theme.success;
+    return theme.primaryDark;
+  };
+
   if (item) {
     const { receipt: detail, onOpenLicense, openingLicense, licenseNotice } = item;
+    const calloutColors = item.callout
+      ? item.callout.tone === 'error'
+        ? { bg: theme.errorSoft, border: theme.errorBg, ink: theme.error, icon: 'alert-circle-outline' as const }
+        : item.callout.tone === 'warning'
+        ? { bg: theme.warningSoft, border: theme.warningBg, ink: theme.warning, icon: 'create-outline' as const }
+        : { bg: theme.soft, border: theme.border, ink: theme.primaryDark, icon: 'information-circle-outline' as const }
+      : null;
     return (
       <View style={[styles.panel, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
         <TouchableOpacity style={styles.inlineButton} onPress={() => selectRecord(null)} accessibilityRole="button">
@@ -74,11 +96,25 @@ export function SalesHistoryPanel({
         <View style={styles.recordHeader}>
           <Text selectable style={[styles.code, { color: theme.ink }]}>{detail.code}</Text>
           {detail.badgeText && (
-            <Text style={[styles.statusLabel, { color: theme.primaryDark }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
+            <Text style={[styles.statusLabel, { color: badgeColorFor(item.badgeTone) }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
               {detail.badgeText}
             </Text>
           )}
         </View>
+        {item.callout && calloutColors && (
+          <View
+            style={[
+              styles.calloutBox,
+              { backgroundColor: calloutColors.bg, borderColor: calloutColors.border },
+            ]}
+          >
+            <View style={styles.calloutHeader}>
+              <Ionicons name={calloutColors.icon} size={16} color={calloutColors.ink} accessible={false} />
+              <Text style={[styles.calloutTitle, { color: calloutColors.ink }]}>{item.callout.title}</Text>
+            </View>
+            <Text style={[styles.calloutMessage, { color: theme.ink }]}>{item.callout.message}</Text>
+          </View>
+        )}
         <View style={[styles.detailRow, { borderTopColor: theme.line }]}>
           <Text style={[styles.detailLabel, { color: theme.muted }]}>{detail.primaryLabel}</Text>
           <Text style={[styles.detailValue, { color: theme.ink }]}>{detail.primaryValue}</Text>
@@ -107,17 +143,38 @@ export function SalesHistoryPanel({
         {detail.timestamp && <Text style={[styles.caption, { color: theme.muted }]}>Tạo lúc {detail.timestamp}</Text>}
         {item.promotionActions}
         {item.extraActions}
-        {item.onSubmit && (
-          <TouchableOpacity
-            style={styles.inlineButton}
-            onPress={item.onSubmit}
-            disabled={loading || submitting || Boolean(error)}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: loading || submitting || Boolean(error), busy: submitting }}
-          >
-            {submitting && <ActivityIndicator size="small" color={theme.ink} />}
-            <Text style={[styles.link, { color: theme.interactiveAccent }]}>Gửi duyệt báo giá</Text>
-          </TouchableOpacity>
+        {(item.onEdit || item.onSubmit) && (
+          <View style={styles.detailActionRow}>
+            {item.onEdit && (
+              <TouchableOpacity
+                style={styles.inlineButton}
+                onPress={() => {
+                  selectRecord(null);
+                  item.onEdit?.();
+                }}
+                disabled={loading || submitting || Boolean(error)}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: loading || submitting || Boolean(error) }}
+              >
+                <Ionicons name="create-outline" size={17} color={theme.interactiveAccent} />
+                <Text style={[styles.link, { color: theme.interactiveAccent }]}>
+                  {item.editLabel ?? 'Chỉnh sửa bản nháp'}
+                </Text>
+              </TouchableOpacity>
+            )}
+            {item.onSubmit && (
+              <TouchableOpacity
+                style={styles.inlineButton}
+                onPress={item.onSubmit}
+                disabled={loading || submitting || Boolean(error)}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: loading || submitting || Boolean(error), busy: submitting }}
+              >
+                {submitting && <ActivityIndicator size="small" color={theme.ink} />}
+                <Text style={[styles.link, { color: theme.interactiveAccent }]}>Gửi duyệt báo giá</Text>
+              </TouchableOpacity>
+            )}
+          </View>
         )}
       </View>
     );
@@ -296,7 +353,7 @@ export function SalesHistoryPanel({
                 </View>
               );
             });
-          })() : filtered.map(({ receipt, summary }, idx) => (
+          })() : filtered.map(({ receipt, summary, badgeTone, callout }, idx) => (
             <TouchableOpacity
               key={receipt.code}
               style={[styles.listRow, idx > 0 && { borderTopWidth: 1, borderTopColor: theme.line }]}
@@ -308,12 +365,23 @@ export function SalesHistoryPanel({
                 <View style={styles.recordHeader}>
                   <Text style={[styles.customer, { color: theme.ink }]}>{receipt.primaryValue}</Text>
                   {receipt.badgeText && (
-                    <Text style={[styles.statusLabel, { color: theme.primaryDark }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
+                    <Text style={[styles.statusLabel, { color: badgeColorFor(badgeTone) }]} maxFontSizeMultiplier={MOTION.maxFontScale}>
                       {receipt.badgeText}
                     </Text>
                   )}
                 </View>
                 <Text style={[styles.caption, { color: theme.muted }]}>{summary}</Text>
+                {callout && (
+                  <Text
+                    style={[
+                      styles.calloutPreview,
+                      { color: callout.tone === 'error' ? theme.error : theme.warning },
+                    ]}
+                    numberOfLines={2}
+                  >
+                    {callout.title}: {callout.message}
+                  </Text>
+                )}
                 <Text style={[styles.listCode, { color: theme.muted }]}>{receipt.code}</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={theme.muted} />
@@ -363,6 +431,17 @@ const styles = StyleSheet.create({
   detailRow: { paddingTop: SPACING.md, gap: SPACING.xs, borderTopColor: COLORS.line, borderTopWidth: 1 },
   detailLabel: { color: COLORS.muted, fontFamily: FONTS.medium, fontSize: 13 },
   detailValue: { color: COLORS.text, fontSize: 15, fontFamily: FONTS.semibold },
+  detailActionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: SPACING.lg, rowGap: SPACING.xs },
+  calloutBox: {
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    padding: SPACING.md,
+    gap: SPACING.xs,
+  },
+  calloutHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  calloutTitle: { fontFamily: FONTS.bold, fontSize: 13 },
+  calloutMessage: { fontFamily: FONTS.medium, fontSize: 13.5, lineHeight: 19 },
+  calloutPreview: { fontFamily: FONTS.semibold, fontSize: 12.5, lineHeight: 18 },
   timelineGroup: { gap: SPACING.xs, marginTop: SPACING.xs },
   timelineGroupHeader: {
     flexDirection: 'row',
