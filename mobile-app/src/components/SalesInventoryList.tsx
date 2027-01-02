@@ -1,6 +1,6 @@
 // src/components/SalesInventoryList.tsx
 import Ionicons from '@expo/vector-icons/Ionicons';
-import React, { useCallback, useMemo, useState, type ReactElement } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -88,6 +88,13 @@ const formatPdiStatusVi = (
       return { label: 'Chờ PDI', color: COLORS.warning };
   }
 };
+
+function isReservationEffectivelyExpired(item: VinReservation, nowMs: number): boolean {
+  if (item.status === 'EXPIRED') return true;
+  if (item.status !== 'PENDING_DEPOSIT') return false;
+  const expiryMs = Date.parse(item.expires_at);
+  return Number.isFinite(expiryMs) && expiryMs <= nowMs;
+}
 
 const formatReservationStatusVi = (
   status: VinReservation['status'],
@@ -240,8 +247,20 @@ export function SalesInventoryList({
     return { all: inventory.length, ready, display, held: heldCount };
   }, [inventory, isCarContracted, isCarHeld, unavailableVins]);
   const showDevConflictSimulator = Boolean(typeof __DEV__ !== 'undefined' && __DEV__ && useMockApi);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const refreshId = setTimeout(() => setNowMs(Date.now()), 0);
+    const hasPendingDeposit = reservations.some((item) => item.status === 'PENDING_DEPOSIT');
+    const intervalId = hasPendingDeposit ? setInterval(() => setNowMs(Date.now()), 30_000) : null;
+    return () => {
+      clearTimeout(refreshId);
+      if (intervalId !== null) clearInterval(intervalId);
+    };
+  }, [reservations]);
   const activeReservationCount = reservations.filter(
-    (item) => item.status === 'PENDING_DEPOSIT' || item.status === 'LOCKED',
+    (item) =>
+      item.status === 'LOCKED' ||
+      (item.status === 'PENDING_DEPOSIT' && !isReservationEffectivelyExpired(item, nowMs)),
   ).length;
   const dockBottomInset = useDockBottomInset();
   const { spacerHeight, onScrollViewLayout, onContentSizeChange } = useCanopyScrollSlack(
@@ -392,7 +411,7 @@ export function SalesInventoryList({
                   onPress={() => onHoldVin(car, false)}
                 />
 
-                {showDevConflictSimulator && car.vin === 'VN1PICKUP2026RED1' && (
+                {showDevConflictSimulator && car.vin === 'MR0BA8CD4N0239739' && (
                   <StaffButton
                     variant="danger"
                     size="lg"
@@ -494,7 +513,9 @@ export function SalesInventoryList({
             {reservationsExpanded && (
               <View style={styles.reservationList}>
                 {reservations.slice(0, 6).map((item) => {
-                  const badge = formatReservationStatusVi(item.status);
+                  const expired = isReservationEffectivelyExpired(item, nowMs);
+                  const effectiveStatus: VinReservation['status'] = expired ? 'EXPIRED' : item.status;
+                  const badge = formatReservationStatusVi(effectiveStatus);
                   const badgeColor =
                     badge.tone === 'warning'
                       ? COLORS.warning
@@ -506,7 +527,7 @@ export function SalesInventoryList({
                   const leadName = leadNameById[item.lead_id];
                   const expiryText = formatExpiry ? formatExpiry(item.expires_at) : item.expires_at;
                   const isCancelling = cancellingReservationId === item.reservation_id;
-                  const canCancel = item.status === 'PENDING_DEPOSIT' && Boolean(onCancelReservation);
+                  const canCancel = effectiveStatus === 'PENDING_DEPOSIT' && Boolean(onCancelReservation);
 
                   return (
                     <View

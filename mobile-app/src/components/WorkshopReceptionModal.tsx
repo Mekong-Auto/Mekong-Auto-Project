@@ -169,10 +169,21 @@ export function WorkshopReceptionModal({
       }
       const result = camera
         ? await ImagePicker.launchCameraAsync({ quality: 0.5, allowsEditing: false })
-        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.5 });
+        : await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            quality: 0.5,
+            preferredAssetRepresentationMode:
+              ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+          });
       if (result.canceled || !result.assets[0]) return;
       const uploaded = await workshopIntakeService.uploadReceptionPhoto(detail.id, result.assets[0]);
-      setDetail((current) => current ? { ...current, photos: uploaded } : current);
+      setDetail((current) => {
+        if (!current) return current;
+        const prev = current.photos ?? [];
+        const seen = new Set(prev.map((photo) => photo.id));
+        const nextPhotos = [...prev, ...uploaded.filter((photo) => !seen.has(photo.id))];
+        return { ...current, photos: nextPhotos };
+      });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không thể tải ảnh lên phiếu tiếp nhận.');
     } finally {

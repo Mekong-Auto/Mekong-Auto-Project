@@ -82,7 +82,8 @@ async function listAssignedTasks(access: TechnicianSession): Promise<TechnicianJ
     includeFinished: true,
     size: 200,
   };
-  if (!('role' in access.auth)) {
+  const isIdentityMode = 'role' in access.auth;
+  if (!isIdentityMode) {
     params.technicianId = access.technicianId;
   }
   const records = await requestWithWorkshopAuth<WorkshopJobTask[]>({
@@ -90,7 +91,12 @@ async function listAssignedTasks(access: TechnicianSession): Promise<TechnicianJ
     params,
   }, access.auth);
   if (!Array.isArray(records)) throw new Error('Workshop không trả về danh sách công việc.');
-  return records.filter((task) => isAssigned(task, access.technicianId)).map(mapTask);
+  // In Identity JWT mode, backend scopes /technician-tasks strictly to workshop_personnel.personnel_id
+  // (which may differ from Identity user.id for Admin-created technicians).
+  const visible = isIdentityMode
+    ? records.filter((task) => typeof task?.technicianId === 'string' && isWorkshopId(task.technicianId))
+    : records.filter((task) => isAssigned(task, access.technicianId));
+  return visible.map(mapTask);
 }
 
 async function getCard(id: string, auth: WorkshopAuth): Promise<WorkshopJobCard | undefined> {
@@ -181,8 +187,15 @@ export const workshopTechnicianService = {
 
   async updateTaskStatus(task: TechnicianJobTask, status: JobTaskStatus): Promise<TechnicianJobTask> {
     const access = getSession();
-    if (task.technician_id?.toLowerCase() !== access.technicianId ||
-        !isWorkshopId(task.task_id) || !isWorkshopId(task.job_card_id)) {
+    const isIdentityMode = 'role' in access.auth;
+    const expectedTechId = isIdentityMode ? task.technician_id?.trim().toLowerCase() : access.technicianId;
+    if (
+      !expectedTechId ||
+      !isWorkshopId(expectedTechId) ||
+      (!isIdentityMode && task.technician_id?.toLowerCase() !== access.technicianId) ||
+      !isWorkshopId(task.task_id) ||
+      !isWorkshopId(task.job_card_id)
+    ) {
       throw new Error('Công việc chưa được phân công cho Kỹ thuật viên đang đăng nhập.');
     }
     const result = await requestWithWorkshopAuth<WorkshopJobTask>({
@@ -191,7 +204,7 @@ export const workshopTechnicianService = {
       params: { status },
     }, access.auth);
     if (result?.id !== task.task_id || result.jobCardId !== task.job_card_id ||
-        result.status !== status || !isAssigned(result, access.technicianId)) {
+        result.status !== status || !isAssigned(result, expectedTechId)) {
       throw new Error('Workshop chưa xác nhận trạng thái mới. Hãy làm mới danh sách công việc.');
     }
     const updated = { ...task, ...mapTask(result) };
@@ -202,12 +215,19 @@ export const workshopTechnicianService = {
 
   async updateTaskNotes(task: TechnicianJobTask, notes: string): Promise<TechnicianJobTask> {
     const access = getSession();
+    const isIdentityMode = 'role' in access.auth;
     const cleanNotes = notes.trim();
     if (cleanNotes.length > 4000) {
       throw new Error('Ghi chú kỹ thuật không được vượt quá 4.000 ký tự.');
     }
-    if (task.technician_id?.toLowerCase() !== access.technicianId ||
-        !isWorkshopId(task.task_id) || !isWorkshopId(task.job_card_id)) {
+    const expectedTechId = isIdentityMode ? task.technician_id?.trim().toLowerCase() : access.technicianId;
+    if (
+      !expectedTechId ||
+      !isWorkshopId(expectedTechId) ||
+      (!isIdentityMode && task.technician_id?.toLowerCase() !== access.technicianId) ||
+      !isWorkshopId(task.task_id) ||
+      !isWorkshopId(task.job_card_id)
+    ) {
       throw new Error('Công việc chưa được phân công cho Kỹ thuật viên đang đăng nhập.');
     }
     const result = await requestWithWorkshopAuth<WorkshopJobTask>({
@@ -216,7 +236,7 @@ export const workshopTechnicianService = {
       data: { notes: cleanNotes },
     }, access.auth);
     if (result?.id !== task.task_id || result.jobCardId !== task.job_card_id ||
-        !isAssigned(result, access.technicianId)) {
+        !isAssigned(result, expectedTechId)) {
       throw new Error('Workshop chưa xác nhận cập nhật ghi chú kỹ thuật. Hãy làm mới danh sách.');
     }
     return { ...task, ...mapTask(result) };
@@ -224,9 +244,18 @@ export const workshopTechnicianService = {
 
   socketConnection(): { url: string; authorization: string | (() => Promise<string>) } {
     const { auth } = getSession();
-    const base = workshopBaseUrl();
-    const url = new URL('/ws/service-progress', 'role' in auth ? requireSecureStaffUrl(base) : base);
-    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    const configuredWs = process.env.EXPO_PUBLIC_WS_URL?.trim();
+    let url: URL;
+    if (configuredWs) {
+      const normalized = configuredWs.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:');
+      const checked = 'role' in auth ? requireSecureStaffUrl(normalized) : normalized;
+      url = new URL(checked);
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    } else {
+      const base = workshopBaseUrl();
+      url = new URL('/ws/service-progress', 'role' in auth ? requireSecureStaffUrl(base) : base);
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    }
     if ('role' in auth) return { url: url.href, authorization: async () =>
       `Bearer ${await identitySession.accessToken('TECHNICIAN')}` };
     const utf8 = encodeURIComponent(`${auth.username}:${auth.password}`)

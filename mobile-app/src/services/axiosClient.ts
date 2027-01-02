@@ -437,12 +437,24 @@ async function identityRequest<T>(action: 'login' | 'refresh' | 'logout', body: 
     return response.data?.data;
   } catch (error) {
     const status = isAxiosError(error) ? error.response?.status ?? 0 : 0;
-    const message = status === 429 ? 'Bạn đã thử quá nhiều lần. Vui lòng đợi rồi thử lại.'
+    const responseData = isAxiosError(error)
+      ? (error.response?.data as { message?: unknown; code?: unknown } | undefined)
+      : undefined;
+    const serverMessage =
+      typeof responseData?.message === 'string' && responseData.message.trim()
+        ? responseData.message.trim()
+        : undefined;
+    const serverCode =
+      typeof responseData?.code === 'string' && responseData.code.trim()
+        ? responseData.code.trim()
+        : undefined;
+    const fallbackMessage = status === 429 ? 'Bạn đã thử quá nhiều lần. Vui lòng đợi rồi thử lại.'
       : status === 401 || status === 403 ? 'Identity từ chối thông tin xác thực. Vui lòng kiểm tra tài khoản.'
       : status ? `Identity chưa xử lý được yêu cầu (HTTP ${status}).`
       : 'Không kết nối được Identity. Kiểm tra mạng và địa chỉ Gateway rồi thử lại.';
+    const message = status > 0 && serverMessage ? serverMessage : fallbackMessage;
     if (status === 0) reportNetworkError(message);
-    throw new ApiRequestError(message, status);
+    throw new ApiRequestError(message, status, serverCode);
   }
 }
 
@@ -676,6 +688,24 @@ export const identitySession = {
     return session.refresh;
   },
 
+  async refreshAccessToken(role?: MobileStaffRole, rejectedAuthorization?: unknown): Promise<string> {
+    const session = staffSession;
+    if (!session || (role && session.role !== role)) {
+      throw new ApiRequestError('Vui lòng đăng nhập tài khoản nhân viên.', 401);
+    }
+    // If another concurrent request already rotated the access token, reuse the fresh token directly.
+    if (
+      typeof rejectedAuthorization === 'string' &&
+      session.tokens.accessToken &&
+      rejectedAuthorization !== `Bearer ${session.tokens.accessToken}` &&
+      Date.now() < session.expiresAt - 30_000
+    ) {
+      return session.tokens.accessToken;
+    }
+    session.expiresAt = 0;
+    return identitySession.accessToken(role);
+  },
+
   rejectAccessToken(authorization: unknown) {
     if (staffSession && authorization === `Bearer ${staffSession.tokens.accessToken}`) expireStaffSession(staffSession);
   },
@@ -727,11 +757,25 @@ axiosClient.interceptors.response.use(
 
     const { status, data } = error.response;
 
-    // Trường hợp 2: Lỗi 401 Unauthorized (Token hết hạn hoặc không hợp lệ)
+    // Trường hợp 2: Lỗi 401 Unauthorized (Token hết hạn hoặc khóa RSA máy chủ vừa xoay vòng)
     if (status === 401) {
-      if (typeof error.config?.headers.Authorization === 'string' &&
-          error.config.headers.Authorization.startsWith('Bearer ') && staffSession) {
-        identitySession.rejectAccessToken(error.config.headers.Authorization);
+      const requestConfig = error.config as (InternalAxiosRequestConfig & { _staffAuthRetried?: boolean }) | undefined;
+      const sentAuth = requestConfig?.headers?.Authorization;
+      if (typeof sentAuth === 'string' && sentAuth.startsWith('Bearer ') && staffSession) {
+        if (requestConfig && !requestConfig._staffAuthRetried) {
+          requestConfig._staffAuthRetried = true;
+          try {
+            const refreshedToken = await identitySession.refreshAccessToken(undefined, sentAuth);
+            requestConfig.headers.Authorization = `Bearer ${refreshedToken}`;
+            return await axiosClient.request(requestConfig);
+          } catch (refreshError) {
+            if (refreshError instanceof ApiRequestError) {
+              return Promise.reject(refreshError);
+            }
+            return Promise.reject(new ApiRequestError('Identity từ chối phiên đăng nhập (401).', status));
+          }
+        }
+        identitySession.rejectAccessToken(sentAuth);
         return Promise.reject(new ApiRequestError('Identity từ chối phiên đăng nhập (401).', status));
       }
       await tokenStorage.clearAuth();

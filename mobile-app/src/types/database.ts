@@ -235,6 +235,8 @@ export interface SalesQuotation {
   total_amount: number;
   requires_manager_approval: boolean;
   approval_status: 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED';
+  revision_note?: string | null;
+  rejection_reason?: string | null;
 }
 
 export interface VinReservation {

@@ -144,7 +144,7 @@ function CustomerDetail({
 }: {
   id: string;
   onBack: () => void;
-  onCreateLeadForCustomer?: (customer: { fullName: string; phone?: string; email?: string }) => void;
+  onCreateLeadForCustomer?: (customer: { customerId: string; fullName: string; phone?: string; email?: string }) => void;
 }) {
   const theme = useRoleTheme();
   const load = useCallback((signal: AbortSignal) => salesService.getCustomer(id, signal), [id]);
@@ -207,6 +207,7 @@ function CustomerDetail({
                   accessibilityLabel={`Tạo khách hàng tiềm năng cho ${result.data.fullName}`}
                   onPress={() =>
                     onCreateLeadForCustomer({
+                      customerId: result.data.id,
                       fullName: result.data.fullName,
                       phone: result.data.phone ?? undefined,
                       email: result.data.email ?? undefined,
@@ -236,7 +237,7 @@ export function SalesCustomerDirectory({
   canopyHeight?: SharedValue<number>;
   dockSlackBridge?: DockScrollSlackBridge;
   onScroll?: ScrollHandlerProcessed<Record<string, unknown>>;
-  onCreateLeadForCustomer?: (customer: { fullName: string; phone?: string; email?: string }) => void;
+  onCreateLeadForCustomer?: (customer: { customerId: string; fullName: string; phone?: string; email?: string }) => void;
 } = {}) {
   const theme = useRoleTheme();
   const [input, setInput] = useState('');

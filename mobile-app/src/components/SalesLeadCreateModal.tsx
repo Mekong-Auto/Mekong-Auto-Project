@@ -17,6 +17,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 
 import type { Lead } from '../types/database';
 import {
+  formatSalesError,
   SALES_VEHICLE_MODELS,
   salesService,
   type CreateLeadDraft,
@@ -46,6 +47,7 @@ function parseOptionalBudget(value: string): number | undefined {
 }
 
 export interface SalesLeadInitialValues {
+  customerId?: string;
   fullName?: string;
   phone?: string;
   email?: string;
@@ -66,6 +68,7 @@ export function SalesLeadCreateModal({
 }) {
   const theme = useRoleTheme();
   const insets = useSafeAreaInsets();
+  const [linkedCustomerId, setLinkedCustomerId] = useState<string | undefined>(undefined);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -80,15 +83,18 @@ export function SalesLeadCreateModal({
 
   if (visible && initialValues && initialValues !== appliedInitial) {
     setAppliedInitial(initialValues);
+    setLinkedCustomerId(initialValues.customerId);
     setFullName(initialValues.fullName ?? '');
     setPhone(initialValues.phone ?? '');
     setEmail(initialValues.email ?? '');
     setError('');
   } else if (!visible && appliedInitial !== null) {
     setAppliedInitial(null);
+    setLinkedCustomerId(undefined);
   }
 
   const resetForm = () => {
+    setLinkedCustomerId(undefined);
     setFullName('');
     setPhone('');
     setEmail('');
@@ -120,6 +126,7 @@ export function SalesLeadCreateModal({
     }
 
     const draft: CreateLeadDraft = {
+      ...(linkedCustomerId ? { customerId: linkedCustomerId } : {}),
       contactFullName: fullName,
       contactPhone: phone,
       contactEmail: email.trim() || undefined,
@@ -136,7 +143,7 @@ export function SalesLeadCreateModal({
       resetForm();
       onCreated(created);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không thể tạo khách hàng tiềm năng lúc này.');
+      setError(formatSalesError(reason, 'Không thể tạo khách hàng tiềm năng lúc này.'));
     } finally {
       setSubmitting(false);
     }
@@ -179,6 +186,14 @@ export function SalesLeadCreateModal({
           >
             <View style={[styles.panel, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <Text style={[styles.sectionTitle, { color: theme.ink }]}>Thông tin liên hệ</Text>
+              {linkedCustomerId && (
+                <View style={[styles.linkedBadge, { backgroundColor: theme.soft, borderColor: theme.border }]}>
+                  <Ionicons name="link-outline" size={15} color={theme.primaryDark} accessible={false} />
+                  <Text style={[styles.linkedBadgeText, { color: theme.primaryDark }]}>
+                    Đang liên kết sẵn với hồ sơ khách hàng từ danh bạ
+                  </Text>
+                </View>
+              )}
 
               <Text style={[styles.label, { color: theme.ink }]}>Họ và tên khách hàng *</Text>
               <TextInput
@@ -383,6 +398,21 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   sectionTitle: { ...TYPOGRAPHY.h3, color: AUTOMOTIVE.midnight, marginBottom: SPACING.xs },
+  linkedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 8,
+    marginBottom: SPACING.xs,
+  },
+  linkedBadgeText: {
+    flex: 1,
+    fontFamily: FONTS.semibold,
+    fontSize: 12.5,
+  },
   label: { ...TYPOGRAPHY.bodyBold, color: COLORS.text, marginTop: SPACING.sm },
   input: {
     minHeight: 48,

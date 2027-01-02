@@ -10,6 +10,7 @@ import {
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import type { TestDriveAppointment } from '../types/database';
+import { formatSalesError } from '../services/salesService';
 import { COLORS, FONTS, RADIUS, SPACING } from '../theme/tokens';
 import { useRoleTheme } from '../theme/RoleThemeContext';
 
@@ -42,7 +43,7 @@ export function SalesTestDriveActions({
     try {
       await onUpdateStatus(nextStatus);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không thể cập nhật trạng thái lịch lái thử.');
+      setError(formatSalesError(reason, 'Không thể cập nhật trạng thái lịch lái thử.'));
     } finally {
       setBusyAction(null);
     }
@@ -61,7 +62,7 @@ export function SalesTestDriveActions({
       await onSaveFeedback(feedback);
       setSavedNotice(true);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không thể lưu phản hồi lái thử.');
+      setError(formatSalesError(reason, 'Không thể lưu phản hồi lái thử.'));
     } finally {
       setBusyAction(null);
     }
