@@ -121,7 +121,7 @@ describe('VinHoldsPage', () => {
       reservation('LOCKED', new Date(Date.now() - 60_000).toISOString()),
     ];
     mountPage();
-    fireEvent.click((await screen.findAllByRole('button', { name: /VIN đã giữ/ }))[0]);
+    fireEvent.click(await screen.findByRole('tab', { name: /VIN đã giữ/ }));
 
     expect(await screen.findByText('VIN-0001')).toBeTruthy();
     expect(screen.getByText('Đã khóa cọc')).toBeTruthy();
@@ -136,7 +136,7 @@ describe('VinHoldsPage', () => {
       reservation('PENDING_DEPOSIT', '2026-12-15T12:00:45Z'),
     ];
     mountPage();
-    fireEvent.click((await screen.findAllByRole('button', { name: /VIN đã giữ/ }))[0]);
+    fireEvent.click(await screen.findByRole('tab', { name: /VIN đã giữ/ }));
 
     expect(await screen.findByText('Còn 1 phút')).toBeTruthy();
     const callsBeforeTick = pageMocks.reservationCalls;
@@ -145,6 +145,8 @@ describe('VinHoldsPage', () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
 
+    expect(screen.queryByText('VIN-0001')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Hết hạn\b/ }));
     expect(screen.getByText('Quá hạn')).toBeTruthy();
     expect(pageMocks.reservationCalls).toBeGreaterThan(callsBeforeTick);
   });

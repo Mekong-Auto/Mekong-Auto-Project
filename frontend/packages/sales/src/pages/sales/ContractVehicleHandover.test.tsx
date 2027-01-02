@@ -265,11 +265,14 @@ describe('ContractVehicleHandover', () => {
     const printButton = await screen.findByRole('button', { name: 'In biên bản bàn giao' });
     const checklist = screen.getByRole('table', { name: 'Tình trạng xe' });
     expect(within(checklist).getByText(/Ngoại thất, sơn xe/)).toBeTruthy();
+    expect(within(checklist).getAllByLabelText('Ô đánh dấu xác nhận')).toHaveLength(1);
+    expect(within(checklist).queryByText('✓')).toBeNull();
     expect(within(checklist).queryByText(/qaMarker|QA-handover-signed-test/)).toBeNull();
     fireEvent.click(printButton);
     expect(print).toHaveBeenCalledOnce();
     const sheet = document.getElementById('vehicle-handover-print-sheet')!;
     expect(within(sheet).getByText(/Ngoại thất, sơn xe/)).toBeTruthy();
+    expect(within(within(sheet).getByRole('table', { name: 'Tình trạng xe', hidden: true })).getAllByLabelText('Ô đánh dấu xác nhận')).toHaveLength(1);
     expect(sheet.textContent).not.toMatch(/qaMarker|QA-handover-signed-test/);
     expect(within(sheet).getByText(makeContract().contractNumber)).toBeTruthy();
     expect(within(sheet).getByText('12 km')).toBeTruthy();

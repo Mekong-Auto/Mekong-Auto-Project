@@ -101,7 +101,7 @@ export function HandoverLegalPrintSheet({ contract, vehicle, customer, printDraf
       <h2>1. Thông tin xe</h2>
       <HandoverVehicleTable fields={vehicleDetails} />
       <h2>2. Tình trạng xe</h2>
-      <HandoverCheckTable label="Tình trạng xe" rows={checks} empty="Chưa ghi nhận kết quả kiểm tra." />
+      <HandoverCheckTable label="Tình trạng xe" rows={checks} empty="Chưa ghi nhận kết quả kiểm tra." blankCheckboxes />
       <p className="handover-print-text">Ghi chú {printDraft.notes || empty}</p>
       <h2>3. Trang bị theo xe và phụ kiện lắp thêm</h2>
       {printDraft.standardEquipment.trim() && (

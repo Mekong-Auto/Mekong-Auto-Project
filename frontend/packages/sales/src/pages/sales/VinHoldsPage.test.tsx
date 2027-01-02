@@ -77,6 +77,50 @@ afterEach(() => {
 });
 
 describe('Chuyển bước trên màn giữ VIN', () => {
+  it('tách tab chính và bộ lọc, mặc định chỉ hiện lượt đang giữ khi đổi tab', async () => {
+    renderHolds('/admin/sales-manager/vin-holds', [
+      hold('giu-moi', 'LOCKED'),
+      hold('giu-cu', 'CONVERTED_CONTRACT'),
+    ]);
+    const inventoryTab = screen.getByRole('tab', { name: /Tìm xe/ });
+    const holdsTab = screen.getByRole('tab', { name: /VIN đã giữ/ });
+    expect(inventoryTab.getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(inventoryTab, { key: 'ArrowRight' });
+    expect(holdsTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(holdsTab);
+    const panel = within(screen.getByRole('tabpanel', { name: /VIN đã giữ/ }));
+    const filters = within(panel.getByRole('group', { name: 'Lọc trạng thái giữ VIN' }));
+    expect(await panel.findByRole('row', { name: /giu-moi/ })).toBeDefined();
+    expect(panel.queryByRole('row', { name: /giu-cu/ })).toBeNull();
+    expect(holdsTab.textContent).toContain('2');
+    expect(filters.getByRole('button', { name: /Đang giữ/, pressed: true })).toBeDefined();
+    expect(filters.getByRole('button', { name: 'Sắp hết hạn' })).toBeDefined();
+
+    fireEvent.click(filters.getByRole('button', { name: /Đã lập HĐ/ }));
+    expect(panel.getByRole('row', { name: /giu-cu/ })).toBeDefined();
+    expect(panel.queryByRole('row', { name: /giu-moi/ })).toBeNull();
+
+    fireEvent.click(inventoryTab);
+    fireEvent.click(holdsTab);
+    expect(screen.getByRole('button', { name: /Đang giữ/, pressed: true })).toBeDefined();
+  });
+
+  it('mặc định Đang giữ cho quản lý, nhưng mở được lượt đã lập hợp đồng qua liên kết báo giá', async () => {
+    auth.role = 'ROLE_SALES_MANAGER';
+    const converted = hold('giu-cu', 'CONVERTED_CONTRACT');
+    renderHolds('/admin/sales-manager/vin-holds', [converted]);
+    const panel = within(screen.getByRole('tabpanel', { name: /Đội ngũ đang giữ/ }));
+    expect(await panel.findByText('Không có lượt giữ VIN')).toBeDefined();
+    expect(panel.getByRole('button', { name: 'Đang giữ', pressed: true })).toBeDefined();
+    expect(panel.getByLabelText('Từ ngày')).toBeDefined();
+
+    cleanup();
+    renderHolds('/admin/sales-manager/vin-holds?quotationId=quote-1', [converted]);
+    expect(await screen.findByRole('dialog', { name: 'Chi tiết giữ VIN' })).toBeDefined();
+    expect(screen.getByRole('button', { name: /Tất cả/, pressed: true })).toBeDefined();
+    expect(screen.getByRole('row', { name: /giu-cu/ })).toBeDefined();
+  });
+
   it('mặc định chỉ hiện danh sách, mở đúng một chi tiết và đóng khi bấm lại cùng VIN', async () => {
     renderHolds('/admin/sales-manager/vin-holds');
     const first = await screen.findByRole('button', { name: `Chi tiết xe ${vin}` });
@@ -165,7 +209,7 @@ describe('Chuyển bước trên màn giữ VIN', () => {
   it('giữ chế độ chỉ xem với giám đốc, kể cả khi có lượt giữ đã khóa', async () => {
     auth.role = 'ROLE_GENERAL_MANAGER';
     renderHolds('/admin/sales-manager/vin-holds?quotationId=quote-1', [hold('locked-1', 'LOCKED')]);
-    fireEvent.click(screen.getAllByRole('button', { name: /VIN đã giữ/ })[0]);
+    fireEvent.click(screen.getByRole('tab', { name: /VIN đã giữ/ }));
     expect(await screen.findByRole('row', { name: /locked-1/ })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Chi tiết' })).toBeDefined();
     expect(screen.queryByRole('link', { name: 'Tạo hợp đồng' })).toBeNull();

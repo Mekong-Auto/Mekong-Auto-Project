@@ -1214,7 +1214,7 @@ export function ContractVehicleHandover({
 
             <section className="space-y-2">
               <h3 className="text-xs font-extrabold text-ink">2. Tình trạng xe</h3>
-              <HandoverCheckTable label="Tình trạng xe" rows={checklistRows} empty="Chưa ghi nhận kết quả kiểm tra." />
+              <HandoverCheckTable label="Tình trạng xe" rows={checklistRows} empty="Chưa ghi nhận kết quả kiểm tra." blankCheckboxes />
             </section>
             <HandoverPrintFields value={printDraft} accessories={readAccessories} />
           </div>

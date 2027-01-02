@@ -4,11 +4,12 @@ const tableClass = 'w-full border-collapse text-left text-ink';
 const cellClass = 'border border-line px-2.5 py-1.5 align-top';
 const headClass = `${cellClass} bg-slate-50 font-semibold`;
 
-export function HandoverCheckTable({ label, rows, empty, quantities, onToggle }: {
+export function HandoverCheckTable({ label, rows, empty, quantities, blankCheckboxes, onToggle }: {
   label: string;
   rows: HandoverCheckRow[];
   empty: string;
   quantities?: boolean;
+  blankCheckboxes?: boolean;
   onToggle?: (id: string, checked: boolean) => void;
 }) {
   return (
@@ -34,6 +35,8 @@ export function HandoverCheckTable({ label, rows, empty, quantities, onToggle }:
                   <input type="checkbox" aria-label={row.code ? `${row.name} · ${row.code}` : row.name}
                     className="size-4 accent-brand-700" checked={Boolean(row.checked)}
                     onChange={(event) => onToggle(row.id, event.target.checked)} />
+                ) : blankCheckboxes ? (
+                  <span aria-label="Ô đánh dấu xác nhận">□</span>
                 ) : (
                   <span aria-label={row.checked ? 'Đã xác nhận' : 'Chưa xác nhận'}>{row.checked ? '✓' : '□'}</span>
                 )}
