@@ -49,7 +49,7 @@ function Metrics({ items, compare }: { items: Metric[]; compare: boolean }) {
           <article key={label}>
             <span>{label}</span>
             <strong title={display(value) + ' ' + unit}>
-              {value == null ? '—' : unit === '₫' ? compact(value) : display(value)}{' '}
+              {value == null ? '—' : unit === 'đồng' ? compact(value) : display(value)}{' '}
               {value != null && unit}
             </strong>
             {compare && old !== undefined && (
@@ -241,20 +241,20 @@ function Content({ data, from, to, tab, compare, setCompare, navigate, filter }:
   const inPeriod = s.orders.filter((o) => o.day >= from && o.day <= to);
   const pos = totals(s.sales.filter((i) => i.channel === 'POS'));
   const sales: Metric[] = [
-    ['Tổng doanh số', r.gross, '₫', b.gross],
-    ['Bán tại quầy', pos.gross, '₫'],
+    ['Tổng doanh số', r.gross, 'đồng', b.gross],
+    ['Bán tại quầy', pos.gross, 'đồng'],
     [
       'Đơn khách hoàn tất',
       sum(
         s.sales.filter((i) => i.channel !== 'POS'),
         (i) => i.amount,
       ),
-      '₫',
+      'đồng',
     ],
     ['Giao dịch', r.count, '', b.count],
   ];
   const stock: Metric[] = [
-    ['Giá trị tồn hiện tại', s.value, '₫'],
+    ['Giá trị tồn hiện tại', s.value, 'đồng'],
     ['Đến ngưỡng an toàn', s.low.length, 'mã'],
     ['Hết khả dụng', s.empty.length, 'mã'],
     ['Đơn hãng còn mở', s.active.length],
@@ -267,14 +267,14 @@ function Content({ data, from, to, tab, compare, setCompare, navigate, filter }:
     ['Tồn thực tế', s.value === null ? null : sum(s.stock, (i) => i.stock ?? 0)],
     ['Đã giữ', s.value === null ? null : sum(s.stock, (i) => i.held ?? 0)],
     ['Khả dụng', s.value === null ? null : sum(s.stock, (i) => i.available ?? 0)],
-    ['Chậm từ 90 ngày', s.value === null ? null : sum(s.stale, (i) => i.value ?? 0), '₫'],
+    ['Chậm từ 90 ngày', s.value === null ? null : sum(s.stale, (i) => i.value ?? 0), 'đồng'],
   ];
   const revenue: Metric[] = [
     ...sales,
-    ['Vốn xuất tại quầy', pos.cost, '₫'],
+    ['Vốn xuất tại quầy', pos.cost, 'đồng'],
     ['Số lượng bán', r.qty, '', b.qty],
     ['Mã đã bán', s.best.length],
-    ['Trung bình / giao dịch', r.average, '₫', b.average],
+    ['Trung bình / giao dịch', r.average, 'đồng', b.average],
   ];
   const move: Metric[] = [
     ['Dòng giao dịch', data.movements.length],
@@ -439,7 +439,7 @@ function Content({ data, from, to, tab, compare, setCompare, navigate, filter }:
           />
         ))}
       <p className="pd-small">
-        Đơn vị tiền · VND. In và xuất Excel gồm toàn bộ dữ liệu của tab trước khi tìm kiếm hoặc lọc
+        Đơn vị tiền tệ là đồng Việt Nam. In và xuất Excel gồm toàn bộ dữ liệu của tab trước khi tìm kiếm hoặc lọc
         bảng.
       </p>
     </>

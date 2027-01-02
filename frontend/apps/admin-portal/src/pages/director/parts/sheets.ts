@@ -13,7 +13,7 @@ import {
 export function compact(value: number) {
   const n = Math.abs(value);
   if (n >= 1e9) return fmt.format(value / 1e9) + ' tỷ';
-  if (n >= 1e6) return fmt.format(value / 1e6) + ' tr';
+  if (n >= 1e6) return fmt.format(value / 1e6) + ' triệu';
   if (n >= 1e3) return fmt.format(value / 1e3) + ' nghìn';
   return fmt.format(value);
 }
@@ -187,7 +187,7 @@ export function sheets(s: Summary, data: Report, from: string, to: string) {
     },
     age: {
       title: 'Thời gian từ lần xuất gần nhất',
-      columns: ['Thời gian', 'Số mã còn tồn', 'Giá trị (₫)'],
+      columns: ['Thời gian', 'Số mã còn tồn', 'Giá trị (đồng)'],
       rows: group(
         s.stock.filter((i) => i.stock !== null && i.stock > 0),
         (i) => i.ageBand,
