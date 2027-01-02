@@ -6,11 +6,10 @@ import {
   JobTask,
   JobTaskStatus,
 } from '../types/database';
-import {
-  axiosClient,
-  resolveServiceUrl,
-  USE_MOCK_API,
-} from './axiosClient';
+import { USE_MOCK_API } from './axiosClient';
+
+const DEMO_ONLY_ERROR =
+  'workshopService chỉ dùng cho chế độ dữ liệu mẫu; kết nối Workshop thật đi qua workshopIntakeService / workshopTechnicianService.';
 
 /**
  * Mở rộng kiểu JobTask để mang theo dữ liệu đối chiếu tiếp nhận từ Cố vấn dịch vụ
@@ -81,31 +80,33 @@ const MOCK_VEHICLES: Record<string, CustomerVehicle> = {
     current_mileage: 10000,
     color: 'Trắng',
   },
-  VN1MEKONG20260001: {
-    vin: 'VN1MEKONG20260001',
+  MR2KUAAG2N0056519: {
+    vin: 'MR2KUAAG2N0056519',
     license_plate: '60A-888.99',
     customer_id: 'cust-uuid-001',
     customer_name: 'Nguyễn Văn An',
     customer_phone: '0909123456',
-    brand: 'Mekong Motors',
-    model: 'CROSS-2026 1.8 HEV Hybrid',
-    production_year: 2025,
+    brand: 'Toyota',
+    model: 'Corolla Cross 1.8HEV Hybrid',
+    production_year: 2026,
     current_mileage: 9850,
+    color: 'Trắng Ngọc Trai',
   },
-  VN1MEKONG20260002: {
-    vin: 'VN1MEKONG20260002',
+  RKLBA0BE4N1004345: {
+    vin: 'RKLBA0BE4N1004345',
     license_plate: '51K-666.88',
     customer_id: 'cust-uuid-002',
     customer_name: 'Trần Thị Bích',
     customer_phone: '0918654321',
-    brand: 'Mekong Motors',
-    model: 'SEDAN-LUX 2.0 Turbo',
-    production_year: 2026,
+    brand: 'Toyota',
+    model: 'Corolla Altis 1.8HEV Hybrid',
+    production_year: 2025,
     current_mileage: 4900,
+    color: 'Trắng Ngọc Trai',
   },
 };
 
-// Dữ liệu giả lập khớp chuẩn bảng recall_campaigns & recall_vins (mekong_finance)
+// Dữ liệu giả lập khớp chuẩn bảng recall_campaigns & recall_vins (seed Workshop 048 + 052)
 const MOCK_RECALLS: Record<string, RecallAlert> = {
   [WORKSHOP_SAMPLE_VINS.recall]: {
     campaign_id: 2,
@@ -115,47 +116,40 @@ const MOCK_RECALLS: Record<string, RecallAlert> = {
     vin: WORKSHOP_SAMPLE_VINS.recall,
     is_serviced: false,
   },
-  VN1MEKONG20260001: {
-    campaign_id: 1,
-    campaign_code: 'RC-2026-AIRBAG',
-    title: 'Triệu hồi kiểm tra & cập nhật ECU túi khí trước',
-    description:
-      'Cần kiểm tra giắc cắm cảm biến túi khí ghế phụ và cập nhật phần mềm điều khiển miễn phí theo tiêu chuẩn hãng.',
-    vin: 'VN1MEKONG20260001',
-    is_serviced: false,
-  },
 };
 
-// Danh sách công việc tại khoang xưởng của Kỹ thuật viên (Bảng job_tasks & service_bays)
+// Danh sách công việc tại khoang xưởng của Kỹ thuật viên (chế độ demo)
 let MOCK_TECH_TASKS: TechnicianJobTask[] = [
   {
     task_id: 'task-001',
     job_card_id: 'jc-uuid-1024',
     job_card_number: 'JC-2026-1024',
-    vin: 'VN1MEKONG20260001',
-    license_plate: '60A-888.99',
+    vin: WORKSHOP_SAMPLE_VINS.recall,
+    license_plate: '51A-TEST01',
     bay_id: 1,
     bay_number: 'BAY-01 (Sửa chữa nhanh)',
     technician_id: 'tech-uuid-01',
     task_name:
-      '[TRIỆU HỒI RC-2026-AIRBAG] Kiểm tra giắc cảm biến & cập nhật ECU túi khí + Bảo dưỡng 10.000km',
+      '[TRIỆU HỒI RC-2026-TAKATA-01] Thay thế cụm bơm khí túi khí phía người lái + Bảo dưỡng 15.000km',
     standard_labor_hours: 1.5,
     hourly_rate: 350000,
     status: 'DISPATCHED',
     started_at: null,
     finished_at: null,
-    mileage_at_intake: 9850,
+    mileage_at_intake: 15000,
     fuel_level: '3/4',
     intake_images: [],
+    vehicle_model: 'Toyota Vios',
+    customer_name: 'Khách hàng demo',
   },
   {
     task_id: 'task-002',
     job_card_id: 'jc-uuid-1020',
     job_card_number: 'JC-2026-1020',
-    vin: 'VN1MEKONG20260088',
-    license_plate: '60C-123.45',
+    vin: WORKSHOP_SAMPLE_VINS.standard,
+    license_plate: '51A-DT050',
     bay_id: 5,
-    bay_number: 'BAY-05 (Đồng sơn)',
+    bay_number: 'BAY-05 (Bảo dưỡng định kỳ)',
     technician_id: 'tech-uuid-01',
     task_name: 'Thay dầu hộp số tự động, cân chỉnh thước lái điện tử',
     standard_labor_hours: 2.0,
@@ -163,128 +157,90 @@ let MOCK_TECH_TASKS: TechnicianJobTask[] = [
     status: 'IN_PROGRESS',
     started_at: '08:30',
     finished_at: null,
-    mileage_at_intake: 20400,
+    mileage_at_intake: 10000,
     fuel_level: '1/2',
     intake_images: [],
+    vehicle_model: 'Toyota Fortuner',
+    customer_name: 'Khách hàng demo',
   },
 ];
 
 export const workshopService = {
-  // 1. Tra cứu hồ sơ xe theo VIN: GET /api/v1/vehicles/{vin} (SV04)
+  // 1. Tra cứu hồ sơ xe theo VIN (chế độ demo)
   async getVehicleByVin(vin: string, demo = USE_MOCK_API): Promise<CustomerVehicle> {
+    if (!demo) throw new Error(DEMO_ONLY_ERROR);
     const cleanVin = vin.trim().toUpperCase();
-    if (demo) {
-      await new Promise((r) => setTimeout(r, 380));
-      const found = MOCK_VEHICLES[cleanVin];
-      if (!found) {
-        throw new Error(
-          `VIN này chưa có trong dữ liệu demo. Chọn VIN mẫu trên màn hình hoặc nhập ${WORKSHOP_SAMPLE_VINS.recall}.`
-        );
-      }
-      return found;
+    await new Promise((r) => setTimeout(r, 380));
+    const found = MOCK_VEHICLES[cleanVin];
+    if (!found) {
+      throw new Error(
+        `VIN này chưa có trong dữ liệu demo. Chọn VIN mẫu trên màn hình hoặc nhập ${WORKSHOP_SAMPLE_VINS.recall}.`
+      );
     }
-    const url = resolveServiceUrl('workshop', `/services/vehicles/${cleanVin}`);
-    const res = await axiosClient.get<
-      CustomerVehicle & { customer?: { full_name?: string; phone?: string } }
-    >(url);
-    const data = res.data;
-    return {
-      ...data,
-      customer_name: data.customer_name ?? data.customer?.full_name ?? 'Khách hàng',
-      customer_phone: data.customer_phone ?? data.customer?.phone ?? '',
-    };
+    return found;
   },
 
-  // 2. Kiểm tra cảnh báo triệu hồi: GET /api/v1/services/recalls/check/{vin} (SV04)
+  // 2. Kiểm tra cảnh báo triệu hồi (chế độ demo)
   async checkRecallByVin(vin: string, demo = USE_MOCK_API): Promise<RecallAlert | null> {
+    if (!demo) throw new Error(DEMO_ONLY_ERROR);
     const cleanVin = vin.trim().toUpperCase();
-    if (demo) {
-      await new Promise((r) => setTimeout(r, 300));
-      return MOCK_RECALLS[cleanVin] || null;
-    }
-    const url = resolveServiceUrl('workshop', `/services/public/recalls/check/${cleanVin}`);
-    const res = await axiosClient.get<RecallAlert | null>(url);
-    return res.data;
+    await new Promise((r) => setTimeout(r, 300));
+    return MOCK_RECALLS[cleanVin] || null;
   },
 
-  // 3. Gửi phiếu tiếp nhận xe (Lập Job Card): POST /api/v1/services/reception (SV04)
+  // 3. Tạo phiếu tiếp nhận xe mẫu (chế độ demo)
   async createReception(
     payload: ReceptionPayload,
     demo = USE_MOCK_API,
   ): Promise<{ job_card_number: string }> {
-    if (demo) {
-      await new Promise((r) => setTimeout(r, 550));
-      const randomNum = Math.floor(1000 + Math.random() * 9000);
-      const jobCardNumber = `JC-2026-${randomNum}`;
-      const vehicleInfo = payload.vin ? MOCK_VEHICLES[payload.vin] : undefined;
+    if (!demo) throw new Error(DEMO_ONLY_ERROR);
+    await new Promise((r) => setTimeout(r, 550));
+    const randomNum = Math.floor(1000 + Math.random() * 9000);
+    const jobCardNumber = `JC-2026-${randomNum}`;
+    const vehicleInfo = payload.vin ? MOCK_VEHICLES[payload.vin] : undefined;
 
-      const resolvedMileage =
-        payload.mileage_at_intake ??
-        payload.odo_in ??
-        payload.mileage_in ??
-        payload.current_mileage ??
-        vehicleInfo?.current_mileage;
+    const resolvedMileage =
+      payload.mileage_at_intake ??
+      payload.odo_in ??
+      payload.mileage_in ??
+      payload.current_mileage ??
+      vehicleInfo?.current_mileage;
 
-      const newTask: TechnicianJobTask = {
-        task_id: `task-${randomNum}`,
-        job_card_id: `jc-uuid-${randomNum}`,
-        job_card_number: jobCardNumber,
-        vin: payload.vin || 'VN1MEKONG2026XXXX',
-        license_plate: vehicleInfo?.license_plate || '60A-999.99',
-        bay_id: 3,
-        bay_number: 'BAY-03 (Bảo dưỡng định kỳ)',
-        technician_id: 'tech-uuid-01',
-        task_name:
-          payload.initial_symptoms || 'Bảo dưỡng định kỳ & kiểm tra tổng quát',
-        standard_labor_hours: 1.5,
-        hourly_rate: 350000,
-        status: 'DISPATCHED',
-        started_at: null,
-        finished_at: null,
-        intake_images: payload.intake_images ? [...payload.intake_images] : [],
-        mileage_at_intake: resolvedMileage,
-        fuel_level: payload.fuel_level,
-      };
-      MOCK_TECH_TASKS = [newTask, ...MOCK_TECH_TASKS];
-
-      return { job_card_number: jobCardNumber };
-    }
-    const url = resolveServiceUrl('workshop', '/services/job-cards');
-    const res = await axiosClient.post<{
-      jobCardNumber?: string;
-      job_card_number?: string;
-    }>(url, {
-      vin: payload.vin,
-      customerId: payload.customer_id,
-      intakeOdometer: payload.mileage_at_intake ?? payload.odo_in ?? payload.mileage_in ?? payload.current_mileage,
-      fuelLevel: payload.fuel_level,
-      intakeImages: payload.intake_images ? JSON.stringify(payload.intake_images) : '[]',
-      initialSymptoms: payload.initial_symptoms ?? payload.task_name,
-      serviceType: payload.service_type ?? 'GENERAL_REPAIR',
-      serviceAdvisorId: payload.service_advisor_id,
-      foremanId: payload.foreman_id,
-    });
-    return {
-      job_card_number: res.data.job_card_number ?? res.data.jobCardNumber ?? '',
+    const newTask: TechnicianJobTask = {
+      task_id: `task-${randomNum}`,
+      job_card_id: `jc-uuid-${randomNum}`,
+      job_card_number: jobCardNumber,
+      vin: payload.vin || WORKSHOP_SAMPLE_VINS.standard,
+      license_plate: vehicleInfo?.license_plate || '51A-DT050',
+      bay_id: 3,
+      bay_number: 'BAY-03 (Bảo dưỡng định kỳ)',
+      technician_id: 'tech-uuid-01',
+      task_name:
+        payload.initial_symptoms || 'Bảo dưỡng định kỳ & kiểm tra tổng quát',
+      standard_labor_hours: 1.5,
+      hourly_rate: 350000,
+      status: 'DISPATCHED',
+      started_at: null,
+      finished_at: null,
+      intake_images: payload.intake_images ? [...payload.intake_images] : [],
+      mileage_at_intake: resolvedMileage,
+      fuel_level: payload.fuel_level,
+      vehicle_model: vehicleInfo ? `${vehicleInfo.brand} ${vehicleInfo.model}` : 'Toyota',
+      customer_name: vehicleInfo?.customer_name ?? 'Khách hàng demo',
     };
+    MOCK_TECH_TASKS = [newTask, ...MOCK_TECH_TASKS];
+
+    return { job_card_number: jobCardNumber };
   },
 
-  // 4. Lấy danh sách công việc của Kỹ thuật viên tại khoang xưởng
+  // 4. Lấy danh sách công việc của Kỹ thuật viên tại khoang xưởng (chế độ demo)
   async getTechnicianTasks(demo = USE_MOCK_API): Promise<TechnicianJobTask[]> {
-    if (demo) {
-      await new Promise((r) => setTimeout(r, 320));
-      return [...MOCK_TECH_TASKS];
-    }
-    const url = resolveServiceUrl('workshop', '/services/job-cards/technician-tasks');
-    const res = await axiosClient.get<TechnicianJobTask[]>(url);
-    return res.data.map((item) => ({
-      ...item,
-      started_at: formatTimeDisplay(item.started_at),
-      finished_at: formatTimeDisplay(item.finished_at),
-    }));
+    if (!demo) throw new Error(DEMO_ONLY_ERROR);
+    await new Promise((r) => setTimeout(r, 320));
+    return [...MOCK_TECH_TASKS];
   },
 
-  // 5. Thêm nhanh Task mới được đẩy về từ WebSocket (/ws/service-progress)
+  // 5. Thêm nhanh Task mới được đẩy về từ WebSocket (/ws/service-progress) trong chế độ demo
   prependRealtimeTask(newTask: TechnicianJobTask): TechnicianJobTask[] {
     const exists = MOCK_TECH_TASKS.some((t) => t.task_id === newTask.task_id);
     if (!exists) {
@@ -293,56 +249,35 @@ export const workshopService = {
     return [...MOCK_TECH_TASKS];
   },
 
-  // 6. Cập nhật tiến độ sửa chữa (Real-time): PUT /api/v1/services/job-cards/{id}/status (SV04)
+  // 6. Cập nhật tiến độ sửa chữa (chế độ demo)
   async updateTaskStatus(
     taskId: string,
-    jobCardId: string,
+    _jobCardId: string,
     newStatus: JobTaskStatus,
     demo = USE_MOCK_API,
   ): Promise<TechnicianJobTask> {
-    const nowIso = new Date().toISOString();
-    const nowTime = formatTimeDisplay(nowIso);
+    if (!demo) throw new Error(DEMO_ONLY_ERROR);
+    const nowTime = formatTimeDisplay(new Date().toISOString());
 
-    if (demo) {
-      await new Promise((r) => setTimeout(r, 380));
-      MOCK_TECH_TASKS = MOCK_TECH_TASKS.map((t) => {
-        if (t.task_id === taskId) {
-          return {
-            ...t,
-            status: newStatus,
-            started_at:
-              newStatus === 'IN_PROGRESS' && !t.started_at ? nowTime : t.started_at,
-            finished_at: newStatus === 'FINISHED' ? nowTime : t.finished_at,
-          };
-        }
-        return t;
-      });
+    await new Promise((r) => setTimeout(r, 380));
+    MOCK_TECH_TASKS = MOCK_TECH_TASKS.map((t) => {
+      if (t.task_id === taskId) {
+        return {
+          ...t,
+          status: newStatus,
+          started_at:
+            newStatus === 'IN_PROGRESS' && !t.started_at ? nowTime : t.started_at,
+          finished_at: newStatus === 'FINISHED' ? nowTime : t.finished_at,
+        };
+      }
+      return t;
+    });
 
-      const updated = MOCK_TECH_TASKS.find((t) => t.task_id === taskId)!;
-      return updated;
+    const updated = MOCK_TECH_TASKS.find((t) => t.task_id === taskId);
+    if (!updated) {
+      throw new Error('Không tìm thấy hạng mục công việc demo để cập nhật.');
     }
-
-    const url = resolveServiceUrl(
-      'workshop',
-      `/services/job-cards/${jobCardId}/tasks/${taskId}/status?status=${encodeURIComponent(newStatus)}`
-    );
-    const res = await axiosClient.patch<any>(url);
-    return {
-      task_id: res.data.id ?? res.data.task_id ?? taskId,
-      job_card_id: res.data.jobCardId ?? res.data.job_card_id ?? jobCardId,
-      job_card_number: res.data.jobCardNumber ?? res.data.job_card_number ?? '',
-      vin: res.data.vin ?? '',
-      license_plate: res.data.licensePlate ?? res.data.license_plate ?? '',
-      task_name: res.data.taskName ?? res.data.task_name ?? '',
-      standard_labor_hours: res.data.standardLaborHours ?? res.data.standard_labor_hours ?? 0,
-      hourly_rate: res.data.hourlyRate ?? res.data.hourly_rate ?? 0,
-      status: res.data.status ?? newStatus,
-      started_at: formatTimeDisplay(res.data.startedAt ?? res.data.started_at),
-      finished_at: formatTimeDisplay(res.data.finishedAt ?? res.data.finished_at),
-      bay_id: res.data.bayId ?? res.data.bay_id,
-      bay_number: res.data.bayNumber ?? res.data.bay_number,
-      technician_id: res.data.technicianId ?? res.data.technician_id,
-    };
+    return updated;
   },
 
   async getWarrantyPolicy(vin: string, demo = USE_MOCK_API) {

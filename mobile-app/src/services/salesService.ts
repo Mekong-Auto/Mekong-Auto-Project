@@ -967,10 +967,12 @@ function licenseForm(photo: SalesLicenseAttachment): FormData {
   return body;
 }
 
+const reservableVinPattern = /^(MR2|MR0|RKL|RL4|JTN|MHF)[A-HJ-NPR-Z0-9]{14}$/;
+
 function requireTestDriveVin(value: string): string {
   const vin = value.trim().toUpperCase();
-  if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) {
-    throw new Error('Chọn xe lái thử có VIN hợp lệ từ kho xe.');
+  if (!reservableVinPattern.test(vin)) {
+    throw new Error('Chọn xe lái thử có VIN Toyota chuẩn 17 ký tự từ kho xe.');
   }
   return vin;
 }
@@ -978,8 +980,6 @@ function isApprovedForHold(quote: SalesQuotationRecord): boolean {
   return quote.approval_status === 'APPROVED' &&
     (!quote.valid_until || Date.parse(quote.valid_until) > Date.now());
 }
-
-const reservableVinPattern = /^(MR2|MR0|RKL|RL4|JTN|MHF)[A-HJ-NPR-Z0-9]{14}$/;
 
 function mapQuotation(quote?: QuotationResponse): SalesQuotationRecord {
   if (!quote?.id || !Number.isFinite(quote.totalAmount) ||
@@ -1093,7 +1093,7 @@ function mapTestDriveRecord(drive: TestDriveResponse): SalesTestDriveRecord {
   };
 }
 
-// 1. Dữ liệu giả lập Khách tiềm năng kèm điểm AI (Bảng leads - mekong_sales & FastAPI SV09)
+// 1. Dữ liệu giả lập Khách tiềm năng kèm điểm AI (đồng bộ 8 dòng Toyota theo 02_vehicle.sql)
 const MOCK_LEADS: Lead[] = [
   {
     lead_id: 'lead-001',
@@ -1102,8 +1102,8 @@ const MOCK_LEADS: Lead[] = [
     customer_phone: '0903111222',
     assigned_sales_staff_id: 'sales-uuid-01',
     source: 'SHOWROOM_DIRECT',
-    interested_model_id: 1,
-    interested_model_name: 'Mekong Pickup Raptor 4x4 (Đỏ)',
+    interested_model_id: 3,
+    interested_model_name: 'Toyota Hilux',
     lead_status: 'NEGOTIATING',
     ai_score: 92.5,
     ai_classification: 'HOT',
@@ -1117,8 +1117,8 @@ const MOCK_LEADS: Lead[] = [
     customer_phone: '0918333444',
     assigned_sales_staff_id: 'sales-uuid-01',
     source: 'WEB_PORTAL',
-    interested_model_id: 2,
-    interested_model_name: 'CROSS-2026 1.8 HEV Hybrid',
+    interested_model_id: 1,
+    interested_model_name: 'Toyota Corolla Cross',
     lead_status: 'TEST_DRIVEN',
     ai_score: 68.0,
     ai_classification: 'WARM',
@@ -1132,8 +1132,8 @@ const MOCK_LEADS: Lead[] = [
     customer_phone: '0987555666',
     assigned_sales_staff_id: 'sales-uuid-01',
     source: 'EVENT',
-    interested_model_id: 3,
-    interested_model_name: 'SEDAN-LUX 2.0 Turbo',
+    interested_model_id: 4,
+    interested_model_name: 'Toyota Camry',
     lead_status: 'CONTACTED',
     ai_score: 34.0,
     ai_classification: 'COLD',
@@ -1142,54 +1142,58 @@ const MOCK_LEADS: Lead[] = [
   },
 ];
 
-// 2. Dữ liệu giả lập Kho xe theo VIN (Bảng vehicle_inventory - mekong_vehicle SV03)
+// 2. Dữ liệu giả lập Kho xe theo VIN chuẩn ISO 3779 (đồng bộ 02_vehicle.sql — 32 phiên bản Toyota)
 let MOCK_INVENTORY: VehicleInventoryItem[] = [
   {
-    vin: 'VN1PICKUP2026RED1',
-    variant_id: 101,
-    model_name: 'Mekong Pickup',
-    variant_name: 'Raptor 2.0 Bi-Turbo 4x4',
-    listed_price: 980000000,
-    engine_number: 'ENG-PK-8891',
-    color: 'Đỏ (Chiếc cuối trong kho)',
+    vin: 'MR0BA8CD4N0239739',
+    model_id: 3,
+    variant_id: 9,
+    model_name: 'Toyota Hilux',
+    variant_name: 'Hilux Adventure 2.8 4x4 AT (2024) - Đỏ',
+    listed_price: 999000000,
+    engine_number: '1GDFTV-5239739',
+    color: 'Đỏ (3U5)',
     status: 'IN_WAREHOUSE',
-    location: 'Kho A - Ô 01 (Đồng Nai)',
+    location: 'Kho Chính Khu A - Ô A01 (Biên Hòa)',
     pdi_status: 'PASSED',
   },
   {
-    vin: 'VN1PICKUP2026RED2',
-    variant_id: 101,
-    model_name: 'Mekong Pickup',
-    variant_name: 'Raptor 2.0 Bi-Turbo 4x4',
-    listed_price: 980000000,
-    engine_number: 'ENG-PK-9920',
-    color: 'Đỏ (Đang vận chuyển từ hãng)',
+    vin: 'MR0KB9CD5L5340503',
+    model_id: 3,
+    variant_id: 9,
+    model_name: 'Toyota Hilux',
+    variant_name: 'Hilux Adventure 2.8 4x4 AT (2024) - Đỏ',
+    listed_price: 999000000,
+    engine_number: '1GDFTV-5340503',
+    color: 'Đỏ (3U5)',
     status: 'INCOMING',
-    location: 'Đang về kho (Dự kiến 3 ngày)',
+    location: 'Đang vận chuyển từ cảng Laem Chabang (Dự kiến 5 ngày)',
     pdi_status: 'PENDING',
   },
   {
-    vin: 'VN1CROSS2026WHT01',
-    variant_id: 102,
-    model_name: 'CROSS-2026',
-    variant_name: '1.8 HEV Hybrid Premium',
-    listed_price: 860000000,
-    engine_number: 'ENG-CR-3312',
-    color: 'Trắng Ngọc Trai',
+    vin: 'MR2KUAAG2N0056519',
+    model_id: 1,
+    variant_id: 1,
+    model_name: 'Toyota Corolla Cross',
+    variant_name: 'Corolla Cross 1.8HEV Hybrid (2026) - Trắng Ngọc Trai',
+    listed_price: 873000000,
+    engine_number: '2ZRFXE-8756519',
+    color: 'Trắng Ngọc Trai (089)',
     status: 'IN_WAREHOUSE',
-    location: 'Showroom Trưng Bày',
+    location: 'Showroom Trưng Bày - Biên Hòa',
     pdi_status: 'PASSED',
   },
   {
-    vin: 'VN1DEMO2026TEST01',
-    variant_id: 102,
-    model_name: 'CROSS-2026',
-    variant_name: '1.8 HEV Hybrid (Xe Lái Thử)',
-    listed_price: 860000000,
-    engine_number: 'ENG-CR-0001',
-    color: 'Đen Ánh Kim',
+    vin: 'MR2KUAAG4N0040869',
+    model_id: 1,
+    variant_id: 1,
+    model_name: 'Toyota Corolla Cross',
+    variant_name: 'Corolla Cross 1.8HEV Hybrid (2026) - Trắng Ngọc Trai',
+    listed_price: 873000000,
+    engine_number: '2ZRFXE-8740869',
+    color: 'Trắng Ngọc Trai (089)',
     status: 'TEST_DRIVE',
-    location: 'Bãi xe Lái thử Showroom',
+    location: 'Bãi Xe Lái Thử - Showroom Biên Hòa',
     pdi_status: 'PASSED',
   },
 ];

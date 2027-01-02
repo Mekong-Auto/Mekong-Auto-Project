@@ -2145,3 +2145,27 @@ test('normalizes image/jpg & parameterized MIME types, maps real Sales error cod
   );
   assert.match(featureOffMsg, /chưa được bật/i);
 });
+
+test('Gói 3: aligns Sales demo inventory/leads with seeded Toyota models & WMI VINs and enforces Toyota WMI on live test drives', async () => {
+  const wmiPattern = /^(MR2|MR0|RKL|RL4|JTN|MHF)[A-HJ-NPR-Z0-9]{14}$/;
+  const demo = loadSales({ mock: true });
+  const demoInventory = await demo.getVehicleInventory();
+  const demoLeads = await demo.getAssignedLeads();
+  assert.ok(demoInventory.length >= 4);
+  for (const car of demoInventory) {
+    assert.match(car.vin, wmiPattern);
+    assert.ok(car.variant_id >= 1 && car.variant_id <= 32);
+    assert.match(car.model_name ?? '', /^Toyota\s+/);
+  }
+  for (const lead of demoLeads) {
+    assert.ok(lead.interested_model_id >= 1 && lead.interested_model_id <= 8);
+    assert.match(lead.interested_model_name ?? '', /^Toyota\s+/);
+  }
+
+  // Live createTestDrive enforces Toyota WMI matching TestDriveFields.java
+  const live = loadSales();
+  await assert.rejects(
+    live.createTestDrive({ ...appointmentDraft, vehicle_inventory_id: 'VN1DEMO2026TEST01' }),
+    /VIN Toyota/i,
+  );
+});

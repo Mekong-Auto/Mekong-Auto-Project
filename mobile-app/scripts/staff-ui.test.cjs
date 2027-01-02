@@ -1106,3 +1106,15 @@ test('workshopDisplay translates warranty reasons, real DB billingMode values, r
     assert.ok(out.summary?.includes(expected), `Expected "${expected}" in "${out.summary}"`);
   }
 });
+
+test('Gói 3: login username inference recognizes seeded sales.staff01/02 accounts and .env stays aligned with security-ci mock defaults', () => {
+  const indexSrc = readFileSync(join(__dirname, '../src/app/index.tsx'), 'utf8');
+  assert.match(indexSrc, /sales\.staff01/);
+  assert.match(indexSrc, /sales\.staff02/);
+
+  const envSrc = readFileSync(join(__dirname, '../.env'), 'utf8');
+  assert.match(envSrc, /^EXPO_PUBLIC_USE_MOCK_API=true$/m);
+  assert.match(envSrc, /^EXPO_PUBLIC_USE_MOCK_SOCKET=true$/m);
+  assert.match(envSrc, /^EXPO_PUBLIC_WORKSHOP_FOREMAN_ID=11111111-1111-4111-8111-111111111107$/m);
+  assert.match(envSrc, /^EXPO_PUBLIC_USE_IDENTITY_WORKSHOP=$/m);
+});

@@ -413,6 +413,14 @@ test('recognizes the Workshop seed VINs in demo and reports an unknown VIN as de
   assert.equal((await workshopService.getVehicleByVin(fortunerVin)).model, 'Fortuner');
   assert.equal(await workshopService.checkRecallByVin(fortunerVin), null);
   await assert.rejects(workshopService.getVehicleByVin('RL4BZ3CDX00000000'), /dữ liệu demo/i);
+
+  // Gói 3: demo tasks use seeded Toyota WMI VINs & RC-2026-TAKATA-01, and live branches fail closed
+  const demoTasks = await workshopService.getTechnicianTasks(true);
+  assert.ok(demoTasks.length >= 2);
+  assert.ok(demoTasks.every((t) => /^(MR2|MR0|RKL|RL4|JTN|MHF)[A-HJ-NPR-Z0-9]{14}$/.test(t.vin)));
+  assert.ok(demoTasks.some((t) => t.task_name.includes('RC-2026-TAKATA-01')));
+  await assert.rejects(workshopService.getVehicleByVin(vin, false), /chế độ dữ liệu mẫu/i);
+  await assert.rejects(workshopService.getTechnicianTasks(false), /chế độ dữ liệu mẫu/i);
 });
 
 test('authenticates Workshop and maps VIN and recall responses', async () => {

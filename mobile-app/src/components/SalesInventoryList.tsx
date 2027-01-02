@@ -411,7 +411,7 @@ export function SalesInventoryList({
                   onPress={() => onHoldVin(car, false)}
                 />
 
-                {showDevConflictSimulator && car.vin === 'VN1PICKUP2026RED1' && (
+                {showDevConflictSimulator && car.vin === 'MR0BA8CD4N0239739' && (
                   <StaffButton
                     variant="danger"
                     size="lg"
