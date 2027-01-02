@@ -890,120 +890,103 @@ export function TestDrivesPage() {
             ) : null}
           </div>
         ) : null}
-        <div className="flex flex-col gap-3 border-b border-line p-4 xl:flex-row xl:items-center xl:justify-between">
-          <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center">
+        <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center md:justify-between">
+          <div className="grid min-w-0 flex-1 gap-2 sm:max-w-xl sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
             <SearchInput
               value={query}
               onChange={setQuery}
               placeholder="Tìm mã, khách hàng, số điện thoại, VIN…"
-              className="w-full lg:w-80"
+              className="min-w-0"
             />
-            <div className="no-scrollbar max-w-full overflow-x-auto">
-              <Segmented
-                value={filter}
-                onChange={(value) => {
-                  if (isFilter(value)) setFilter(value);
-                }}
-                items={[
-                  { id: 'ALL', label: 'Tất cả', count: scopedRows.length },
-                  {
-                    id: 'SCHEDULED',
-                    label: 'Đã lên lịch',
-                    count: scopedRows.filter((row) => row.status === 'SCHEDULED').length,
-                  },
-                  {
-                    id: 'COMPLETED',
-                    label: 'Đã hoàn thành',
-                    count: scopedRows.filter((row) => row.status === 'COMPLETED').length,
-                  },
-                  {
-                    id: 'CANCELLED',
-                    label: 'Đã huỷ',
-                    count: scopedRows.filter((row) => row.status === 'CANCELLED').length,
-                  },
-                  ...(isManager
-                    ? [{
-                        id: 'NO_FEEDBACK',
-                        label: 'Thiếu phản hồi',
-                        count: scopedRows.filter(
-                          (row) => row.status === 'COMPLETED' && !row.feedbackNotes?.trim(),
-                        ).length,
-                      }]
-                    : []),
-                ]}
-              />
-            </div>
+            <Select
+              aria-label="Lọc trạng thái lịch lái thử"
+              className="h-10 sm:w-44"
+              value={filter}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (isFilter(value)) setFilter(value);
+              }}
+            >
+              <option value="ALL">Tất cả ({scopedRows.length})</option>
+              <option value="SCHEDULED">Đã lên lịch ({scopedRows.filter((row) => row.status === 'SCHEDULED').length})</option>
+              <option value="COMPLETED">Đã hoàn thành ({scopedRows.filter((row) => row.status === 'COMPLETED').length})</option>
+              <option value="CANCELLED">Đã huỷ ({scopedRows.filter((row) => row.status === 'CANCELLED').length})</option>
+              {isManager && (
+                <option value="NO_FEEDBACK">
+                  Thiếu phản hồi ({scopedRows.filter((row) => row.status === 'COMPLETED' && !row.feedbackNotes?.trim()).length})
+                </option>
+              )}
+            </Select>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 xl:justify-end">
-            <div className="inline-flex items-center gap-1 rounded-full border border-line bg-white p-1">
-              <button
-                type="button"
-                aria-label="Xem lịch"
-                aria-pressed={displayMode === 'CALENDAR'}
-                onClick={() => setDisplayMode('CALENDAR')}
-                className={`grid size-8 place-items-center rounded-full transition-colors ${
-                  displayMode === 'CALENDAR' ? 'bg-ink text-white' : 'text-muted hover:bg-mist hover:text-ink'
-                }`}
-              >
-                <CalendarDays size={15} />
-              </button>
-              <button
-                type="button"
-                aria-label="Xem danh sách"
-                aria-pressed={displayMode === 'LIST'}
-                onClick={() => setDisplayMode('LIST')}
-                className={`grid size-8 place-items-center rounded-full transition-colors ${
-                  displayMode === 'LIST' ? 'bg-ink text-white' : 'text-muted hover:bg-mist hover:text-ink'
-                }`}
-              >
-                <List size={15} />
-              </button>
-            </div>
-            {displayMode === 'CALENDAR' ? (
-              <Segmented
-                value={calendarScale}
-                onChange={setCalendarScale}
-                items={[
-                  { id: 'DAY', label: 'Ngày' },
-                  { id: 'WEEK', label: 'Tuần' },
-                  { id: 'MONTH', label: 'Tháng' },
-                ]}
-              />
-            ) : null}
+          <div role="group" aria-label="Chế độ xem lịch lái thử"
+            className="inline-flex shrink-0 items-center gap-1 self-end rounded-full border border-line bg-white p-1 md:self-auto">
+            <button
+              type="button"
+              aria-label="Xem lịch"
+              aria-pressed={displayMode === 'CALENDAR'}
+              onClick={() => setDisplayMode('CALENDAR')}
+              className={`grid size-8 place-items-center rounded-full transition-colors ${
+                displayMode === 'CALENDAR' ? 'bg-ink text-white' : 'text-muted hover:bg-mist hover:text-ink'
+              }`}
+            >
+              <CalendarDays size={15} />
+            </button>
+            <button
+              type="button"
+              aria-label="Xem danh sách"
+              aria-pressed={displayMode === 'LIST'}
+              onClick={() => setDisplayMode('LIST')}
+              className={`grid size-8 place-items-center rounded-full transition-colors ${
+                displayMode === 'LIST' ? 'bg-ink text-white' : 'text-muted hover:bg-mist hover:text-ink'
+              }`}
+            >
+              <List size={15} />
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              aria-label="Khoảng thời gian trước"
-              onClick={() => moveCalendar(-1)}
-              className="grid size-8 place-items-center rounded-full border border-line text-muted transition-colors hover:bg-mist hover:text-ink"
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <button
-              type="button"
-              aria-label="Khoảng thời gian tiếp theo"
-              onClick={() => moveCalendar(1)}
-              className="grid size-8 place-items-center rounded-full border border-line text-muted transition-colors hover:bg-mist hover:text-ink"
-            >
-              <ChevronRight size={16} />
-            </button>
-            <h2 className="ml-1 text-[13px] font-extrabold capitalize text-ink">
-              {displayMode === 'LIST'
-                ? selectedDate.toLocaleDateString('vi-VN', { month: 'long', year: 'numeric' })
-                : calendarScale === 'MONTH'
+        {displayMode === 'CALENDAR' && (
+          <div role="group" aria-label="Điều hướng lịch lái thử"
+            className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                aria-label="Khoảng thời gian trước"
+                onClick={() => moveCalendar(-1)}
+                className="grid size-8 place-items-center rounded-full border border-line text-muted transition-colors hover:bg-mist hover:text-ink"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                type="button"
+                aria-label="Khoảng thời gian tiếp theo"
+                onClick={() => moveCalendar(1)}
+                className="grid size-8 place-items-center rounded-full border border-line text-muted transition-colors hover:bg-mist hover:text-ink"
+              >
+                <ChevronRight size={16} />
+              </button>
+              <h2 className="ml-1 text-[13px] font-extrabold capitalize text-ink">
+                {calendarScale === 'MONTH'
                   ? selectedDate.toLocaleDateString('vi-VN', { month: 'long', year: 'numeric' })
                   : formatDateRange(calendarDates)}
-            </h2>
+              </h2>
+              <Button size="sm" variant="outline" onClick={() => setSelectedDate(startOfDay(new Date()))}>
+                Hôm nay
+              </Button>
+            </div>
+            <Segmented
+              className="ml-auto shrink-0"
+              value={calendarScale}
+              onChange={setCalendarScale}
+              items={[
+                { id: 'DAY', label: 'Ngày' },
+                { id: 'WEEK', label: 'Tuần' },
+                { id: 'MONTH', label: 'Tháng' },
+              ]}
+            />
           </div>
-          <Button size="sm" variant="outline" onClick={() => setSelectedDate(startOfDay(new Date()))}>
-            Hôm nay
-          </Button>
-        </div>
+        )}
 
         {isManager && displayMode === 'CALENDAR' ? (
           <div className="flex flex-wrap gap-3 border-b border-line px-4 py-2 text-[10px] font-semibold text-muted">

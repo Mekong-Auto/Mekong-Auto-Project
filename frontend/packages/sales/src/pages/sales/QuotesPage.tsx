@@ -878,40 +878,45 @@ export function QuotesPage() {
         </>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchInput
-          value={query}
-          onChange={setQuery}
-          placeholder="Tìm khách hoặc mã báo giá…"
-          className="w-full sm:w-72"
-        />
-        {canViewTeam ? (
-          <label className="flex h-10 items-center gap-2 rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-muted">
-            Nhân viên
-            <select
-              aria-label="Lọc báo giá theo nhân viên"
-              value={selectedStaffId}
-              onChange={(event) => setSelectedStaffId(event.target.value)}
-              className="max-w-52 bg-transparent text-[11px] font-bold text-ink outline-none"
-            >
-              <option value="">Toàn đội</option>
-              {(staffQuery.data ?? []).map((staff) => (
-                <option key={staff.id} value={staff.id}>{staff.name}</option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-        <Segmented
-          value={filter}
-          onChange={setFilter}
-          items={[
-            { id: 'ALL', label: 'Tất cả', count: quoteCount('ALL') },
-            { id: 'DRAFT', label: 'Nháp', count: quoteCount('DRAFT') },
-            { id: 'PENDING', label: 'Chờ duyệt', count: quoteCount('PENDING') },
-            { id: 'APPROVED', label: 'Đã duyệt', count: quoteCount('APPROVED') },
-            { id: 'REJECTED', label: 'Từ chối', count: quoteCount('REJECTED') },
-          ]}
-        />
+      <div className="flex flex-col gap-2.5">
+        <div role="group" aria-label="Tìm báo giá" className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <SearchInput
+            value={query}
+            onChange={setQuery}
+            placeholder="Tìm khách hoặc mã báo giá…"
+            className="w-full min-w-0 sm:max-w-sm"
+          />
+          {canViewTeam ? (
+            <label className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-muted">
+              Nhân viên
+              <select
+                aria-label="Lọc báo giá theo nhân viên"
+                value={selectedStaffId}
+                onChange={(event) => setSelectedStaffId(event.target.value)}
+                className="max-w-52 bg-transparent text-[11px] font-bold text-ink outline-none"
+              >
+                <option value="">Toàn đội</option>
+                {(staffQuery.data ?? []).map((staff) => (
+                  <option key={staff.id} value={staff.id}>{staff.name}</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+        </div>
+        <div role="group" aria-label="Lọc trạng thái báo giá" className="max-w-full overflow-x-auto">
+          <Segmented
+            className="w-max whitespace-nowrap"
+            value={filter}
+            onChange={setFilter}
+            items={[
+              { id: 'ALL', label: 'Tất cả', count: quoteCount('ALL') },
+              { id: 'DRAFT', label: 'Nháp', count: quoteCount('DRAFT') },
+              { id: 'PENDING', label: 'Chờ duyệt', count: quoteCount('PENDING') },
+              { id: 'APPROVED', label: 'Đã duyệt', count: quoteCount('APPROVED') },
+              { id: 'REJECTED', label: 'Từ chối', count: quoteCount('REJECTED') },
+            ]}
+          />
+        </div>
       </div>
 
       {actionMessage || actionError ? (

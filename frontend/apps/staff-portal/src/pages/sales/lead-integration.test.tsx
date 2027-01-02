@@ -131,6 +131,7 @@ describe('Lead UI integration with Sales APIs', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     mount(<LeadsPage />, '/staff/sales/leads?customerId=old-customer');
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(existingLead.leadCode) }));
     await screen.findByText(/Thành công được ghi nhận tự động/);
     expect(screen.queryByText('Đánh dấu đã mua xe')).toBeNull();
     fireEvent.click(screen.getByText('Thêm Lead'));
@@ -441,7 +442,9 @@ describe('Lead UI integration with Sales APIs', () => {
 
     await screen.findAllByText('Scored Lead');
     expect(screen.getByText('Điểm 84.5 · rf-v1')).toBeTruthy();
-    expect(screen.getByText(/Model rf-v1/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Chỉnh sửa' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Scored Lead/ }));
+    expect(await screen.findByText(/Model rf-v1/)).toBeTruthy();
     expect(screen.getByText(/kết quả hợp lệ gần nhất\. Hệ thống tự chấm lại khi ghi nhận hoạt động chăm sóc, thay đổi ngân sách/i)).toBeTruthy();
     expect(screen.getByText('Chưa chấm AI')).toBeTruthy();
     expect(screen.getByText('AI không khả dụng')).toBeTruthy();
@@ -450,5 +453,33 @@ describe('Lead UI integration with Sales APIs', () => {
     expect(screen.queryByText(/Điểm 91/)).toBeNull();
     expect(screen.queryByText(/Điểm 0\b/)).toBeNull();
     expect(screen.getAllByText('HOT')).toHaveLength(1);
+  });
+
+  it('hides customer detail panel initially, shows on first click, and hides on second click', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const parsed = new URL(String(input));
+        if (parsed.pathname.endsWith('/leads') && !parsed.searchParams.get('status')) {
+          return response([lead], 200, { page: 1, pageSize: 50, total: 1, totalPages: 1 });
+        }
+        if (parsed.pathname.endsWith(`/leads/${lead.id}`)) return response(lead);
+        return response([], 200, { page: 1, pageSize: 50, total: 0, totalPages: 0 });
+      }),
+    );
+
+    mount(<LeadsPage />);
+
+    const card = await screen.findByRole('button', { name: new RegExp(lead.leadCode) });
+    expect(screen.queryByRole('button', { name: 'Chỉnh sửa' })).toBeNull();
+    expect(screen.queryByText('Lịch sử phân công')).toBeNull();
+
+    fireEvent.click(card);
+    expect(await screen.findByRole('button', { name: 'Chỉnh sửa' })).toBeTruthy();
+    expect(screen.getByText('Lịch sử phân công')).toBeTruthy();
+
+    fireEvent.click(card);
+    expect(screen.queryByRole('button', { name: 'Chỉnh sửa' })).toBeNull();
+    expect(screen.queryByText('Lịch sử phân công')).toBeNull();
   });
 });

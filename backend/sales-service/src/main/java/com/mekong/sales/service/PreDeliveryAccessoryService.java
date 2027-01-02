@@ -1,9 +1,14 @@
 package com.mekong.sales.service;
 
+import java.math.BigDecimal;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.DecimalNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.mekong.sales.client.VehicleClient;
 import com.mekong.sales.client.WorkshopCancelAccessoryPayload;
@@ -60,7 +65,8 @@ public class PreDeliveryAccessoryService {
     private static final ObjectMapper CANONICAL_MAPPER = new ObjectMapper()
             .registerModule(new JavaTimeModule())
             .configure(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, false)
-            .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
+            .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
+            .configure(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS, true);
 
     private final ContractRepository contracts;
     private final VehicleHandoverRepository handovers;
@@ -771,7 +777,7 @@ public class PreDeliveryAccessoryService {
         }
         JsonNode incomingNode = canonicalNode(summary);
         if (incomingSeq == currentSeq && req.getLastSummarySnapshot() != null) {
-            if (incomingNode.equals(req.getLastSummarySnapshot())) {
+            if (snapshotsEqual(incomingNode, req.getLastSummarySnapshot())) {
                 return false;
             }
             throw new PreDeliveryAccessoryException(409, "WORKSHOP_SNAPSHOT_CONFLICT");
@@ -801,7 +807,7 @@ public class PreDeliveryAccessoryService {
 
         JsonNode incomingNode = canonicalNode(summary);
         if (incomingSeq == currentSeq && req.getLastSummarySnapshot() != null) {
-            if (incomingNode.equals(req.getLastSummarySnapshot())) {
+            if (snapshotsEqual(incomingNode, req.getLastSummarySnapshot())) {
                 return false;
             }
             throw new PreDeliveryAccessoryException(409, "WORKSHOP_SNAPSHOT_CONFLICT");
@@ -809,6 +815,33 @@ public class PreDeliveryAccessoryService {
 
         req.applyWorkshopSummary(summary, incomingNode);
         return true;
+    }
+
+    private static boolean snapshotsEqual(JsonNode incomingNode, JsonNode storedNode) {
+        return normalizeSnapshotNode(incomingNode).equals(normalizeSnapshotNode(storedNode));
+    }
+
+    private static JsonNode normalizeSnapshotNode(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return node;
+        }
+        if (node.isFloatingPointNumber() || node.isBigDecimal()) {
+            BigDecimal stripped = node.decimalValue().stripTrailingZeros();
+            return new DecimalNode(stripped.compareTo(BigDecimal.ZERO) == 0 ? BigDecimal.ZERO : stripped);
+        }
+        if (node.isObject()) {
+            ObjectNode normalized = CANONICAL_MAPPER.createObjectNode();
+            node.fields().forEachRemaining(entry -> normalized.set(entry.getKey(), normalizeSnapshotNode(entry.getValue())));
+            return normalized;
+        }
+        if (node.isArray()) {
+            ArrayNode normalized = CANONICAL_MAPPER.createArrayNode();
+            for (JsonNode child : node) {
+                normalized.add(normalizeSnapshotNode(child));
+            }
+            return normalized;
+        }
+        return node;
     }
 
     private void markRetryableFailure(UUID operationId, int httpStatus, String errorCode) {

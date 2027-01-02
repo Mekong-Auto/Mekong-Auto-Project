@@ -7,6 +7,8 @@ spring:
   jackson:
     generator:
       write-bigdecimal-as-plain: true
+    deserialization:
+      use-big-decimal-for-floats: true
     serialization:
       write-dates-as-timestamps: false
   mvc:

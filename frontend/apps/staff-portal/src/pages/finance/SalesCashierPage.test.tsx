@@ -71,11 +71,11 @@ function stubFetchWithHistory(fetchMock: typeof fetch, history: (params: URLSear
   });
 }
 
-function openCashier(query = '') {
+function openCashier(query = '', overview = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[`/staff/finance/sales${query}`]}>
+      <MemoryRouter initialEntries={[{ pathname: '/staff/finance/sales', search: query, state: overview ? { cashierOverview: true } : undefined }]}>
         <SalesCashierPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -89,9 +89,24 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it.each([
+  ['deposit', 'Thu cọc giữ VIN'],
+  ['payment', 'Thu tiền hợp đồng'],
+  ['registration-collect', 'Thu hộ đăng ký'],
+  ['registration-spent', 'Chi thực tế đăng ký'],
+])('opens the %s sidebar section with its own heading and no duplicate navigation', (kind, heading) => {
+  stubFetchWithHistory(vi.fn(async () => Response.json({ data: [] })));
+  openCashier(`?kind=${kind}`);
+  expect(screen.getByRole('heading', { name: heading })).toBeTruthy();
+  expect(screen.queryByRole('group', { name: 'Chuyển mục thu ngân' })).toBeNull();
+});
+
 it('tìm hồ sơ theo tên không dấu hoặc số điện thoại và hiển thị hạn giữ, Lead, báo giá', async () => {
   stubFetchWithHistory(vi.fn());
-  openCashier('?kind=payment');
+  openCashier();
+  expect(screen.getByRole('heading', { name: 'Thu tiền bán xe' })).toBeTruthy();
+  fireEvent.click(within(screen.getByRole('group', { name: 'Chuyển mục thu ngân' }))
+    .getByRole('button', { name: 'Thu tiền hợp đồng' }));
   const contractOption = /HD-01 · Nguyễn Văn An · 0901 234 567 · MHFAABAA6R0606252/;
   expect(await screen.findByRole('option', { name: contractOption })).toBeTruthy();
   const contractSearch = screen.getByLabelText(/Tìm theo mã hợp đồng/);
@@ -120,7 +135,7 @@ it('lọc lịch sử theo hồ sơ đang chọn kết hợp trạng thái và t
     return Response.json({ items: [{ transactionId: `${id}-page-${page}`, amount: 250_000, syncStatus: 'PENDING' }], page, pageSize: 20, hasNext: page === 1 });
   });
   stubFetchWithHistory(vi.fn(), history);
-  openCashier('?kind=payment&source=contract-1');
+  openCashier('?kind=payment&source=contract-1', true);
 
   expect(await screen.findByText('all-page-1')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
@@ -168,7 +183,7 @@ it('hiển thị khách hàng, SĐT, VIN và tìm theo tên, SĐT hoặc VIN tr�
     { id: 'reg-1', contractId: 'contract-1', caseCode: 'REG-01', status: 'PREPARING' },
     { id: 'reg-2', contractId: 'contract-820', caseCode: 'REG-02', status: 'PREPARING' },
   ] })));
-  openCashier('?kind=registration-collect');
+  openCashier('?kind=registration-collect', true);
 
   const row = within(await screen.findByRole('row', { name: /REG-01/ }));
   expect(await row.findByText('Nguyễn Văn An')).toBeTruthy();
@@ -595,7 +610,7 @@ it('switches across Thu cọc -> Thu hộ đăng ký (PENDING -> sync -> APPLIED
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/staff/finance/sales?kind=deposit']}>
+      <MemoryRouter initialEntries={['/staff/finance/sales']}>
         <SalesCashierPage />
       </MemoryRouter>
     </QueryClientProvider>,

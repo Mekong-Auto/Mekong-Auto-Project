@@ -83,6 +83,20 @@ afterEach(() => {
   auth.role = 'ROLE_CAR_SALES_STAFF';
 });
 
+it('tách tìm kiếm và lọc nhân viên khỏi nhóm trạng thái, giữ lọc báo giá theo pill', async () => {
+  auth.role = 'ROLE_SALES_MANAGER';
+  renderQuotes('/admin/sales-manager', [quote('draft', 'DRAFT'), quote('approved')]);
+  const search = within(screen.getByRole('group', { name: 'Tìm báo giá' }));
+  expect(search.getByPlaceholderText('Tìm khách hoặc mã báo giá…')).toBeTruthy();
+  expect(search.getByRole('combobox', { name: 'Lọc báo giá theo nhân viên' })).toBeTruthy();
+  const statuses = within(screen.getByRole('group', { name: 'Lọc trạng thái báo giá' }));
+  expect(statuses.getAllByRole('button')).toHaveLength(5);
+  await screen.findByRole('row', { name: /BG-draft/ });
+  fireEvent.click(statuses.getByRole('button', { name: /Đã duyệt/ }));
+  expect(screen.getByRole('row', { name: /BG-approved/ })).toBeTruthy();
+  expect(screen.queryByRole('row', { name: /BG-draft/ })).toBeNull();
+});
+
 describe('In báo giá', () => {
   it('dựng riêng phiếu A4 từ báo giá đã duyệt trước khi mở hộp thoại in', async () => {
     leads.mockResolvedValueOnce({ items: [{

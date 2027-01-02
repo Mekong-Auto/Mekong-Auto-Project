@@ -76,6 +76,44 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('giữ số đếm trong bộ lọc trạng thái và chỉ hiện điều hướng ngày, tuần, tháng ở chế độ lịch', async () => {
+  const rows = [
+    makeAppointment({ customer: { fullName: 'Khách có lịch', phone: null } }),
+    makeAppointment({ id: 'td-completed', status: 'COMPLETED', customer: { fullName: 'Khách đã lái', phone: null } }),
+  ];
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => {
+    const url = new URL(String(input));
+    return Response.json({
+      data: url.pathname.endsWith('/test-drives') ? rows : [],
+      meta: { page: 1, pageSize: 100, totalItems: 2, totalPages: 1 },
+    });
+  }));
+  renderPage();
+
+  const status = within(screen.getByRole('combobox', { name: 'Lọc trạng thái lịch lái thử' }));
+  expect(await status.findByRole('option', { name: 'Tất cả (2)' })).toBeTruthy();
+  expect(status.getByRole('option', { name: 'Đã lên lịch (1)' })).toBeTruthy();
+  expect(status.getByRole('option', { name: 'Đã hoàn thành (1)' })).toBeTruthy();
+  expect(status.getByRole('option', { name: 'Đã huỷ (0)' })).toBeTruthy();
+  expect(status.getByRole('option', { name: 'Thiếu phản hồi (1)' })).toBeTruthy();
+
+  const navigation = within(screen.getByRole('group', { name: 'Điều hướng lịch lái thử' }));
+  expect(navigation.getByRole('button', { name: 'Hôm nay' })).toBeTruthy();
+  fireEvent.click(navigation.getByRole('button', { name: 'Tuần' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Xem danh sách' }));
+  expect(screen.queryByRole('group', { name: 'Điều hướng lịch lái thử' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Hôm nay' })).toBeNull();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Lọc trạng thái lịch lái thử' }), {
+    target: { value: 'NO_FEEDBACK' },
+  });
+  const table = within(screen.getByRole('table'));
+  expect(table.getByRole('row', { name: /Khách đã lái/ })).toBeTruthy();
+  expect(table.queryByRole('row', { name: /Khách có lịch/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Xem lịch' }));
+  expect(screen.getByRole('group', { name: 'Điều hướng lịch lái thử' })).toBeTruthy();
+  expect(screen.getByRole('combobox', { name: 'Lọc trạng thái lịch lái thử' })).toHaveProperty('value', 'NO_FEEDBACK');
+});
+
 describe('TestDrivesPage — Phân công lại lịch lái thử', () => {
   it('cho phép SALES_MANAGER phân công lại, chặn gửi lặp khi đang lưu và cập nhật bảng + ngăn chi tiết', async () => {
     let currentStaffId = STAFF_1.id;
