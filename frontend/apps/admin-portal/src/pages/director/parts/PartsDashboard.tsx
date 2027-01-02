@@ -1,7 +1,29 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PARTS_API_BASE } from '@mekong/api-client';
 import { useAuth } from '@mekong/auth';
-import { ChevronRight, FileSpreadsheet, Printer, RefreshCw, AlertCircle } from 'lucide-react';
+import {
+  ChartNoAxesCombined,
+  Store,
+  ShoppingBag,
+  ReceiptText,
+  Warehouse,
+  TriangleAlert,
+  PackageX,
+  Truck,
+  Package,
+  ClipboardList,
+  ArrowDownLeft,
+  ArrowUpRight,
+  ArrowLeftRight,
+  Wallet,
+  CalendarDays,
+  Clock3,
+  ChevronRight,
+  FileSpreadsheet,
+  Printer,
+  RefreshCw,
+  AlertCircle,
+} from 'lucide-react';
 import {
   calculate,
   validateReport,
@@ -32,10 +54,24 @@ const presets = ['Hôm nay', '7 ngày qua', 'Tháng này', 'Quý này', 'Năm na
 const todayVN = () =>
   new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
 type Metric = [string, number | null, string?, (number | null)?];
-function Metrics({ items, compare }: { items: Metric[]; compare: boolean }) {
+const salesIcons = [ChartNoAxesCombined, Store, ShoppingBag, ReceiptText];
+const metricIcons = [
+  [...salesIcons, Warehouse, TriangleAlert, PackageX, Truck],
+  [...salesIcons, Wallet, Package, ClipboardList, ReceiptText],
+  [Warehouse, Package, TriangleAlert, PackageX, Warehouse, ClipboardList, Package, Clock3],
+  [ReceiptText, ArrowDownLeft, ArrowUpRight, ArrowLeftRight],
+  [ClipboardList, Package, Warehouse, PackageX, Truck, ReceiptText, Truck, Clock3],
+  [Clock3, Package, Warehouse, ShoppingBag],
+];
+
+function Metrics({ items, compare, tab }: { items: Metric[]; compare: boolean; tab: number }) {
   return (
     <div className="pd-metrics">
-      {items.map(([label, value, unit = '', old]) => {
+      {items.map(([label, value, unit = '', old], index) => {
+        const Icon = metricIcons[tab][index] ?? Package;
+        const warning = value && (Icon === TriangleAlert || Icon === PackageX || Icon === Clock3);
+        const formatted = value == null ? '—' : unit === 'đồng' ? compact(value) : display(value);
+        const [amount, scale] = String(formatted).split(' ');
         const delta = old != null && value != null ? value - old : null;
         const change =
           delta == null
@@ -47,10 +83,13 @@ function Metrics({ items, compare }: { items: Metric[]; compare: boolean }) {
                 : null;
         return (
           <article key={label}>
-            <span>{label}</span>
-            <strong title={display(value) + ' ' + unit}>
-              {value == null ? '—' : unit === '₫' ? compact(value) : display(value)}{' '}
-              {value != null && unit}
+            <span className="pd-metric-label">
+              {label}
+              <Icon size={30} aria-hidden="true" className={warning ? 'pd-icon-warn' : ''} />
+            </span>
+            <strong title={value == null ? '—' : display(value) + ' ' + unit}>
+              {amount}{' '}
+              {value != null && unit && <span>{[scale, unit].filter(Boolean).join(' ')}</span>}
             </strong>
             {compare && old !== undefined && (
               <small className={delta && change ? (delta > 0 ? 'pd-green' : 'pd-red') : ''}>
@@ -174,8 +213,8 @@ export function PartsDashboard() {
               />
             </>
           ) : (
-            <span>
-              {dateVN(from)} – {dateVN(to)}
+            <span className="pd-date">
+              <CalendarDays size={15} aria-hidden="true" /> {dateVN(from)} – {dateVN(to)}
             </span>
           )}
           <button aria-label="Tải lại" title="Tải lại" onClick={() => setRefresh((r) => r + 1)}>
@@ -241,20 +280,20 @@ function Content({ data, from, to, tab, compare, setCompare, navigate, filter }:
   const inPeriod = s.orders.filter((o) => o.day >= from && o.day <= to);
   const pos = totals(s.sales.filter((i) => i.channel === 'POS'));
   const sales: Metric[] = [
-    ['Tổng doanh số', r.gross, '₫', b.gross],
-    ['Bán tại quầy', pos.gross, '₫'],
+    ['Tổng doanh số', r.gross, 'đồng', b.gross],
+    ['Bán tại quầy', pos.gross, 'đồng'],
     [
       'Đơn khách hoàn tất',
       sum(
         s.sales.filter((i) => i.channel !== 'POS'),
         (i) => i.amount,
       ),
-      '₫',
+      'đồng',
     ],
     ['Giao dịch', r.count, '', b.count],
   ];
   const stock: Metric[] = [
-    ['Giá trị tồn hiện tại', s.value, '₫'],
+    ['Giá trị tồn hiện tại', s.value, 'đồng'],
     ['Đến ngưỡng an toàn', s.low.length, 'mã'],
     ['Hết khả dụng', s.empty.length, 'mã'],
     ['Đơn hãng còn mở', s.active.length],
@@ -267,14 +306,14 @@ function Content({ data, from, to, tab, compare, setCompare, navigate, filter }:
     ['Tồn thực tế', s.value === null ? null : sum(s.stock, (i) => i.stock ?? 0)],
     ['Đã giữ', s.value === null ? null : sum(s.stock, (i) => i.held ?? 0)],
     ['Khả dụng', s.value === null ? null : sum(s.stock, (i) => i.available ?? 0)],
-    ['Chậm từ 90 ngày', s.value === null ? null : sum(s.stale, (i) => i.value ?? 0), '₫'],
+    ['Chậm từ 90 ngày', s.value === null ? null : sum(s.stale, (i) => i.value ?? 0), 'đồng'],
   ];
   const revenue: Metric[] = [
     ...sales,
-    ['Vốn xuất tại quầy', pos.cost, '₫'],
+    ['Vốn xuất tại quầy', pos.cost, 'đồng'],
     ['Số lượng bán', r.qty, '', b.qty],
     ['Mã đã bán', s.best.length],
-    ['Trung bình / giao dịch', r.average, '₫', b.average],
+    ['Trung bình / giao dịch', r.average, 'đồng', b.average],
   ];
   const move: Metric[] = [
     ['Dòng giao dịch', data.movements.length],
@@ -328,7 +367,9 @@ function Content({ data, from, to, tab, compare, setCompare, navigate, filter }:
     <>
       <div className="pd-head">
         <div className="pd-tools">
-          <span>Cập nhật {stamp}</span>
+          <span className="pd-date">
+            <Clock3 size={14} aria-hidden="true" /> Cập nhật {stamp}
+          </span>
           {tab < 2 && (
             <label>
               <input
@@ -356,7 +397,7 @@ function Content({ data, from, to, tab, compare, setCompare, navigate, filter }:
           </button>
         </div>
       </div>
-      <Metrics items={metrics} compare={compare} />
+      <Metrics tab={tab} items={metrics} compare={compare} />
       {tab < 2 && (
         <>
           <div className="pd-grid">
@@ -439,8 +480,8 @@ function Content({ data, from, to, tab, compare, setCompare, navigate, filter }:
           />
         ))}
       <p className="pd-small">
-        Đơn vị tiền · VND. In và xuất Excel gồm toàn bộ dữ liệu của tab trước khi tìm kiếm hoặc lọc
-        bảng.
+        Đơn vị tiền tệ là đồng Việt Nam. In và xuất Excel gồm toàn bộ dữ liệu của tab trước khi tìm
+        kiếm hoặc lọc bảng.
       </p>
     </>
   );

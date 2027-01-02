@@ -1,3 +1,4 @@
+import '../pages/parts/staff-parts.css';
 import { Navigate, type RouteObject } from 'react-router-dom';
 import { PartsRevenuePage } from '../pages/parts/PartsRevenuePage';
 import { RequirePermission, RequireRole } from '../app/guards';

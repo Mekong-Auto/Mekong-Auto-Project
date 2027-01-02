@@ -19,6 +19,7 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from 'lucide-react';
+import { getPartAvailability } from '../lib/part-availability';
 import type { PartSummaryDTO } from '@mekong/types';
 import { getParts, getPartDetailById, getPartImageUrl } from '../services/parts';
 import { loadPartCandidates, filterPartPage } from '../services/partsFilter';
@@ -26,6 +27,7 @@ import { cn } from '../lib/cn';
 import { formatVND } from '../lib/format';
 import { Container, Eyebrow } from '../components/ui/Section';
 import { Button, buttonStyles } from '../components/ui/Button';
+import { PartDetailDialog } from '../components/PartDetailDialog';
 import { PartOrderModal, type PartOrderType } from '../components/PartOrderModal';
 import { dealer } from '../data/content';
 
@@ -193,25 +195,41 @@ export function PartsCatalogPage() {
     void current.refetch();
   };
 
-  // Query chi tiết phụ tùng khi mở modal
-  const { data: partDetail, isLoading: isLoadingDetail } = useQuery({
-    queryKey: ['customer-part-detail', selectedPartId],
-    queryFn: () => (selectedPartId ? getPartDetailById(selectedPartId) : null),
-    enabled: !!selectedPartId,
+  // Dùng chung truy vấn chi tiết khi xem sản phẩm và khi đặt hẹn.
+  const activePartId = selectedPartId ?? orderPart?.partId;
+  const { data: partDetail, isLoading: isLoadingDetail, dataUpdatedAt } = useQuery({
+    queryKey: ['customer-part-detail', activePartId],
+    queryFn: () => (activePartId ? getPartDetailById(activePartId) : null),
+    enabled: !!activePartId,
     refetchInterval: 60_000,
     refetchOnWindowFocus: 'always',
     refetchOnMount: 'always',
   });
+
+  const activeRow = data?.content.find(item => item.partId === activePartId);
+  const latestPart = activeRow && current.dataUpdatedAt > dataUpdatedAt
+    ? activeRow
+    : partDetail ?? activeRow;
+
+
+  const closePartModal = () => {
+    if (activeRow && latestPart && (
+      activeRow.quantityAvailable !== latestPart.quantityAvailable ||
+      activeRow.stockStatus !== latestPart.stockStatus ||
+      activeRow.status !== latestPart.status
+    )) {
+      void current.refetch();
+    }
+    setSelectedPartId(null);
+    setOrderPart(null);
+  };
 
   const handleOpenDetail = (id: string) => {
     setSelectedPartId(id);
   };
 
   const handleOpenOrder = (part: PartSummaryDTO, type: PartOrderType = 'service') => {
-    if (part.status === 'DISCONTINUED') {
-      alert('Sản phẩm này hiện đã ngừng kinh doanh, không thể đặt lịch hẹn lắp đặt.');
-      return;
-    }
+    if (!getPartAvailability(part).maxQuantity) return;
     setOrderPart(part);
     setOrderType(type);
   };
@@ -544,7 +562,7 @@ export function PartsCatalogPage() {
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
-                  <CheckCircle2 size={12} /> Sẵn sàng giao / Lắp đặt tại xưởng
+                  <CheckCircle2 size={12} /> Nhận tại quầy hoặc lắp đặt tại xưởng
                 </span>
               )}
               <button
@@ -623,7 +641,9 @@ export function PartsCatalogPage() {
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {data.content
                 .filter((part) => (part.status || 'ACTIVE') === 'ACTIVE')
-                .map((part) => {
+                .map((row) => {
+                const part = latestPart?.partId === row.partId ? latestPart : row;
+                const stock = getPartAvailability(part);
                 const modelTag = extractCarModel(part.partName);
                 const title = cleanPartName(part.partName);
 
@@ -663,8 +683,8 @@ export function PartsCatalogPage() {
                         <span className="rounded-lg bg-mist px-2.5 py-1 font-medium text-ink-2">
                           Quy cách: <strong>{part.unit}</strong>
                         </span>
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700">
-                          <Check size={11} /> Sẵn hàng tại đại lý
+                        <span className={`rounded-lg px-2.5 py-1 font-medium ${stock.color}`}>
+                          {stock.label}
                         </span>
                       </div>
                     </div>
@@ -691,9 +711,10 @@ export function PartsCatalogPage() {
                           variant="primary"
                           size="sm"
                           className="h-10 text-xs font-bold"
+                          disabled={!stock.maxQuantity}
                           onClick={() => handleOpenOrder(part, 'service')}
                         >
-                          Hẹn lắp đặt
+                          {stock.maxQuantity ? 'Hẹn lắp đặt' : 'Chưa thể đặt'}
                         </Button>
                       </div>
                     </div>
@@ -833,14 +854,14 @@ export function PartsCatalogPage() {
                   <div className="flex items-center justify-between text-xs font-bold tracking-wider text-brand-600 uppercase">
                     <span>Khung Gầm & Hệ Dẫn Động 4x4</span>
                     <span className="inline-flex items-center gap-1 text-emerald-600 font-semibold lowercase">
-                      <CheckCircle2 size={13} /> sẵn phụ tùng tại xưởng
+                      <CheckCircle2 size={13} /> Lắp đặt tại xưởng
                     </span>
                   </div>
                   <h3 className="mt-2.5 text-xl font-extrabold text-ink sm:text-2xl">
                     Vững Vàng Mọi Địa Hình Với Linh Kiện Chuẩn Hãng
                   </h3>
                   <p className="mt-2 text-xs sm:text-sm leading-relaxed text-muted">
-                    Toàn bộ linh kiện hệ thống giảm xóc, rô-tuyn, phanh đĩa và lọc nhớt cho các dòng xe bán tải & SUV luôn sẵn sàng tại xưởng dịch vụ Mekong Auto, đảm bảo lắp ráp chuẩn xác theo thông số Toyota.
+                    Tra cứu tồn kho giảm xóc, rô-tuyn, phanh đĩa và lọc nhớt cho xe bán tải và SUV trước khi đặt lịch lắp đặt tại xưởng Mekong Auto.
                   </p>
                 </div>
 
@@ -945,109 +966,23 @@ export function PartsCatalogPage() {
         </Container>
       </section>
 
-      {/* 6. MODAL CHI TIẾT LINH KIỆN (USER-FRIENDLY POPUP) */}
       {selectedPartId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="relative w-full max-w-xl rounded-4xl border border-line bg-white p-6 sm:p-8 shadow-2xl">
-            <button
-              type="button"
-              onClick={() => setSelectedPartId(null)}
-              className="absolute top-6 right-6 rounded-full p-2 text-muted hover:bg-mist hover:text-ink"
-            >
-              <X size={18} />
-            </button>
-
-            {isLoadingDetail ? (
-              <div className="py-16 text-center">
-                <RefreshCw className="mx-auto size-8 animate-spin text-brand-600" />
-                <p className="mt-3 text-xs font-semibold text-muted">Đang nạp thông tin linh kiện...</p>
-              </div>
-            ) : partDetail ? (
-              <div>
-                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-                  <div className="flex h-36 w-full sm:w-40 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-b from-slate-50 to-mist/60 p-3 border border-line">
-                    <img
-                      src={getPartImageUrl(partDetail.partName)}
-                      alt={cleanPartName(partDetail.partName)}
-                      className="h-full w-full object-contain select-none"
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-ink-2 uppercase">
-                        <Car size={12} className="text-brand-600" /> {extractCarModel(partDetail.partName)}
-                      </span>
-                      <span className="font-mono text-xs font-semibold text-muted">{partDetail.partNumber}</span>
-                    </div>
-
-                    <h2 className="mt-2 text-xl sm:text-2xl font-extrabold text-ink">
-                      {cleanPartName(partDetail.partName)}
-                    </h2>
-                    <p className="mt-1 text-xs text-muted">Phụ tùng chính hãng đạt chứng nhận kiểm định chất lượng Toyota</p>
-                  </div>
-                </div>
-
-                {/* Các thông số kỹ thuật phục vụ người dùng */}
-                <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
-                  <div className="rounded-2xl border border-line bg-mist/60 p-3.5">
-                    <span className="text-[11px] font-bold text-muted uppercase">Quy cách</span>
-                    <p className="mt-0.5 text-sm font-bold text-ink">{partDetail.unit}</p>
-                  </div>
-                  <div className="rounded-2xl border border-line bg-mist/60 p-3.5">
-                    <span className="text-[11px] font-bold text-muted uppercase">Thời hạn bảo hành</span>
-                    <p className="mt-0.5 text-sm font-bold text-emerald-600">{partDetail.warrantyMonths} Tháng</p>
-                  </div>
-                  <div className="rounded-2xl border border-line bg-mist/60 p-3.5">
-                    <span className="text-[11px] font-bold text-muted uppercase">Tình trạng</span>
-                    {partDetail.status === 'DISCONTINUED' ? (
-                      <p className="mt-0.5 text-sm font-bold text-rose-600">Ngừng kinh doanh</p>
-                    ) : (
-                      <p className="mt-0.5 text-sm font-bold text-brand-600">Sẵn hàng tại đại lý</p>
-                    )}
-                  </div>
-                </div>
-
-                {/* Khung giá & Hành động */}
-                <div className="mt-6 flex flex-col gap-4 rounded-3xl border border-brand-100 bg-brand-50/70 p-5 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <span className="text-xs font-semibold text-brand-700">Giá niêm yết phụ tùng</span>
-                    <div className="text-2xl font-extrabold text-brand-900 tabular-nums">
-                      {formatVND(partDetail.retailPrice)}
-                    </div>
-                  </div>
-
-                  {partDetail.status === 'DISCONTINUED' ? (
-                    <Button variant="outline" size="md" disabled className="cursor-not-allowed opacity-60">
-                      Đã ngừng kinh doanh
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="brand"
-                      size="md"
-                      onClick={() => {
-                        setSelectedPartId(null);
-                        handleOpenOrder(partDetail, 'service');
-                      }}
-                    >
-                      Đặt lịch hẹn lắp đặt ngay
-                    </Button>
-                  )}
-                </div>
-
-                <p className="mt-4 text-center text-xs text-muted">
-                  Được kiểm tra miễn phí độ rơ, phanh và áp suất lốp khi lắp ráp tại xưởng dịch vụ Mekong Auto.
-                </p>
-              </div>
-            ) : null}
-          </div>
-        </div>
+        <PartDetailDialog
+          part={partDetail && { ...partDetail, ...latestPart }}
+          loading={isLoadingDetail}
+          onClose={closePartModal}
+          onOrder={(part) => {
+            setSelectedPartId(null);
+            handleOpenOrder(part, 'service');
+          }}
+        />
       )}
 
       {/* 7. MODAL ĐẶT MUA / HẸN THAY THẾ TẠI XƯỞNG */}
       <PartOrderModal
-        part={orderPart}
+        part={orderPart ? latestPart ?? orderPart : null}
         initialOrderType={orderType}
-        onClose={() => setOrderPart(null)}
+        onClose={closePartModal}
       />
     </div>
   );

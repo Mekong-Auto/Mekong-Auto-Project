@@ -45,7 +45,7 @@ export function Trend({
   const names = warehouse ? ['Nhập', 'Xuất'] : ['Tổng doanh số', 'Trong đó tại quầy'];
   return (
     <section className="pd-panel">
-      <h2>{warehouse ? 'Số lượng nhập và xuất' : 'Doanh số theo chứng từ'}</h2>
+      <h2>{warehouse ? 'Số lượng nhập và xuất' : 'Doanh số theo chứng từ (đồng)'}</h2>
       <div className="pd-legend">
         {names.map((n, i) => (
           <span key={n}>
@@ -60,7 +60,7 @@ export function Trend({
       ) : (
         <>
           <svg
-            viewBox="0 0 590 198"
+            viewBox="-45 0 635 198"
             role="img"
             aria-label={
               names.join(' và ') + (warehouse ? ' theo số lượng' : ' theo kỳ, đơn vị đồng')
@@ -93,7 +93,7 @@ export function Trend({
                   <g key={i}>
                     <title>
                       {dateVN(r.day)} – {dateVN(r.end)} · {names[j]} {display(r[k])}{' '}
-                      {warehouse ? '' : '₫'}
+                      {warehouse ? '' : 'đồng'}
                     </title>
                     {warehouse ? (
                       <rect
@@ -124,7 +124,7 @@ export function Trend({
                   {dateVN(r.day)} – {dateVN(r.end)}
                 </span>
                 <b>
-                  {display(r.a)} / {display(r.b)} {warehouse ? '' : '₫'}
+                  {display(r.a)} / {display(r.b)} {warehouse ? '' : 'đồng'}
                 </b>
               </div>
             ))}
@@ -159,7 +159,7 @@ export function Sources({ s }: { s: Summary }) {
             : '#e8edf5',
         }}
       >
-        <b>{compact(s.revenue.gross)} ₫</b>
+        <b>{compact(s.revenue.gross)} đồng</b>
       </div>
       {rows.map((r, i) => (
         <div key={r.label} className="pd-head pd-small">
@@ -167,7 +167,7 @@ export function Sources({ s }: { s: Summary }) {
             <i style={{ background: palette[i] }} />
             {r.label}
           </span>
-          <b title={display(r.value) + ' ₫'}>{display(r.ratio)}%</b>
+          <b title={display(r.value) + ' đồng'}>{display(r.ratio)}%</b>
         </div>
       ))}
     </section>
