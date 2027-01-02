@@ -9,6 +9,7 @@ import { ContractHandoverSummary } from './ContractHandoverSummary';
 import { ContractReviewActions, ContractScanDownload } from './ContractReviewActions';
 import { ContractCancellation } from './ContractCancellation';
 import { ContractDepositNotice } from './ContractDepositNotice';
+import { SignedScanSelection } from './SignedScanSelection';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useParams } from 'react-router-dom';
@@ -30,6 +31,7 @@ import {
 import { getCustomer } from '../../features/sales/services/customers';
 import { EMPTY_PRINT_DRAFT, contractPrintDraftKey, customerPrintFields, leadPrintFields, pickPrintSupplement, readContractPrintDraft, type ContractPrintDraftPatch } from '../../features/sales/lib/contract-print-draft';
 import { formatVietnameseMoney } from '../../features/sales/lib/vietnamese-money-words';
+import { prepareSignedScan, signedScanSelectionError, SIGNED_SCAN_ACCEPT } from '../../features/sales/lib/signed-scan-files';
 import { refreshContractWorkflow } from '../../features/sales/hooks/refresh-contract-workflow';
 import {
   contractBalance,
@@ -57,16 +59,6 @@ const paymentMethodLabels: Record<SalesContractPaymentMethod, string> = {
   FINANCING: 'Vay ngân hàng',
   OTHER: 'Khác',
 };
-
-const SIGNED_DOCUMENT_ACCEPT = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png';
-const MAX_SIGNED_DOCUMENT_BYTES = 10 * 1024 * 1024;
-
-function signedDocumentError(file: File): string | undefined {
-  if (file.size === 0) return 'File bản scan đang trống.';
-  if (file.size > MAX_SIGNED_DOCUMENT_BYTES) return 'Dung lượng file vượt quá 10 MB.';
-  if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type)) return 'Chỉ nhận file PDF, JPG hoặc PNG.';
-  return undefined;
-}
 
 const signingDateFormat = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -129,7 +121,7 @@ export function ContractDetailPage() {
   const canReview = user?.roles.some((role) => role.replace(/^ROLE_/, '') === 'SALES_MANAGER') ?? false;
   const cashier = user?.roles.some((role) => role.replace(/^ROLE_/, '') === 'FINANCE_CASHIER') ?? false;
   const [paymentMethod, setPaymentMethod] = useState<SalesContractPaymentMethod | ''>('');
-  const [signedFileSelection, setSignedFileSelection] = useState<{ contractId: string; file: File }>();
+  const [signedFileSelection, setSignedFileSelection] = useState<{ contractId: string; files: File[] }>();
   const [reviewFeedback, setReviewFeedback] = useState<{ contractId: string; message: string }>();
   const [editingLegalPrintFor, setEditingLegalPrintFor] = useState<string>();
   const legalPrint = useContractLegalPrint();
@@ -156,8 +148,8 @@ export function ContractDetailPage() {
   });
   const watchReview = canWrite && !canReview && Boolean(accessToken && !accessToken.startsWith('demo.')
     && contract?.salesStaffId === user?.id && contract?.contractStatus !== 'CANCELLED');
-  const signedFile = signedFileSelection?.contractId === contract?.id ? signedFileSelection?.file : undefined;
-  const signedFileError = signedFile ? signedDocumentError(signedFile) : undefined;
+  const signedFiles = signedFileSelection?.contractId === contract?.id ? signedFileSelection?.files ?? [] : [];
+  const signedFileError = signedScanSelectionError(signedFiles);
   const loadedContractId = contract?.id;
   useEffect(() => {
     if (hash === '#vehicle-handover' && loadedContractId) {
@@ -261,11 +253,11 @@ export function ContractDetailPage() {
     },
   });
   const uploadMutation = useMutation({
-    mutationFn: () => {
-      if (!accessToken || !contract || !signedFile) throw new Error('Chọn bản scan hợp đồng đã ký trước.');
+    mutationFn: async () => {
+      if (!accessToken || !contract || !signedFiles.length) throw new Error('Chọn bản scan hợp đồng đã ký trước.');
       if (!canUploadSignedDocument) throw new Error('Chỉ nộp bản scan khi bản in đã được chốt và hợp đồng đang chờ ký.');
-      if (signedFileError) throw new Error(signedFileError);
-      return uploadSignedContractDocument(contract.id, signedFile, accessToken);
+      const file = await prepareSignedScan(signedFiles);
+      return uploadSignedContractDocument(contract.id, file, accessToken);
     },
     onSuccess: (workflow) => {
       setSignedFileSelection((current) => current?.contractId === workflow.contractId ? undefined : current);
@@ -637,6 +629,8 @@ export function ContractDetailPage() {
               key={`acc-${contract.id}`}
               contractId={contract.id}
               contractNumber={contract.contractNumber}
+              quotationId={contract.quotationId}
+              quotationAccessoriesAmount={quotationQuery.data?.accessoriesAmount}
               accessToken={accessToken}
               canWrite={canWrite}
               contractCancelled={contract.contractStatus === 'CANCELLED'}
@@ -744,10 +738,11 @@ export function ContractDetailPage() {
                         <input
                           key={contract.id}
                           type="file"
-                          accept={SIGNED_DOCUMENT_ACCEPT}
+                          multiple
+                          accept={SIGNED_SCAN_ACCEPT}
                           onChange={(event) => {
-                            const file = event.target.files?.[0];
-                            setSignedFileSelection(file ? { contractId: contract.id, file } : undefined);
+                            uploadMutation.reset();
+                            setSignedFileSelection({ contractId: contract.id, files: Array.from(event.target.files ?? []) });
                           }}
                           disabled={uploadMutation.isPending}
                           aria-invalid={Boolean(signedFileError)}
@@ -755,11 +750,11 @@ export function ContractDetailPage() {
                           className="mt-2 block w-full text-[10px] font-normal text-ink file:mr-2 file:rounded-lg file:border-0 file:bg-white file:px-2.5 file:py-1.5 file:text-[10px] file:font-bold"
                         />
                       </label>
-                      {signedFile ? <p className="break-all text-[9px] text-muted">{signedFile.name}</p> : null}
+                      <SignedScanSelection files={signedFiles} />
                       {signedFileError && <p id="signed-document-file-error" role="alert" className="text-xs text-red-800">{signedFileError}</p>}
                       <Button
                         className="w-full"
-                        disabled={!signedFile || Boolean(signedFileError) || uploadMutation.isPending}
+                        disabled={!signedFiles.length || Boolean(signedFileError) || uploadMutation.isPending}
                         onClick={() => uploadMutation.mutate()}
                       >
                         <Upload size={14} />

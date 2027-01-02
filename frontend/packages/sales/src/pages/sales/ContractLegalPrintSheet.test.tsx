@@ -259,9 +259,10 @@ describe('Duyệt và nộp bản scan hợp đồng', () => {
     const fetchMock = renderContract(customer, { ...contract, signedAt: null }, 'APPROVED');
     const guide = within(await screen.findByRole('region', { name: 'Ký và nộp bản scan' }));
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'in hợp đồng' }).disabled).toBe(false));
-    const input = guide.getByLabelText('Bản scan đã ký với khách');
+    const input = guide.getByLabelText<HTMLInputElement>('Bản scan đã ký với khách');
     const submit = guide.getByRole<HTMLButtonElement>('button', { name: 'Tải lên & gửi xác minh' });
     expect(submit.disabled).toBe(true);
+    expect(input.multiple).toBe(true);
 
     fireEvent.change(input, { target: { files: [new File(['text'], 'hop-dong.txt', { type: 'text/plain' })] } });
     expect(guide.getByRole('alert').textContent).toBe('Chỉ nhận file PDF, JPG hoặc PNG.');
@@ -281,5 +282,35 @@ describe('Duyệt và nộp bản scan hợp đồng', () => {
     const upload = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith('/workflow/signed-document') && init?.method === 'POST');
     expect((upload?.[1]?.body as FormData).get('file')).toBe(validFile);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'in hợp đồng' }).disabled).toBe(true);
+  });
+
+  it('liệt kê nhiều ảnh theo thứ tự và nộp một PDF cho quản lý xác minh', async () => {
+    const fetchMock = renderContract(customer, { ...contract, signedAt: null }, 'APPROVED');
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 800, height: 1200, close: vi.fn() }));
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillRect: vi.fn(), drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) => callback(new Blob(['jpeg'])));
+
+    const guide = within(await screen.findByRole('region', { name: 'Ký và nộp bản scan' }));
+    const input = guide.getByLabelText('Bản scan đã ký với khách');
+    const pdf = new File(['%PDF'], 'trang.pdf', { type: 'application/pdf' });
+    const files = [new File(['1'], 'trang-1.jpg', { type: 'image/jpeg' }),
+      new File(['2'], 'trang-2.png', { type: 'image/png' })];
+
+    fireEvent.change(input, { target: { files: [pdf, files[0]] } });
+    expect(guide.getByRole('alert').textContent).toMatch(/Không chọn PDF cùng các file khác/);
+    expect(guide.getByRole<HTMLButtonElement>('button', { name: 'Tải lên & gửi xác minh' }).disabled).toBe(true);
+    fireEvent.change(input, { target: { files } });
+    const selected = within(guide.getByRole('list', { name: 'Các trang scan đã chọn' }));
+    expect(selected.getAllByRole('listitem').map((page) => page.textContent)).toEqual(files.map((file) => file.name));
+    fireEvent.click(guide.getByRole('button', { name: 'Tải lên & gửi xác minh' }));
+
+    expect(await screen.findByText('Bản scan đang chờ quản lý xác minh.')).toBeTruthy();
+    const uploads = fetchMock.mock.calls.filter(([url, init]) => String(url).endsWith('/workflow/signed-document') && init?.method === 'POST');
+    expect(uploads).toHaveLength(1);
+    const form = uploads[0][1]?.body as FormData;
+    expect(form.getAll('file')).toHaveLength(1);
+    expect(form.get('file')).toMatchObject({ name: 'ban-scan-da-ky.pdf', type: 'application/pdf' });
   });
 });

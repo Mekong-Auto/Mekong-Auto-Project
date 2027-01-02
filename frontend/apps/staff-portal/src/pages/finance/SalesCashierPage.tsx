@@ -58,6 +58,10 @@ function normalizeCashierSearch(value: string) {
   return value.trim().toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replaceAll('đ', 'd');
 }
 
+function cashierPhoneSearch(needle: string) {
+  return /^[+\d().\s-]+$/.test(needle) ? needle.replace(/\D/g, '') : '';
+}
+
 function holdRemaining(expiresAt: string, now: number) {
   const minutes = Math.ceil((Date.parse(expiresAt) - now) / 60_000);
   if (!Number.isFinite(minutes)) return 'Chưa xác định hạn giữ';
@@ -216,7 +220,7 @@ function VehicleCashierPanel({
           ? Math.max(0, selected.totalPrice - Number(activeBalance.salesConfirmedPaidAmount))
           : selected.remaining;
   const needle = normalizeCashierSearch(filter);
-  const phoneNeedle = /^[+\d().\s-]+$/.test(needle) ? needle.replace(/\D/g, '') : '';
+  const phoneNeedle = cashierPhoneSearch(needle);
   const visible = options.filter((option) => option === selected || normalizeCashierSearch(option.label).includes(needle)
     || Boolean(phoneNeedle && option.phone?.replace(/\D/g, '').includes(phoneNeedle)));
 
@@ -699,10 +703,13 @@ function RegistrationExpenseCashierPanel({
   const selected = cases.find((row) => row.id === sourceId);
   const canRecord = Boolean(selected && selected.status !== 'SETTLED' && !casesQuery.isError);
   const needle = normalizeCashierSearch(filter);
+  const phoneNeedle = cashierPhoneSearch(needle);
   const visible = cases.filter((row) => {
     const contract = contractsById.get(row.contractId);
-    const fields = [row.caseCode, row.contractId, contract?.contractNumber, contract?.customer?.fullName, contract?.vin];
-    return row === selected || normalizeCashierSearch(fields.join(' ')).includes(needle);
+    const phone = contract?.customer?.phone;
+    const fields = [row.caseCode, row.contractId, contract?.contractNumber, contract?.customer?.fullName, phone, contract?.vin];
+    return row === selected || normalizeCashierSearch(fields.join(' ')).includes(needle)
+      || Boolean(phoneNeedle && phone?.replace(/\D/g, '').includes(phoneNeedle));
   });
 
   const activeId = pending.attempt?.registrationExpenseId ?? pending.transaction?.registrationExpenseId ?? selected?.id ?? '';
@@ -824,7 +831,7 @@ function RegistrationExpenseCashierPanel({
         {!unresolved && (
           <>
             <label className="block space-y-1 text-sm">
-              Tìm theo mã hồ sơ, hợp đồng, tên khách hoặc VIN
+              Tìm theo mã hồ sơ, hợp đồng, tên khách, SĐT hoặc VIN
               <input
                 className={inputClass}
                 value={filter}

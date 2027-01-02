@@ -359,9 +359,17 @@ export function CreateContractPage() {
   const canResolvePrefill = canWrite && wantsPrefill && candidatesQuery.isSuccess
     && (!candidates.length || candidateLeadsQuery.isSuccess) && !hasManualSelection;
   const now = Date.now();
+  const unlinkedCandidates = candidates.flatMap(({ quotation, reservation }) => {
+    const lead = leadsById.get(quotation.leadId);
+    if (!lead || lead.customerId != null || !isCurrentApprovedQuotation(quotation, now)
+      || !isContractDraftReservation(reservation, now)) return [];
+    return [{ lead, quotation, reservation }];
+  });
+  const matchesRequestedSource = ({ quotation, reservation }: (typeof candidates)[number]) =>
+    (!requestedReservationId || reservation.id === requestedReservationId)
+    && (!requestedQuotationId || quotation.id === requestedQuotationId);
   const requestedCandidate = canResolvePrefill ? candidates.find(({ quotation, reservation }) => {
-    if (requestedReservationId && reservation.id !== requestedReservationId) return false;
-    if (requestedQuotationId && quotation.id !== requestedQuotationId) return false;
+    if (!matchesRequestedSource({ quotation, reservation })) return false;
     if (!isCurrentApprovedQuotation(quotation, now) || !isContractDraftReservation(reservation, now)) return false;
     const lead = leadsById.get(quotation.leadId);
     return Boolean(lead && canCreateForLead(lead));
@@ -601,7 +609,21 @@ export function CreateContractPage() {
       <form onSubmit={handleSubmit} className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-4">
           <Section title="01 · Nguồn dữ liệu" icon={<FileCheck2 size={17} />}>
-            {canResolvePrefill && !requestedCandidate && attemptedPrefill.current !== locationKey && (
+            {unlinkedCandidates.length > 0 && (
+              <div role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <p className="font-bold">Lead chưa được gắn Hồ sơ khách hàng nên chưa thể lập hợp đồng.</p>
+                <ul className="my-2 max-h-40 list-disc space-y-1 overflow-y-auto pl-4">
+                  {unlinkedCandidates.map(({ lead, reservation }) => (
+                    <li key={reservation.id}>{customerName(lead)} · {lead.leadCode} · VIN {reservation.vin}</li>
+                  ))}
+                </ul>
+                <Link to={`${salesBasePath}/leads`} className="font-bold text-brand-700 hover:underline">
+                  Mở danh sách Lead để gắn Hồ sơ khách hàng
+                </Link>
+              </div>
+            )}
+            {canResolvePrefill && !requestedCandidate && attemptedPrefill.current !== locationKey
+              && !unlinkedCandidates.some(matchesRequestedSource) && (
               <p role="status" className="mb-3 rounded-xl bg-amber-50 p-3 text-[11px] text-amber-900">
                 Không tìm thấy lượt giữ VIN còn hiệu lực khớp với liên kết. Vui lòng kiểm tra báo giá và lượt giữ VIN.
               </p>

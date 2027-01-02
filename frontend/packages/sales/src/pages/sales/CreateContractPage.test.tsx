@@ -103,6 +103,24 @@ afterEach(() => {
 });
 
 describe('Tạo hợp đồng và chuẩn bị bản in', () => {
+  it('hiện rõ Lead chưa gắn hồ sơ khách hàng dù đang có lượt giữ VIN còn hạn', async () => {
+    mockLinkedCandidates();
+    vi.mocked(listAllLeads).mockResolvedValue({
+      items: [{ ...lead, leadCode: 'LEAD-CHUA-GAN', customerId: null, customer: null }, alternateLead],
+      meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 },
+    });
+    renderForm('/staff/sales/contracts/new?reservationId=reservation-1');
+
+    const bannerText = await screen.findByText('Lead chưa được gắn Hồ sơ khách hàng nên chưa thể lập hợp đồng.');
+    const banner = within(bannerText.closest('[role="status"]') as HTMLElement);
+    expect(banner.getByText(`Khách nhập từ Lead · LEAD-CHUA-GAN · VIN ${vin}`)).toBeTruthy();
+    expect(banner.getByRole('link', { name: /Mở danh sách Lead/ }).getAttribute('href')).toBe('/staff/sales/leads');
+    expect(screen.queryByText(/Không tìm thấy lượt giữ VIN còn hiệu lực khớp với liên kết/)).toBeNull();
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: /^1\. Chọn khách hàng/ }).value).toBe('');
+    expect(screen.getByRole('option', { name: /Khách thứ hai/ })).toBeTruthy();
+    expect(createContract).not.toHaveBeenCalled();
+  });
+
   it.each([
     'quotationId=quotation-1',
     'reservationId=reservation-1',

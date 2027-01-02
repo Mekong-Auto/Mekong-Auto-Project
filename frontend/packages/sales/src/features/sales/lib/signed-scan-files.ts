@@ -1,6 +1,6 @@
 export const SIGNED_SCAN_ACCEPT = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png';
 const MAX_BYTES = 10 * 1024 * 1024;
-const SIZE_ERROR = 'Dung lượng bản scan vượt quá 10 MB.';
+const SIZE_ERROR = 'Dung lượng file vượt quá 10 MB.';
 const A4_WIDTH = 595.28;
 const A4_HEIGHT = 841.89;
 const MARGIN = 24;

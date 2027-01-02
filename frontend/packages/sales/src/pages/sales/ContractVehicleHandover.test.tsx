@@ -323,6 +323,7 @@ describe('ContractVehicleHandover', () => {
     expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/complete'))).toBe(false);
 
     const picker = screen.getByLabelText(/Chọn bản scan đã ký/);
+    expect(picker).toHaveProperty('multiple', true);
     fireEvent.change(picker, { target: { files: [new File(['file'], 'wrong.txt', { type: 'text/plain' })] } });
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Tải lên bản scan' }).disabled).toBe(true);
     expect(screen.getByText('Chỉ nhận file PDF, JPG hoặc PNG.')).toBeTruthy();
@@ -335,11 +336,18 @@ describe('ContractVehicleHandover', () => {
     expect(await screen.findByText('Đã hoàn tất bàn giao')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Tải lên bản scan' })).toBeNull();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Xem bản scan' }));
+    const preview = within(await screen.findByRole('dialog'));
+    expect(preview.getByTitle('Bản scan PDF').getAttribute('src')).toBe('blob:http://localhost/scan');
+    expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
+    fireEvent.click(preview.getByRole('button', { name: 'Đóng' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/scan');
     fireEvent.click(screen.getByRole('button', { name: 'Tải bản scan đã ký' }));
-    await waitFor(() => expect(createObjectURL).toHaveBeenCalledOnce(), { timeout: 3000 });
+    await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(2), { timeout: 3000 });
     const request = fetchMock.mock.calls.find(([input, init]) => String(input).endsWith('/signed-document') && !init?.method);
     expect(new Headers(request?.[1]?.headers).get('Authorization')).toBe('Bearer valid.jwt.token');
-    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledOnce(), { timeout: 3000 });
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledTimes(2), { timeout: 3000 });
   });
 
   it('tạo nháp thành công khi không có nghĩa vụ phụ kiện và sửa nháp vẫn giữ nguyên checklist cũ', async () => {

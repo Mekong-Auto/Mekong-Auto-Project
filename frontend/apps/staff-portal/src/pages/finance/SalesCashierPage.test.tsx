@@ -163,7 +163,7 @@ it('hiển thị lịch thanh toán từ chi tiết hợp đồng và giữ nguy
   expect(writes).not.toHaveBeenCalled();
 });
 
-it('hiển thị khách hàng, SĐT, VIN và tìm theo tên hoặc VIN trên cả hai bảng đăng ký', async () => {
+it('hiển thị khách hàng, SĐT, VIN và tìm theo tên, SĐT hoặc VIN trên cả hai bảng đăng ký', async () => {
   stubFetchWithHistory(vi.fn(async () => Response.json({ data: [
     { id: 'reg-1', contractId: 'contract-1', caseCode: 'REG-01', status: 'PREPARING' },
     { id: 'reg-2', contractId: 'contract-820', caseCode: 'REG-02', status: 'PREPARING' },
@@ -174,8 +174,11 @@ it('hiển thị khách hàng, SĐT, VIN và tìm theo tên hoặc VIN trên c�
   expect(await row.findByText('Nguyễn Văn An')).toBeTruthy();
   expect(row.getByText('0901 234 567')).toBeTruthy();
   expect(row.getByText('MHFAABAA6R0606252')).toBeTruthy();
-  const search = screen.getByLabelText('Tìm theo mã hồ sơ, hợp đồng, tên khách hoặc VIN');
+  const search = screen.getByLabelText('Tìm theo mã hồ sơ, hợp đồng, tên khách, SĐT hoặc VIN');
   fireEvent.change(search, { target: { value: 'nguyen van an' } });
+  expect(screen.queryByRole('row', { name: /REG-02/ })).toBeNull();
+  fireEvent.change(search, { target: { value: '0901234567' } });
+  expect(screen.getByRole('row', { name: /REG-01/ })).toBeTruthy();
   expect(screen.queryByRole('row', { name: /REG-02/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Chi thực tế đăng ký' }));
   fireEvent.change(search, { target: { value: 'rl4by9f38t0001001' } });

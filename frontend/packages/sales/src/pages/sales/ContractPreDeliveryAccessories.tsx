@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, Plus, RefreshCw, Send, Trash2, Wrench } from 'lucide-react';
 import { fetchParts } from '@mekong/api-client';
 import { Button, Card, formatVND } from '@mekong/ui';
+import { readQuotationAccessories } from '../../features/sales/lib/quotation-accessories';
 import {
   accessoryErrorMessage,
   createAccessoryInstallation,
@@ -87,13 +88,17 @@ function emptyDraftItem(): DraftItemForm {
   };
 }
 
-function initialDraftForm(contractNumber: string, existing?: PreDeliveryAccessoryResponse | null): DraftFormState {
+function initialDraftForm(
+  contractNumber: string,
+  existing?: PreDeliveryAccessoryResponse | null,
+  quotedItems: DraftItemForm[] = [],
+): DraftFormState {
   if (!existing) {
     return {
       agreementReference: contractNumber,
       desiredCompletionAt: '',
       notes: '',
-      items: [emptyDraftItem()],
+      items: quotedItems.length ? quotedItems : [emptyDraftItem()],
     };
   }
   return {
@@ -205,12 +210,16 @@ function AccessoryCatalogPicker({
 export function ContractPreDeliveryAccessories({
   contractId,
   contractNumber,
+  quotationId,
+  quotationAccessoriesAmount,
   accessToken,
   canWrite,
   contractCancelled,
 }: {
   contractId: string;
   contractNumber: string;
+  quotationId?: string | null;
+  quotationAccessoriesAmount?: number | string;
   accessToken: string;
   canWrite: boolean;
   contractCancelled: boolean;
@@ -345,7 +354,13 @@ export function ContractPreDeliveryAccessories({
   });
 
   const openCreateForm = () => {
-    setFormState(initialDraftForm(contractNumber, null));
+    const quotedItems = readQuotationAccessories(quotationId, quotationAccessoriesAmount).map(({ partNumber, itemName, quantity }) => ({
+      ...emptyDraftItem(),
+      partNumber,
+      itemName,
+      quantityRequested: String(quantity),
+    }));
+    setFormState(initialDraftForm(contractNumber, null, quotedItems));
     setFormError('');
     setActionNotice('');
     setFormMode('create');

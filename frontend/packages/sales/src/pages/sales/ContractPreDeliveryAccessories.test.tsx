@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ContractPreDeliveryAccessories } from './ContractPreDeliveryAccessories';
+import { saveQuotationAccessories } from '../../features/sales/lib/quotation-accessories';
 import type { PreDeliveryAccessoryResponse } from '../../features/sales/services/pre-delivery-accessories';
 
 const CONTRACT_ID = '11111111-1111-4111-8111-111111111111';
@@ -58,7 +59,7 @@ function makeRecord(overrides: Partial<PreDeliveryAccessoryResponse> = {}): PreD
   };
 }
 
-function renderComponent(canWrite = true) {
+function renderComponent(canWrite = true, quotationId?: string) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -67,6 +68,7 @@ function renderComponent(canWrite = true) {
       <ContractPreDeliveryAccessories
         contractId={CONTRACT_ID}
         contractNumber="HD-2026-0001"
+        quotationId={quotationId}
         accessToken="valid.jwt.token"
         canWrite={canWrite}
         contractCancelled={false}
@@ -84,7 +86,38 @@ describe('ContractPreDeliveryAccessories', () => {
   afterEach(() => {
     cleanup();
     sessionStorage.clear();
+    localStorage.clear();
     vi.unstubAllGlobals();
+  });
+
+  it('điền phụ kiện từ đúng báo giá và gửi số lượng đã chỉnh khi lưu nháp', async () => {
+    saveQuotationAccessories('quote-linked', 2500000, [
+      { partId: 'cam', partNumber: 'PK-CAM-01', itemName: 'Camera hành trình', unitPrice: 1250000, unit: 'Bộ', quantity: 2 },
+    ]);
+    saveQuotationAccessories('quote-other', 500000, [
+      { partId: 'other', partNumber: 'PK-KHAC', itemName: 'Phụ kiện của báo giá khác', unitPrice: 500000, unit: 'Bộ', quantity: 1 },
+    ]);
+    const create = vi.fn();
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      if (init?.method === 'POST') {
+        create(JSON.parse(String(init.body)));
+        return Response.json({ data: makeRecord() }, { status: 201 });
+      }
+      return Response.json({ data: String(input).includes('/api/v1/parts') ? { content: [] } : [] });
+    }));
+    renderComponent(true, 'quote-linked');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Tạo yêu cầu phụ kiện' }));
+    expect(screen.getByLabelText('Mã SKU dòng 1')).toHaveProperty('value', 'PK-CAM-01');
+    expect(screen.getByLabelText('Tên phụ kiện dòng 1')).toHaveProperty('value', 'Camera hành trình');
+    const quantity = screen.getByLabelText('Số lượng dòng 1');
+    expect(quantity).toHaveProperty('value', '2');
+    expect(screen.queryByLabelText('Mã SKU dòng 2')).toBeNull();
+    fireEvent.change(quantity, { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      items: [expect.objectContaining({ partNumber: 'PK-CAM-01', itemName: 'Camera hành trình', quantityRequested: 3 })],
+    })));
   });
 
   it('chỉ tải danh mục khi mở form, tìm theo tên hoặc SKU và lưu đúng phụ kiện của từng dòng', async () => {

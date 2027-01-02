@@ -6,7 +6,6 @@ import {
   BadgeCheck,
   CheckCircle2,
   ClipboardCheck,
-  Download,
   Pencil,
   Plus,
   Printer,
@@ -20,6 +19,7 @@ import { getCustomer } from '../../features/sales/services/customers';
 import type { SalesContract } from '../../features/sales/services/contracts';
 import type { VinInventoryItem } from '../../features/sales/services/vin-reservations';
 import { contractPrintDraftKey, readContractPrintDraft } from '../../features/sales/lib/contract-print-draft';
+import { prepareSignedScan, signedScanSelectionError, SIGNED_SCAN_ACCEPT } from '../../features/sales/lib/signed-scan-files';
 import {
   readHandoverPrintDraft,
   type HandoverCheckRow,
@@ -33,13 +33,14 @@ import {
 import { getHandoverAccessoryGate, getHandoverContractGates } from '../../features/sales/lib/handover-gates';
 import { HandoverLegalPrintSheet } from './HandoverLegalPrintSheet';
 import { HandoverPrintFields } from './HandoverPrintFields';
+import { SignedScanActions } from './SignedScanActions';
+import { SignedScanSelection } from './SignedScanSelection';
 import { HandoverCheckTable, HandoverSignatures, HandoverVehicleTable } from './HandoverRecordTables';
 import { handoverGateReasons } from '../../features/sales/services/pre-delivery-accessories';
 import {
   describeHandoverError,
   downloadHandoverSignedDocument,
   HANDOVER_CONTRACT_NOT_SIGNED_MESSAGE,
-  handoverSignedDocumentFileError,
   isUnknownHandoverOutcome,
   uploadHandoverSignedDocument,
   type HandoverChecklistResult,
@@ -313,9 +314,9 @@ export function ContractVehicleHandover({
   } | null>(null);
   const [pendingReconcile, setPendingReconcile] = useState<ReconcileOperation | null>(null);
   const [printing, setPrinting] = useState(false);
-  const [signedFile, setSignedFile] = useState<File>();
+  const [signedFiles, setSignedFiles] = useState<File[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
-  const fileError = signedFile && handoverSignedDocumentFileError(signedFile);
+  const fileError = signedScanSelectionError(signedFiles);
   const contractDraft = readContractPrintDraft(contractPrintDraftKey(user?.id, contract.id));
   const printPendingKey = `sales:handover-print:${user?.id ?? ''}:${contract.id}:new`;
   const printKey = handoverId ? `sales:handover-print:${user?.id ?? ''}:${contract.id}:${handoverId}` : printPendingKey;
@@ -338,10 +339,13 @@ export function ContractVehicleHandover({
   }
 
   const upload = useMutation({
-    mutationFn: ({ id, file }: { id: string; file: File }) => uploadHandoverSignedDocument(id, file, accessToken),
+    mutationFn: async ({ id, files }: { id: string; files: File[] }) => {
+      const file = await prepareSignedScan(files);
+      return uploadHandoverSignedDocument(id, file, accessToken);
+    },
     onSuccess: async (scan, { id }) => {
       if (activeScopeRef.current.contractId === contract.id && activeScopeRef.current.userId === user?.id) {
-        setSignedFile(undefined);
+        setSignedFiles([]);
         if (fileInput.current) fileInput.current.value = '';
       }
       const updateScan = (previous: HandoverResponse | null | undefined) =>
@@ -354,19 +358,6 @@ export function ContractVehicleHandover({
       if (isUnknownHandoverOutcome(error)) await handoverQuery.refetch();
     },
   });
-  const download = useMutation({
-    mutationFn: (id: string) => downloadHandoverSignedDocument(id, accessToken),
-    onSuccess: (file) => {
-      const extension = file.type === 'application/pdf' ? 'pdf' : file.type === 'image/jpeg' ? 'jpg' : 'png';
-      const url = URL.createObjectURL(file);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `bien-ban-ban-giao-${contract.contractNumber.replace(/[^A-Za-z0-9._-]/g, '_')}.${extension}`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    },
-  });
-
   useEffect(() => {
     const clearPrintSheet = () => setPrinting(false);
     window.addEventListener('afterprint', clearPrintSheet);
@@ -381,7 +372,7 @@ export function ContractVehicleHandover({
     setFormMode(startDraft ? 'create' : null);
     setHandoverDateInput('');
     setOdometerInput('0');
-    setSignedFile(undefined);
+    setSignedFiles([]);
     setChecklistChecks(extractChecklistChecks(null));
     setFormError('');
     setConfirmCompleteOpen(false);
@@ -460,7 +451,7 @@ export function ContractVehicleHandover({
 
   const openEditForm = () => {
     if (!handover || handover.status !== 'DRAFT' || handoverQuery.isError) return;
-    setSignedFile(undefined);
+    setSignedFiles([]);
     upload.reset();
     const dateInput = toVietnamDatetimeLocalInput(handover.handoverDate);
     const checks = extractChecklistChecks(handover.checklistResult);
@@ -850,10 +841,13 @@ export function ContractVehicleHandover({
         <Printer size={14} /> In biên bản bàn giao
       </Button>
       {latestScan && (
-        <Button type="button" variant="outline" size="sm" disabled={download.isPending}
-          onClick={() => download.mutate(handover.id)}>
-          <Download size={14} /> {download.isPending ? 'Đang tải…' : 'Tải bản scan đã ký'}
-        </Button>
+        <SignedScanActions
+          key={latestScan.id}
+          loadScan={() => downloadHandoverSignedDocument(handover.id, accessToken)}
+          fileName={`bien-ban-ban-giao-${contract.contractNumber}`}
+          downloadLabel="Tải bản scan đã ký"
+          describeError={describeHandoverError}
+        />
       )}
     </>
   );
@@ -1248,18 +1242,20 @@ export function ContractVehicleHandover({
                   <>
                     <label className="block space-y-1 text-ink">
                       <span>Chọn bản scan đã ký (PDF, JPG, PNG · tối đa 10 MB)</span>
-                      <input ref={fileInput} type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
+                      <input ref={fileInput} type="file" multiple accept={SIGNED_SCAN_ACCEPT}
                         className="block w-full text-xs text-muted" disabled={mutationBusy || pendingReconcile !== null}
+                        aria-invalid={Boolean(fileError)}
                         onChange={(event) => {
                           upload.reset();
-                          setSignedFile(event.target.files?.[0]);
+                          setSignedFiles(Array.from(event.target.files ?? []));
                         }} />
                     </label>
+                    <SignedScanSelection files={signedFiles} />
                     {fileError && <p role="alert" className="text-red-800">{fileError}</p>}
                     <Button type="button" variant="outline" size="sm"
-                      disabled={!signedFile || Boolean(fileError) || mutationBusy || pendingReconcile !== null}
+                      disabled={!signedFiles.length || Boolean(fileError) || mutationBusy || pendingReconcile !== null}
                       onClick={() => {
-                        if (signedFile && !fileError) upload.mutate({ id: handover.id, file: signedFile });
+                        if (signedFiles.length && !fileError) upload.mutate({ id: handover.id, files: signedFiles });
                       }}>
                       <Upload size={14} /> {upload.isPending ? 'Đang tải lên…' : 'Tải lên bản scan'}
                     </Button>
@@ -1271,7 +1267,6 @@ export function ContractVehicleHandover({
                     : isCompleted ? 'Biên bản này chưa có bản scan trong kho.'
                     : 'Cần nộp bản scan đã ký trước khi hoàn tất bàn giao.'}
                 </p>
-                {download.isError && <p role="alert" className="mt-1 text-red-800">{describeHandoverError(download.error)}</p>}
                 {canWrite && handover.status === 'DRAFT' && pendingReconcile === null && (
                   <Button type="button" size="sm" disabled={!canCompleteHandover || mutationBusy}
                     aria-describedby={!hasVerifiedSignature ? signatureBlockedId : !latestScan ? scanStatusId : undefined}
