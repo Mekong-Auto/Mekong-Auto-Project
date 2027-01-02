@@ -83,7 +83,7 @@ export function PartDetailDialog({ part, loading, onClose, onOrder }: Props) {
                     'Bảo hành',
                     part.warrantyMonths == null ? 'Chưa cập nhật' : `${part.warrantyMonths} tháng`,
                   ],
-                  ['Xuất xứ minh họa', getDemoOrigin(part.partNumber)],
+                  ['Xuất xứ', getDemoOrigin(part.partNumber)],
                 ].map(([label, value]) => (
                   <div key={label} className="bg-slate-50 px-3 py-2.5 last:odd:col-span-2 sm:px-4">
                     <dt className="text-xs text-muted">{label}</dt>
@@ -92,7 +92,7 @@ export function PartDetailDialog({ part, loading, onClose, onOrder }: Props) {
                 ))}
               </dl>
               <p className="mt-4 text-sm leading-relaxed text-muted">
-                Để kiểm tra xuất xứ theo lô và độ phù hợp với xe, hãy cung cấp mã phụ tùng và số VIN
+                Xuất xứ hiển thị là dữ liệu mẫu. Để xác nhận theo lô hàng, hãy cung cấp mã phụ tùng và số VIN
                 khi gọi{' '}
                 <a
                   className="inline-flex items-center gap-1 font-bold text-brand-600 hover:underline"
