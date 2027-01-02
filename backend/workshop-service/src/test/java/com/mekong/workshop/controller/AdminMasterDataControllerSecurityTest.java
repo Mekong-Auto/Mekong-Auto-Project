@@ -1,13 +1,18 @@
 package com.mekong.workshop.controller;
 
+import com.mekong.workshop.dto.AdminMasterDataRequests;
 import com.mekong.workshop.entity.ServiceBay;
+import com.mekong.workshop.exception.BusinessException;
+import com.mekong.workshop.exception.GlobalExceptionHandler;
 import com.mekong.workshop.service.AdminMasterDataService;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -20,16 +25,20 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = AdminMasterDataController.class)
-@Import({AdminMasterDataController.class, AdminMasterDataControllerSecurityTest.SecurityTestConfiguration.class})
+@Import({AdminMasterDataController.class, GlobalExceptionHandler.class,
+        AdminMasterDataControllerSecurityTest.SecurityTestConfiguration.class})
 class AdminMasterDataControllerSecurityTest {
     @Autowired
     private MockMvc mockMvc;
@@ -152,6 +161,40 @@ class AdminMasterDataControllerSecurityTest {
         verify(service).listWarrantyPolicies();
         verify(service).listRecallCampaigns();
         verify(service, never()).listBays();
+    }
+
+    @Test
+    void createServiceBaySerializesDefaultBayTypeAndMapsInvalidBayTypeToBadRequest() throws Exception {
+        ServiceBay created = new ServiceBay();
+        created.setId((short) 26);
+        created.setBayNumber("BAY-26");
+        created.setActive(true);
+        when(service.saveBay(eq(null), any()))
+                .thenReturn(created)
+                .thenThrow(new BusinessException(HttpStatus.BAD_REQUEST, "BAY_TYPE_INVALID",
+                        "Loại khoang không hợp lệ."));
+
+        mockMvc.perform(post("/api/v1/services/admin/service-bays")
+                        .with(user("admin").roles("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bayNumber\":\"BAY-26\",\"active\":true}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.bayNumber").value("BAY-26"))
+                .andExpect(jsonPath("$.bayType").value("QUICK_SERVICE"));
+
+        mockMvc.perform(post("/api/v1/services/admin/service-bays")
+                        .with(user("admin").roles("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bayNumber\":\"BAY-27\",\"bayType\":\"INVALID_BAY\",\"active\":true}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.code").value("BAY_TYPE_INVALID"));
+
+        ArgumentCaptor<AdminMasterDataRequests.ServiceBayRequest> captor =
+                ArgumentCaptor.forClass(AdminMasterDataRequests.ServiceBayRequest.class);
+        verify(service, times(2)).saveBay(eq(null), captor.capture());
+        assertNull(captor.getAllValues().get(0).bayType());
+        assertEquals("INVALID_BAY", captor.getAllValues().get(1).bayType());
     }
 
     @Configuration

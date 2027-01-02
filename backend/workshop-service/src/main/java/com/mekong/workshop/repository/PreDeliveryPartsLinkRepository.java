@@ -10,6 +10,9 @@ public interface PreDeliveryPartsLinkRepository extends JpaRepository<PreDeliver
     List<PreDeliveryPartsLink> findBySalesRequestIdAndJobCardIdAndResourceStatus(
             UUID salesRequestId, UUID jobCardId, String resourceStatus);
 
+    List<PreDeliveryPartsLink> findByJobCardIdAndResourceStatus(
+            UUID jobCardId, String resourceStatus);
+
     List<PreDeliveryPartsLink> findByJobCardIdAndResourceTypeAndResourceStatus(
             UUID jobCardId, String resourceType, String resourceStatus);
 

@@ -7,6 +7,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
@@ -26,6 +27,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.access.AccessDeniedHandler;
 
 import java.nio.charset.StandardCharsets;
@@ -43,6 +45,9 @@ public class SecurityConfig {
 
     private static final Set<String> SUPPORTED_ROLES = Set.of(
             "CUSTOMER",
+            "SERVICE_MANAGER",
+            "MANAGER",
+            "GM",
             "CAR_SALES_STAFF",
             "SERVICE_ADVISOR",
             "FOREMAN_QC",
@@ -56,6 +61,21 @@ public class SecurityConfig {
             "SALES_MANAGER",
             "ADMIN"
     );
+
+    // Financial reports always require verified JWTs, even in permissive development mode.
+    @Bean
+    @Order(1)
+    SecurityFilterChain directorReportChain(HttpSecurity http, JwtAuthenticationConverter converter) throws Exception {
+        return http.securityMatcher("/api/v1/parts/analytics/director/**")
+                .cors(Customizer.withDefaults())
+                .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/api/v1/parts/analytics/director/dashboard")
+                        .hasAnyRole("GENERAL_MANAGER", "SYSTEM_ADMIN")
+                        .anyRequest().denyAll())
+                .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(converter)))
+                .build();
+    }
 
     @Bean
     @ConditionalOnProperty(name = "parts.security.enabled", havingValue = "false", matchIfMissing = true)
@@ -74,6 +94,8 @@ public class SecurityConfig {
             JwtAuthenticationConverter partsJwtAuthenticationConverter,
             AuthenticationEntryPoint partsAuthenticationEntryPoint,
             AccessDeniedHandler partsAccessDeniedHandler) throws Exception {
+        var jobCardRead = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.GET, "/api/v1/parts/job-cards/{jobCardId}");
         http.csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -102,6 +124,13 @@ public class SecurityConfig {
                         .hasAnyRole("CUSTOMER", "WAREHOUSE_STAFF", "SERVICE_ADVISOR", "SYSTEM_ADMIN")
 
                         // 2. Job Card Outbound & Reservations & Backorder Holds
+                        // Additional callers may only read the filtered B8 projection.
+                        .requestMatchers(request -> jobCardRead.matches(request)
+                                && request.getParameter("quotationId") != null
+                                && request.getParameter("quotationVersion") != null)
+                        .hasAnyRole("WAREHOUSE_STAFF", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN",
+                                "WARRANTY_SPECIALIST", "GENERAL_MANAGER", "SYSTEM_ADMIN", "SERVICE_MANAGER",
+                                "MANAGER", "GM", "CAR_SALES_STAFF", "SALES_MANAGER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/parts/job-cards/**")
                         .hasAnyRole("WAREHOUSE_STAFF", "SERVICE_ADVISOR", "FOREMAN_QC", "TECHNICIAN", "WARRANTY_SPECIALIST", "GENERAL_MANAGER", "SYSTEM_ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/parts/job-cards/*/preview")
@@ -163,7 +192,6 @@ public class SecurityConfig {
     }
 
     @Bean
-    @ConditionalOnProperty(name = "parts.security.enabled", havingValue = "true")
     @ConditionalOnMissingBean(JwtDecoder.class)
     JwtDecoder partsJwtDecoder(
             @Value("${parts.security.jwk-set-uri:http://localhost:8081/.well-known/jwks.json}") String jwkSetUri,

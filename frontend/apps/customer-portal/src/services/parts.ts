@@ -1,10 +1,5 @@
 import type { PartDetailDTO, PartsPageResponse, PartSummaryDTO, PartQueryParams } from '@mekong/types';
-import { env } from '@mekong/config';
-
-const rawPartsApiUrl = (env.partsApiUrl || 'http://localhost:8085')
-  .replace(/\/+$/, '')
-  .replace(/\/api\/v1\/parts$/, '');
-const API_BASE = `${rawPartsApiUrl}/api/v1/parts`;
+import { PARTS_API_BASE as API_BASE } from '@mekong/api-client';
 
 /**
  * Lấy danh mục phụ tùng phân trang & tìm kiếm trực tiếp từ Backend API (parts-service)

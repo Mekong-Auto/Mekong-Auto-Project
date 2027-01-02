@@ -20,6 +20,8 @@ public interface PreDeliveryAccessoryRequestRepository
 
     List<PreDeliveryAccessoryRequest> findByVinOrderByCreatedAtDesc(String vin);
 
+    List<PreDeliveryAccessoryRequest> findByJobCardIdAndSalesRequestIdNot(UUID jobCardId, UUID salesRequestId);
+
     long countByExecutionStatus(String executionStatus);
 
     List<PreDeliveryAccessoryRequest> findByExecutionStatusNotIn(Collection<String> excludedStatuses);

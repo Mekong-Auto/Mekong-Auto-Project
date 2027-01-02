@@ -27,6 +27,9 @@ export function PartsRevenuePage() {
     queryFn: () => fetchPartsRevenue(from, to, session?.accessToken),
     enabled: !invalid,
     retry: false,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: 'always',
+    refetchOnMount: 'always',
     gcTime: 0,
   });
   const data = report.data;

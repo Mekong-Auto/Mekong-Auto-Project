@@ -17,6 +17,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -27,6 +28,16 @@ class AdminMasterDataServiceTest {
 
     @Mock
     private ServiceBayRepository bays;
+    @Mock
+    private ServiceOperationRepository operations;
+    @Mock
+    private MaintenancePackageRepository maintenancePackages;
+    @Mock
+    private MaintenancePackageOperationRepository packageOperations;
+    @Mock
+    private MaintenancePackageModelPriceRepository modelPrices;
+    @Mock
+    private WarrantyPolicyRepository warrantyPolicies;
     @Mock
     private JobCardRepository jobCards;
     @Mock
@@ -113,5 +124,98 @@ class AdminMasterDataServiceTest {
 
         assertEquals(false, saved.isActive());
         verify(bays).save(bay);
+    }
+
+    @Test
+    void saveBayDefaultsBayTypeToQuickServiceNormalizesValidEnumAndRejectsInvalidEnum() {
+        when(bays.findAll()).thenReturn(List.of());
+        when(bays.save(any(ServiceBay.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ServiceBay defaulted = service.saveBay(null,
+                new AdminMasterDataRequests.ServiceBayRequest("BAY-26", true));
+        assertEquals("BAY-26", defaulted.getBayNumber());
+        assertEquals("QUICK_SERVICE", defaulted.getBayType());
+
+        ServiceBay normalized = service.saveBay(null,
+                new AdminMasterDataRequests.ServiceBayRequest("BAY-27", " heavy_repair ", true));
+        assertEquals("HEAVY_REPAIR", normalized.getBayType());
+
+        ServiceBay existing = new ServiceBay();
+        existing.setId((short) 8);
+        existing.setBayNumber("BAY-08");
+        existing.setBayType("PAINT_BODY");
+        existing.setActive(true);
+        when(bays.findById((short) 8)).thenReturn(Optional.of(existing));
+        ServiceBay preserved = service.saveBay((short) 8,
+                new AdminMasterDataRequests.ServiceBayRequest("BAY-08", null, true));
+        assertEquals("PAINT_BODY", preserved.getBayType());
+
+        BusinessException invalid = assertThrows(BusinessException.class,
+                () -> service.saveBay(null,
+                        new AdminMasterDataRequests.ServiceBayRequest("BAY-28", "INVALID_TYPE", true)));
+        assertEquals(HttpStatus.BAD_REQUEST, invalid.getStatus());
+        assertEquals("BAY_TYPE_INVALID", invalid.getCode());
+    }
+
+    @Test
+    void replacePackageOperationsFlushesDeleteBeforeInsertingNewLinks() {
+        UUID packageId = UUID.randomUUID();
+        UUID opId = UUID.randomUUID();
+        com.mekong.workshop.entity.MaintenancePackage pkg = new com.mekong.workshop.entity.MaintenancePackage();
+        pkg.setId(packageId);
+        com.mekong.workshop.entity.ServiceOperation op = new com.mekong.workshop.entity.ServiceOperation();
+        op.setId(opId);
+        op.setActive(true);
+        com.mekong.workshop.entity.MaintenancePackageOperation oldLink =
+                new com.mekong.workshop.entity.MaintenancePackageOperation();
+        oldLink.setMaintenancePackageId(packageId);
+        oldLink.setOperationId(opId);
+
+        when(maintenancePackages.findById(packageId)).thenReturn(Optional.of(pkg));
+        when(operations.findAllById(List.of(opId))).thenReturn(List.of(op));
+        when(packageOperations.findByMaintenancePackageIdOrderBySortOrderAscOperationIdAsc(packageId))
+                .thenReturn(List.of(oldLink));
+        when(maintenancePackages.findAllByOrderByMileageMilestoneAsc()).thenReturn(List.of(pkg));
+        when(operations.findAll()).thenReturn(List.of(op));
+
+        service.replacePackageOperations(packageId, List.of(opId));
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(packageOperations);
+        order.verify(packageOperations).deleteAll(List.of(oldLink));
+        order.verify(packageOperations).flush();
+        order.verify(packageOperations).saveAll(any());
+    }
+
+    @Test
+    void adminMasterDataNormalizesModelCodesAndUppercasesOperationCategory() {
+        when(operations.findByOperationCodeIgnoreCase("OP-HILUX-01")).thenReturn(Optional.empty());
+        when(operations.save(any(com.mekong.workshop.entity.ServiceOperation.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+        var savedOp = service.saveOperation(null, new AdminMasterDataRequests.ServiceOperationRequest(
+                "op-hilux-01", "Kiểm tra cầu", "drivetrain",
+                new java.math.BigDecimal("1.00"), new java.math.BigDecimal("350000"), "Hilux Revo", true));
+        assertEquals("DRIVETRAIN", savedOp.getCategory());
+        assertEquals("HILUX", savedOp.getModel());
+
+        UUID packageId = UUID.randomUUID();
+        when(maintenancePackages.findById(packageId))
+                .thenReturn(Optional.of(new com.mekong.workshop.entity.MaintenancePackage()));
+        when(modelPrices.findByMaintenancePackageIdInAndModelCodeIgnoreCase(List.of(packageId), "COROLLA-CROSS"))
+                .thenReturn(List.of());
+        when(modelPrices.save(any(com.mekong.workshop.entity.MaintenancePackageModelPrice.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+        var savedPrice = service.saveMaintenanceModelPrice(packageId,
+                new AdminMasterDataRequests.MaintenanceModelPriceRequest(
+                        "Corolla Cross", new java.math.BigDecimal("500000"), new java.math.BigDecimal("900000")));
+        assertEquals("COROLLA-CROSS", savedPrice.getModelCode());
+
+        when(warrantyPolicies.findById("WP-HILUX")).thenReturn(Optional.empty());
+        when(warrantyPolicies.existsById("WP-HILUX")).thenReturn(false);
+        when(warrantyPolicies.findByModelCodeIgnoreCase("HILUX")).thenReturn(Optional.empty());
+        when(warrantyPolicies.save(any(com.mekong.workshop.entity.WarrantyPolicy.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+        var savedPolicy = service.saveWarrantyPolicy(null,
+                new AdminMasterDataRequests.WarrantyPolicyRequest("wp-hilux", "Hilux Revo", 36, 100000, true));
+        assertEquals("HILUX", savedPolicy.getModelCode());
     }
 }

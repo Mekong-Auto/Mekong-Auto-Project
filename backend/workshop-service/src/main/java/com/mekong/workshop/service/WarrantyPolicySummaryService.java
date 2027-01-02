@@ -5,6 +5,7 @@ import com.mekong.workshop.entity.CustomerVehicle;
 import com.mekong.workshop.entity.WarrantyPolicy;
 import com.mekong.workshop.repository.CustomerVehicleRepository;
 import com.mekong.workshop.repository.WarrantyPolicyRepository;
+import com.mekong.workshop.util.VehicleModelCodes;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -45,15 +46,20 @@ public class WarrantyPolicySummaryService {
             return Map.of();
         }
         Map<String, WarrantyPolicy> policiesByModel = policyRepository.findByActiveTrueOrderByModelCodeAsc()
-                .stream().collect(Collectors.toMap(
-                        policy -> policy.getModelCode().toUpperCase(java.util.Locale.ROOT),
+                .stream()
+                .filter(policy -> VehicleModelCodes.normalize(policy.getModelCode()) != null)
+                .collect(Collectors.toMap(
+                        policy -> VehicleModelCodes.normalize(policy.getModelCode()),
                         Function.identity(),
                         (first, ignored) -> first));
         List<CustomerVehicle> vehicles = vehicleRepository.findByVinIn(vins.stream().distinct().toList());
         return vehicles.stream().collect(Collectors.toMap(
                 CustomerVehicle::getVin,
-                vehicle -> summarize(vehicle, vehicle.getModelCode() == null ? null
-                        : policiesByModel.get(vehicle.getModelCode().toUpperCase(java.util.Locale.ROOT)))));
+                vehicle -> {
+                    String normalizedModel = VehicleModelCodes.normalize(vehicle.getModelCode());
+                    return summarize(vehicle, normalizedModel == null ? null
+                            : policiesByModel.get(normalizedModel));
+                }));
     }
 
     public static WarrantyPolicyResponseDTO summarize(CustomerVehicle vehicle, WarrantyPolicy policy) {
@@ -86,7 +92,8 @@ public class WarrantyPolicySummaryService {
     }
 
     private WarrantyPolicy findPolicy(String modelCode) {
-        return modelCode == null ? null
-                : policyRepository.findByModelCodeIgnoreCaseAndActiveTrue(modelCode).orElse(null);
+        String normalized = VehicleModelCodes.normalize(modelCode);
+        return normalized == null ? null
+                : policyRepository.findByModelCodeIgnoreCaseAndActiveTrue(normalized).orElse(null);
     }
 }

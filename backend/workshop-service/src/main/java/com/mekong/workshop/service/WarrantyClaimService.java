@@ -30,6 +30,7 @@ import com.mekong.workshop.util.WorkshopPersonnelIdentity;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Service;
@@ -68,6 +69,7 @@ public class WarrantyClaimService {
     private ServiceOperationRepository serviceOperationRepository;
     private RecallCampaignRepository recallCampaignRepository;
     private PartsClient partsClient;
+    private com.mekong.workshop.repository.JobCardChangeLogRepository changeLogRepository;
     private ObjectMapper objectMapper = new ObjectMapper();
 
     public WarrantyClaimService(WarrantyClaimRepository warrantyClaimRepository,
@@ -101,6 +103,25 @@ public class WarrantyClaimService {
         if (objectMapper != null) {
             this.objectMapper = objectMapper;
         }
+    }
+
+    @Autowired(required = false)
+    public void setChangeLogRepository(
+            com.mekong.workshop.repository.JobCardChangeLogRepository changeLogRepository) {
+        this.changeLogRepository = changeLogRepository;
+    }
+
+    /**
+     * {@code JobCard.warrantyOverride} is transient, so after a reload the flag is lost. The override
+     * decision made at job card creation is persisted as a WARRANTY_POLICY_OVERRIDE change log entry.
+     */
+    private boolean isWarrantyOverridden(JobCard jobCard) {
+        if (Boolean.TRUE.equals(jobCard.getWarrantyOverride())) {
+            return true;
+        }
+        return changeLogRepository != null && jobCard.getId() != null
+                && changeLogRepository.existsByJobCardIdAndActionType(
+                        jobCard.getId(), "WARRANTY_POLICY_OVERRIDE");
     }
 
     public WarrantyClaim create(WarrantyClaim claim) {
@@ -204,7 +225,7 @@ public class WarrantyClaimService {
                 throw new BusinessException(HttpStatus.UNPROCESSABLE_ENTITY, "WARRANTY_CLAIM_NOT_APPLICABLE",
                         "Phiếu sửa chữa không có hạng mục bảo hành để lập Warranty Claim.");
             }
-            if (!Boolean.TRUE.equals(jobCard.getWarrantyOverride())) {
+            if (!isWarrantyOverridden(jobCard)) {
                 validateWarranty(vehicle, claim);
             }
         }
@@ -593,7 +614,8 @@ public class WarrantyClaimService {
         }
 
         if (partsClient != null) {
-            BigDecimal issuedOrRequestedTotal = calculatePolicyPartsFromPartsService(jobCard.getId());
+            BigDecimal issuedOrRequestedTotal = calculatePolicyPartsFromPartsService(
+                    jobCard, claimType, policyTaskIds);
             if (issuedOrRequestedTotal.signum() > 0) {
                 return issuedOrRequestedTotal;
             }
@@ -609,8 +631,10 @@ public class WarrantyClaimService {
                         if (item != null && item.retailPrice() != null && item.retailPrice().signum() > 0) {
                             return item.retailPrice().setScale(2, RoundingMode.HALF_UP);
                         }
-                    } catch (RuntimeException ignored) {
-                        // Fall through to 0 when the OEM required part code is not registered locally.
+                    } catch (ResponseStatusException exception) {
+                        if (exception.getStatusCode().value() != HttpStatus.NOT_FOUND.value()) {
+                            throw mapPolicyPartsError(exception);
+                        }
                     }
                 }
             }
@@ -623,7 +647,8 @@ public class WarrantyClaimService {
             return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
         ServiceQuotation latest = serviceQuotationRepository.findByJobCardId(jobCardId).stream()
-                .filter(q -> !"REJECTED".equalsIgnoreCase(q.getStatus()))
+                .filter(q -> q != null && !Set.of("REJECTED", "CANCELLED").contains(
+                        q.getStatus() == null ? "" : q.getStatus().trim().toUpperCase(Locale.ROOT)))
                 .max(Comparator.comparing(ServiceQuotation::getQuotationVersion,
                         Comparator.nullsFirst(Comparator.naturalOrder())))
                 .orElse(null);
@@ -646,32 +671,143 @@ public class WarrantyClaimService {
         }
     }
 
-    private BigDecimal calculatePolicyPartsFromPartsService(UUID jobCardId) {
+    private BigDecimal calculatePolicyPartsFromPartsService(
+            JobCard jobCard, String claimType, Set<UUID> policyTaskIds) {
+        UUID jobCardId = jobCard.getId();
+        UUID policyQuotationId = UUID.nameUUIDFromBytes(("policy-parts:" + jobCardId)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        List<PartsJobCardItemResponse> items;
+        boolean usedScopedLookup = false;
         try {
-            List<PartsJobCardItemResponse> items = partsClient.getJobCardParts(jobCardId);
-            if (items == null || items.isEmpty()) {
-                return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            List<PartsJobCardItemResponse> scoped = partsClient.getJobCardParts(jobCardId, policyQuotationId, 1);
+            if (scoped != null && !scoped.isEmpty()) {
+                items = scoped;
+                usedScopedLookup = true;
+            } else {
+                items = partsClient.getJobCardParts(jobCardId);
             }
-            BigDecimal total = BigDecimal.ZERO;
-            for (PartsJobCardItemResponse item : items) {
-                if (item == null || item.partNumber() == null || item.partNumber().isBlank()) {
+        } catch (ResponseStatusException exception) {
+            throw mapPolicyPartsError(exception);
+        }
+        if (items == null || items.isEmpty()) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+
+        String recallRequiredPart = null;
+        if (jobCard.getRecallCampaignId() != null && recallCampaignRepository != null) {
+            RecallCampaignEntity campaign = recallCampaignRepository
+                    .findById(jobCard.getRecallCampaignId()).orElse(null);
+            if (campaign != null && campaign.getRequiredPartCode() != null
+                    && !campaign.getRequiredPartCode().isBlank()) {
+                recallRequiredPart = campaign.getRequiredPartCode().trim().toUpperCase(Locale.ROOT);
+            }
+        }
+
+        java.util.Map<String, Integer> remainingExcludedBySku = usedScopedLookup
+                ? java.util.Map.of()
+                : new java.util.LinkedHashMap<>(nonPolicyQuotationPartQuantities(jobCardId, policyTaskIds));
+
+        BigDecimal total = BigDecimal.ZERO;
+        for (PartsJobCardItemResponse item : items) {
+            if (item == null || item.partNumber() == null || item.partNumber().isBlank()) {
+                continue;
+            }
+            String status = item.status() == null ? "" : item.status().trim().toUpperCase(Locale.ROOT);
+            if (Set.of("RETURNED", "RELEASED", "CANCELLED").contains(status)) {
+                continue;
+            }
+            int qty = (item.quantityIssued() != null && item.quantityIssued() > 0)
+                    ? item.quantityIssued()
+                    : (item.quantityRequested() == null ? 0 : item.quantityRequested());
+            if (qty <= 0) {
+                continue;
+            }
+            String normalizedSku = item.partNumber().trim().toUpperCase(Locale.ROOT);
+            if ("RECALL".equals(claimType)) {
+                if (recallRequiredPart != null && !recallRequiredPart.equals(normalizedSku)) {
                     continue;
                 }
-                int qty = (item.quantityIssued() != null && item.quantityIssued() > 0)
-                        ? item.quantityIssued()
-                        : (item.quantityRequested() == null ? 0 : item.quantityRequested());
-                if (qty <= 0) {
-                    continue;
+            } else if (recallRequiredPart != null && recallRequiredPart.equals(normalizedSku)) {
+                continue;
+            }
+            if (!usedScopedLookup) {
+                int excludedQty = remainingExcludedBySku.getOrDefault(normalizedSku, 0);
+                if (excludedQty > 0) {
+                    int deducted = Math.min(excludedQty, qty);
+                    remainingExcludedBySku.put(normalizedSku, excludedQty - deducted);
+                    qty -= deducted;
+                    if (qty <= 0) {
+                        continue;
+                    }
                 }
+            }
+            try {
                 PartsCatalogItemDTO catalog = partsClient.getPartCatalogItem(item.partNumber().trim());
                 if (catalog != null && catalog.retailPrice() != null && catalog.retailPrice().signum() > 0) {
                     total = total.add(catalog.retailPrice().multiply(BigDecimal.valueOf(qty)));
                 }
+            } catch (ResponseStatusException exception) {
+                if (exception.getStatusCode().value() != HttpStatus.NOT_FOUND.value()) {
+                    throw mapPolicyPartsError(exception);
+                }
             }
-            return total.setScale(2, RoundingMode.HALF_UP);
-        } catch (RuntimeException ignored) {
-            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
+        return total.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private java.util.Map<String, Integer> nonPolicyQuotationPartQuantities(
+            UUID jobCardId, Set<UUID> policyTaskIds) {
+        if (serviceQuotationRepository == null) {
+            return java.util.Map.of();
+        }
+        ServiceQuotation latest = serviceQuotationRepository.findByJobCardId(jobCardId).stream()
+                .filter(q -> q != null && !Set.of("REJECTED", "CANCELLED").contains(
+                        q.getStatus() == null ? "" : q.getStatus().trim().toUpperCase(Locale.ROOT)))
+                .max(Comparator.comparing(ServiceQuotation::getQuotationVersion,
+                        Comparator.nullsFirst(Comparator.naturalOrder())))
+                .orElse(null);
+        if (latest == null || latest.getPartsItems() == null || latest.getPartsItems().isBlank()) {
+            return java.util.Map.of();
+        }
+        try {
+            List<QuotationPart> parts = objectMapper.readValue(latest.getPartsItems(),
+                    objectMapper.getTypeFactory().constructCollectionType(List.class, QuotationPart.class));
+            java.util.Map<String, Integer> excluded = new java.util.LinkedHashMap<>();
+            for (QuotationPart part : parts) {
+                if (part == null || part.getPartNumber() == null || part.getPartNumber().isBlank()
+                        || part.getQuantity() == null || part.getQuantity() <= 0) {
+                    continue;
+                }
+                if (part.getTaskId() == null || !policyTaskIds.contains(part.getTaskId())) {
+                    excluded.merge(part.getPartNumber().trim().toUpperCase(Locale.ROOT),
+                            part.getQuantity(), Integer::sum);
+                }
+            }
+            return excluded;
+        } catch (Exception ignored) {
+            return java.util.Map.of();
+        }
+    }
+
+    private RuntimeException mapPolicyPartsError(ResponseStatusException exception) {
+        if (exception instanceof BusinessException) {
+            return exception;
+        }
+        HttpStatus status = HttpStatus.resolve(exception.getStatusCode().value());
+        if (status == HttpStatus.FORBIDDEN) {
+            return new BusinessException(HttpStatus.FORBIDDEN, "PARTS_ACCESS_DENIED",
+                    "Không đủ quyền truy vấn phụ tùng từ Parts service để lập hồ sơ claim.", exception);
+        }
+        if (status == HttpStatus.UNAUTHORIZED) {
+            return new BusinessException(HttpStatus.UNAUTHORIZED, "PARTS_UNAUTHORIZED",
+                    "Thiếu xác thực khi truy vấn phụ tùng từ Parts service.", exception);
+        }
+        if (status == HttpStatus.SERVICE_UNAVAILABLE) {
+            return new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "PARTS_UNAVAILABLE",
+                    "Parts service đang tạm gián đoạn, không thể tổng hợp tiền phụ tùng cho claim.", exception);
+        }
+        return new BusinessException(HttpStatus.BAD_GATEWAY, "PARTS_VERIFICATION_FAILED",
+                "Không thể xác minh tiền phụ tùng từ Parts service để lập hồ sơ claim.", exception);
     }
 
     private String resolveClaimDescription(

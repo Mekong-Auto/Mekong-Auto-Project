@@ -133,6 +133,8 @@ class P0WarrantyRecallAndPartsFlowTest {
                 jobCardRepository, jobTaskRepository, quotationRepository,
                 serviceOperationRepository, recallCampaignRepository, partsClient, objectMapper);
 
+        warrantyClaimService.setChangeLogRepository(changeLogRepository);
+
         RestClient.Builder builder = RestClient.builder().baseUrl(OEM_BASE_URL);
         oemServer = MockRestServiceServer.bindTo(builder).build();
         warrantyClaimService.setWorkshopOemRestClient(builder.build());
@@ -481,6 +483,234 @@ class P0WarrantyRecallAndPartsFlowTest {
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());
         assertEquals("BACKORDER_IN_TRANSIT", ex.getCode());
         verify(jobCardRepository, never()).save(card);
+    }
+
+    @Test
+    void createClaimFromMixedJobCardExcludesReturnedReleasedCustomerAndOtherClaimParts() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        UUID recallTaskId = UUID.randomUUID();
+        UUID warrantyTaskId = UUID.randomUUID();
+        UUID customerTaskId = UUID.randomUUID();
+        UUID policyQuotationId = UUID.nameUUIDFromBytes(("policy-parts:" + jobCardId)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        CustomerVehicle vehicle = new CustomerVehicle();
+        vehicle.setVin(VIN);
+        vehicle.setCustomerName("Nguyễn Văn An");
+        vehicle.setCurrentMileage(20000);
+        vehicle.setWarrantyEndDate(LocalDate.now().plusYears(1));
+        vehicle.setWarrantyKmLimit(100000);
+
+        JobCard card = policyJobCard(jobCardId, "GENERAL_REPAIR", "MIXED", "COMPLETED");
+        card.setRecallCampaignId(campaignId);
+        card.setWarrantyClaimId(800L);
+
+        JobTask recallTask = policyTask(jobCardId, "RECALL", "RECALL", new BigDecimal("1.00"));
+        recallTask.setId(recallTaskId);
+        JobTask warrantyTask = policyTask(jobCardId, "WARRANTY", "REPAIR", new BigDecimal("2.00"));
+        warrantyTask.setId(warrantyTaskId);
+        JobTask customerTask = new JobTask();
+        customerTask.setId(customerTaskId);
+        customerTask.setJobCardId(jobCardId);
+        customerTask.setBillingParty("CUSTOMER");
+        customerTask.setTaskType("REPAIR");
+        customerTask.setStatus("FINISHED");
+        customerTask.setApprovalStatus("APPROVED");
+
+        RecallCampaignEntity campaign = new RecallCampaignEntity();
+        campaign.setId(campaignId);
+        campaign.setCampaignCode("RC-2026-TAKATA-01");
+        campaign.setTitle("Thay túi khí");
+        campaign.setRequiredPartCode("AIRBAG-MODULE-01");
+
+        ServiceQuotation customerQuote = new ServiceQuotation();
+        customerQuote.setId(UUID.randomUUID());
+        customerQuote.setJobCardId(jobCardId);
+        customerQuote.setQuotationVersion(1);
+        customerQuote.setStatus("APPROVED");
+        customerQuote.setPartsItems("""
+                [{"partNumber":"PT-CUST-01","partName":"Lọc dầu","quantity":1,"unitPrice":150000.00,"taskId":"%s"}]
+                """.formatted(customerTaskId));
+
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(vehicleRepository.findById(VIN)).thenReturn(Optional.of(vehicle));
+        when(jobTaskRepository.findByJobCardId(jobCardId))
+                .thenReturn(List.of(recallTask, warrantyTask, customerTask));
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(customerQuote));
+        when(recallCampaignRepository.findById(campaignId)).thenReturn(Optional.of(campaign));
+        when(warrantyClaimRepository.findFirstByJobCardIdAndClaimTypeIgnoreCaseOrderByIdDesc(eq(jobCardId), any()))
+                .thenReturn(Optional.empty());
+        // Scoped policy reservation contains recall part + warranty part + returned/released parts; fallback also has customer part
+        when(partsClient.getJobCardParts(jobCardId, policyQuotationId, 1)).thenReturn(List.of());
+        when(partsClient.getJobCardParts(jobCardId)).thenReturn(List.of(
+                new PartsJobCardItemResponse(UUID.randomUUID(), jobCardId, UUID.randomUUID(),
+                        "AIRBAG-MODULE-01", "Túi khí", 1, 1, "ISSUED"),
+                new PartsJobCardItemResponse(UUID.randomUUID(), jobCardId, UUID.randomUUID(),
+                        "ALT-WARR-01", "Máy phát bảo hành", 1, 1, "ISSUED"),
+                new PartsJobCardItemResponse(UUID.randomUUID(), jobCardId, UUID.randomUUID(),
+                        "PT-CUST-01", "Lọc dầu khách trả", 1, 1, "ISSUED"),
+                new PartsJobCardItemResponse(UUID.randomUUID(), jobCardId, UUID.randomUUID(),
+                        "PT-RET-01", "Phụ tùng đã trả kho", 1, 1, "RETURNED"),
+                new PartsJobCardItemResponse(UUID.randomUUID(), jobCardId, UUID.randomUUID(),
+                        "PT-REL-01", "Phụ tùng đã nhả", 1, 0, "RELEASED")));
+        when(partsClient.getPartCatalogItem("AIRBAG-MODULE-01")).thenReturn(
+                new PartsCatalogItemDTO(UUID.randomUUID(), "AIRBAG-MODULE-01", "Túi khí",
+                        new BigDecimal("2500000.00"), "ACTIVE"));
+        when(partsClient.getPartCatalogItem("ALT-WARR-01")).thenReturn(
+                new PartsCatalogItemDTO(UUID.randomUUID(), "ALT-WARR-01", "Máy phát bảo hành",
+                        new BigDecimal("4200000.00"), "ACTIVE"));
+        when(warrantyClaimRepository.save(any(WarrantyClaim.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        WarrantyClaim recallClaim = warrantyClaimService.createFromJobCard(
+                jobCardId, new com.mekong.workshop.dto.WarrantyClaimFromJobCardRequest("RECALL", null, null, null),
+                auth("WARRANTY_SPECIALIST"));
+        assertEquals(new BigDecimal("2500000.00"), recallClaim.getPartsAmount());
+
+        WarrantyClaim warrantyClaim = warrantyClaimService.createFromJobCard(
+                jobCardId, new com.mekong.workshop.dto.WarrantyClaimFromJobCardRequest("WARRANTY", null, null, null),
+                auth("WARRANTY_SPECIALIST"));
+        assertEquals(new BigDecimal("4200000.00"), warrantyClaim.getPartsAmount());
+    }
+
+    @Test
+    void createClaimFromJobCardPropagatesPartsForbiddenInsteadOfSilentlyZeroingPartsAmount() {
+        UUID jobCardId = UUID.randomUUID();
+        CustomerVehicle vehicle = new CustomerVehicle();
+        vehicle.setVin(VIN);
+        vehicle.setCurrentMileage(10000);
+        vehicle.setWarrantyEndDate(LocalDate.now().plusYears(1));
+        vehicle.setWarrantyKmLimit(100000);
+
+        JobCard card = policyJobCard(jobCardId, "WARRANTY_CLAIM", "WARRANTY_ONLY", "COMPLETED");
+        JobTask warrantyTask = policyTask(jobCardId, "WARRANTY", "REPAIR", new BigDecimal("1.00"));
+        UUID policyQuotationId = UUID.nameUUIDFromBytes(("policy-parts:" + jobCardId)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(vehicleRepository.findById(VIN)).thenReturn(Optional.of(vehicle));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(warrantyTask));
+        when(warrantyClaimRepository.findFirstByJobCardIdAndClaimTypeIgnoreCaseOrderByIdDesc(jobCardId, "WARRANTY"))
+                .thenReturn(Optional.empty());
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(partsClient.getJobCardParts(jobCardId, policyQuotationId, 1))
+                .thenThrow(new org.springframework.web.server.ResponseStatusException(
+                        HttpStatus.FORBIDDEN, "Forbidden by Parts"));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> warrantyClaimService.createFromJobCard(jobCardId, null, auth("WARRANTY_SPECIALIST")));
+
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
+        assertEquals("PARTS_ACCESS_DENIED", ex.getCode());
+        verify(warrantyClaimRepository, never()).save(any());
+    }
+
+    @Test
+    void mixedJobCardStartIssuesBothQuotationAndPolicyPartsAndCancelReleasesBothAndUnlinksWarrantyClaim() {
+        UUID jobCardId = UUID.randomUUID();
+        UUID quotationId = UUID.randomUUID();
+        UUID customerTaskId = UUID.randomUUID();
+        UUID policyQuotationId = UUID.nameUUIDFromBytes(("policy-parts:" + jobCardId)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        long claimId = 909L;
+
+        JobCard card = policyJobCard(jobCardId, "GENERAL_REPAIR", "MIXED", "CUSTOMER_APPROVED");
+        card.setWarrantyClaimId(claimId);
+        card.setLeadTechnicianId(UUID.randomUUID());
+        card.setPrimaryBayId((short) 2);
+
+        JobTask customerTask = new JobTask();
+        customerTask.setId(customerTaskId);
+        customerTask.setJobCardId(jobCardId);
+        customerTask.setBillingParty("CUSTOMER");
+        customerTask.setTaskType("REPAIR");
+        customerTask.setApprovalStatus("APPROVED");
+        customerTask.setStatus("DISPATCHED");
+        JobTask warrantyTask = policyTask(jobCardId, "WARRANTY", "REPAIR", new BigDecimal("1.00"));
+        warrantyTask.setStatus("DISPATCHED");
+
+        ServiceQuotation quotation = new ServiceQuotation();
+        quotation.setId(quotationId);
+        quotation.setJobCardId(jobCardId);
+        quotation.setQuotationVersion(1);
+        quotation.setStatus("APPROVED");
+        quotation.setCurrent(true);
+        quotation.setPartsReservedAt(LocalDateTime.now());
+        quotation.setPartsItems("""
+                [{"partNumber":"PT-CUST-01","partName":"Lọc dầu","quantity":1,"unitPrice":150000.00,"taskId":"%s"}]
+                """.formatted(customerTaskId));
+
+        WarrantyClaim linkedClaim = new WarrantyClaim();
+        linkedClaim.setId(claimId);
+        linkedClaim.setJobCardId(jobCardId);
+        linkedClaim.setStatus("APPROVED");
+
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(jobCardRepository.save(card)).thenReturn(card);
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(customerTask, warrantyTask));
+        when(jobTaskRepository.findByJobCardIdForUpdate(jobCardId)).thenReturn(List.of(customerTask, warrantyTask));
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(quotation));
+        when(quotationRepository.findByJobCardIdForUpdate(jobCardId)).thenReturn(List.of(quotation));
+        when(partsClient.getBackorders(jobCardId)).thenReturn(List.of());
+        when(partsClient.getJobCardParts(jobCardId, policyQuotationId, 1)).thenReturn(List.of(
+                new PartsJobCardItemResponse(UUID.randomUUID(), jobCardId, policyQuotationId, 1,
+                        UUID.randomUUID(), "ALT-WARR-01", "Máy phát", 1, 0, "RESERVED")));
+        when(warrantyClaimRepository.findByIdForUpdate(claimId)).thenReturn(Optional.of(linkedClaim));
+
+        // 1. Start work -> issues BOTH customer quotation parts AND policy parts independently
+        jobCardService.updateStatus(jobCardId, "IN_PROGRESS", "foreman.qc");
+        ArgumentCaptor<PartsIssueRequest> issueCaptor = ArgumentCaptor.forClass(PartsIssueRequest.class);
+        verify(partsClient, times(2)).issueParts(eq(jobCardId), issueCaptor.capture());
+        assertEquals(quotationId, issueCaptor.getAllValues().get(0).quotationId());
+        assertEquals(policyQuotationId, issueCaptor.getAllValues().get(1).quotationId());
+
+        // 2. Cancel MIXED job card -> releases BOTH customer quotation AND policy parts AND unlinks WarrantyClaim
+        jobCardService.cancel(jobCardId, "Hủy phiếu MIXED", "service.advisor");
+        ArgumentCaptor<PartsReleaseRequest> releaseCaptor = ArgumentCaptor.forClass(PartsReleaseRequest.class);
+        verify(partsClient, times(2)).releaseParts(eq(jobCardId), releaseCaptor.capture());
+        assertEquals(quotationId, releaseCaptor.getAllValues().get(0).quotationId());
+        assertEquals(policyQuotationId, releaseCaptor.getAllValues().get(1).quotationId());
+        assertEquals(null, linkedClaim.getJobCardId());
+        verify(warrantyClaimRepository).save(linkedClaim);
+    }
+
+    @Test
+    void createClaimFromJobCardHonorsPersistedWarrantyOverrideAfterTransientFlagIsLost() {
+        UUID jobCardId = UUID.randomUUID();
+        CustomerVehicle vehicle = new CustomerVehicle();
+        vehicle.setVin(VIN);
+        vehicle.setCurrentMileage(10000);
+        vehicle.setWarrantyEndDate(LocalDate.now().minusDays(30));
+        vehicle.setWarrantyKmLimit(100000);
+
+        JobCard card = policyJobCard(jobCardId, "WARRANTY_CLAIM", "WARRANTY_ONLY", "QC_PASSED");
+        JobTask warrantyTask = policyTask(jobCardId, "WARRANTY", "REPAIR", new BigDecimal("1.00"));
+
+        when(jobCardRepository.findByIdForUpdate(jobCardId)).thenReturn(Optional.of(card));
+        when(vehicleRepository.findById(VIN)).thenReturn(Optional.of(vehicle));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(warrantyTask));
+        when(warrantyClaimRepository.findFirstByJobCardIdAndClaimTypeIgnoreCaseOrderByIdDesc(jobCardId, "WARRANTY"))
+                .thenReturn(Optional.empty());
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of());
+        when(warrantyClaimRepository.save(any(WarrantyClaim.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // Transient flag is null (lost after reload) and no persisted override -> expired warranty is rejected.
+        when(changeLogRepository.existsByJobCardIdAndActionType(jobCardId, "WARRANTY_POLICY_OVERRIDE"))
+                .thenReturn(false);
+        BusinessException expired = assertThrows(BusinessException.class,
+                () -> warrantyClaimService.createFromJobCard(jobCardId, null, auth("WARRANTY_SPECIALIST")));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, expired.getStatus());
+        verify(warrantyClaimRepository, never()).save(any());
+
+        // Persisted WARRANTY_POLICY_OVERRIDE change log -> claim may be created beyond warranty period.
+        when(changeLogRepository.existsByJobCardIdAndActionType(jobCardId, "WARRANTY_POLICY_OVERRIDE"))
+                .thenReturn(true);
+        WarrantyClaim claim = warrantyClaimService.createFromJobCard(
+                jobCardId, null, auth("WARRANTY_SPECIALIST"));
+
+        assertEquals("WARRANTY", claim.getClaimType());
+        assertEquals("SUBMITTED", claim.getStatus());
+        verify(warrantyClaimRepository).save(any(WarrantyClaim.class));
     }
 
     private JobCard policyJobCard(UUID id, String serviceType, String billingMode, String status) {

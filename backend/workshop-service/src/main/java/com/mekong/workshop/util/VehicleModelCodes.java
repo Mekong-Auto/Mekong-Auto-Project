@@ -15,7 +15,7 @@ public final class VehicleModelCodes {
         if (value == null || value.isBlank()) {
             return null;
         }
-        String normalized = value.trim().toUpperCase(Locale.ROOT).replace('_', '-');
+        String normalized = value.trim().toUpperCase(Locale.ROOT).replaceAll("[_\\s]+", "-");
         return "HILUX-REVO".equals(normalized) ? "HILUX" : normalized;
     }
 }

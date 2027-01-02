@@ -568,6 +568,23 @@ class AppointmentServiceTest {
         assertEquals("advisor.before", exception.getDetails().get("lastRemindedBy"));
     }
 
+    @Test
+    void operationItemAcceptsAliasModelCodesAfterNormalization() {
+        CustomerVehicle hilux = vehicle();
+        hilux.setModelCode("Hilux Revo");
+        ServiceOperation op = operation("OP-HILUX-DRIVE", "HILUX_REVO", "1.00");
+        when(customerVehicleRepository.findById(VIN)).thenReturn(Optional.of(hilux));
+        when(serviceOperationRepository.findByOperationCodeAndActiveTrue("OP-HILUX-DRIVE"))
+                .thenReturn(Optional.of(op));
+
+        var availability = appointmentService.checkAvailability(
+                new com.mekong.workshop.dto.AppointmentAvailabilityRequest(
+                        VIN, CUSTOMER_ID, futureSlot(), List.of(new AppointmentItemRequest("OPERATION", "OP-HILUX-DRIVE"))),
+                customerAuthentication());
+
+        assertEquals("AVAILABLE", availability.status());
+    }
+
     private AppointmentCreateRequest request(List<AppointmentItemRequest> items, LocalDateTime date) {
         return new AppointmentCreateRequest(VIN, CUSTOMER_ID, date, 15000,
                 "GENERAL_REPAIR", "Brake check", null, items, AppointmentRequestMode.REPAIR_ON_REQUEST);

@@ -3,6 +3,7 @@ package com.mekong.parts.controller;
 import com.mekong.parts.common.response.ApiResponse;
 import com.mekong.parts.dto.JobCardOutboundPreviewDTO;
 import com.mekong.parts.dto.JobCardPartResponseDTO;
+import com.mekong.parts.dto.ReservationPartResponse;
 import com.mekong.parts.dto.PartReservationReleaseRequestDTO;
 import com.mekong.parts.dto.PartReservationReleaseResponseDTO;
 import com.mekong.parts.dto.PartReservationRequestDTO;
@@ -19,6 +20,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.util.MultiValueMap;
 
 import java.util.List;
 import java.util.UUID;
@@ -40,7 +43,7 @@ public class JobCardOutboundController {
      * GET /api/v1/parts/job-cards/{jobCardId}
      * Tra cứu danh sách các dòng phụ tùng thuộc một Lệnh sửa chữa (Job Card).
      */
-    @GetMapping("/{jobCardId}")
+    @GetMapping(value = "/{jobCardId}", params = {"!quotationId", "!quotationVersion"})
     public ResponseEntity<ApiResponse<List<JobCardPartResponseDTO>>> getJobCardParts(
             @PathVariable("jobCardId") UUID jobCardId) {
         List<JobCardPartResponseDTO> items = jobCardOutboundService.getJobCardParts(jobCardId);
@@ -48,6 +51,35 @@ public class JobCardOutboundController {
                 ? "Lệnh sửa chữa này hiện chưa có phụ tùng/vật tư nào được đăng ký"
                 : "Tra cứu danh sách phụ tùng của Lệnh sửa chữa thành công";
         return ResponseEntity.ok(ApiResponse.ok(message, items));
+    }
+
+    @GetMapping("/{jobCardId}")
+    public ResponseEntity<ApiResponse<List<ReservationPartResponse>>> getReservationParts(
+            @PathVariable("jobCardId") UUID jobCardId,
+            @RequestParam MultiValueMap<String, String> params) {
+        String id = singleValue(params, "quotationId");
+        String version = singleValue(params, "quotationVersion");
+        UUID quotationId;
+        int quotationVersion;
+        try {
+            quotationId = UUID.fromString(id);
+            quotationVersion = Integer.parseInt(version);
+            if (!quotationId.toString().equalsIgnoreCase(id) || quotationVersion < 1) {
+                throw new IllegalArgumentException();
+            }
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("quotationId phải là UUID và quotationVersion phải là số nguyên dương");
+        }
+        var items = jobCardOutboundService.getReservationParts(jobCardId, quotationId, quotationVersion);
+        return ResponseEntity.ok(ApiResponse.ok("Tra cứu phụ tùng theo phiếu giữ chỗ thành công", items));
+    }
+
+    private static String singleValue(MultiValueMap<String, String> params, String key) {
+        List<String> values = params.get(key);
+        if (values == null || values.size() != 1 || values.get(0) == null || values.get(0).isBlank()) {
+            throw new IllegalArgumentException("Cần đúng một giá trị cho " + key);
+        }
+        return values.get(0);
     }
 
     /**

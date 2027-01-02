@@ -242,7 +242,7 @@ class JobTaskServiceTest {
         when(serviceBayRepository.findActiveByIdForUpdate(bayId))
                 .thenReturn(Optional.of(new com.mekong.workshop.entity.ServiceBay()));
         when(jobCardRepository.countActiveJobCardsUsingBay(
-                bayId, jobCardId, List.of("DISPATCHED", "IN_PROGRESS", "QC_PENDING")))
+                bayId, jobCardId, List.of("IN_PROGRESS", "QC_PENDING", "QC_PASSED")))
                 .thenReturn(1L);
 
         ResponseStatusException exception = assertThrows(ResponseStatusException.class,
@@ -1121,7 +1121,7 @@ class JobTaskServiceTest {
     }
 
     @Test
-    void approvingFinalTaskLineRemainsPartialUntilFinalQuotationApproval() {
+    void approvingFinalTaskLineApprovesQuotationWhenAllDecisionsApproved() {
         UUID customerId = UUID.randomUUID();
         jobCard.setCustomerId(customerId);
         jobCard.setStatus("QUOTED");
@@ -1150,9 +1150,8 @@ class JobTaskServiceTest {
                 new com.mekong.workshop.dto.JobTaskApprovalRequest("APPROVED", null),
                 customerAuthentication(customerId));
 
-        assertEquals("PARTIALLY_APPROVED", quotation.getStatus());
-        assertNull(quotation.getCustomerApprovedAt());
-        assertNull(quotation.getApprovedAt());
+        assertEquals("APPROVED", quotation.getStatus());
+        org.junit.jupiter.api.Assertions.assertNotNull(quotation.getApprovedAt());
         assertEquals("CUSTOMER_APPROVED", jobCard.getStatus());
     }
 
@@ -1184,6 +1183,9 @@ class JobTaskServiceTest {
                 customerAuthentication(customerId));
 
         assertEquals("REJECTED", quotation.getStatus());
+        assertNull(quotation.getApprovedBy());
+        assertNull(quotation.getApprovedAt());
+        assertNull(quotation.getCustomerApprovedAt());
         assertEquals("INTAKE", jobCard.getStatus());
     }
 
@@ -1465,6 +1467,69 @@ class JobTaskServiceTest {
                         "service.advisor"));
         assertEquals(HttpStatus.CONFLICT, blockedUpdate.getStatus());
         assertEquals("JOB_CARD_TASKS_LOCKED", blockedUpdate.getCode());
+    }
+
+    @Test
+    void finishingTaskRecalculatesOnlyCurrentQuotationAndKeepsHistoricalQuotationUntouched() {
+        var foreman = foremanAuthentication();
+        jobCard.setStatus("IN_PROGRESS");
+        task.setStatus("IN_PROGRESS");
+        task.setBillingParty("CUSTOMER");
+        task.setTaskType("REPAIR");
+        task.setApprovalStatus("NOT_REQUIRED");
+        task.setTechnicianId(UUID.randomUUID());
+        task.setBayId((short) 1);
+        task.setStandardLaborHours(new BigDecimal("2.00"));
+        task.setHourlyRate(new BigDecimal("100.00"));
+
+        ServiceQuotation current = new ServiceQuotation();
+        current.setId(UUID.randomUUID());
+        current.setJobCardId(jobCardId);
+        current.setCurrent(true);
+        current.setStatus("PARTIALLY_APPROVED");
+        current.setTaxRate(new BigDecimal("0.08"));
+        current.setTotalLaborCost(BigDecimal.ZERO);
+        current.setTotalPartsCost(BigDecimal.ZERO);
+        current.setTotalInspectionFee(BigDecimal.ZERO);
+
+        ServiceQuotation historical = new ServiceQuotation();
+        historical.setId(UUID.randomUUID());
+        historical.setJobCardId(jobCardId);
+        historical.setCurrent(false);
+        historical.setStatus("DRAFT");
+        historical.setTaxRate(new BigDecimal("0.10"));
+        historical.setTotalLaborCost(new BigDecimal("999.00"));
+        historical.setTotalPartsCost(BigDecimal.ZERO);
+        historical.setTotalInspectionFee(BigDecimal.ZERO);
+        historical.setGrandTotal(new BigDecimal("1098.90"));
+
+        when(quotationRepository.findByJobCardId(jobCardId)).thenReturn(List.of(historical, current));
+        when(jobTaskRepository.findByJobCardId(jobCardId)).thenReturn(List.of(task));
+        when(jobTaskRepository.save(task)).thenReturn(task);
+
+        assertEquals("FINISHED",
+                jobTaskService.updateStatus(jobCardId, taskId, "FINISHED", foreman).getStatus());
+
+        assertEquals(new BigDecimal("200.00"), current.getTotalLaborCost());
+        assertEquals(new BigDecimal("0.08"), current.getTaxRate());
+        assertEquals(new BigDecimal("16.00"), current.getTaxAmount());
+        assertEquals(new BigDecimal("216.00"), current.getGrandTotal());
+        assertEquals(new BigDecimal("999.00"), historical.getTotalLaborCost());
+        assertEquals(new BigDecimal("1098.90"), historical.getGrandTotal());
+        verify(quotationRepository).save(current);
+        verify(quotationRepository, never()).save(historical);
+    }
+
+    @Test
+    void updateStatusRejectsInspectionCompletedJobCard() {
+        jobCard.setStatus("INSPECTION_COMPLETED");
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> jobTaskService.updateStatus(jobCardId, taskId, "PAUSED", foremanAuthentication()));
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatus());
+        assertEquals("JOB_CARD_INVALID_STATE", exception.getCode());
+        verify(jobTaskRepository, never()).save(task);
     }
 
     private UsernamePasswordAuthenticationToken foremanAuthentication() {

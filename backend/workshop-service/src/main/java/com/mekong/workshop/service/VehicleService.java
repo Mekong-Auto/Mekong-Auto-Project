@@ -20,6 +20,7 @@ import com.mekong.workshop.repository.VehicleOwnershipHistoryRepository;
 import com.mekong.workshop.repository.WarrantyPolicyRepository;
 import com.mekong.workshop.entity.WarrantyPolicy;
 import com.mekong.workshop.exception.BusinessException;
+import com.mekong.workshop.util.VehicleModelCodes;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -87,8 +88,9 @@ public class VehicleService {
 
     public WarrantyPolicyResponseDTO getWarrantyPolicy(String vin, UUID customerId) {
         CustomerVehicle vehicle = findOwnedVehicle(vin, customerId);
-        WarrantyPolicy rule = vehicle.getModelCode() == null || warrantyPolicyRepository == null
-                ? null : warrantyPolicyRepository.findByModelCodeIgnoreCaseAndActiveTrue(vehicle.getModelCode())
+        String normalizedModel = VehicleModelCodes.normalize(vehicle.getModelCode());
+        WarrantyPolicy rule = normalizedModel == null || warrantyPolicyRepository == null
+                ? null : warrantyPolicyRepository.findByModelCodeIgnoreCaseAndActiveTrue(normalizedModel)
                         .orElse(null);
         return WarrantyPolicySummaryService.summarize(vehicle, rule);
     }
@@ -254,6 +256,9 @@ public class VehicleService {
         }
         if (vehicle.getLicensePlate() == null || vehicle.getLicensePlate().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "License plate is required");
+        }
+        if (vehicle.getModelCode() != null && !vehicle.getModelCode().isBlank()) {
+            vehicle.setModelCode(VehicleModelCodes.normalize(vehicle.getModelCode()));
         }
         return customerVehicleRepository.save(vehicle);
     }

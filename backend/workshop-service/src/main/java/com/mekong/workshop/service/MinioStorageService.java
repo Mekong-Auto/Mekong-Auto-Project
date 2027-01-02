@@ -1,5 +1,6 @@
 package com.mekong.workshop.service;
 
+import com.mekong.workshop.exception.BusinessException;
 import io.minio.MinioClient;
 import io.minio.BucketExistsArgs;
 import io.minio.MakeBucketArgs;
@@ -7,6 +8,7 @@ import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
 import io.minio.SetBucketPolicyArgs;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -59,7 +61,8 @@ public class MinioStorageService {
         try {
             content = file.getBytes();
         } catch (IOException exception) {
-            throw new IllegalStateException("Could not read intake photo", exception);
+            throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "STORAGE_UNAVAILABLE",
+                    "Không thể đọc tệp ảnh tải lên. Vui lòng thử lại.", exception);
         }
         if (content.length == 0 || content.length > MAX_IMAGE_SIZE_BYTES) {
             throw new IllegalArgumentException("Image must be non-empty and no larger than 5 MB");
@@ -80,7 +83,8 @@ public class MinioStorageService {
                     .build());
             return new StoredPhoto(objectKey, publicUrlForObject(objectKey), detectedType);
         } catch (Exception exception) {
-            throw new IllegalStateException("Could not upload intake photo to storage", exception);
+            throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "STORAGE_UNAVAILABLE",
+                    "Dịch vụ lưu trữ ảnh đang tạm gián đoạn. Vui lòng thử lại sau.", exception);
         }
     }
 
@@ -91,7 +95,8 @@ public class MinioStorageService {
                     .object(objectKey)
                     .build());
         } catch (Exception exception) {
-            throw new IllegalStateException("Could not delete intake photo from storage", exception);
+            throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "STORAGE_UNAVAILABLE",
+                    "Dịch vụ lưu trữ ảnh đang tạm gián đoạn. Vui lòng thử lại sau.", exception);
         }
     }
 

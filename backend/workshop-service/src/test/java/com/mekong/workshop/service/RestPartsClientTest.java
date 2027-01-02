@@ -346,4 +346,251 @@ class RestPartsClientTest {
         assertTrue(exception.getReason().contains("Parts service is unavailable"));
         server.verify();
     }
+
+    @Test
+    void getsUnfilteredJobCardPartsPreservingLegacyEndpointAndIgnoringLegacyExtraFields() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://parts.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        UUID jobCardId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        UUID partId = UUID.randomUUID();
+        server.expect(requestTo("http://parts.test/api/v1/parts/job-cards/" + jobCardId))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.OK)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("""
+                                {"data":[{"itemId":"%s","jobCardId":"%s","partId":"%s",
+                                "partNumber":"PT-000001","partName":"Lọc dầu","unit":"Cái",
+                                "quantityRequested":2,"quantityIssued":2,"unitPrice":130000.00,
+                                "totalAmount":260000.00,"status":"ISSUED","issuedAt":"2026-12-30T10:00:00"}]}
+                                """.formatted(itemId, jobCardId, partId)));
+
+        RestPartsClient client = new RestPartsClient(builder.build(), new ObjectMapper());
+        var items = client.getJobCardParts(jobCardId);
+
+        assertEquals(1, items.size());
+        assertEquals(itemId, items.get(0).itemId());
+        assertEquals(jobCardId, items.get(0).jobCardId());
+        assertEquals(null, items.get(0).quotationId());
+        assertEquals(null, items.get(0).quotationVersion());
+        assertEquals("PT-000001", items.get(0).partNumber());
+        assertEquals(2, items.get(0).quantityIssued());
+        server.verify();
+    }
+
+    @Test
+    void getsFilteredB8JobCardPartsWithQuotationIdVersionAndAuthorizationHeader() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://parts.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        UUID jobCardId = UUID.fromString("10000000-0000-4000-8000-000000000001");
+        UUID salesRequestId = UUID.fromString("20000000-0000-4000-8000-000000000002");
+        UUID itemId = UUID.fromString("30000000-0000-4000-8000-000000000003");
+        UUID partId = UUID.fromString("40000000-0000-4000-8000-000000000004");
+        server.expect(requestTo("http://parts.test/api/v1/parts/job-cards/" + jobCardId
+                        + "?quotationId=" + salesRequestId + "&quotationVersion=2"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Authorization", "Bearer b8-workshop-token"))
+                .andRespond(withStatus(HttpStatus.OK)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("""
+                                {"data":[{"itemId":"%s","jobCardId":"%s","quotationId":"%s",
+                                "quotationVersion":2,"partId":"%s","partNumber":"AIRBAG-MODULE-01",
+                                "partName":"Cụm túi khí","quantityRequested":1,"quantityIssued":1,
+                                "status":"ISSUED"}]}
+                                """.formatted(itemId, jobCardId, salesRequestId, partId)));
+
+        MockHttpServletRequest servletRequest = new MockHttpServletRequest();
+        servletRequest.addHeader("Authorization", "Bearer b8-workshop-token");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(servletRequest));
+        try {
+            RestPartsClient client = new RestPartsClient(builder.build(), new ObjectMapper());
+            var items = client.getJobCardParts(jobCardId, salesRequestId, 2);
+
+            assertEquals(1, items.size());
+            assertEquals(itemId, items.get(0).itemId());
+            assertEquals(jobCardId, items.get(0).jobCardId());
+            assertEquals(salesRequestId, items.get(0).quotationId());
+            assertEquals(2, items.get(0).quotationVersion());
+            assertEquals("AIRBAG-MODULE-01", items.get(0).partNumber());
+            assertEquals(1, items.get(0).quantityRequested());
+            assertEquals(1, items.get(0).quantityIssued());
+            assertEquals("ISSUED", items.get(0).status());
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
+        server.verify();
+    }
+
+    @Test
+    void filteredB8JobCardPartsRejectsInvalidKeysAndFailsClosedOnNullOrHttpError() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://parts.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        UUID jobCardId = UUID.randomUUID();
+        UUID salesRequestId = UUID.randomUUID();
+        RestPartsClient client = new RestPartsClient(builder.build(), new ObjectMapper());
+
+        com.mekong.workshop.exception.BusinessException invalidVersion = assertThrows(
+                com.mekong.workshop.exception.BusinessException.class,
+                () -> client.getJobCardParts(jobCardId, salesRequestId, 0));
+        assertEquals(HttpStatus.BAD_REQUEST, invalidVersion.getStatus());
+        assertEquals("PARTS_LOOKUP_KEYS_INVALID", invalidVersion.getCode());
+
+        server.expect(requestTo("http://parts.test/api/v1/parts/job-cards/" + jobCardId
+                        + "?quotationId=" + salesRequestId + "&quotationVersion=1"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.OK)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"data\":[]}"));
+        server.expect(requestTo("http://parts.test/api/v1/parts/job-cards/" + jobCardId
+                        + "?quotationId=" + salesRequestId + "&quotationVersion=1"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.OK)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"data\":null}"));
+        server.expect(requestTo("http://parts.test/api/v1/parts/job-cards/" + jobCardId
+                        + "?quotationId=" + salesRequestId + "&quotationVersion=1"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"message\":\"invalid query\"}"));
+
+        assertTrue(client.getJobCardParts(jobCardId, salesRequestId, 1).isEmpty());
+
+        ResponseStatusException nonArray = assertThrows(ResponseStatusException.class,
+                () -> client.getJobCardParts(jobCardId, salesRequestId, 1));
+        assertEquals(HttpStatus.BAD_GATEWAY, nonArray.getStatusCode());
+
+        ResponseStatusException httpError = assertThrows(ResponseStatusException.class,
+                () -> client.getJobCardParts(jobCardId, salesRequestId, 1));
+        assertEquals(HttpStatus.BAD_GATEWAY, httpError.getStatusCode());
+
+        server.verify();
+    }
+
+    @Test
+    void failsClosedOnSuccessFalseDataNullMalformedPayloadAndMapsHttpStatusesWithoutAuthLeak() {
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://parts.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        UUID jobCardId = UUID.randomUUID();
+        UUID salesRequestId = UUID.randomUUID();
+        RestPartsClient client = new RestPartsClient(builder.build(), new ObjectMapper());
+
+        // Missing / negative lookup keys -> 400 PARTS_LOOKUP_KEYS_INVALID without HTTP call
+        assertEquals("PARTS_LOOKUP_KEYS_INVALID", assertThrows(
+                com.mekong.workshop.exception.BusinessException.class,
+                () -> client.getJobCardParts(null, salesRequestId, 1)).getCode());
+        assertEquals("PARTS_LOOKUP_KEYS_INVALID", assertThrows(
+                com.mekong.workshop.exception.BusinessException.class,
+                () -> client.getJobCardParts(jobCardId, null, 1)).getCode());
+        assertEquals("PARTS_LOOKUP_KEYS_INVALID", assertThrows(
+                com.mekong.workshop.exception.BusinessException.class,
+                () -> client.getJobCardParts(jobCardId, salesRequestId, null)).getCode());
+        assertEquals("PARTS_LOOKUP_KEYS_INVALID", assertThrows(
+                com.mekong.workshop.exception.BusinessException.class,
+                () -> client.getJobCardParts(jobCardId, salesRequestId, -1)).getCode());
+
+        String filteredUrl = "http://parts.test/api/v1/parts/job-cards/" + jobCardId
+                + "?quotationId=" + salesRequestId + "&quotationVersion=1";
+        String legacyUrl = "http://parts.test/api/v1/parts/job-cards/" + jobCardId;
+
+        // 1. success:false with data:[] on HTTP 200 -> 502 PARTS_VERIFICATION_FAILED (never empty list!)
+        server.expect(requestTo(filteredUrl))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(headerDoesNotExist("Authorization"))
+                .andRespond(withStatus(HttpStatus.OK)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"success\":false,\"message\":\"lookup denied\",\"data\":[]}"));
+        // 2. success:false with data:null on legacy 1-arg GET -> 502 PARTS_VERIFICATION_FAILED
+        server.expect(requestTo(legacyUrl))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(headerDoesNotExist("Authorization"))
+                .andRespond(withStatus(HttpStatus.OK)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"success\":false,\"data\":null}"));
+        // 3. data:null on legacy 1-arg GET -> 502 PARTS_VERIFICATION_FAILED (no root fallback!)
+        server.expect(requestTo(legacyUrl))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.OK)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"success\":true,\"data\":null}"));
+        // 4. data:null on catalog lookup -> 502 PARTS_VERIFICATION_FAILED (never all-null DTO!)
+        server.expect(requestTo("http://parts.test/api/v1/parts/code/PT-NULL"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.OK)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"success\":true,\"data\":null}"));
+        // 5. HTML HTTP 200 -> RestClientException mapped to 502 PARTS_VERIFICATION_FAILED (not 500)
+        server.expect(requestTo(filteredUrl))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.OK)
+                        .contentType(MediaType.TEXT_HTML)
+                        .body("<html><body>Proxy Error</body></html>"));
+        // 6. Malformed JSON HTTP 200 -> RestClientException mapped to 502 PARTS_VERIFICATION_FAILED (not 500)
+        server.expect(requestTo(filteredUrl))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.OK)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{broken-json"));
+        // 7. 404 NOT_FOUND
+        server.expect(requestTo(filteredUrl))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+        // 8. 409 CONFLICT
+        server.expect(requestTo(filteredUrl))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.CONFLICT)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"message\":\"conflict\"}"));
+        // 9. 503 SERVICE_UNAVAILABLE -> 503 PARTS_UNAVAILABLE
+        server.expect(requestTo(filteredUrl))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+        RequestContextHolder.resetRequestAttributes();
+
+        var ex1 = assertThrows(com.mekong.workshop.exception.BusinessException.class,
+                () -> client.getJobCardParts(jobCardId, salesRequestId, 1));
+        assertEquals(HttpStatus.BAD_GATEWAY, ex1.getStatus());
+        assertEquals("PARTS_VERIFICATION_FAILED", ex1.getCode());
+
+        var ex2 = assertThrows(com.mekong.workshop.exception.BusinessException.class,
+                () -> client.getJobCardParts(jobCardId));
+        assertEquals(HttpStatus.BAD_GATEWAY, ex2.getStatus());
+        assertEquals("PARTS_VERIFICATION_FAILED", ex2.getCode());
+
+        var ex3 = assertThrows(com.mekong.workshop.exception.BusinessException.class,
+                () -> client.getJobCardParts(jobCardId));
+        assertEquals(HttpStatus.BAD_GATEWAY, ex3.getStatus());
+        assertEquals("PARTS_VERIFICATION_FAILED", ex3.getCode());
+
+        var ex4 = assertThrows(com.mekong.workshop.exception.BusinessException.class,
+                () -> client.getPartCatalogItem("PT-NULL"));
+        assertEquals(HttpStatus.BAD_GATEWAY, ex4.getStatus());
+        assertEquals("PARTS_VERIFICATION_FAILED", ex4.getCode());
+
+        var ex5 = assertThrows(com.mekong.workshop.exception.BusinessException.class,
+                () -> client.getJobCardParts(jobCardId, salesRequestId, 1));
+        assertEquals(HttpStatus.BAD_GATEWAY, ex5.getStatus());
+        assertEquals("PARTS_VERIFICATION_FAILED", ex5.getCode());
+
+        var ex6 = assertThrows(com.mekong.workshop.exception.BusinessException.class,
+                () -> client.getJobCardParts(jobCardId, salesRequestId, 1));
+        assertEquals(HttpStatus.BAD_GATEWAY, ex6.getStatus());
+        assertEquals("PARTS_VERIFICATION_FAILED", ex6.getCode());
+
+        var ex7 = assertThrows(ResponseStatusException.class,
+                () -> client.getJobCardParts(jobCardId, salesRequestId, 1));
+        assertEquals(HttpStatus.NOT_FOUND, ex7.getStatusCode());
+
+        var ex8 = assertThrows(com.mekong.workshop.exception.BusinessException.class,
+                () -> client.getJobCardParts(jobCardId, salesRequestId, 1));
+        assertEquals(HttpStatus.CONFLICT, ex8.getStatus());
+
+        var ex9 = assertThrows(com.mekong.workshop.exception.BusinessException.class,
+                () -> client.getJobCardParts(jobCardId, salesRequestId, 1));
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, ex9.getStatus());
+        assertEquals("PARTS_UNAVAILABLE", ex9.getCode());
+
+        server.verify();
+    }
 }

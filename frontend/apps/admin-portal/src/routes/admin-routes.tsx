@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, useRoutes, type RouteObject } from 'react-router-dom';
 import { getDefaultRouteForRoles, getPortalForRoles, hasAnyRole, useAuth, type Role } from '@mekong/auth';
@@ -12,6 +13,10 @@ import { ManagerOverviewPage } from '../pages/manager/ManagerOverviewPage';
 import { managerRoutes, ManagerSalesLayout } from '../pages/manager/manager-routes';
 import { ChangePasswordPage } from '../pages/ChangePasswordPage';
 import { LoginPage } from '../pages/LoginPage';
+
+const PartsDashboard = lazy(() =>
+  import('../pages/director/parts/PartsDashboard').then(({ PartsDashboard }) => ({ default: PartsDashboard })),
+);
 
 function RequireAdminAuth({ children }: { children: ReactNode }) {
   const { isAuthenticated, isInitializing, user } = useAuth();
@@ -116,7 +121,9 @@ const routes: RouteObject[] = [
         path: 'parts',
         element: (
           <RequireAdminRole roles={['GENERAL_MANAGER', 'SYSTEM_ADMIN']}>
-            <AdminDirectorSectionPage section="parts" />
+            <Suspense fallback={<p>Đang tải quản lý phụ tùng…</p>}>
+              <PartsDashboard />
+            </Suspense>
           </RequireAdminRole>
         ),
       },

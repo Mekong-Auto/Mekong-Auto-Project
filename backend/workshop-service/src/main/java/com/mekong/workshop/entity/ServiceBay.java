@@ -23,6 +23,9 @@ public class ServiceBay {
     @Column(name = "bay_number", nullable = false, length = 16)
     private String bayNumber;
 
+    @Column(name = "bay_type", nullable = false, length = 20)
+    private String bayType = "QUICK_SERVICE";
+
     @Column(name = "is_active", nullable = false)
     private boolean active;
 }

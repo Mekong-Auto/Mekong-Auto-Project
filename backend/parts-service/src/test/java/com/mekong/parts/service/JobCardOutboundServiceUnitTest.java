@@ -4,6 +4,10 @@ import com.mekong.parts.dto.JobCardOutboundPreviewDTO;
 import com.mekong.parts.dto.JobCardPartPreviewItemDTO;
 import com.mekong.parts.dto.JobCardPartResponseDTO;
 import com.mekong.parts.dto.JobCardPartStatus;
+import com.mekong.parts.dto.PartReservationStatus;
+import com.mekong.parts.dto.ReservationPartResponse;
+import com.mekong.parts.entity.PartReservation;
+import com.mekong.parts.entity.PartReservationItem;
 import com.mekong.parts.entity.JobCardPart;
 import com.mekong.parts.entity.Part;
 import com.mekong.parts.entity.PartInventory;
@@ -23,6 +27,9 @@ import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.Optional;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -1495,5 +1502,35 @@ class JobCardOutboundServiceUnitTest {
         assertThatThrownBy(() -> outboundService.issueJobCardParts(jobCardId, request))
                 .isInstanceOf(com.mekong.parts.common.exception.PartReservationConflictException.class)
                 .hasMessageContaining("chỉ cho phép xuất từ trạng thái ACTIVE");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "ACTIVE, 1, 0, RESERVED",
+            "ACTIVE, 2, 1, PARTIALLY_ISSUED",
+            "FULFILLED, 1, 1, ISSUED",
+            "ACTIVE, 1, 1, ISSUED",
+            "RELEASED, 2, 1, PARTIALLY_ISSUED",
+            "RELEASED, 1, 0, RELEASED",
+            "CANCELLED, 1, 0, RELEASED"
+    })
+    void readsOnlyExactReservation(PartReservationStatus state, int requested, int issued,
+                                   ReservationPartResponse.Status expected) {
+        UUID job = UUID.randomUUID(), quote = UUID.randomUUID(), part = UUID.randomUUID();
+        var item = PartReservationItem.builder().itemId(UUID.randomUUID()).partId(part)
+                .partNumber("PT-000001").quantityReserved(requested).quantityIssued(issued).build();
+        var reservation = PartReservation.builder().jobCardId(job).quotationId(quote)
+                .quotationVersion(2).status(state).items(List.of(item)).build();
+        when(partReservationRepository.findByJobCardIdAndQuotationIdAndQuotationVersion(job, quote, 2))
+                .thenReturn(Optional.of(reservation));
+        when(partRepository.findAllById(List.of(part))).thenReturn(List.of());
+
+        assertThat(outboundService.getReservationParts(job, quote, 2)).containsExactly(
+                new ReservationPartResponse(item.getItemId(), job, quote, 2, part,
+                        "PT-000001", null, requested, issued, expected));
+        assertThat(outboundService.getReservationParts(job, quote, 1)).isEmpty();
+        assertThat(outboundService.getReservationParts(job, UUID.randomUUID(), 2)).isEmpty();
+        assertThat(outboundService.getReservationParts(UUID.randomUUID(), quote, 2)).isEmpty();
+        verifyNoInteractions(jobCardPartRepository);
     }
 }

@@ -87,8 +87,9 @@ public class ServiceQuotationService {
         com.mekong.workshop.entity.JobCard jobCard = lockJobCardForQuotation(jobCardId);
         List<JobTask> tasks = jobTaskRepository.findByJobCardId(jobCardId);
         BigDecimal laborCost = tasks.stream()
-                .filter(QuotationLineEligibility::isEligibleTask)
-                .map(task -> task.getStandardLaborHours().multiply(task.getHourlyRate()))
+                .filter(QuotationLineEligibility::isQuotableTask)
+                .map(task -> (task.getStandardLaborHours() == null ? BigDecimal.ZERO : task.getStandardLaborHours())
+                        .multiply(task.getHourlyRate() == null ? BigDecimal.ZERO : task.getHourlyRate()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
         BigDecimal inspectionFee = jobCard.getInspectionFeePayable() == null
@@ -170,7 +171,9 @@ public class ServiceQuotationService {
             throw new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND", "Không tìm thấy phiếu chờ quyết toán.");
         }
         return quotationRepository.findByJobCardId(jobCardId).stream()
-                .filter(quotation -> "APPROVED".equals(quotation.getStatus())).toList();
+                .filter(ServiceQuotation::isCurrent)
+                .filter(quotation -> Set.of("APPROVED", "PARTIALLY_APPROVED").contains(quotation.getStatus()))
+                .toList();
     }
 
     public ServiceQuotation getById(UUID quotationId, UUID customerId) {
@@ -486,9 +489,7 @@ public class ServiceQuotationService {
             return true;
         }
         return jobTaskRepository.findById(part.getTaskId())
-                .map(task -> "CUSTOMER".equals(task.getBillingParty())
-                        && !"CANCELLED".equals(task.getStatus())
-                        && !"REJECTED".equals(task.getApprovalStatus()))
+                .map(QuotationLineEligibility::isQuotableTask)
                 .orElse(true);
     }
 
@@ -660,7 +661,8 @@ public class ServiceQuotationService {
         com.mekong.workshop.entity.JobCard jobCard = jobCardRepository.findByIdForUpdate(jobCardId)
                 .orElseThrow(() -> new BusinessException(HttpStatus.NOT_FOUND, "JOB_CARD_NOT_FOUND",
                         "Không tìm thấy phiếu sửa chữa."));
-        if (List.of("COMPLETED", "CLOSED", "CANCELLED", "PAYMENT_PENDING").contains(jobCard.getStatus())) {
+        if (List.of("COMPLETED", "CLOSED", "CANCELLED", "PAYMENT_PENDING", "INSPECTION_COMPLETED")
+                .contains(jobCard.getStatus())) {
             throw new BusinessException(HttpStatus.CONFLICT, "JOB_CARD_INVALID_STATE",
                     "Không thể thay đổi báo giá cho Job Card đã đóng hoặc đang thanh toán.");
         }

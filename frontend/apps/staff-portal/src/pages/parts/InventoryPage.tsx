@@ -23,7 +23,6 @@ import {
   PartVehicleCategoryFilters,
   StockInboundModal,
   fetchInventory,
-  fetchLowStock,
   fetchWithModelAndCategory,
   usePartsPermissions,
 } from '../../features/parts';
@@ -87,33 +86,45 @@ export function InventoryPage() {
         },
       ),
     retry: false,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: 'always',
+    refetchOnMount: 'always',
   });
 
   // Thống kê tổng quan từ API thực tế
-  const { data: allCountPage } = useQuery({
+  const { data: allCountPage, refetch: reloadTotal } = useQuery({
     queryKey: ['staff-parts-inventory-total', location],
     queryFn: () => fetchInventory({ location, page: 0, size: 1 }),
     retry: false,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: 'always',
+    refetchOnMount: 'always',
   });
 
-  const { data: lowStockSummary } = useQuery({
+  const { data: lowStockSummary, refetch: reloadLow } = useQuery({
     queryKey: ['staff-parts-low-stock-count', location],
-    queryFn: () => fetchLowStock({ location, page: 0, size: 1 }),
+    queryFn: () => fetchInventory({ location, status: 'LOW_STOCK', page: 0, size: 1 }),
     retry: false,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: 'always',
+    refetchOnMount: 'always',
   });
 
-  const { data: outStockSummary } = useQuery({
+  const { data: outStockSummary, refetch: reloadOut } = useQuery({
     queryKey: ['staff-parts-out-stock-count', location],
     queryFn: () => fetchInventory({ location, status: 'OUT_OF_STOCK', page: 0, size: 1 }),
     retry: false,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: 'always',
+    refetchOnMount: 'always',
   });
 
   const rows = inventoryPage?.content ?? [];
-  const totalManaged = allCountPage?.totalElements ?? inventoryPage?.totalElements ?? 0;
-  const totalLowStock = lowStockSummary?.totalElements ?? 0;
-  const totalOutStock = outStockSummary?.totalElements ?? 0;
+  const totalManaged = allCountPage?.totalElements;
+  const totalLowStock = lowStockSummary?.totalElements;
+  const totalOutStock = outStockSummary?.totalElements;
   const pageValue = rows.reduce((sum, item) => sum + item.quantityAvailable * item.retailPrice, 0);
-  const zoneCount = new Set(rows.map((item) => (item.warehouseLocation || 'KHO').split('-')[0])).size;
+  const zoneCount = new Set(rows.map((item) => item.warehouseLocation?.split('-')[0]).filter(Boolean)).size;
 
   return (
     <div className="flex flex-col gap-5">
@@ -132,10 +143,10 @@ export function InventoryPage() {
         sub="Theo dõi tồn thực tế, đang giữ, khả dụng, vị trí kệ và định mức tối thiểu trực tiếp từ Backend Parts Service."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={totalLowStock > 0 ? 'danger' : 'success'} className="px-3 py-1.5 text-[11px]">
-              {totalLowStock} mã dưới định mức
+            <Badge tone={(totalLowStock ?? 0) > 0 ? 'danger' : 'success'} className="px-3 py-1.5 text-[11px]">
+              {totalLowStock ?? '—'} mã sắp hết
             </Badge>
-            <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+            <Button variant="outline" size="sm" onClick={() => void Promise.all([refetch(), reloadTotal(), reloadLow(), reloadOut()])} disabled={isFetching}>
               <RefreshCw size={13} className={isFetching ? 'animate-spin' : ''} />
               Đồng bộ
             </Button>
@@ -156,22 +167,22 @@ export function InventoryPage() {
       />
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard label="Mã phụ tùng" value={totalManaged} hint="đang quản lý" icon={<Boxes size={15} />} tone="brand" />
+        <StatCard label="Mã phụ tùng" value={totalManaged ?? '—'} hint="đang quản lý" icon={<Boxes size={15} />} tone="brand" />
         <StatCard
-          label="Dưới định mức"
-          value={totalLowStock}
+          label="Sắp hết"
+          value={totalLowStock ?? '—'}
           hint="cần đặt hàng"
           icon={<AlertTriangle size={15} />}
           tone="danger"
         />
         <StatCard
           label="Giá trị trang hiện tại"
-          value={formatCompact(pageValue)}
+          value={inventoryPage ? formatCompact(pageValue) : '—'}
           hint="theo giá niêm yết"
           icon={<PackageSearch size={15} />}
           tone="success"
         />
-        <StatCard label="Khu vực kho" value={zoneCount} hint="trên trang đang xem" tone="neutral" />
+        <StatCard label="Khu vực kho" value={inventoryPage ? zoneCount : '—'} hint="trên trang đang xem" tone="neutral" />
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
