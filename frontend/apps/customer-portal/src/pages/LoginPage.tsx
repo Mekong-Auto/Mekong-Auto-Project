@@ -1,6 +1,6 @@
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useState, type FormEvent } from 'react';
-import { loginWithIdentity, useAuth } from '@mekong/auth';
+import { getPortalForRoles, loginWithIdentity, logoutIdentitySession, useAuth } from '@mekong/auth';
 import { ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { demoCustomer } from '../data/account';
 import { Button } from '../components/ui/Button';
@@ -8,7 +8,7 @@ import { Logo } from '../components/site/Logo';
 import { AuthVisualPanel } from '../components/auth/AuthVisualPanel';
 
 export function LoginPage() {
-  const { signIn, isAuthenticated } = useAuth();
+  const { signIn, isAuthenticated, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from ?? '/customer/repair-tracking';
@@ -19,7 +19,7 @@ export function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  if (isAuthenticated) {
+  if (isAuthenticated && user && getPortalForRoles(user.roles) === 'customer') {
     return <Navigate to={from} replace />;
   }
 
@@ -29,6 +29,11 @@ export function LoginPage() {
     setLoading(true);
     try {
       const session = await loginWithIdentity(identifier.trim(), password, 'customer', rememberMe);
+      if (getPortalForRoles(session.user.roles) !== 'customer') {
+        await logoutIdentitySession(session).catch(() => undefined);
+        setError('Tài khoản nội bộ không được phép đăng nhập tại Cổng Khách hàng.');
+        return;
+      }
       signIn(session);
       navigate(from, { replace: true });
     } catch (err) {

@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { useAuth } from '@mekong/auth';
+import { getPortalForRoles, useAuth } from '@mekong/auth';
 
-/** Chặn khách chưa đăng nhập khỏi các trang cần tài khoản (đặt lịch, lịch hẹn…). */
+/** Chặn khách chưa đăng nhập hoặc tài khoản nội bộ khỏi các trang của khách hàng. */
 export function RequireAuth({ children }: { children: ReactNode }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const location = useLocation();
 
-  if (!isAuthenticated) {
+  if (!isAuthenticated || !user || getPortalForRoles(user.roles) !== 'customer') {
     return (
       <Navigate
         to="/login"
