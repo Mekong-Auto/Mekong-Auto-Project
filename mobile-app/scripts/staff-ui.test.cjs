@@ -1068,3 +1068,41 @@ test('Android stability guards: WelcomeVideoBackdrop omits videoChangeFrameRateS
   soundsMod.stopAllMoodSounds();
   assert.equal(created[0].playing, false);
 });
+
+test('workshopDisplay translates warranty reasons, real DB billingMode values, reception item types, and 360 lifecycle statuses', () => {
+  const display = load('utils/workshopDisplay.ts');
+  assert.equal(display.warrantyReasonLabel('ELIGIBLE', true), null);
+  assert.match(display.warrantyReasonLabel('ELIGIBLE') ?? '', /Đủ điều kiện/);
+  assert.match(display.warrantyReasonLabel('WARRANTY_NOT_CONFIGURED') ?? '', /chưa được thiết lập/i);
+  assert.match(display.warrantyReasonLabel('WARRANTY_EXPIRED') ?? '', /quá thời hạn/i);
+  assert.match(display.warrantyReasonLabel('WARRANTY_KM_EXCEEDED') ?? '', /vượt giới hạn/i);
+  assert.match(display.warrantyReasonLabel('CURRENT_MILEAGE_UNAVAILABLE') ?? '', /số km hiện tại/i);
+
+  assert.equal(display.receptionItemTypeLabel('MAINTENANCE_PACKAGE'), 'Gói bảo dưỡng định kỳ');
+  assert.equal(display.receptionItemTypeLabel('OPERATION'), 'Hạng mục tiêu chuẩn');
+  assert.equal(display.receptionItemTypeLabel('PARTS'), 'Phụ tùng thay thế');
+  assert.equal(display.receptionItemTypeLabel('OUT_OF_SCOPE'), 'Ngoài phạm vi tiêu chuẩn');
+
+  assert.equal(display.lifecycleEventStatusLabel('WARRANTY_RETURNED_PART', 'RECEIVED_AT_WAREHOUSE'), 'Kho đã nhận phụ tùng');
+  assert.equal(display.lifecycleEventStatusLabel('WARRANTY_RETURNED_PART', 'SHIPPED_TO_OEM'), 'Đã gửi về hãng');
+  assert.equal(display.lifecycleEventStatusLabel('WARRANTY_RETURNED_PART', 'SCRAPPED'), 'Đã thanh lý / hủy bỏ');
+  assert.equal(display.lifecycleEventStatusLabel('RECALL_CAMPAIGN', 'INVITED'), 'Đã mời triệu hồi');
+  assert.equal(display.lifecycleEventStatusLabel('WARRANTY_CLAIM', 'PENDING_APPROVAL'), 'Chờ phê duyệt');
+  assert.equal(display.lifecycleEventStatusLabel('WARRANTY_CLAIM', 'CLOSED'), 'Đã đóng hồ sơ');
+
+  // Real DB billing_mode values (CUSTOMER_PAY, WARRANTY_ONLY, RECALL_ONLY, MIXED) appear in JOB_CARD lifecycle highlights
+  for (const [mode, expected] of [
+    ['CUSTOMER_PAY', 'Khách thanh toán'],
+    ['WARRANTY_ONLY', 'Bảo hành hãng'],
+    ['RECALL_ONLY', 'Triệu hồi miễn phí'],
+    ['MIXED', 'Kết hợp (Khách & Chính sách)'],
+  ]) {
+    const out = display.lifecycleEventHighlights({
+      eventType: 'JOB_CARD',
+      summary: null,
+      metadata: { serviceType: 'PERIODIC_MAINTENANCE', billingMode: mode },
+      details: null,
+    });
+    assert.ok(out.summary?.includes(expected), `Expected "${expected}" in "${out.summary}"`);
+  }
+});

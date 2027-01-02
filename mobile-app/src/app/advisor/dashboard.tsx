@@ -106,6 +106,7 @@ import {
   serviceTypeLabel,
   taskApprovalLabel,
   taskStatusLabel,
+  warrantyReasonLabel,
 } from '../../utils/workshopDisplay';
 
 type ExtendedVehicle = CustomerVehicle & {
@@ -904,11 +905,15 @@ function ServiceAdvisorWorkScreen() {
       return;
     }
     const odoNumber = Number(intakeOdometer);
-    if (!/^\d+$/.test(intakeOdometer.trim()) || odoNumber > 2147483647 || odoNumber < vehicle.current_mileage) {
+    const appointmentMilestone = selectedAppointment?.mileageMilestone ?? 0;
+    const minValidOdo = Math.max(vehicle.current_mileage, appointmentMilestone);
+    if (!/^\d+$/.test(intakeOdometer.trim()) || odoNumber > 2147483647 || odoNumber < minValidOdo) {
       showModal({
         type: 'error',
         title: 'Số ODO không hợp lệ',
-        message: `Số km vào xưởng không thể nhỏ hơn ODO lịch sử của xe (${vehicle.current_mileage.toLocaleString('vi-VN')} km). Nhập số km nguyên từ ${vehicle.current_mileage.toLocaleString('vi-VN')} km trở lên.`,
+        message: appointmentMilestone > vehicle.current_mileage
+          ? `Số km vào xưởng không thể nhỏ hơn mốc bảo dưỡng lịch hẹn (${appointmentMilestone.toLocaleString('vi-VN')} km). Nhập số km nguyên từ ${minValidOdo.toLocaleString('vi-VN')} km trở lên.`
+          : `Số km vào xưởng không thể nhỏ hơn ODO lịch sử của xe (${vehicle.current_mileage.toLocaleString('vi-VN')} km). Nhập số km nguyên từ ${minValidOdo.toLocaleString('vi-VN')} km trở lên.`,
       });
       return;
     }
@@ -935,10 +940,20 @@ function ServiceAdvisorWorkScreen() {
     let savedProgress = uploadProgress;
     try {
       if (USE_WORKSHOP_INTAKE_API) {
+        const currentAppointmentId = selectedAppointment?.id;
         const card = await workshopIntakeService.saveReception({
           jobCardNumber: draftCardNumber.current ??= newIntakeCardNumber(),
-          appointmentId: selectedAppointment?.id,
+          appointmentId: currentAppointmentId,
           appointmentStatus: selectedAppointment?.status,
+          onAppointmentStatusChange: currentAppointmentId
+            ? (nextStatus) => {
+                setAppointments((rows) =>
+                  rows.map((row) =>
+                    row.id === currentAppointmentId ? { ...row, status: nextStatus } : row,
+                  ),
+                );
+              }
+            : undefined,
           vin: vehicle.vin,
           customerId: intakeCustomerId,
           odometer: odoNumber,
@@ -1625,11 +1640,14 @@ function ServiceAdvisorWorkScreen() {
                               : null,
                           ]
                             .filter(Boolean)
-                            .join(' · ') || warrantyPolicy.reason || 'Đã tra cứu chính sách bảo hành từ Workshop.'}
+                            .join(' · ') || warrantyReasonLabel(warrantyPolicy.reason) || 'Đã tra cứu chính sách bảo hành từ Workshop.'}
                         </Text>
-                        {!!warrantyPolicy.reason && (warrantyPolicy.endDate || warrantyPolicy.kmRemaining != null) && (
-                          <Text style={styles.warrantyReason}>{warrantyPolicy.reason}</Text>
-                        )}
+                        {(() => {
+                          const detailReason = warrantyReasonLabel(warrantyPolicy.reason, warrantyPolicy.eligible);
+                          return detailReason && (warrantyPolicy.endDate || warrantyPolicy.kmRemaining != null) ? (
+                            <Text style={styles.warrantyReason}>{detailReason}</Text>
+                          ) : null;
+                        })()}
                       </View>
                     </View>
                   )}
@@ -1979,11 +1997,14 @@ function ServiceAdvisorWorkScreen() {
                   .map((card, rowIdx) => {
                     const statusColor = savedCardStatusColor(card.status, COLORS);
                     const createdLabel = formatSavedCardTime(card.createdAt);
+                    const billingKey = card.billingMode?.trim().toUpperCase();
                     const billingLabel =
-                      card.billingMode === 'RECALL'
+                      billingKey === 'RECALL_ONLY' || billingKey === 'RECALL'
                         ? 'Triệu hồi 0đ'
-                        : card.billingMode === 'WARRANTY'
+                        : billingKey === 'WARRANTY_ONLY' || billingKey === 'WARRANTY'
                         ? 'Bảo hành 0đ'
+                        : billingKey === 'MIXED'
+                        ? 'Kết hợp chính sách'
                         : null;
                     const techSummary = card.technicianNames?.length
                       ? `KTV ${card.technicianNames.join(', ')}`
@@ -2404,13 +2425,32 @@ function ServiceAdvisorWorkScreen() {
               placeholderTextColor={COLORS.placeholder}
             />
 
+            {USE_WORKSHOP_INTAKE_API && !selectedAppointment && !uploadProgress && (
+              <InlineNotice
+                tone="warning"
+                icon="information-circle-outline"
+                message="Khách vãng lai không có lịch hẹn nên tạo qua Biên bản tiếp nhận để tự động liên kết chính sách và chuyển ngay cho Quản đốc. Lập nhanh không lịch hẹn chỉ lưu ở trạng thái Bản nháp."
+                actionLabel="Mở tiếp nhận vãng lai"
+                style={{ marginTop: SPACING.md }}
+                onAction={() => {
+                  setIntakeMode('RECEPTION');
+                  void handleCreateWalkInReception();
+                }}
+              />
+            )}
             {uploadProgress && (
               <Text style={styles.infoLabel} accessibilityLiveRegion="polite">
                 {uploadProgress.card.jobCardNumber} • Đã gửi {uploadProgress.nextPhoto}/{photos.length} ảnh
               </Text>
             )}
             <StaffButton
-              label={uploadProgress ? 'Gửi lại ảnh' : 'Lập lệnh sửa chữa'}
+              label={
+                uploadProgress
+                  ? 'Gửi lại ảnh'
+                  : USE_WORKSHOP_INTAKE_API && !selectedAppointment
+                  ? 'Lưu phiếu nháp (chưa giao Quản đốc)'
+                  : 'Lập lệnh sửa chữa'
+              }
               trailingIcon="arrow-forward"
               loading={submitting}
               disabled={loading || pickingPhoto}

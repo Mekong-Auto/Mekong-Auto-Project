@@ -1778,3 +1778,99 @@ test('handles PR #246 customer test drive requests: list, confirm (existing & ne
   assert.equal(rejected.status, 'REJECTED');
   assert.equal(rejected.rejectionReason, 'Khung giờ đã kín lịch');
 });
+
+test('axiosClient retries once via Identity /refresh on 401 without wiping SecureStore and preserves Identity error messages', async () => {
+  const env = { EXPO_PUBLIC_API_BASE_URL: 'https://gateway.example.test/api/v1' };
+  const store = new Map();
+  const secureStore = {
+    getItemAsync: async (k) => store.get(k) ?? null,
+    setItemAsync: async (k, v) => { store.set(k, v); },
+    deleteItemAsync: async (k) => { store.delete(k); },
+  };
+  let leadsAttempt = 0;
+  let refreshCount = 0;
+  let unauthorizedCount = 0;
+  const { axiosClient, identitySession, registerAuthSessionCallbacks, BIOMETRIC_ENROLLMENT_KEY } =
+    loadAxiosModule(async (config) => {
+      if (config.url.endsWith('/login')) {
+        const body = JSON.parse(config.data);
+        if (body.identifier === 'locked.user') {
+          const err = new Error('Locked');
+          err.isAxiosError = true;
+          err.config = config;
+          err.response = { status: 403, data: { code: 'ACCOUNT_LOCKED', message: 'Tài khoản đã bị tạm khóa.' } };
+          throw err;
+        }
+        return {
+          config,
+          status: 200,
+          data: {
+            data: {
+              accessToken: 'jwt-stale-rsa',
+              refreshToken: 'refresh-v1',
+              expiresIn: 3600,
+              tokenType: 'Bearer',
+              user: { id: staffId, username: 'sales.staff01', roles: ['CAR_SALES_STAFF'] },
+            },
+          },
+        };
+      }
+      if (config.url.endsWith('/refresh')) {
+        refreshCount += 1;
+        return {
+          config,
+          status: 200,
+          data: {
+            data: {
+              accessToken: 'jwt-fresh-rsa',
+              refreshToken: 'refresh-v2',
+              expiresIn: 3600,
+              tokenType: 'Bearer',
+              user: { id: staffId, username: 'sales.staff01', roles: ['CAR_SALES_STAFF'] },
+            },
+          },
+        };
+      }
+      if (config.url.endsWith('/sales/leads')) {
+        leadsAttempt += 1;
+        if (leadsAttempt === 1) {
+          assert.equal(config.headers.Authorization, 'Bearer jwt-stale-rsa');
+          const err = new Error('Unauthorized');
+          err.isAxiosError = true;
+          err.config = config;
+          err.response = { status: 401, data: { message: 'Invalid signature after key rotation' } };
+          throw err;
+        }
+        assert.equal(config.headers.Authorization, 'Bearer jwt-fresh-rsa');
+        return { config, status: 200, data: { data: [{ id: leadId }] } };
+      }
+      return { config, status: 200, data: {} };
+    }, env, { platform: 'android', secureStore });
+
+  registerAuthSessionCallbacks({
+    onUnauthorized: () => { unauthorizedCount += 1; },
+  });
+
+  // Specific server message + code preserved on Identity login error
+  await assert.rejects(
+    identitySession.signIn('locked.user', 'pass', ['CAR_SALES_STAFF']),
+    (err) => {
+      assert.equal(err.status, 403);
+      assert.equal(err.code, 'ACCOUNT_LOCKED');
+      assert.match(err.message, /tạm khóa/i);
+      return true;
+    },
+  );
+
+  await identitySession.signIn('sales.staff01', 'MekongAuto@2026', ['CAR_SALES_STAFF']);
+  store.set(BIOMETRIC_ENROLLMENT_KEY, JSON.stringify({ role: 'CAR_SALES_STAFF', userId: staffId }));
+
+  // First 401 triggers 1 refresh and succeeds transparently without wiping SecureStore or biometric enrollment
+  const res = await axiosClient.get('/sales/leads');
+  assert.equal(res.data.data[0].id, leadId);
+  assert.equal(refreshCount, 1);
+  assert.equal(leadsAttempt, 2);
+  assert.equal(unauthorizedCount, 0);
+  assert.equal(await identitySession.hasPersistedSession('CAR_SALES_STAFF', staffId), true);
+  assert.ok(store.has(BIOMETRIC_ENROLLMENT_KEY));
+});

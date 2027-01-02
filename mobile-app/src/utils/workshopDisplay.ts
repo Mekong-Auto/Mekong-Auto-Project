@@ -47,11 +47,23 @@ const receptionStatusLabels: Record<string, string> = {
 const receptionItemTypeLabels: Record<string, string> = {
   DIAGNOSTIC: 'Kiểm tra / Chẩn đoán',
   MAINTENANCE: 'Bảo dưỡng định kỳ',
+  MAINTENANCE_PACKAGE: 'Gói bảo dưỡng định kỳ',
+  OPERATION: 'Hạng mục tiêu chuẩn',
   REPAIR: 'Sửa chữa chung',
+  PARTS: 'Phụ tùng thay thế',
+  OUT_OF_SCOPE: 'Ngoài phạm vi tiêu chuẩn',
   RECALL: 'Triệu hồi hãng',
   ACCESSORY: 'Lắp đặt phụ kiện',
   INSPECTION: 'Gói kiểm tra kỹ thuật',
   BODY_PAINT: 'Đồng sơn',
+};
+
+const warrantyReasonLabels: Record<string, string> = {
+  ELIGIBLE: 'Đủ điều kiện áp dụng bảo hành chính hãng.',
+  WARRANTY_NOT_CONFIGURED: 'Xe chưa được thiết lập mốc bảo hành chính hãng.',
+  WARRANTY_EXPIRED: 'Đã quá thời hạn bảo hành chính hãng.',
+  WARRANTY_KM_EXCEEDED: 'Số km hiện tại đã vượt giới hạn bảo hành hãng.',
+  CURRENT_MILEAGE_UNAVAILABLE: 'Chưa có số km hiện tại để đối chiếu điều kiện bảo hành.',
 };
 
 const serviceTypeLabels: Record<string, string> = {
@@ -156,6 +168,15 @@ export function recallRemedyLabel(remedyType?: string | null) {
   return Object.hasOwn(recallRemedyLabels, remedyType)
     ? recallRemedyLabels[remedyType as RecallRemedyType]
     : remedyType;
+}
+
+export function warrantyReasonLabel(reason?: string | null, omitWhenEligible = false): string | null {
+  if (!reason) return null;
+  const trimmed = reason.trim();
+  if (!trimmed) return null;
+  const key = trimmed.toUpperCase();
+  if (omitWhenEligible && key === 'ELIGIBLE') return null;
+  return Object.hasOwn(warrantyReasonLabels, key) ? warrantyReasonLabels[key] : trimmed;
 }
 
 function formatDurationMinutes(totalMinutes: number): string {
@@ -287,13 +308,23 @@ const lifecycleStatusLabels: Record<string, string> = {
   DRAFT: 'Bản nháp',
   SUBMITTED: 'Đã gửi hãng',
   APPROVED: 'Đã duyệt',
+  PENDING_APPROVAL: 'Chờ phê duyệt',
   PAID: 'Đã chi trả',
+  CLOSED: 'Đã đóng hồ sơ',
+  INVITED: 'Đã mời triệu hồi',
   RETURNED: 'Đã thu hồi',
   PENDING_RETURN: 'Chờ thu hồi',
+  RECEIVED_AT_WAREHOUSE: 'Kho đã nhận phụ tùng',
   SHIPPED: 'Đã gửi hãng',
+  SHIPPED_TO_OEM: 'Đã gửi về hãng',
+  SCRAPPED: 'Đã thanh lý / hủy bỏ',
 };
 
 const billingModeLabels: Record<string, string> = {
+  CUSTOMER_PAY: 'Khách thanh toán',
+  WARRANTY_ONLY: 'Bảo hành hãng',
+  RECALL_ONLY: 'Triệu hồi miễn phí',
+  MIXED: 'Kết hợp (Khách & Chính sách)',
   CUSTOMER: 'Khách thanh toán',
   WARRANTY: 'Bảo hành hãng',
   RECALL: 'Triệu hồi miễn phí',

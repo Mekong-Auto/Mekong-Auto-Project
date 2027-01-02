@@ -1438,3 +1438,192 @@ test('aligns PR #241/#247 WAITING_PARTS, INSPECTION_COMPLETED terminal guard, te
     await assert.rejects(svc.getJobCard(cardId), { status: 409, code, message: pattern });
   }
 });
+
+test('Gói 1: Identity technician with distinct personnel_id, WS URL override, 401 refresh retry, 503 STORAGE_UNAVAILABLE, appointment status sync, and vehicle modelCode', async () => {
+  // 1. Admin-created technician where workshop_personnel.personnel_id != identity user.id
+  const identityUserId = '11111111-1111-4111-8111-111111111199';
+  const personnelId = '22222222-2222-4222-8222-222222222288';
+  const taskId = '33333333-3333-4333-8333-333333333377';
+  let currentJwt = 'jwt-old';
+  let refreshCalls = 0;
+  const adminCreatedTask = {
+    id: taskId,
+    jobCardId: cardId,
+    technicianId: personnelId,
+    bayId: 4,
+    bayNumber: 'BAY-04',
+    taskName: 'Bảo dưỡng 20.000 km',
+    standardLaborHours: 1.5,
+    hourlyRate: 400000,
+    status: 'DISPATCHED',
+  };
+  let taskFetchAttempts = 0;
+  const identity = {
+    USE_IDENTITY_WORKSHOP: true,
+    API_BASE_URL: 'https://gateway.test/api/v1',
+    requireSecureStaffUrl: (url) => url,
+    identitySession: {
+      userId: (role) => (role === 'TECHNICIAN' ? identityUserId : undefined),
+      accessToken: async () => currentJwt,
+      refreshAccessToken: async () => {
+        refreshCalls += 1;
+        currentJwt = 'jwt-refreshed';
+        return currentJwt;
+      },
+      rejectAccessToken: () => assert.fail('Should refresh once instead of immediately rejecting'),
+      signOut: async () => {},
+    },
+  };
+  const { workshopTechnicianService: techSvc } = loadServiceModule('workshopTechnicianService', (config) => {
+    if (config.url === '/services/job-cards/technician-tasks') {
+      taskFetchAttempts += 1;
+      if (taskFetchAttempts === 1) {
+        const err = new Error('Unauthorized');
+        err.isAxiosError = true;
+        err.response = { status: 401, data: { message: 'Key rotated' } };
+        throw err;
+      }
+      assert.equal(config.headers.Authorization, 'Bearer jwt-refreshed');
+      return [adminCreatedTask];
+    }
+    if (config.method === 'PATCH' && config.url.endsWith('/status')) {
+      return { ...adminCreatedTask, status: 'IN_PROGRESS', startedAt: '2027-01-02T09:00:00' };
+    }
+    if (config.method === 'PATCH' && config.url.endsWith(`/tasks/${taskId}`)) {
+      return { ...adminCreatedTask, status: 'IN_PROGRESS', notes: 'Đã kiểm tra xong' };
+    }
+    assert.fail(`Unexpected request: ${config.method} ${config.url}`);
+  }, { dev: false, baseURL: '', technicianId: '', identity });
+
+  const tasks = await techSvc.getTechnicianTasks();
+  assert.equal(refreshCalls, 1);
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].technician_id, personnelId);
+
+  const started = await techSvc.updateTaskStatus(tasks[0], 'IN_PROGRESS');
+  assert.equal(started.status, 'IN_PROGRESS');
+  const noted = await techSvc.updateTaskNotes(started, 'Đã kiểm tra xong');
+  assert.equal(noted.notes, 'Đã kiểm tra xong');
+
+  // 2. PR #268/269 error codes: 503 STORAGE_UNAVAILABLE, 403 VEHICLE_OWNER_MISMATCH, 409 INSPECTION_RESULT_REQUIRED, 400 English 5 MB message
+  const mappedErrors = [
+    [503, { code: 'STORAGE_UNAVAILABLE', message: 'MinIO down' }, /lưu trữ ảnh/i],
+    [403, { code: 'VEHICLE_OWNER_MISMATCH', message: 'Wrong owner' }, /khách hàng khác/i],
+    [409, { code: 'INSPECTION_RESULT_REQUIRED' }, /kết quả kiểm tra/i],
+    [400, { code: 'INVALID_REQUEST', message: 'Image must be non-empty and no larger than 5 MB' }, /5 MB/i],
+  ];
+  for (const [status, data, pattern] of mappedErrors) {
+    const svc = loadService(({ url }) => {
+      if (url === '/services/service-bays') return [];
+      const err = new Error('Error');
+      err.isAxiosError = true;
+      err.response = { status, data };
+      throw err;
+    });
+    await svc.signIn('advisor', 'dev-password');
+    await assert.rejects(svc.getJobCard(cardId), { status, message: pattern });
+  }
+
+  // 3. createVehicle sends customerName, customerPhone, and inferred Toyota modelCode
+  let createdPayload = null;
+  const vehicleSvc = loadService(({ url, method, data }) => {
+    if (url === '/services/service-bays') return [];
+    if (method === 'POST' && url === '/services/customer-vehicles') {
+      createdPayload = data;
+      return { ...data, vin };
+    }
+    assert.fail(`Unexpected request: ${method} ${url}`);
+  });
+  await vehicleSvc.signIn('advisor', 'dev-password');
+  await vehicleSvc.createVehicle({
+    vin,
+    customerId,
+    customerName: 'Nguyễn Văn A',
+    customerPhone: '0909123456',
+    licensePlate: '51K-999.99',
+    brand: 'Toyota',
+    model: 'Corolla Cross 1.8HEV',
+    productionYear: 2026,
+    currentMileage: 5000,
+  });
+  assert.equal(createdPayload.customerName, 'Nguyễn Văn A');
+  assert.equal(createdPayload.customerPhone, '0909123456');
+  assert.equal(createdPayload.modelCode, 'COROLLA-CROSS');
+
+  // 4. Appointment intake notifies intermediate transitions (CONFIRMED -> ARRIVED) so retries do not re-call /confirm
+  const aptId = '44444444-4444-4444-8444-444444444466';
+  const calls = [];
+  const statusesReported = [];
+  let fromAptCalls = 0;
+  const aptSvc = loadService(({ url, method }) => {
+    if (url === '/services/service-bays') return [];
+    calls.push(`${method || 'GET'} ${url}`);
+    if (url.endsWith('/confirm')) return { id: aptId, status: 'CONFIRMED' };
+    if (url.endsWith('/arrived')) return { id: aptId, status: 'ARRIVED' };
+    if (url.endsWith(`/from-appointment/${aptId}`)) {
+      fromAptCalls += 1;
+      if (fromAptCalls === 1) {
+        const err = new Error('Bad ODO');
+        err.isAxiosError = true;
+        err.response = { status: 400, data: { code: 'JOB_CARD_ODOMETER_INVALID' } };
+        throw err;
+      }
+      return { ...card, id: cardId, jobCardNumber: 'JC-RETRY-1', vin, customerId, status: 'INTAKE', intakePhotos: [] };
+    }
+    if (url.endsWith('/intake-photos')) {
+      return { ...card, id: cardId, jobCardNumber: 'JC-RETRY-1', vin, customerId, status: 'INTAKE', intakePhotos: ['http://10.0.2.2:9000/a.jpg'] };
+    }
+    assert.fail(`Unexpected request: ${method} ${url}`);
+  });
+  await aptSvc.signIn('advisor', 'dev-password');
+  let aptStatus = 'PENDING_CONFIRMATION';
+  const photo = { uri: 'file:///front.jpg', mimeType: 'image/jpeg' };
+  await assert.rejects(
+    aptSvc.saveReception(
+      {
+        jobCardNumber: 'JC-RETRY-1',
+        appointmentId: aptId,
+        appointmentStatus: aptStatus,
+        onAppointmentStatusChange: (next) => {
+          aptStatus = next;
+          statusesReported.push(next);
+        },
+        vin,
+        customerId,
+        odometer: 10000,
+        fuelLevel: 'HALF',
+        milestone: 20000,
+        zones: [],
+        symptoms: 'Bảo dưỡng',
+      },
+      [photo],
+      null,
+      () => {},
+    ),
+    /ODO/i,
+  );
+  assert.deepEqual(statusesReported, ['CONFIRMED', 'ARRIVED']);
+  assert.equal(aptStatus, 'ARRIVED');
+
+  // Retry now uses updated aptStatus === 'ARRIVED' -> skips /confirm and /arrived completely
+  const saved = await aptSvc.saveReception(
+    {
+      jobCardNumber: 'JC-RETRY-1',
+      appointmentId: aptId,
+      appointmentStatus: aptStatus,
+      vin,
+      customerId,
+      odometer: 20000,
+      fuelLevel: 'HALF',
+      milestone: 20000,
+      zones: [],
+      symptoms: 'Bảo dưỡng',
+    },
+    [photo],
+    null,
+    () => {},
+  );
+  assert.equal(saved.id, cardId);
+  assert.equal(calls.filter((c) => c.includes('/confirm')).length, 1);
+  assert.equal(calls.filter((c) => c.includes('/arrived')).length, 1);
+});
