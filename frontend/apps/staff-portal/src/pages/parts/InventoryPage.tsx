@@ -1,7 +1,7 @@
 import { DropdownSelect } from '../../shared/components/dropdown-select';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowDownToLine, Boxes, PackageSearch, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, ArrowDownToLine, Boxes, PackageSearch, RefreshCw, Warehouse, X } from 'lucide-react';
 import type { PartInventoryDTO, StockStatus } from '@mekong/types';
 import {
   Badge,
@@ -166,26 +166,30 @@ export function InventoryPage() {
         }
       />
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard label="Mã phụ tùng" value={totalManaged ?? '—'} hint="đang quản lý" icon={<Boxes size={15} />} tone="brand" />
+      <div className="staff-stock-summary grid gap-3">
+        <StatCard label="Mã phụ tùng" value={totalManaged?.toLocaleString('vi-VN') ?? '—'} hint="đang quản lý" icon={<Boxes size={15} />} tone="brand" />
         <StatCard
           label="Sắp hết"
-          value={totalLowStock ?? '—'}
+          value={totalLowStock?.toLocaleString('vi-VN') ?? '—'}
           hint="cần đặt hàng"
           icon={<AlertTriangle size={15} />}
           tone="danger"
         />
         <StatCard
-          label="Giá trị trang hiện tại"
-          value={inventoryPage ? formatCompact(pageValue) : '—'}
+          label="Giá trị trên trang"
+          value={inventoryPage ? (
+            <span title={formatVND(pageValue)}>
+              {formatCompact(pageValue).replace(/ tr$/, ' triệu')} <small>đồng</small>
+            </span>
+          ) : '—'}
           hint="theo giá niêm yết"
           icon={<PackageSearch size={15} />}
           tone="success"
         />
-        <StatCard label="Khu vực kho" value={inventoryPage ? zoneCount : '—'} hint="trên trang đang xem" tone="neutral" />
+        <StatCard label="Khu vực kho" icon={<Warehouse size={15} />} value={inventoryPage ? zoneCount : '—'} hint="trên trang đang xem" tone="neutral" />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="staff-parts-filters flex flex-wrap items-center gap-2">
         <SearchInput
           value={query}
           onChange={(val) => {
@@ -213,6 +217,7 @@ export function InventoryPage() {
           }}
         />
         <Segmented
+          className="staff-stock-status"
           value={filter}
           onChange={(val) => {
             setFilter(val);
@@ -225,6 +230,7 @@ export function InventoryPage() {
           ]}
         />
         <DropdownSelect
+          aria-label="Lọc theo khu vực kho"
           value={location}
           onChange={(e) => {
             setLocation(e.target.value);
@@ -239,6 +245,7 @@ export function InventoryPage() {
           ))}
         </DropdownSelect>
         <DropdownSelect
+          aria-label="Sắp xếp tồn kho"
           value={sort}
           onChange={(e) => {
             setSort(e.target.value);
@@ -254,16 +261,16 @@ export function InventoryPage() {
         </DropdownSelect>
       </div>
 
-      <Card>
+      <Card className="overflow-hidden">
         {isPending ? (
           <div className="py-12 text-center text-xs text-muted">
             <RefreshCw className="mx-auto size-6 animate-spin text-brand-600" />
-            <p className="mt-2">Đang tải tồn kho từ Backend Parts Service (:8085)...</p>
+            <p className="mt-2">Đang tải dữ liệu tồn kho…</p>
           </div>
         ) : isError ? (
           <div className="py-12 text-center text-red-600">
             <AlertTriangle className="mx-auto size-8" />
-            <p className="mt-2 text-sm font-bold">Lỗi kết nối API Tồn kho</p>
+            <p className="mt-2 text-sm font-bold">Chưa thể tải dữ liệu tồn kho</p>
             <p className="mt-1 text-xs text-muted">
               {error instanceof Error ? error.message : 'Không thể kết nối máy chủ phụ tùng.'}
             </p>
@@ -273,6 +280,7 @@ export function InventoryPage() {
           </div>
         ) : (
           <DataTable
+            className="staff-stock-table"
             rows={rows}
             rowKey={(row) => row.partId}
             columns={[
@@ -401,7 +409,7 @@ export function InventoryPage() {
         )}
 
         {inventoryPage && inventoryPage.totalPages > 1 && (
-          <div className="flex items-center justify-between border-t border-line px-4 py-3 text-xs text-muted">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-xs text-muted">
             <span>
               Trang <strong>{inventoryPage.page + 1}</strong> / <strong>{inventoryPage.totalPages}</strong> (
               {inventoryPage.totalElements.toLocaleString('vi-VN')} kết quả)
@@ -429,7 +437,7 @@ export function InventoryPage() {
       </Card>
 
       <Card>
-        <CardHead title="Quy tắc đặt hàng" sub="Đồng bộ theo Backend Inventory & Reorder Suggestions" />
+        <CardHead title="Quy tắc đặt hàng" />
         <p className="px-4 py-3 text-[11.5px] leading-relaxed text-muted">
           Hệ thống cảnh báo khi <span className="font-bold text-ink">tồn khả dụng ≤ định mức an toàn</span>. Vào mục{' '}
           <span className="font-bold text-ink">Đề xuất đặt hàng</span> để tính toán trừ lượng hàng OEM đang vận chuyển.

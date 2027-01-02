@@ -87,7 +87,7 @@ export function InboundPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="staff-parts-filters flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <SearchInput
             value={keyword}
@@ -124,7 +124,7 @@ export function InboundPage() {
       </div>
 
       <Card className="overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="staff-stock-table overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className="border-b border-line bg-mist/50 text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">

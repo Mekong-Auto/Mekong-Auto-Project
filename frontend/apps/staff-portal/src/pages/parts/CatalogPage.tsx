@@ -408,7 +408,7 @@ export function CatalogPage() {
         }
       />
 
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="staff-parts-filters flex flex-wrap items-center gap-2.5">
         <SearchInput
           value={catalogKeyword}
           onChange={(val) => {
@@ -472,7 +472,7 @@ export function CatalogPage() {
       </div>
 
       <Card className="overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="staff-stock-table overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className="border-b border-line bg-mist/50 text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">
@@ -491,7 +491,7 @@ export function CatalogPage() {
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-xs text-muted">
                     <RefreshCw className="mx-auto size-6 animate-spin text-brand-600" />
-                    <p className="mt-2">Đang nạp danh mục phụ tùng từ API...</p>
+                    <p className="mt-2">Đang tải danh mục phụ tùng…</p>
                   </td>
                 </tr>
               ) : isCatalogError ? (
