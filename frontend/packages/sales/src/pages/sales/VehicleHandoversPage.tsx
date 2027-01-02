@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '@mekong/auth';
+import { hasAnyRole, useAuth } from '@mekong/auth';
 import { Badge, Button, Card, DataTable, EmptyState, PageHeader, buttonClass, formatDateTime, type Column } from '@mekong/ui';
 import { useVehicleHandovers } from '../../features/sales/hooks/use-vehicle-handovers';
 import { describeHandoverError, type HandoverResponse, type HandoverStatus } from '../../features/sales/services/vehicle-handovers';
@@ -13,8 +13,9 @@ const STATUS_LABELS: Record<HandoverStatus, string> = {
 
 export function VehicleHandoversPage() {
   const basePath = `${useSalesBasePath()}/vehicle-handovers`;
-  const { session } = useAuth();
+  const { session, user } = useAuth();
   const demo = session?.accessToken.startsWith('demo.');
+  const canCreate = hasAnyRole(user?.roles ?? [], ['CAR_SALES_STAFF', 'SALES_MANAGER']);
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState<HandoverStatus | ''>('');
   const handovers = useVehicleHandovers({ page, status: status || undefined });
@@ -45,7 +46,7 @@ export function VehicleHandoversPage() {
       <PageHeader
         eyebrow="Kinh doanh · Giao dịch"
         title="Bàn giao xe"
-        actions={!demo && (
+        actions={!demo && canCreate && (
           <Link to={`${basePath}/new`} className={buttonClass('primary')}>Tạo bàn giao xe</Link>
         )}
       />

@@ -13,7 +13,9 @@ import { TestDrivesPage } from '@mekong/sales/pages/TestDrivesPage';
 import { VehicleHandoversPage } from '@mekong/sales/pages/VehicleHandoversPage';
 import { VehicleHandoverDetailPage } from '@mekong/sales/pages/VehicleHandoverDetailPage';
 import { VinHoldsPage } from '@mekong/sales/pages/VinHoldsPage';
+import { VehiclesPage } from '@mekong/sales/pages/VehiclesPage';
 import { SalesNavigationProvider } from '@mekong/sales/pages/sales-navigation';
+import { Card } from '@mekong/ui';
 import { Outlet, useParams, type RouteObject } from 'react-router-dom';
 import { MANAGER_BASE_PATH } from './manager-navigation';
 
@@ -42,6 +44,14 @@ function ManagerCustomersPage() {
   return <CustomersPage demoOnly={demoOnly} managerView canManage />;
 }
 
+function ManagerVehiclesPage() {
+  const { user } = useAuth();
+  if (!user?.permissions?.includes('VIN_VIEW')) {
+    return <Card className="p-6"><p role="alert">403 · Cần quyền xem kho xe và PDI.</p></Card>;
+  }
+  return <VehiclesPage readOnly />;
+}
+
 export const managerRoutes: RouteObject[] = [
   { path: 'leads', element: <ManagerLeadsPage /> },
   { path: 'customers', element: <ManagerCustomersPage /> },
@@ -50,6 +60,7 @@ export const managerRoutes: RouteObject[] = [
   { path: 'quotes', element: <QuotesPage /> },
   { path: 'quotes/new', element: <CreateQuotePage /> },
   { path: 'vin-holds', element: <VinHoldsPage /> },
+  { path: 'vehicles', element: <ManagerVehiclesPage /> },
   { path: 'contracts', element: <ContractsPage /> },
   { path: 'contracts/new', element: <CreateContractPage /> },
   { path: 'contracts/:contractId', element: <ContractDetailPage /> },

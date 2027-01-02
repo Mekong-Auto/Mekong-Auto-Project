@@ -5,3 +5,4 @@ export * from './overlays';
 export * from './tone';
 export * from './date-picker';
 export * from './dropdown-select';
+export * from './pagination';

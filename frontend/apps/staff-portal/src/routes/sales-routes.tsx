@@ -63,7 +63,7 @@ export const salesRoutes: RouteObject[] = [
   {
     path: 'sales/vehicle-handovers',
     element: (
-      <RequireRole roles={['CAR_SALES_STAFF', 'SALES_MANAGER']}>
+      <RequireRole roles={['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER']}>
         <VehicleHandoversPage />
       </RequireRole>
     ),
@@ -79,7 +79,7 @@ export const salesRoutes: RouteObject[] = [
   {
     path: 'sales/vehicle-handovers/:handoverId',
     element: (
-      <RequireRole roles={['CAR_SALES_STAFF', 'SALES_MANAGER']}>
+      <RequireRole roles={['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER']}>
         <VehicleHandoverDetailPage />
       </RequireRole>
     ),

@@ -20,8 +20,9 @@ export function VehicleHandoverDetailPage() {
   const token = session?.accessToken ?? '';
   const roles = user?.roles.map((role) => role.replace(/^ROLE_/, '')) ?? [];
   const isManager = roles.includes('SALES_MANAGER');
+  const canCreate = isManager || roles.includes('CAR_SALES_STAFF');
   const canRead = Boolean(isAuthenticated && !isInitializing && user?.id && token
-    && !token.startsWith('demo.') && (isManager || roles.includes('CAR_SALES_STAFF')));
+    && !token.startsWith('demo.') && (canCreate || (handoverId && roles.includes('GENERAL_MANAGER'))));
   const requestedContractId = params.get('contractId') || undefined;
   const choosingContract = !handoverId && !requestedContractId;
 

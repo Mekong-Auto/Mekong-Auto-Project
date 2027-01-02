@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@mekong/auth';
@@ -29,6 +29,7 @@ import {
   extendVinReservation,
   listAllVinReservations,
   listContractReviewQueue,
+  listReadableContractReviews,
   type VinReservation,
 } from '../../features/sales/services/contracts';
 import type { LeadListFilters, LeadResponse, QuotationResponse } from '../../features/sales/types';
@@ -64,7 +65,15 @@ function activeHold(reservation: VinReservation): boolean {
   return reservation.status === 'PENDING_DEPOSIT' || reservation.status === 'LOCKED';
 }
 
-export function SalesApprovalsView() {
+export function SalesApprovalsView({
+  readOnly = false,
+  title = 'Hàng chờ duyệt',
+  renderContractLink,
+}: {
+  readOnly?: boolean;
+  title?: string;
+  renderContractLink?: (contractId: string) => ReactNode;
+} = {}) {
   const salesBasePath = useSalesBasePath();
   const { session, user } = useAuth();
   const queryClient = useQueryClient();
@@ -72,20 +81,23 @@ export function SalesApprovalsView() {
   const apiReady = Boolean(accessToken && !accessToken.startsWith('demo.'));
   const roles = (user?.roles ?? []).map((role) => role.replace(/^ROLE_/, ''));
   const canView = roles.some((role) => ['SALES_MANAGER', 'GENERAL_MANAGER'].includes(role));
-  const canApprove = roles.includes('SALES_MANAGER');
+  const canApprove = !readOnly && roles.includes('SALES_MANAGER');
   const [tab, setTab] = useState<Tab>('DISCOUNT');
   const [rejectingQuote, setRejectingQuote] = useState<QuotationResponse | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [actionMessage, setActionMessage] = useState('');
   const [actionError, setActionError] = useState('');
 
+  const activeTab = tab === 'CONTRACT' && !canView ? 'DISCOUNT' : tab;
   const reviewQueue = useQuery({
-    queryKey: contractReviewQueueKey(user?.id),
-    queryFn: ({ signal }) => listContractReviewQueue(accessToken, signal),
-    enabled: apiReady && canApprove,
+    queryKey: canApprove ? contractReviewQueueKey(user?.id) : [...contractReviewQueueKey(user?.id), 'read-only'],
+    queryFn: ({ signal }) => canApprove
+      ? listContractReviewQueue(accessToken, signal)
+      : listReadableContractReviews(accessToken, signal),
+    enabled: apiReady && canView && (canApprove || activeTab === 'CONTRACT'),
+    retry: canApprove ? undefined : false,
   });
-  const reviewItems = apiReady && canApprove ? reviewQueue.data ?? [] : [];
-  const activeTab = tab === 'CONTRACT' && !canApprove ? 'DISCOUNT' : tab;
+  const reviewItems = apiReady && canView ? reviewQueue.data ?? [] : [];
   const quotationsQuery = useQuery({
     queryKey: ['sales', 'quotations', user?.id],
     queryFn: ({ signal }) => listQuotations(accessToken, signal),
@@ -217,8 +229,8 @@ export function SalesApprovalsView() {
     <div className="flex flex-col gap-5">
       <PageHeader
         eyebrow="Quản lý · Phê duyệt"
-        title="Hàng chờ duyệt"
-        sub="Danh sách và thao tác được đồng bộ trực tiếp với Sales API; hạn mức được backend áp dụng."
+        title={title}
+        sub={canApprove ? 'Xử lý báo giá, giữ VIN và hồ sơ hợp đồng.' : 'Theo dõi báo giá, giữ VIN và hồ sơ hợp đồng ở chế độ chỉ đọc.'}
         actions={<Badge tone="warn" className="px-3 py-1.5 text-[11px]">{pendingQuotes.length + activeReservations.length + reviewItems.length} hồ sơ</Badge>}
       />
 
@@ -257,7 +269,11 @@ export function SalesApprovalsView() {
         items={[
           { id: 'DISCOUNT', label: 'Báo giá chờ duyệt', count: pendingQuotes.length },
           { id: 'VIN', label: 'Giữ VIN đang hiệu lực', count: activeReservations.length },
-          ...(canApprove ? [{ id: 'CONTRACT' as const, label: 'Hợp đồng chờ duyệt', count: reviewItems.length }] : []),
+          ...(canView ? [{
+            id: 'CONTRACT' as const,
+            label: 'Hợp đồng chờ duyệt',
+            count: canApprove || reviewQueue.isSuccess ? reviewItems.length : undefined,
+          }] : []),
         ]}
       />
 
@@ -301,7 +317,7 @@ export function SalesApprovalsView() {
                 key: 'action',
                 header: '',
                 align: 'right',
-                render: (row) => (
+                render: (row) => canApprove && (
                   <div className="flex justify-end gap-1.5">
                     <Button size="sm" variant="outline" disabled={!canApprove || mutationPending} onClick={() => setRejectingQuote(row)}>
                       <X size={13} /> Từ chối
@@ -354,7 +370,7 @@ export function SalesApprovalsView() {
                 key: 'action',
                 header: '',
                 align: 'right',
-                render: (row) => (
+                render: (row) => canApprove && (
                   <div className="flex justify-end gap-1.5">
                     <Button
                       size="sm"
@@ -375,7 +391,7 @@ export function SalesApprovalsView() {
             ]}
           />
         </Card>
-      ) : apiReady && (
+      ) : apiReady && canView && (
         <Card>
           {reviewQueue.isError ? (
             <div className="space-y-2 p-4">
@@ -405,17 +421,21 @@ export function SalesApprovalsView() {
                 ) },
                 { key: 'action', header: 'Thao tác', render: (row) => (
                   <div className="space-y-2">
-                    <Link className={buttonClass('ghost', 'sm')} to={`${salesBasePath}/contracts/${encodeURIComponent(row.contractId)}`}>
-                      Xem chi tiết hợp đồng
-                    </Link>
-                    <ContractReviewActions
-                      key={`${row.contractId}:${row.workflowStatus}:${row.latestSignedDocument?.id ?? ''}`}
-                      contractId={row.contractId} contractNumber={row.contractNumber} accessToken={accessToken}
-                      status={row.workflowStatus} scan={row.latestSignedDocument} onSuccess={(message) => {
-                        setActionError('');
-                        setActionMessage(message);
-                      }}
-                    />
+                    {renderContractLink ? renderContractLink(row.contractId) : (
+                      <Link className={buttonClass('ghost', 'sm')} to={`${salesBasePath}/contracts/${encodeURIComponent(row.contractId)}`}>
+                        Xem chi tiết hợp đồng
+                      </Link>
+                    )}
+                    {canApprove && (
+                      <ContractReviewActions
+                        key={`${row.contractId}:${row.workflowStatus}:${row.latestSignedDocument?.id ?? ''}`}
+                        contractId={row.contractId} contractNumber={row.contractNumber} accessToken={accessToken}
+                        status={row.workflowStatus} scan={row.latestSignedDocument} onSuccess={(message) => {
+                          setActionError('');
+                          setActionMessage(message);
+                        }}
+                      />
+                    )}
                   </div>
                 ) },
               ]}
