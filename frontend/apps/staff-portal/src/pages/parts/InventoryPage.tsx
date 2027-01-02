@@ -127,7 +127,7 @@ export function InventoryPage() {
   const zoneCount = new Set(rows.map((item) => item.warehouseLocation?.split('-')[0]).filter(Boolean)).size;
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="staff-parts flex flex-col gap-5">
       {toast && (
         <div className="fixed top-4 right-4 z-[90] flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-xs font-semibold text-white shadow-xl">
           <span>{toast}</span>
@@ -140,7 +140,7 @@ export function InventoryPage() {
       <PageHeader
         eyebrow="Kho phụ tùng"
         title="Quản lý tồn kho"
-        sub="Theo dõi tồn thực tế, đang giữ, khả dụng, vị trí kệ và định mức tối thiểu trực tiếp từ Backend Parts Service."
+        sub="Theo dõi số lượng thực tế, đang giữ và khả dụng theo vị trí kho."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={(totalLowStock ?? 0) > 0 ? 'danger' : 'success'} className="px-3 py-1.5 text-[11px]">

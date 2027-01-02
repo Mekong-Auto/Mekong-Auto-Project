@@ -3,11 +3,11 @@ import { PartSubstitutesTab } from '../../features/parts';
 
 export function SubstitutesPage() {
   return (
-    <div className="flex flex-col gap-5">
+    <div className="staff-parts flex flex-col gap-5">
       <PageHeader
         eyebrow="Kho phụ tùng"
         title="Mã phụ tùng thay thế"
-        sub="Quản lý quan hệ phụ tùng thay thế tương thích 1 chiều hoặc 2 chiều, tra cứu tồn khả dụng thực tế từ Backend."
+        sub="Tra cứu tồn kho và quản lý mã thay thế một chiều hoặc hai chiều."
       />
       <PartSubstitutesTab />
     </div>

@@ -362,7 +362,7 @@ export function CatalogPage() {
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="staff-parts flex flex-col gap-5">
       {toast && (
         <div
           className={`fixed top-4 right-4 z-[90] flex items-center gap-2 rounded-xl px-4 py-3 text-xs font-semibold shadow-xl ${
@@ -380,7 +380,7 @@ export function CatalogPage() {
       <PageHeader
         eyebrow="Kho phụ tùng"
         title="Danh mục phụ tùng"
-        sub="Tra cứu, thêm mới, chỉnh sửa và quản lý trạng thái kinh doanh cho 6.000+ mã linh kiện chính hãng."
+        sub="Tra cứu thông tin, giá bán và trạng thái kinh doanh của từng phụ tùng."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -500,7 +500,7 @@ export function CatalogPage() {
                     <AlertTriangle className="mx-auto size-8" />
                     <p className="mt-2 text-sm font-bold">Lỗi kết nối máy chủ phụ tùng (GET /api/v1/parts)</p>
                     <p className="mx-auto mt-1 max-w-md text-xs text-muted">
-                      {catalogError instanceof Error ? catalogError.message : 'Không thể kết nối parts-service:8085.'}
+                      {catalogError instanceof Error ? catalogError.message : 'Không thể kết nối hệ thống phụ tùng.'}
                     </p>
                     <Button variant="primary" size="sm" className="mt-4" onClick={() => refetchCatalog()}>
                       <RefreshCw size={13} /> Thử kết nối lại

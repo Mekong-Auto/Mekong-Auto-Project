@@ -6,11 +6,11 @@ export function ReorderSuggestionsPage() {
   const navigate = useNavigate();
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="staff-parts flex flex-col gap-5">
       <PageHeader
         eyebrow="Kho phụ tùng"
         title="Đề xuất đặt hàng"
-        sub="Phân tích tự động dựa trên tồn khả dụng, định mức an toàn và số lượng OEM đang vận chuyển từ Backend."
+        sub="Đối chiếu tồn khả dụng, định mức an toàn và hàng đang vận chuyển."
       />
       <ReorderSuggestionsTab
         onNavigateToCreatePO={(item) => {

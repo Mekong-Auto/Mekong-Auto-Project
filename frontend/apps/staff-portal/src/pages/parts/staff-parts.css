@@ -1,0 +1,66 @@
+.staff-parts {
+  min-width: 0;
+  color: #16263e;
+  font-variant-numeric: tabular-nums;
+}
+
+.staff-parts > header {
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 20px;
+}
+
+.staff-parts > header > :first-child {
+  flex: 1 1 320px;
+}
+
+.staff-parts > header .eyebrow {
+  color: #2555c7;
+  letter-spacing: 0.14em;
+}
+
+.staff-parts > header h1 {
+  color: #0d203d;
+  font-size: clamp(23px, 2.2vw, 30px);
+  line-height: 1.25;
+}
+
+.staff-parts > header button {
+  min-height: 36px;
+  border-radius: 10px;
+}
+
+.staff-parts > header > div:last-child > div {
+  flex-wrap: wrap;
+}
+
+.staff-parts > .rounded-2xl.bg-white,
+.staff-parts table thead {
+  border-color: #dce4ef;
+}
+
+.staff-parts > .rounded-2xl.bg-white {
+  box-shadow: 0 2px 5px #11284e06;
+}
+
+.staff-parts table th {
+  background: #f3f6fb;
+  color: #475a74;
+  letter-spacing: 0.06em;
+}
+
+.staff-parts table tbody tr:hover:not([aria-selected='true']) {
+  box-shadow: inset 3px 0 #4272df;
+}
+
+.staff-parts button:focus-visible,
+.staff-parts a:focus-visible {
+  outline: 2px solid #2b60da;
+  outline-offset: -2px;
+}
+
+.staff-parts-revenue {
+  background: linear-gradient(110deg, #102445, #1749a2);
+  box-shadow: 0 5px 14px #162f6614;
+}

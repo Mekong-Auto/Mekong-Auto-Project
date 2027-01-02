@@ -21,11 +21,11 @@ export function PurchaseOrdersPage() {
   }, [state]);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="staff-parts flex flex-col gap-5">
       <PageHeader
         eyebrow="Kho phụ tùng"
         title="Đặt hàng hãng OEM"
-        sub="Quản lý đơn đặt hàng nhà máy OEM, theo dõi tiến độ giao hàng và ghi nhận nhập kho theo từng đợt."
+        sub="Theo dõi đơn đặt hãng, lịch giao hàng và số lượng đã nhận từng đợt."
       />
       <PurchaseOrdersTab initialPreFill={preFill} onClearPreFill={() => setPreFill(null)} />
     </div>

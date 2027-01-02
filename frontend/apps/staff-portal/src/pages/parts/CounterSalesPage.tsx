@@ -3,11 +3,11 @@ import { CounterSalesTab } from '../../features/parts';
 
 export function CounterSalesPage() {
   return (
-    <div className="flex flex-col gap-5">
+    <div className="staff-parts flex flex-col gap-5">
       <PageHeader
         eyebrow="Kho phụ tùng"
         title="Bán phụ tùng tại quầy"
-        sub="Lập phiếu bán lẻ POS, xác thực giá niêm yết & tồn kho, kiểm soát Idempotency chống trừ kho 2 lần và tra cứu lịch sử."
+        sub="Lập phiếu bán tại quầy, kiểm tra giá và tồn kho, tra cứu lịch sử bán hàng."
       />
       <CounterSalesTab />
     </div>
