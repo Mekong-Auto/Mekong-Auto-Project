@@ -710,6 +710,7 @@ services:
       dockerfile: Dockerfile
       args:
         PORTAL_APP: staff-portal
+        VITE_FINANCE_API_URL: ${VITE_FINANCE_API_URL:-http://localhost:8080}
     container_name: mekong-staff-portal
     restart: unless-stopped
     mem_limit: 64m
@@ -738,6 +739,7 @@ services:
       dockerfile: Dockerfile
       args:
         PORTAL_APP: admin-portal
+        VITE_FINANCE_API_URL: ${VITE_FINANCE_API_URL:-http://localhost:8080}
     container_name: mekong-admin-portal
     restart: unless-stopped
     mem_limit: 64m

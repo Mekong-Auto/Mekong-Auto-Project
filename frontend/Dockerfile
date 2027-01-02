@@ -16,6 +16,8 @@ RUN --mount=type=cache,id=npm-cache,target=/root/.npm,sharing=locked \
     npm ci --fetch-retries=5 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=15000
 
 ARG PORTAL_APP=staff-portal
+ARG VITE_FINANCE_API_URL=http://localhost:8080
+ENV VITE_FINANCE_API_URL=${VITE_FINANCE_API_URL}
 
 COPY apps/${PORTAL_APP} ./apps/${PORTAL_APP}
 

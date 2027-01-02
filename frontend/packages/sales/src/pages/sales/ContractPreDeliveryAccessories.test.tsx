@@ -666,4 +666,39 @@ describe('ContractPreDeliveryAccessories', () => {
     expect(screen.getByText('Đủ điều kiện bàn giao')).toBeDefined();
     expect(screen.queryByText('HD-DA-HUY-V1')).toBeNull();
   });
+
+  it('hiển thị đầy đủ tiền phụ kiện, công lắp đặt, tổng chi phí ước tính và hạn báo giá khi có sourcedPricing', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({
+          data: [
+            makeRecord({
+              controlState: 'SUBMITTED',
+              sourcedPricing: {
+                pricingReference: 'WS-QUOTE-2026-01',
+                partsTotalAmount: 2500000,
+                laborTotalAmount: 500000,
+                estimatedTotalAmount: 3000000,
+                validUntil: '2026-12-31T17:00:00Z',
+                note: 'Đã bao gồm VAT',
+              },
+            }),
+          ],
+        }),
+      ),
+    );
+
+    renderComponent();
+
+    expect(await screen.findByText('Báo giá tham chiếu từ Workshop (WS-QUOTE-2026-01)')).toBeDefined();
+    expect(screen.getByText('Tiền phụ kiện')).toBeDefined();
+    expect(screen.getByText('2.500.000 ₫')).toBeDefined();
+    expect(screen.getByText('Công lắp đặt')).toBeDefined();
+    expect(screen.getByText('500.000 ₫')).toBeDefined();
+    expect(screen.getByText('Tổng chi phí ước tính')).toBeDefined();
+    expect(screen.getByText('3.000.000 ₫')).toBeDefined();
+    expect(screen.getByText(/Hạn báo giá:/)).toBeDefined();
+    expect(screen.getByText('Đã bao gồm VAT')).toBeDefined();
+  });
 });

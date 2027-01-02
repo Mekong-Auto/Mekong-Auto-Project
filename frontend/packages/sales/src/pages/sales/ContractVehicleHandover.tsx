@@ -170,11 +170,12 @@ function buildPatchChecklistPayload(
 
 function savedVehicleChecklist(result: HandoverChecklistResult | null | undefined): HandoverCheckRow[] {
   if (!result) return [];
+  const isVisible = (key: unknown) => key !== 'qaMarker' && !isAccessoryCheck(key);
   if (Array.isArray(result)) {
     return result.flatMap((entry, index) => {
       if (entry && typeof entry === 'object') {
         const record = entry as Record<string, unknown>;
-        if (isAccessoryCheck(record.key)) return [];
+        if (!isVisible(record.key)) return [];
         const name =
           typeof record.label === 'string'
             ? record.label
@@ -186,7 +187,7 @@ function savedVehicleChecklist(result: HandoverChecklistResult | null | undefine
       return [{ id: String(index), name: String(entry) }];
     });
   }
-  return Object.entries(result).filter(([key]) => !isAccessoryCheck(key)).map(([key, val]) => {
+  return Object.entries(result).filter(([key]) => isVisible(key)).map(([key, val]) => {
     const known = DEFAULT_CHECKLIST_ITEMS.find((item) => item.key === key);
     const label = known?.label ?? key;
     if (typeof val === 'boolean') {

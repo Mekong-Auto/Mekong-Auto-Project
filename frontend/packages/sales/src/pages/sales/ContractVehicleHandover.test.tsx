@@ -248,8 +248,12 @@ describe('ContractVehicleHandover', () => {
 
   it('in A4 từ biên bản hoàn tất và khóa thao tác ghi', async () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    const completed = makeHandover({
+      status: 'COMPLETED',
+      checklistResult: { ngoaiThat: true, qaMarker: 'QA-handover-signed-test' },
+    });
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async (input) =>
-      Response.json({ data: String(input).includes('/vehicle-handovers') ? [makeHandover({ status: 'COMPLETED' })] : [] }),
+      Response.json({ data: String(input).includes('/vehicle-handovers') ? [completed] : [] }),
     ));
     renderHandover(makeContract({
       printSupplement: {
@@ -258,9 +262,15 @@ describe('ContractVehicleHandover', () => {
       },
     }));
 
-    fireEvent.click(await screen.findByRole('button', { name: 'In biên bản bàn giao' }));
+    const printButton = await screen.findByRole('button', { name: 'In biên bản bàn giao' });
+    const checklist = screen.getByRole('table', { name: 'Tình trạng xe' });
+    expect(within(checklist).getByText(/Ngoại thất, sơn xe/)).toBeTruthy();
+    expect(within(checklist).queryByText(/qaMarker|QA-handover-signed-test/)).toBeNull();
+    fireEvent.click(printButton);
     expect(print).toHaveBeenCalledOnce();
     const sheet = document.getElementById('vehicle-handover-print-sheet')!;
+    expect(within(sheet).getByText(/Ngoại thất, sơn xe/)).toBeTruthy();
+    expect(sheet.textContent).not.toMatch(/qaMarker|QA-handover-signed-test/);
     expect(within(sheet).getByText(makeContract().contractNumber)).toBeTruthy();
     expect(within(sheet).getByText('12 km')).toBeTruthy();
     expect(within(sheet).getAllByRole('heading', { level: 2, hidden: true })).toHaveLength(8);
