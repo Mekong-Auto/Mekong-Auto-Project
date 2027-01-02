@@ -19,6 +19,7 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from 'lucide-react';
+import { getPartAvailability } from '../lib/part-availability';
 import type { PartSummaryDTO } from '@mekong/types';
 import { getParts, getPartDetailById, getPartImageUrl } from '../services/parts';
 import { loadPartCandidates, filterPartPage } from '../services/partsFilter';
@@ -193,25 +194,41 @@ export function PartsCatalogPage() {
     void current.refetch();
   };
 
-  // Query chi tiết phụ tùng khi mở modal
-  const { data: partDetail, isLoading: isLoadingDetail } = useQuery({
-    queryKey: ['customer-part-detail', selectedPartId],
-    queryFn: () => (selectedPartId ? getPartDetailById(selectedPartId) : null),
-    enabled: !!selectedPartId,
+  // Dùng chung truy vấn chi tiết khi xem sản phẩm và khi đặt hẹn.
+  const activePartId = selectedPartId ?? orderPart?.partId;
+  const { data: partDetail, isLoading: isLoadingDetail, dataUpdatedAt } = useQuery({
+    queryKey: ['customer-part-detail', activePartId],
+    queryFn: () => (activePartId ? getPartDetailById(activePartId) : null),
+    enabled: !!activePartId,
     refetchInterval: 60_000,
     refetchOnWindowFocus: 'always',
     refetchOnMount: 'always',
   });
+
+  const activeRow = data?.content.find(item => item.partId === activePartId);
+  const latestPart = activeRow && current.dataUpdatedAt > dataUpdatedAt
+    ? activeRow
+    : partDetail ?? activeRow;
+  const detailStock = latestPart && getPartAvailability(latestPart);
+
+  const closePartModal = () => {
+    if (activeRow && latestPart && (
+      activeRow.quantityAvailable !== latestPart.quantityAvailable ||
+      activeRow.stockStatus !== latestPart.stockStatus ||
+      activeRow.status !== latestPart.status
+    )) {
+      void current.refetch();
+    }
+    setSelectedPartId(null);
+    setOrderPart(null);
+  };
 
   const handleOpenDetail = (id: string) => {
     setSelectedPartId(id);
   };
 
   const handleOpenOrder = (part: PartSummaryDTO, type: PartOrderType = 'service') => {
-    if (part.status === 'DISCONTINUED') {
-      alert('Sản phẩm này hiện đã ngừng kinh doanh, không thể đặt lịch hẹn lắp đặt.');
-      return;
-    }
+    if (!getPartAvailability(part).maxQuantity) return;
     setOrderPart(part);
     setOrderType(type);
   };
@@ -544,7 +561,7 @@ export function PartsCatalogPage() {
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
-                  <CheckCircle2 size={12} /> Sẵn sàng giao / Lắp đặt tại xưởng
+                  <CheckCircle2 size={12} /> Nhận tại quầy hoặc lắp đặt tại xưởng
                 </span>
               )}
               <button
@@ -623,7 +640,9 @@ export function PartsCatalogPage() {
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {data.content
                 .filter((part) => (part.status || 'ACTIVE') === 'ACTIVE')
-                .map((part) => {
+                .map((row) => {
+                const part = latestPart?.partId === row.partId ? latestPart : row;
+                const stock = getPartAvailability(part);
                 const modelTag = extractCarModel(part.partName);
                 const title = cleanPartName(part.partName);
 
@@ -663,8 +682,8 @@ export function PartsCatalogPage() {
                         <span className="rounded-lg bg-mist px-2.5 py-1 font-medium text-ink-2">
                           Quy cách: <strong>{part.unit}</strong>
                         </span>
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700">
-                          <Check size={11} /> Sẵn hàng tại đại lý
+                        <span className={`rounded-lg px-2.5 py-1 font-medium ${stock.color}`}>
+                          {stock.label}
                         </span>
                       </div>
                     </div>
@@ -691,9 +710,10 @@ export function PartsCatalogPage() {
                           variant="primary"
                           size="sm"
                           className="h-10 text-xs font-bold"
+                          disabled={!stock.maxQuantity}
                           onClick={() => handleOpenOrder(part, 'service')}
                         >
-                          Hẹn lắp đặt
+                          {stock.maxQuantity ? 'Hẹn lắp đặt' : 'Chưa thể đặt'}
                         </Button>
                       </div>
                     </div>
@@ -833,14 +853,14 @@ export function PartsCatalogPage() {
                   <div className="flex items-center justify-between text-xs font-bold tracking-wider text-brand-600 uppercase">
                     <span>Khung Gầm & Hệ Dẫn Động 4x4</span>
                     <span className="inline-flex items-center gap-1 text-emerald-600 font-semibold lowercase">
-                      <CheckCircle2 size={13} /> sẵn phụ tùng tại xưởng
+                      <CheckCircle2 size={13} /> Lắp đặt tại xưởng
                     </span>
                   </div>
                   <h3 className="mt-2.5 text-xl font-extrabold text-ink sm:text-2xl">
                     Vững Vàng Mọi Địa Hình Với Linh Kiện Chuẩn Hãng
                   </h3>
                   <p className="mt-2 text-xs sm:text-sm leading-relaxed text-muted">
-                    Toàn bộ linh kiện hệ thống giảm xóc, rô-tuyn, phanh đĩa và lọc nhớt cho các dòng xe bán tải & SUV luôn sẵn sàng tại xưởng dịch vụ Mekong Auto, đảm bảo lắp ráp chuẩn xác theo thông số Toyota.
+                    Tra cứu tồn kho giảm xóc, rô-tuyn, phanh đĩa và lọc nhớt cho xe bán tải và SUV trước khi đặt lịch lắp đặt tại xưởng Mekong Auto.
                   </p>
                 </div>
 
@@ -951,7 +971,7 @@ export function PartsCatalogPage() {
           <div className="relative w-full max-w-xl rounded-4xl border border-line bg-white p-6 sm:p-8 shadow-2xl">
             <button
               type="button"
-              onClick={() => setSelectedPartId(null)}
+              onClick={closePartModal}
               className="absolute top-6 right-6 rounded-full p-2 text-muted hover:bg-mist hover:text-ink"
             >
               <X size={18} />
@@ -962,7 +982,7 @@ export function PartsCatalogPage() {
                 <RefreshCw className="mx-auto size-8 animate-spin text-brand-600" />
                 <p className="mt-3 text-xs font-semibold text-muted">Đang nạp thông tin linh kiện...</p>
               </div>
-            ) : partDetail ? (
+            ) : partDetail && detailStock && latestPart ? (
               <div>
                 <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
                   <div className="flex h-36 w-full sm:w-40 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-b from-slate-50 to-mist/60 p-3 border border-line">
@@ -999,11 +1019,9 @@ export function PartsCatalogPage() {
                   </div>
                   <div className="rounded-2xl border border-line bg-mist/60 p-3.5">
                     <span className="text-[11px] font-bold text-muted uppercase">Tình trạng</span>
-                    {partDetail.status === 'DISCONTINUED' ? (
-                      <p className="mt-0.5 text-sm font-bold text-rose-600">Ngừng kinh doanh</p>
-                    ) : (
-                      <p className="mt-0.5 text-sm font-bold text-brand-600">Sẵn hàng tại đại lý</p>
-                    )}
+                    <p className={`mt-1 w-fit rounded-lg px-2 py-1 text-sm font-bold ${detailStock.color}`}>
+                      {detailStock.label}
+                    </p>
                   </div>
                 </div>
 
@@ -1016,9 +1034,9 @@ export function PartsCatalogPage() {
                     </div>
                   </div>
 
-                  {partDetail.status === 'DISCONTINUED' ? (
+                  {!detailStock.maxQuantity ? (
                     <Button variant="outline" size="md" disabled className="cursor-not-allowed opacity-60">
-                      Đã ngừng kinh doanh
+                      Chưa thể đặt
                     </Button>
                   ) : (
                     <Button
@@ -1026,7 +1044,7 @@ export function PartsCatalogPage() {
                       size="md"
                       onClick={() => {
                         setSelectedPartId(null);
-                        handleOpenOrder(partDetail, 'service');
+                        handleOpenOrder(latestPart, 'service');
                       }}
                     >
                       Đặt lịch hẹn lắp đặt ngay
@@ -1045,9 +1063,9 @@ export function PartsCatalogPage() {
 
       {/* 7. MODAL ĐẶT MUA / HẸN THAY THẾ TẠI XƯỞNG */}
       <PartOrderModal
-        part={orderPart}
+        part={orderPart ? latestPart ?? orderPart : null}
         initialOrderType={orderType}
-        onClose={() => setOrderPart(null)}
+        onClose={closePartModal}
       />
     </div>
   );
