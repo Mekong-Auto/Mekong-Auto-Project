@@ -4,7 +4,7 @@ import type { PartDetailDTO, PartSummaryDTO } from '@mekong/types';
 import { dealer } from '../data/content';
 import { formatVND } from '../lib/format';
 import { getPartAvailability } from '../lib/part-availability';
-import { getPartSpecs } from '../lib/part-specs';
+import { getDemoOrigin, getPartSpecs } from '../lib/part-specs';
 import { getPartImageUrl } from '../services/parts';
 import { Button } from './ui/Button';
 
@@ -83,7 +83,7 @@ export function PartDetailDialog({ part, loading, onClose, onOrder }: Props) {
                     'Bảo hành',
                     part.warrantyMonths == null ? 'Chưa cập nhật' : `${part.warrantyMonths} tháng`,
                   ],
-                  ['Nơi sản xuất', 'Chưa cập nhật'],
+                  ['Xuất xứ minh họa', getDemoOrigin(part.partNumber)],
                 ].map(([label, value]) => (
                   <div key={label} className="bg-slate-50 px-3 py-2.5 last:odd:col-span-2 sm:px-4">
                     <dt className="text-xs text-muted">{label}</dt>

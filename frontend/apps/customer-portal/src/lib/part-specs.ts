@@ -42,3 +42,16 @@ export function getPartSpecs(name: string) {
   }
   return { title, group, fields };
 }
+
+// Chỉ dùng cho nhãn minh họa. Mỗi cặp mã PT liên tiếp nhận hai nước khác nhau.
+export function getDemoOrigin(partNumber: string) {
+  const code = partNumber.trim().toUpperCase();
+  const index = /^PT-\d+$/.test(code) ? Number(code.slice(3)) - 1 : null;
+  const seed = index === null ? code : String(Math.floor(index / 2));
+  let hash = 2166136261;
+  for (const char of seed) {
+    hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  }
+  const swap = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b) >>> 31;
+  return swap === ((index ?? 0) & 1) ? 'Nhật Bản' : 'Trung Quốc';
+}
