@@ -85,8 +85,8 @@ const MOCK_FOREMAN_DISPATCH_POOL: Omit<
   'task_id' | 'job_card_id' | 'job_card_number' | 'started_at' | 'finished_at'
 >[] = [
   {
-    vin: 'VN1MEKONG20260105',
-    license_plate: '60A-999.88',
+    vin: 'MR2KUAAG2N0056519',
+    license_plate: '60A-888.99',
     bay_id: 8,
     bay_number: 'BAY-08 (Sửa chữa chung)',
     technician_id: 'tech-uuid-01',
@@ -97,20 +97,20 @@ const MOCK_FOREMAN_DISPATCH_POOL: Omit<
     status: 'DISPATCHED',
   },
   {
-    vin: 'VN1MEKONG20260219',
-    license_plate: '51K-789.68',
+    vin: 'RL4BZ3CDX00000001',
+    license_plate: '51A-TEST01',
     bay_id: 12,
     bay_number: 'BAY-12 (Sửa chữa nặng)',
     technician_id: 'tech-uuid-01',
     task_name:
-      '[TRIỆU HỒI RC-2026-AIRBAG] Thay cụm giắc cảm biến túi khí trước & chạy chẩn đoán OBD-II',
+      '[TRIỆU HỒI RC-2026-TAKATA-01] Thay cụm bơm khí túi khí phía người lái & chạy chẩn đoán OBD-II',
     standard_labor_hours: 2.0,
     hourly_rate: 420000,
     status: 'DISPATCHED',
   },
   {
-    vin: 'VN1MEKONG20260304',
-    license_plate: '60C-567.89',
+    vin: 'RL4BZ3CDX00000050',
+    license_plate: '51A-DT050',
     bay_id: 18,
     bay_number: 'BAY-18 (Sửa chữa nhanh)',
     technician_id: 'tech-uuid-01',
@@ -121,7 +121,7 @@ const MOCK_FOREMAN_DISPATCH_POOL: Omit<
     status: 'DISPATCHED',
   },
   {
-    vin: 'VN1MEKONG20260412',
+    vin: 'MR0BA8CD4N0239739',
     license_plate: '60A-456.78',
     bay_id: 22,
     bay_number: 'BAY-22 (Đồng sơn)',
@@ -271,7 +271,7 @@ class WorkshopSocketService {
                       task_id: parsed.task_id ?? `task-${Date.now()}`,
                       job_card_id: parsed.job_card_id ?? `jc-${Date.now()}`,
                       job_card_number: parsed.job_card_number ?? 'JC-2026-LIVE',
-                      vin: parsed.vin ?? 'VN1MEKONG2026LIVE',
+                      vin: parsed.vin ?? '',
                       license_plate: parsed.license_plate ?? '60A-888.88',
                       bay_id: parsed.bay_id ?? 1,
                       bay_number: parsed.bay_number ?? 'BAY-01',

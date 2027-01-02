@@ -62,18 +62,28 @@ function statusToneColor(status: string | null | undefined, COLORS: ThemedColors
     key === 'RESOLVED' ||
     key === 'APPROVED' ||
     key === 'PAID' ||
-    key === 'RETURNED'
+    key === 'RETURNED' ||
+    key === 'RECEIVED_AT_WAREHOUSE' ||
+    key === 'SHIPPED_TO_OEM'
   ) {
     return COLORS.successStrong;
   }
-  if (key === 'CANCELLED' || key === 'REJECTED' || key === 'CUSTOMER_DECLINED' || key === 'NO_SHOW') {
+  if (
+    key === 'CANCELLED' ||
+    key === 'REJECTED' ||
+    key === 'CUSTOMER_DECLINED' ||
+    key === 'NO_SHOW' ||
+    key === 'SCRAPPED'
+  ) {
     return COLORS.error;
   }
   if (
     key === 'NOT_STARTED' ||
     key === 'OPEN' ||
     key === 'PENDING' ||
+    key === 'PENDING_APPROVAL' ||
     key === 'PENDING_RETURN' ||
+    key === 'INVITED' ||
     key === 'SHORTAGE_DELAYED' ||
     key === 'REVISION_REQUESTED' ||
     key === 'QUOTED' ||

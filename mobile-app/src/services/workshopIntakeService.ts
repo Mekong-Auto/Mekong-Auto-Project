@@ -57,12 +57,49 @@ type VehicleResponse = {
   color?: string;
 };
 
+export const WORKSHOP_MODEL_CODES = [
+  'COROLLA-CROSS',
+  'COROLLA-ALTIS',
+  'HILUX',
+  'CAMRY',
+  'VIOS',
+  'FORTUNER',
+  'INNOVA-CROSS',
+  'VELOZ-CROSS',
+] as const;
+
+export type WorkshopModelCode = (typeof WORKSHOP_MODEL_CODES)[number];
+
+export function inferWorkshopModelCode(model?: string | null): WorkshopModelCode | undefined {
+  if (!model || typeof model !== 'string') return undefined;
+  const upper = model
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toUpperCase()
+    .replace(/^TOYOTA[\s_-]+/, '')
+    .replace(/[_\s]+/g, '-');
+  if (!upper) return undefined;
+  if (upper.includes('COROLLA-CROSS') || upper === 'CROSS') return 'COROLLA-CROSS';
+  if (upper.includes('COROLLA-ALTIS') || upper.includes('ALTIS')) return 'COROLLA-ALTIS';
+  if (upper.includes('INNOVA-CROSS') || upper.includes('INNOVA')) return 'INNOVA-CROSS';
+  if (upper.includes('VELOZ-CROSS') || upper.includes('VELOZ')) return 'VELOZ-CROSS';
+  if (upper.includes('HILUX')) return 'HILUX';
+  if (upper.includes('CAMRY')) return 'CAMRY';
+  if (upper.includes('FORTUNER')) return 'FORTUNER';
+  if (upper.includes('VIOS')) return 'VIOS';
+  return undefined;
+}
+
 export type WorkshopVehicleDraft = {
   vin: string;
   customerId: string;
+  customerName?: string;
+  customerPhone?: string;
   licensePlate: string;
   brand: string;
   model: string;
+  modelCode?: string;
   productionYear: number;
   currentMileage: number;
 };
@@ -112,12 +149,40 @@ const WORKSHOP_ERROR_MESSAGES: Record<string, string> = {
   JOB_CARD_FORBIDDEN: 'Bạn không có quyền truy cập phiếu sửa chữa này.',
   QUOTATION_INVALID_STATE: 'Chỉ báo giá ở trạng thái Bản nháp mới được gửi cho khách hàng.',
   QUOTATION_NOT_APPROVED: 'Phiếu sửa chữa cần có báo giá được khách hàng phê duyệt trước khi bắt đầu thi công.',
+  INSPECTION_RESULT_REQUIRED: 'Cần hoàn tất kết quả kiểm tra trước khi gửi báo giá cho khách hàng.',
   INSPECTION_RESULTS_REQUIRED: 'Cần hoàn tất kết quả kiểm tra trước khi gửi báo giá cho khách hàng.',
+  INSPECTION_REPORT_NOT_ACCEPTED: 'Biên bản kiểm tra chưa được khách hàng hoặc cố vấn chấp nhận.',
+  INSPECTION_REPORT_INCOMPLETE: 'Biên bản kiểm tra chưa hoàn thiện đầy đủ hạng mục bắt buộc.',
+  INSPECTION_DIAGNOSIS_TASKS_EMPTY: 'Cần có ít nhất một hạng mục chẩn đoán trước khi gửi báo giá.',
+  WARRANTY_CLAIM_NOT_APPROVED: 'Hồ sơ bảo hành chưa được duyệt, chưa thể tiếp tục thao tác này.',
+  TASK_APPROVAL_PENDING: 'Phiếu vẫn còn hạng mục phát sinh đang chờ khách hàng phê duyệt.',
+  STORAGE_UNAVAILABLE: 'Dịch vụ lưu trữ ảnh đang tạm gián đoạn. Vui lòng thử lại sau.',
+  IDENTITY_SERVICE_UNAVAILABLE: 'Dịch vụ xác thực đang tạm gián đoạn. Vui lòng thử lại sau.',
+  PARTS_UNAVAILABLE: 'Dịch vụ kho phụ tùng đang tạm gián đoạn. Vui lòng thử lại sau.',
+  INSPECTION_FEE_UNAVAILABLE: 'Chưa lấy được biểu phí kiểm tra từ Workshop. Vui lòng thử lại sau.',
+  VEHICLE_OWNER_MISMATCH: 'Không thể tiếp nhận xe thuộc một khách hàng khác.',
+  OPEN_RECEPTION_EXISTS: 'Xe này đã có một phiếu tiếp nhận đang mở trên Workshop.',
+  LICENSE_PLATE_IN_USE: 'Biển số xe đã được đăng ký cho một phương tiện khác.',
   ITEM_DESCRIPTION_REQUIRED: 'Cần mô tả hạng mục yêu cầu trước khi lập phiếu tiếp nhận.',
   PRELIMINARY_DIAGNOSIS_REQUIRED: 'Cần ghi chẩn đoán sơ bộ trước khi chốt và lập Lệnh sửa chữa.',
   INVALID_SERVICE_TYPE: 'Loại dịch vụ Workshop không hợp lệ.',
   JOB_CARD_NOT_FOUND: 'Không tìm thấy Lệnh sửa chữa trong Workshop.',
 };
+
+function translateKnownEnglishWorkshopMessage(message?: string): string | undefined {
+  if (!message) return undefined;
+  const lower = message.toLowerCase();
+  if (lower.includes('no larger than 5 mb') || lower.includes('must be non-empty')) {
+    return 'Ảnh tiếp nhận phải khác rỗng và không vượt quá 5 MB. Hãy chọn ảnh nhỏ hơn.';
+  }
+  if (lower.includes('jpeg') && lower.includes('png') && lower.includes('webp')) {
+    return 'Workshop chỉ hỗ trợ ảnh JPG, PNG hoặc WebP. Hãy chụp hoặc chọn ảnh khác.';
+  }
+  if (lower.includes('at most 10') || lower.includes('maximum of 10')) {
+    return 'Mỗi phiếu chỉ cho phép đính kèm tối đa 10 ảnh tiếp nhận.';
+  }
+  return undefined;
+}
 
 const WORKSHOP_SERVER_DETAIL_FALLBACKS: Record<string, string> = {
   INVALID_RECEPTION_ODOMETER: 'Số km (ODO) tiếp nhận không được nhỏ hơn số km hiện tại của xe hoặc mốc lịch hẹn.',
@@ -334,6 +399,7 @@ export type IntakeDraft = {
   jobCardNumber: string;
   appointmentId?: string;
   appointmentStatus?: string;
+  onAppointmentStatusChange?: (status: 'CONFIRMED' | 'ARRIVED') => void;
   vin: string;
   customerId: string;
   odometer: number;
@@ -497,6 +563,7 @@ export type WorkshopAuth = WorkshopCredentials | { role: 'SERVICE_ADVISOR' | 'TE
 export async function requestWithWorkshopAuth<T>(
   config: AxiosRequestConfig,
   auth: WorkshopAuth,
+  retriedOn401 = false,
 ): Promise<T> {
   const baseURL = workshopBaseUrl();
   const bearer = 'role' in auth
@@ -521,12 +588,25 @@ export async function requestWithWorkshopAuth<T>(
       ? WORKSHOP_ERROR_MESSAGES[code]
       : code && Object.hasOwn(WORKSHOP_SERVER_DETAIL_FALLBACKS, code)
       ? (serverMessage ?? WORKSHOP_SERVER_DETAIL_FALLBACKS[code])
-      : undefined;
+      : translateKnownEnglishWorkshopMessage(serverMessage);
     switch (status) {
       case 401:
+        if ('role' in auth && bearer && !retriedOn401 && typeof identitySession.refreshAccessToken === 'function') {
+          try {
+            await identitySession.refreshAccessToken(auth.role, bearer);
+            return await requestWithWorkshopAuth<T>(config, auth, true);
+          } catch {
+            // refreshAccessToken already expires session on 401/403; fall through to auth error.
+          }
+        }
         if (bearer) identitySession.rejectAccessToken(bearer);
         throw new Error(bearer ? 'Workshop từ chối phiên đăng nhập.' : 'Workshop từ chối tài khoản hoặc mật khẩu.');
-      case 403: throw new Error('Tài khoản chưa có quyền thực hiện thao tác này tại Workshop.');
+      case 403:
+        throw new WorkshopHttpError(
+          403,
+          mappedMessage ?? (code && serverMessage ? serverMessage : 'Tài khoản chưa có quyền thực hiện thao tác này tại Workshop.'),
+          code,
+        );
       case 404: throw new WorkshopHttpError(404, mappedMessage ?? 'Workshop không tìm thấy hồ sơ yêu cầu.', code);
       case 409:
         throw new WorkshopHttpError(
@@ -542,6 +622,12 @@ export async function requestWithWorkshopAuth<T>(
           code,
         );
       case 413: throw new Error('Ảnh vượt giới hạn của Workshop. Hãy chọn ảnh nhỏ hơn.');
+      case 502:
+      case 503:
+        if (mappedMessage) {
+          throw new WorkshopHttpError(status, mappedMessage, code);
+        }
+        throw new Error(`Workshop không xử lý được yêu cầu (HTTP ${status}).`);
       default: {
         const message = error.response
           ? `Workshop không xử lý được yêu cầu (HTTP ${error.response.status}).`
@@ -619,15 +705,18 @@ async function createJobCard(draft: IntakeDraft): Promise<WorkshopJobCard> {
         method: 'PATCH',
         url: `/services/appointments/${draft.appointmentId}/confirm`,
       });
+      draft.onAppointmentStatusChange?.('CONFIRMED');
       await request<WorkshopIntakeAppointment>({
         method: 'PATCH',
         url: `/services/appointments/${draft.appointmentId}/arrived`,
       });
+      draft.onAppointmentStatusChange?.('ARRIVED');
     } else if (draft.appointmentStatus === 'CONFIRMED') {
       await request<WorkshopIntakeAppointment>({
         method: 'PATCH',
         url: `/services/appointments/${draft.appointmentId}/arrived`,
       });
+      draft.onAppointmentStatusChange?.('ARRIVED');
     }
     const card = requireJobCard(await request<WorkshopJobCard>({
       method: 'POST',
@@ -785,12 +874,27 @@ export const workshopIntakeService = {
       throw new Error('Nhập ODO là số nguyên hợp lệ từ 0 km.');
     }
 
+    const customerName = draft.customerName?.trim();
+    const customerPhone = draft.customerPhone?.trim();
+    const modelCode = draft.modelCode?.trim() || inferWorkshopModelCode(model);
+
     let saved: VehicleResponse;
     try {
       saved = await request<VehicleResponse>({
         method: 'POST',
         url: '/services/customer-vehicles',
-        data: { vin, customerId, licensePlate, brand, model, productionYear, currentMileage },
+        data: {
+          vin,
+          customerId,
+          ...(customerName ? { customerName } : {}),
+          ...(customerPhone ? { customerPhone } : {}),
+          licensePlate,
+          brand,
+          model,
+          ...(modelCode ? { modelCode } : {}),
+          productionYear,
+          currentMileage,
+        },
       });
     } catch (error) {
       if (error instanceof WorkshopHttpError && error.status === 409) {

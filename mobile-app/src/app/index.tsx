@@ -116,11 +116,14 @@ const staffRoles = [
 const identityRoles = staffRoles.filter(({ mode }) => mode === 'identity').map(({ role }) => role);
 
 function roleForUsername(username: string) {
+  const normalized = username.trim().toLowerCase();
+  if (!normalized) return undefined;
   return staffRoles.find(
     ({ user, role }) =>
-      user === username ||
-      (role === 'SERVICE_ADVISOR' && username === 'service.advisor') ||
-      (role === 'TECHNICIAN' && ['tech', 'tech.staff01', 'tech.staff02'].includes(username)),
+      user.toLowerCase() === normalized ||
+      (role === 'SERVICE_ADVISOR' && ['advisor', 'service.advisor'].includes(normalized)) ||
+      (role === 'TECHNICIAN' && ['tech', 'tech.staff01', 'tech.staff02'].includes(normalized)) ||
+      (role === 'CAR_SALES_STAFF' && ['sales', 'sales.staff01', 'sales.staff02'].includes(normalized)),
   );
 }
 

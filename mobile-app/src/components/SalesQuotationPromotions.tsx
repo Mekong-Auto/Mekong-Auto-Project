@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ApiRequestError } from '../services/axiosClient';
-import { salesService, type SalesPromotion, type SalesQuotationRecord } from '../services/salesService';
+import {
+  formatSalesError,
+  isPromotionApplicableToVariant,
+  salesService,
+  type SalesPromotion,
+  type SalesQuotationRecord,
+} from '../services/salesService';
 import { COLORS, FONTS, SPACING, TYPOGRAPHY } from '../theme/tokens';
 import { PaginationBar } from './PaginationBar';
 import { useRoleTheme } from '../theme/RoleThemeContext';
@@ -30,7 +35,9 @@ export function SalesQuotationPromotions({ quote, disabled, onChange }: Props) {
     void salesService.getActivePromotions(page, controller.signal).then((data) => {
       if (!controller.signal.aborted) setResult(data);
     }).catch((error) => {
-      if (!controller.signal.aborted) setListError(error instanceof Error ? error.message : 'Chưa tải được khuyến mãi.');
+      if (!controller.signal.aborted) {
+        setListError(formatSalesError(error, 'Chưa tải được khuyến mãi.'));
+      }
     });
     return () => controller.abort();
   }, [page, retry]);
@@ -54,9 +61,7 @@ export function SalesQuotationPromotions({ quote, disabled, onChange }: Props) {
       await onChange(id);
       showPage(0);
     } catch (error) {
-      const serverMessage = error instanceof Error ? error.message : 'Chưa cập nhật được khuyến mãi.';
-      setWriteError(error instanceof ApiRequestError && error.status === 422
-        ? `Không thể áp dụng thay đổi này. ${serverMessage}` : serverMessage);
+      setWriteError(formatSalesError(error, 'Chưa cập nhật được khuyến mãi.'));
     } finally {
       setSaving(false);
     }
@@ -68,8 +73,15 @@ export function SalesQuotationPromotions({ quote, disabled, onChange }: Props) {
 
   const busy = disabled || saving;
   const open = page > 0;
-  const value = (item: SalesPromotion) => item.discountType === 'PERCENT'
-    ? `${decimal.format(item.discountValue)}%` : money.format(item.discountValue);
+  const value = (item: SalesPromotion) => {
+    if (item.discountType === 'PERCENT') {
+      const pct = `${decimal.format(item.discountValue)}%`;
+      return item.terms?.maxDiscount != null
+        ? `${pct} (tối đa ${money.format(item.terms.maxDiscount)})`
+        : pct;
+    }
+    return money.format(item.discountValue);
+  };
 
   return (
     <View style={styles.section}>
@@ -99,17 +111,39 @@ export function SalesQuotationPromotions({ quote, disabled, onChange }: Props) {
           ) : !result ? <ActivityIndicator accessibilityLabel="Đang tải khuyến mãi" color={theme.interactiveAccent} /> : (
             <>
               {result.items.length === 0 && <Text style={[styles.note, { color: theme.muted }]}>Trang này không có chương trình đang hiệu lực.</Text>}
-              {result.items.map((item) => {
-                const applied = quote.promotion_id === item.id;
-                return (
-                  <Pressable key={item.id} style={[styles.option, { borderColor: theme.border }]} accessibilityRole="button"
-                    accessibilityLabel={`Áp dụng ${item.promotionName}`} accessibilityState={{ disabled: busy || applied }}
-                    disabled={busy || applied} onPress={() => void changePromotion(item.id)}>
-                    <Text style={[styles.link, { color: theme.interactiveAccent }]}>{item.promotionName}</Text>
-                    <Text style={[styles.note, { color: theme.muted }]}>{item.promotionCode} · {applied ? 'Đang áp dụng' : value(item)}</Text>
-                  </Pressable>
-                );
-              })}
+              {[...result.items]
+                .sort((a, b) => {
+                  const aOk = isPromotionApplicableToVariant(a, quote.variant_id) ? 1 : 0;
+                  const bOk = isPromotionApplicableToVariant(b, quote.variant_id) ? 1 : 0;
+                  return bOk - aOk;
+                })
+                .map((item) => {
+                  const applied = quote.promotion_id === item.id;
+                  const applicable = isPromotionApplicableToVariant(item, quote.variant_id);
+                  const optionDisabled = busy || applied || !applicable;
+                  return (
+                    <Pressable
+                      key={item.id}
+                      style={[
+                        styles.option,
+                        { borderColor: theme.border },
+                        !applicable && styles.optionDisabled,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Áp dụng ${item.promotionName}`}
+                      accessibilityState={{ disabled: optionDisabled }}
+                      disabled={optionDisabled}
+                      onPress={() => void changePromotion(item.id)}
+                    >
+                      <Text style={[styles.link, { color: applicable ? theme.interactiveAccent : theme.muted }]}>
+                        {item.promotionName}
+                      </Text>
+                      <Text style={[styles.note, { color: theme.muted }]}>
+                        {item.promotionCode} · {applied ? 'Đang áp dụng' : !applicable ? 'Không áp dụng cho phiên bản xe này' : value(item)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               {(result.totalPages > 1 || page > 1) && (
                 <PaginationBar
                   page={page}
@@ -135,4 +169,5 @@ const styles = StyleSheet.create({
   note: { ...TYPOGRAPHY.caption, color: COLORS.muted },
   list: { gap: SPACING.xs },
   option: { minHeight: 48, justifyContent: 'center', paddingVertical: SPACING.sm, borderTopWidth: 1, borderColor: COLORS.border },
+  optionDisabled: { opacity: 0.55 },
 });

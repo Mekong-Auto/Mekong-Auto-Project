@@ -1778,3 +1778,394 @@ test('handles PR #246 customer test drive requests: list, confirm (existing & ne
   assert.equal(rejected.status, 'REJECTED');
   assert.equal(rejected.rejectionReason, 'Khung giờ đã kín lịch');
 });
+
+test('axiosClient retries once via Identity /refresh on 401 without wiping SecureStore and preserves Identity error messages', async () => {
+  const env = { EXPO_PUBLIC_API_BASE_URL: 'https://gateway.example.test/api/v1' };
+  const store = new Map();
+  const secureStore = {
+    getItemAsync: async (k) => store.get(k) ?? null,
+    setItemAsync: async (k, v) => { store.set(k, v); },
+    deleteItemAsync: async (k) => { store.delete(k); },
+  };
+  let leadsAttempt = 0;
+  let refreshCount = 0;
+  let unauthorizedCount = 0;
+  const { axiosClient, identitySession, registerAuthSessionCallbacks, BIOMETRIC_ENROLLMENT_KEY } =
+    loadAxiosModule(async (config) => {
+      if (config.url.endsWith('/login')) {
+        const body = JSON.parse(config.data);
+        if (body.identifier === 'locked.user') {
+          const err = new Error('Locked');
+          err.isAxiosError = true;
+          err.config = config;
+          err.response = { status: 403, data: { code: 'ACCOUNT_LOCKED', message: 'Tài khoản đã bị tạm khóa.' } };
+          throw err;
+        }
+        return {
+          config,
+          status: 200,
+          data: {
+            data: {
+              accessToken: 'jwt-stale-rsa',
+              refreshToken: 'refresh-v1',
+              expiresIn: 3600,
+              tokenType: 'Bearer',
+              user: { id: staffId, username: 'sales.staff01', roles: ['CAR_SALES_STAFF'] },
+            },
+          },
+        };
+      }
+      if (config.url.endsWith('/refresh')) {
+        refreshCount += 1;
+        return {
+          config,
+          status: 200,
+          data: {
+            data: {
+              accessToken: 'jwt-fresh-rsa',
+              refreshToken: 'refresh-v2',
+              expiresIn: 3600,
+              tokenType: 'Bearer',
+              user: { id: staffId, username: 'sales.staff01', roles: ['CAR_SALES_STAFF'] },
+            },
+          },
+        };
+      }
+      if (config.url.endsWith('/sales/leads')) {
+        leadsAttempt += 1;
+        if (leadsAttempt === 1) {
+          assert.equal(config.headers.Authorization, 'Bearer jwt-stale-rsa');
+          const err = new Error('Unauthorized');
+          err.isAxiosError = true;
+          err.config = config;
+          err.response = { status: 401, data: { message: 'Invalid signature after key rotation' } };
+          throw err;
+        }
+        assert.equal(config.headers.Authorization, 'Bearer jwt-fresh-rsa');
+        return { config, status: 200, data: { data: [{ id: leadId }] } };
+      }
+      return { config, status: 200, data: {} };
+    }, env, { platform: 'android', secureStore });
+
+  registerAuthSessionCallbacks({
+    onUnauthorized: () => { unauthorizedCount += 1; },
+  });
+
+  // Specific server message + code preserved on Identity login error
+  await assert.rejects(
+    identitySession.signIn('locked.user', 'pass', ['CAR_SALES_STAFF']),
+    (err) => {
+      assert.equal(err.status, 403);
+      assert.equal(err.code, 'ACCOUNT_LOCKED');
+      assert.match(err.message, /tạm khóa/i);
+      return true;
+    },
+  );
+
+  await identitySession.signIn('sales.staff01', 'MekongAuto@2026', ['CAR_SALES_STAFF']);
+  store.set(BIOMETRIC_ENROLLMENT_KEY, JSON.stringify({ role: 'CAR_SALES_STAFF', userId: staffId }));
+
+  // First 401 triggers 1 refresh and succeeds transparently without wiping SecureStore or biometric enrollment
+  const res = await axiosClient.get('/sales/leads');
+  assert.equal(res.data.data[0].id, leadId);
+  assert.equal(refreshCount, 1);
+  assert.equal(leadsAttempt, 2);
+  assert.equal(unauthorizedCount, 0);
+  assert.equal(await identitySession.hasPersistedSession('CAR_SALES_STAFF', staffId), true);
+  assert.ok(store.has(BIOMETRIC_ENROLLMENT_KEY));
+});
+
+test('supports PR #252 quotation revisionNote/rejectionReason mapping and PATCH draft updates', async () => {
+  const quoteId = '44444444-4444-4444-8444-444444444499';
+  const patchCalls = [];
+  const salesMod = loadSalesModule({
+    get: async (url) => {
+      assert.equal(url, '/sales/quotations');
+      return {
+        data: {
+          data: [
+            {
+              id: quoteId,
+              quotationCode: 'QT-2026-0901',
+              leadId,
+              variantId: 12,
+              salesStaffId: staffId,
+              basePrice: 860000000,
+              discountAmount: 25000000,
+              accessoriesAmount: 0,
+              registrationFeeEstimated: 86000000,
+              insuranceEstimated: 12000000,
+              totalAmount: 933000000,
+              requiresManagerApproval: true,
+              approvalStatus: 'DRAFT',
+              revisionNote: '  Giảm chiết khấu xuống tối đa 15 triệu  ',
+              rejectionReason: null,
+              createdAt: '2026-12-30T08:00:00Z',
+            },
+            {
+              id: '44444444-4444-4444-8444-444444444498',
+              quotationCode: 'QT-2026-0900',
+              leadId,
+              variantId: 12,
+              salesStaffId: staffId,
+              basePrice: 860000000,
+              discountAmount: 50000000,
+              accessoriesAmount: 0,
+              registrationFeeEstimated: 86000000,
+              insuranceEstimated: 12000000,
+              totalAmount: 908000000,
+              requiresManagerApproval: true,
+              approvalStatus: 'REJECTED',
+              revisionNote: null,
+              rejectionReason: 'Vượt biên độ duyệt quý 4',
+              createdAt: '2026-12-29T08:00:00Z',
+            },
+          ],
+        },
+      };
+    },
+    patch: async (url, body) => {
+      patchCalls.push([url, { ...body }]);
+      assert.equal(url, `/sales/quotations/${quoteId}`);
+      assert.deepEqual({ ...body }, {
+        discountAmount: 15000000,
+        insuranceEstimated: 10000000,
+      });
+      return {
+        data: {
+          data: {
+            id: quoteId,
+            quotationCode: 'QT-2026-0901',
+            leadId,
+            variantId: 12,
+            salesStaffId: staffId,
+            basePrice: 860000000,
+            discountAmount: 15000000,
+            accessoriesAmount: 0,
+            registrationFeeEstimated: 86000000,
+            insuranceEstimated: 10000000,
+            totalAmount: 941000000,
+            requiresManagerApproval: true,
+            approvalStatus: 'DRAFT',
+            revisionNote: 'Giảm chiết khấu xuống tối đa 15 triệu',
+            rejectionReason: null,
+            createdAt: '2026-12-30T08:00:00Z',
+          },
+        },
+      };
+    },
+  });
+
+  const [reviseQuote, rejectedQuote] = await salesMod.salesService.getRecentQuotations();
+  assert.equal(reviseQuote.revision_note, 'Giảm chiết khấu xuống tối đa 15 triệu');
+  assert.equal(reviseQuote.rejection_reason, null);
+  assert.equal(rejectedQuote.rejection_reason, 'Vượt biên độ duyệt quý 4');
+  assert.equal(rejectedQuote.revision_note, null);
+
+  await assert.rejects(salesMod.salesService.updateQuotation(quoteId, {}), /thay đổi/i);
+  await assert.rejects(
+    salesMod.salesService.updateQuotation(quoteId, { base_price: 500000000, discount_amount: 600000000 }),
+    /vượt quá giá niêm yết/i,
+  );
+  const patched = await salesMod.salesService.updateQuotation(quoteId, {
+    discount_amount: 15000000,
+    insurance_estimated: 10000000,
+  });
+  assert.equal(patchCalls.length, 1);
+  assert.equal(patched.discount_amount, 15000000);
+  assert.equal(patched.total_amount, 941000000);
+  assert.equal(patched.requires_manager_approval, true);
+  assert.equal(patched.revision_note, 'Giảm chiết khấu xuống tối đa 15 triệu');
+});
+
+test('normalizes image/jpg & parameterized MIME types, maps real Sales error codes, paginates leads, passes customerId, and parses promotion terms', async () => {
+  const leadPageCalls = [];
+  const createdBodies = [];
+  const uploadedParts = [];
+  class NativeForm {
+    append(...args) { uploadedParts.push(args); }
+  }
+  const jpegHeader = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16]).buffer;
+
+  const salesMod = loadSalesModule({
+    baseUrl: salesBaseUrl,
+    platform: 'ios',
+    formData: NativeForm,
+    get: async (url, options) => {
+      if (url === salesBaseUrl + '/sales/leads') {
+        leadPageCalls.push({ ...options.params });
+        if (options.params.page === 1) {
+          return {
+            data: {
+              data: [
+                { id: leadId, status: 'NEW', source: 'SHOWROOM_DIRECT', score: 90, temperature: 'HOT', aiScoringStatus: 'SCORED' },
+              ],
+              meta: { page: 1, pageSize: 100, total: 2, totalPages: 2 },
+            },
+          };
+        }
+        return {
+          data: {
+            data: [
+              { id: leadId, status: 'NEW', source: 'SHOWROOM_DIRECT', score: 90, temperature: 'HOT', aiScoringStatus: 'SCORED' },
+              { id: '11111111-1111-4111-8111-111111111199', status: 'NEW', source: 'WEB_PORTAL', score: 0, temperature: null, aiScoringStatus: 'INSUFFICIENT_DATA' },
+            ],
+            meta: { page: 2, pageSize: 100, total: 2, totalPages: 2 },
+          },
+        };
+      }
+      if (url === salesBaseUrl + '/sales/promotions') {
+        return {
+          data: {
+            data: [
+              {
+                id: licenseId,
+                promotionCode: 'CAMRY-Q4',
+                promotionName: 'Ưu đãi Camry 5%',
+                discountType: 'PERCENT',
+                discountValue: 5,
+                terms: {
+                  schema_version: 1,
+                  applicable_variants: [12, 13],
+                  applicable_models: ['CAMRY'],
+                  max_discount: 35000000,
+                },
+              },
+            ],
+            meta: { page: 1, totalPages: 1 },
+          },
+        };
+      }
+      if (url === licenseUrl) {
+        return { data: jpegHeader, headers: { 'content-type': 'image/jpeg; charset=binary' } };
+      }
+      assert.fail(`Unexpected GET ${url}`);
+    },
+    post: async (url, body) => {
+      if (url === salesBaseUrl + licenseRoute) {
+        return {
+          data: {
+            data: {
+              imageId: licenseId,
+              licenseImageUrl: licenseUrl,
+              contentType: 'image/jpg',
+              sizeBytes: 6,
+            },
+          },
+        };
+      }
+      if (url === salesBaseUrl + '/sales/leads') {
+        createdBodies.push({ ...body });
+        return {
+          data: {
+            data: {
+              id: '11111111-1111-4111-8111-111111111188',
+              customerId,
+              contactFullName: body.contactFullName,
+              contactPhone: body.contactPhone,
+              interestedModelId: body.interestedModelId,
+              source: body.source,
+              status: 'NEW',
+            },
+          },
+        };
+      }
+      assert.fail(`Unexpected POST ${url}`);
+    },
+  });
+
+  // 1. Multi-page leads pagination fetches page 2 and deduplicates IDs
+  const allLeads = await salesMod.salesService.getAssignedLeads();
+  assert.equal(leadPageCalls.length, 2);
+  assert.equal(leadPageCalls[0].pageSize, 100);
+  assert.equal(allLeads.length, 2);
+  assert.equal(allLeads[1].lead_id, '11111111-1111-4111-8111-111111111199');
+
+  // 2. createLead forwards customerId and rejects budget == 1e13
+  await assert.rejects(
+    salesMod.salesService.createLead({
+      contactFullName: 'Nguyễn A',
+      contactPhone: '0909123456',
+      interestedModelId: 4,
+      source: 'SHOWROOM_DIRECT',
+      budgetMax: 1e13,
+    }),
+    /Ngân sách tối đa/i,
+  );
+  const linkedLead = await salesMod.salesService.createLead({
+    customerId,
+    contactFullName: 'Nguyễn Liên Kết',
+    contactPhone: '0909123456',
+    interestedModelId: 4,
+    source: 'SHOWROOM_DIRECT',
+  });
+  assert.equal(createdBodies[0].customerId, customerId);
+  assert.equal(linkedLead.customer_id, customerId);
+  assert.equal(linkedLead.is_converted_customer, true);
+
+  // 3. License MIME normalization accepts image/jpg and strips ;charset
+  const uploaded = await salesMod.salesService.uploadTestDriveLicense(leadId, {
+    uri: 'file:///photo.jpg',
+    mimeType: 'IMAGE/JPG; charset=utf-8',
+  });
+  assert.equal(uploaded, licenseUrl);
+  assert.equal(uploadedParts[0][1].type, 'image/jpeg');
+  const dataUri = await salesMod.salesService.getTestDriveLicense(leadId, licenseId);
+  assert.ok(dataUri.startsWith('data:image/jpeg;base64,'));
+
+  // 4. Promotion terms parsed & variant applicability helper works
+  const promoPage = await salesMod.salesService.getActivePromotions(1);
+  assert.equal(promoPage.items[0].terms?.maxDiscount, 35000000);
+  assert.deepEqual(Array.from(promoPage.items[0].terms?.applicableVariants ?? []), [12, 13]);
+  assert.equal(salesMod.isPromotionApplicableToVariant(promoPage.items[0], 12), true);
+  assert.equal(salesMod.isPromotionApplicableToVariant(promoPage.items[0], 99), false);
+
+  // 5. Centralized Sales error mapping covers real backend codes & strips generic English fallback
+  assert.match(
+    salesMod.formatTestDriveRequestError(new MockApiRequestError('Test drive request could not be completed', 409, 'TEST_DRIVE_CONFLICT')),
+    /trùng/i,
+  );
+  assert.match(
+    salesMod.formatTestDriveRequestError(new MockApiRequestError('Test drive request could not be completed', 422, 'VEHICLE_NOT_AVAILABLE_FOR_TEST_DRIVE')),
+    /PDI|sẵn sàng/i,
+  );
+  assert.match(
+    salesMod.formatSalesError(new MockApiRequestError('Quotation request could not be completed', 422, 'QUOTATION_PROMOTION_LOCKED')),
+    /gỡ khuyến mãi/i,
+  );
+  assert.match(
+    salesMod.formatSalesError(new MockApiRequestError('Quotation request could not be completed', 422, 'UNKNOWN_CODE'), 'Lỗi dự phòng tiếng Việt'),
+    /Lỗi dự phòng tiếng Việt/,
+  );
+  // Generic 404 without FEATURE_REALIGNING_IN_PROGRESS must NOT falsely claim feature is disabled
+  const notFoundMsg = salesMod.formatTestDriveRequestError(new MockApiRequestError('Not found', 404));
+  assert.doesNotMatch(notFoundMsg, /chưa bật/i);
+  const featureOffMsg = salesMod.formatTestDriveRequestError(
+    new MockApiRequestError('Disabled', 503, 'FEATURE_REALIGNING_IN_PROGRESS'),
+  );
+  assert.match(featureOffMsg, /chưa được bật/i);
+});
+
+test('Gói 3: aligns Sales demo inventory/leads with seeded Toyota models & WMI VINs and enforces Toyota WMI on live test drives', async () => {
+  const wmiPattern = /^(MR2|MR0|RKL|RL4|JTN|MHF)[A-HJ-NPR-Z0-9]{14}$/;
+  const demo = loadSales({ mock: true });
+  const demoInventory = await demo.getVehicleInventory();
+  const demoLeads = await demo.getAssignedLeads();
+  assert.ok(demoInventory.length >= 4);
+  for (const car of demoInventory) {
+    assert.match(car.vin, wmiPattern);
+    assert.ok(car.variant_id >= 1 && car.variant_id <= 32);
+    assert.match(car.model_name ?? '', /^Toyota\s+/);
+  }
+  for (const lead of demoLeads) {
+    assert.ok(lead.interested_model_id >= 1 && lead.interested_model_id <= 8);
+    assert.match(lead.interested_model_name ?? '', /^Toyota\s+/);
+  }
+
+  // Live createTestDrive enforces Toyota WMI matching TestDriveFields.java
+  const live = loadSales();
+  await assert.rejects(
+    live.createTestDrive({ ...appointmentDraft, vehicle_inventory_id: 'VN1DEMO2026TEST01' }),
+    /VIN Toyota/i,
+  );
+});

@@ -38,9 +38,11 @@ import {
   VinReservation,
 } from '../../types/database';
 import {
+  formatSalesError,
   formatTestDriveRequestError,
   formatVehicleDisplayName,
   salesService,
+  type QuotationPatchDraft,
   type SalesCatalogModel,
   type SalesCatalogVariant,
   type SalesQuotationRecord,
@@ -178,9 +180,10 @@ function quoteReceipt(quote: SalesQuotation, customerName: string, vehicleName: 
   const fees = USE_MOCK_API
     ? quote.total_amount - quote.base_price + quote.discount_amount
     : quote.registration_fee_estimated + quote.insurance_estimated;
+  const needsRevision = quote.approval_status === 'DRAFT' && Boolean(quote.revision_note);
   return {
     code: quote.quotation_code ?? quote.quotation_id ?? 'Báo giá',
-    badgeText: QUOTE_STATUS[quote.approval_status],
+    badgeText: needsRevision ? 'CẦN CHỈNH SỬA' : QUOTE_STATUS[quote.approval_status],
     primaryLabel: 'Khách hàng nhận báo giá',
     primaryValue: customerName,
     rows: [
@@ -189,6 +192,8 @@ function quoteReceipt(quote: SalesQuotation, customerName: string, vehicleName: 
       { label: quote.promotion_code ? `Khuyến mãi ${quote.promotion_code}` : 'Chiết khấu áp dụng', value: `- ${formatMoney(quote.discount_amount)}` },
       { label: USE_MOCK_API ? 'Thuế + Biển + Bảo hiểm' : 'Phí đăng ký + Bảo hiểm', value: formatMoney(fees) },
       ...(quote.accessories_amount ? [{ label: 'Phụ kiện', value: formatMoney(quote.accessories_amount) }] : []),
+      ...(quote.revision_note ? [{ label: 'Ghi chú chỉnh sửa từ Quản lý', value: quote.revision_note }] : []),
+      ...(quote.rejection_reason ? [{ label: 'Lý do từ chối', value: quote.rejection_reason }] : []),
       { label: USE_MOCK_API ? 'Tổng giá lăn bánh' : 'Tổng tiền báo giá', value: formatMoney(quote.total_amount), highlight: true },
     ],
   };
@@ -315,13 +320,24 @@ function SalesWorkScreen() {
   const [discountInput, setDiscountInput] = useState(USE_MOCK_API ? '15.000.000' : '');
   const [insuranceInput, setInsuranceInput] = useState(USE_MOCK_API ? '12.000.000' : '');
   const [registrationInput, setRegistrationInput] = useState('');
+  const [editingQuotation, setEditingQuotation] = useState<SalesQuotationRecord | null>(null);
   const [submittingQuote, setSubmittingQuote] = useState(false);
   const quoteRequestInProgress = useRef(false);
   const [selectedTestDriveVin, setSelectedTestDriveVin] = useState<string | null>(null);
   const licenseDraft = licensePhoto?.leadId === selectedLead?.lead_id ? licensePhoto : null;
   const licenseUri = licenseDraft?.asset.uri;
   const testDriveCars = useMemo(
-    () => inventory.filter((car) => car.status === 'TEST_DRIVE'),
+    () =>
+      inventory
+        .filter(
+          (car) =>
+            (car.status === 'TEST_DRIVE' || car.status === 'DISPLAY') &&
+            car.pdi_status !== 'FAILED',
+        )
+        .sort((a, b) => {
+          if (a.status === b.status) return 0;
+          return a.status === 'TEST_DRIVE' ? -1 : 1;
+        }),
     [inventory],
   );
   const preferredTestDriveModelId = selectedLead?.interested_model_id;
@@ -365,6 +381,9 @@ function SalesWorkScreen() {
     cancelLicenseRead();
     cancelVinSelection();
     setVinHoldSelection(null);
+    if (nextTab !== 'QUOTE') {
+      setEditingQuotation(null);
+    }
     setActiveTab(nextTab);
     setShowHistory(false);
     setShowRequests(false);
@@ -479,8 +498,24 @@ function SalesWorkScreen() {
         USE_MOCK_API
           ? Promise.resolve<SalesTestDriveRequestRecord[]>([])
           : salesService.listTestDriveRequests(undefined, signal),
-      ]).then(([leadsData, invData, catalogData, reservationsData, requestsData]) => {
+        USE_MOCK_API
+          ? Promise.resolve<SalesTestDriveRecord[]>([])
+          : salesService.getRecentTestDrives(),
+        USE_MOCK_API
+          ? Promise.resolve<SalesQuotationRecord[]>([])
+          : salesService.getRecentQuotations(),
+      ]).then(([leadsData, invData, catalogData, reservationsData, requestsData, drivesData, quotesData]) => {
         if (signal?.aborted) return;
+        if (USE_MOCK_API) {
+          setHistory(salesService.getDemoSalesHistory());
+        } else {
+          if (drivesData.status === 'fulfilled') {
+            setLiveTestDrives(drivesData.value);
+          }
+          if (quotesData.status === 'fulfilled') {
+            setLiveQuotations(quotesData.value);
+          }
+        }
         if (reservationsData.status === 'fulfilled') {
           setVinReservations(reservationsData.value);
         }
@@ -761,6 +796,10 @@ function SalesWorkScreen() {
   };
 
   const openTestDriveModalForLead = (lead: Lead) => {
+    if (lead.lead_status === 'WON' || lead.lead_status === 'LOST') {
+      showToast('Lead đã ký hợp đồng hoặc tạm dừng nên không thể đặt lịch lái thử.', 'info');
+      return;
+    }
     if (!selectLeadForAction(lead)) return;
     hapticSelection();
     setTestDriveModalError('');
@@ -770,9 +809,50 @@ function SalesWorkScreen() {
   };
 
   const openQuoteForLead = (lead: Lead) => {
+    if (lead.lead_status === 'WON' || lead.lead_status === 'LOST') {
+      showToast('Lead đã ký hợp đồng hoặc tạm dừng nên không thể lập báo giá mới.', 'info');
+      return;
+    }
     if (!selectLeadForAction(lead)) return;
+    setEditingQuotation(null);
     hapticSelection();
     handleSwitchTab('QUOTE');
+  };
+
+  const startEditingQuotation = (quote: SalesQuotationRecord) => {
+    const matchedLead = leads.find((item) => item.lead_id === quote.lead_id);
+    if (matchedLead) {
+      setSelectedLead(matchedLead);
+    }
+    const matchedVariant = catalogVariants.find((v) => v.variant_id === quote.variant_id);
+    if (matchedVariant?.model_id) {
+      setSelectedQuoteModelId(matchedVariant.model_id);
+    }
+    setSelectedVariantId(quote.variant_id);
+    setDiscountInput(quote.discount_amount > 0 ? formatVndInput(String(Math.round(quote.discount_amount))) : '');
+    setRegistrationInput(
+      quote.registration_fee_estimated > 0
+        ? formatVndInput(String(Math.round(quote.registration_fee_estimated)))
+        : '',
+    );
+    setInsuranceInput(
+      quote.insurance_estimated > 0
+        ? formatVndInput(String(Math.round(quote.insurance_estimated)))
+        : '',
+    );
+    setEditingQuotation(quote);
+    setActiveTab('QUOTE');
+    setShowHistory(false);
+    setShowRequests(false);
+    hapticSelection();
+    scrollToTop();
+  };
+
+  const cancelEditingQuotation = () => {
+    setEditingQuotation(null);
+    setDiscountInput(USE_MOCK_API ? '15.000.000' : '');
+    setRegistrationInput('');
+    setInsuranceInput(USE_MOCK_API ? '12.000.000' : '');
   };
 
   const handleLeadCreated = (created: Lead) => {
@@ -872,6 +952,9 @@ function SalesWorkScreen() {
       });
       if (USE_MOCK_API) {
         setSessionLicensePhotos((photos) => ({ ...photos, [created.appointment_id]: licenseDraft.asset.uri }));
+        setHistory(salesService.getDemoSalesHistory());
+      } else {
+        void salesService.getRecentTestDrives().then(setLiveTestDrives).catch(() => {});
       }
       setLicensePhoto((current) => current?.asset === licenseDraft.asset ? null : current);
 
@@ -902,7 +985,7 @@ function SalesWorkScreen() {
         return;
       }
       setTestDriveModalError(
-        error instanceof Error ? error.message : 'Không thể tạo lịch hẹn lái thử lúc này.',
+        formatSalesError(error, 'Không thể tạo lịch hẹn lái thử lúc này.'),
       );
     } finally {
       testDriveRequestInProgress.current = false;
@@ -963,10 +1046,11 @@ function SalesWorkScreen() {
       scrollToTop();
     } catch (error) {
       if (request === vinSelectionRequest.current) {
+        if (error instanceof ApiRequestError && error.status === 401) return;
         showModal({
           type: 'error',
           title: 'Không tải được báo giá đã duyệt',
-          message: error instanceof Error ? error.message : 'Vui lòng thử lại.',
+          message: formatSalesError(error, 'Vui lòng thử lại.'),
         });
       }
     } finally {
@@ -1069,7 +1153,7 @@ function SalesWorkScreen() {
       showModal({
         type: 'error',
         title: 'Chưa xác nhận được phiếu giữ VIN',
-        message: error instanceof Error ? error.message : 'Kiểm tra kết quả trên Sales trước khi thử lại.',
+        message: formatSalesError(error, 'Kiểm tra kết quả trên Sales trước khi thử lại.'),
       });
     } finally {
       vinRequestBusy.current = false;
@@ -1120,7 +1204,7 @@ function SalesWorkScreen() {
               showModal({
                 type: 'error',
                 title: 'Chưa hủy được phiếu giữ VIN',
-                message: error instanceof Error ? error.message : 'Vui lòng thử lại sau.',
+                message: formatSalesError(error, 'Vui lòng thử lại sau.'),
               });
             } finally {
               setCancellingReservationId(null);
@@ -1225,8 +1309,11 @@ function SalesWorkScreen() {
     }
   };
 
-  const basePrice = selectedVariantCar?.listed_price ?? 0;
-  const discountAmount = parseVndInput(discountInput, 0);
+  const basePrice =
+    editingQuotation?.promotion_id ? editingQuotation.base_price : (selectedVariantCar?.listed_price ?? 0);
+  const discountAmount = editingQuotation?.promotion_id
+    ? editingQuotation.discount_amount
+    : parseVndInput(discountInput, 0);
   const registrationFee = USE_MOCK_API ? Math.round(basePrice * 0.1) : parseVndInput(registrationInput, 0);
   const insuranceFee = parseVndInput(insuranceInput, 0);
   const validMoneyAmount = (amount: number) =>
@@ -1248,7 +1335,11 @@ function SalesWorkScreen() {
     discountValid && !discountExceedsBase && insuranceValid && registrationValid;
   const totalRollingPrice =
     basePrice - discountAmount + registrationFee + insuranceFee + (USE_MOCK_API ? PLATE_FEE : 0);
-  const requiresManagerApproval = USE_MOCK_API && validQuote && discountAmount > MAX_STAFF_DISCOUNT;
+  const requiresManagerApproval =
+    (USE_MOCK_API && validQuote && discountAmount > MAX_STAFF_DISCOUNT) ||
+    Boolean(editingQuotation?.revision_note);
+  const selectedLeadClosed =
+    selectedLead?.lead_status === 'WON' || selectedLead?.lead_status === 'LOST';
 
   const changeQuotationPromotion = async (id: string, promotionId: string | null) => {
     if (quoteRequestInProgress.current) throw new Error('Báo giá đang được xử lý. Vui lòng đợi rồi thử lại.');
@@ -1279,12 +1370,108 @@ function SalesWorkScreen() {
           { label: 'Xem báo giá đã tạo', onPress: () => openHistory('QUOTE') },
         ],
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 401) return;
       showModal({
         type: 'error',
-        title: 'Chưa xác nhận được kết quả gửi duyệt',
-        message: 'Mở lại báo giá để kiểm tra trạng thái. Nếu phiếu vẫn là bản nháp, bạn có thể gửi lại từ chi tiết phiếu.',
+        title: 'Không gửi duyệt được báo giá',
+        message: formatSalesError(
+          error,
+          'Chưa xác nhận được kết quả gửi duyệt. Mở lại báo giá để kiểm tra trạng thái.',
+        ),
         actions: [{ label: 'Kiểm tra báo giá', onPress: () => openHistory('QUOTE') }],
+      });
+    } finally {
+      quoteRequestInProgress.current = false;
+      setSubmittingQuote(false);
+    }
+  };
+
+  const handleSaveEditedQuote = async () => {
+    if (!editingQuotation || quoteRequestInProgress.current) return;
+    if (!validQuote) {
+      showModal({
+        type: 'error',
+        title: 'Số tiền báo giá chưa hợp lệ',
+        message: 'Nhập số nguyên không âm. Chiết khấu không được vượt giá niêm yết.',
+      });
+      return;
+    }
+    const target = editingQuotation;
+    const lockedByPromo = Boolean(target.promotion_id);
+    const patch: QuotationPatchDraft = {};
+    if (!lockedByPromo && selectedVariantCar) {
+      if (selectedVariantCar.variant_id !== target.variant_id) {
+        patch.variant_id = selectedVariantCar.variant_id;
+      }
+      if (basePrice !== target.base_price) {
+        patch.base_price = basePrice;
+      }
+      if (discountAmount !== target.discount_amount) {
+        patch.discount_amount = discountAmount;
+      }
+    }
+    if (registrationFee !== target.registration_fee_estimated) {
+      patch.registration_fee_estimated = registrationFee;
+    }
+    if (insuranceFee !== target.insurance_estimated) {
+      patch.insurance_estimated = insuranceFee;
+    }
+
+    const customerName =
+      leads.find((item) => item.lead_id === target.lead_id)?.customer_name ??
+      selectedLead?.customer_name ??
+      'Khách hàng';
+    const vehicleName = selectedVariantCar
+      ? formatVehicleDisplayName(selectedVariantCar.model_name, selectedVariantCar.variant_name)
+      : `Phiên bản #${target.variant_id}`;
+
+    if (Object.keys(patch).length === 0) {
+      showModal({
+        type: 'confirm',
+        title: 'Chưa có thông tin thay đổi',
+        message: 'Các thông số báo giá vẫn giữ nguyên như trước. Bạn có muốn gửi duyệt lại phiếu này ngay không?',
+        actions: [
+          { label: 'Tiếp tục sửa', variant: 'secondary' },
+          {
+            label: 'Gửi duyệt lại',
+            onPress: () => {
+              setEditingQuotation(null);
+              void handleSubmitQuotation(target.quotation_id, customerName, vehicleName);
+            },
+          },
+        ],
+      });
+      return;
+    }
+
+    quoteRequestInProgress.current = true;
+    setSubmittingQuote(true);
+    try {
+      const updated = await salesService.updateQuotation(target.quotation_id, patch);
+      setLiveQuotations((current) =>
+        current.map((record) => (record.quotation_id === updated.quotation_id ? updated : record)),
+      );
+      setEditingQuotation(null);
+      void refreshLeadsSilently();
+      showModal({
+        type: 'success',
+        title: 'Đã cập nhật bản nháp báo giá',
+        receipt: quoteReceipt(updated, customerName, vehicleName),
+        actions: [
+          { label: 'Đóng', variant: 'secondary' },
+          {
+            label: updated.revision_note ? 'Gửi duyệt lại' : 'Gửi duyệt báo giá',
+            onPress: () => void handleSubmitQuotation(updated.quotation_id, customerName, vehicleName),
+          },
+        ],
+      });
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 401) return;
+      showModal({
+        type: 'error',
+        title: 'Không cập nhật được báo giá',
+        message: formatSalesError(error, 'Chưa lưu được chỉnh sửa cho phiếu báo giá này.'),
       });
     } finally {
       quoteRequestInProgress.current = false;
@@ -1294,6 +1481,14 @@ function SalesWorkScreen() {
 
   const handleCreateQuote = async () => {
     if (!selectedLead || !selectedVariantCar || quoteRequestInProgress.current) return;
+    if (selectedLeadClosed) {
+      showModal({
+        type: 'error',
+        title: 'Không thể lập báo giá',
+        message: 'Khách hàng đã ký hợp đồng hoặc tạm dừng nên không thể lập báo giá mới.',
+      });
+      return;
+    }
     if (!validQuote) {
       showModal({
         type: 'error',
@@ -1322,7 +1517,23 @@ function SalesWorkScreen() {
       const customerName = selectedLead.customer_name;
       const vehicleName = formatVehicleDisplayName(selectedVariantCar.model_name, selectedVariantCar.variant_name);
       const quoteId = created.quotation_id;
-      if (!USE_MOCK_API) {
+      if (USE_MOCK_API) {
+        setHistory(salesService.getDemoSalesHistory());
+      } else {
+        if (quoteId) {
+          const createdRecord: SalesQuotationRecord = {
+            ...created,
+            quotation_id: quoteId,
+            created_at:
+              'created_at' in created && typeof created.created_at === 'string'
+                ? created.created_at
+                : new Date().toISOString(),
+          };
+          setLiveQuotations((current) => [
+            createdRecord,
+            ...current.filter((record) => record.quotation_id !== quoteId),
+          ]);
+        }
         void refreshLeadsSilently();
       }
       showModal({
@@ -1337,10 +1548,11 @@ function SalesWorkScreen() {
         ],
       });
     } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 401) return;
       showModal({
         type: 'error',
         title: 'Lỗi tạo báo giá',
-        message: error instanceof Error ? error.message : 'Không thể khởi tạo phiếu báo giá lúc này.',
+        message: formatSalesError(error, 'Không thể khởi tạo phiếu báo giá lúc này.'),
       });
     } finally {
       quoteRequestInProgress.current = false;
@@ -1413,7 +1625,9 @@ function SalesWorkScreen() {
       ).length,
     [heldUntil, inventory, unavailableVins],
   );
-  const scheduledDriveCount = USE_MOCK_API ? history.testDrives.length : liveTestDrives.length;
+  const scheduledDriveCount = USE_MOCK_API
+    ? history.testDrives.filter((item) => item.status === 'SCHEDULED').length
+    : liveTestDrives.filter((item) => item.status === 'SCHEDULED').length;
   const pendingTestDriveRequestCount = useMemo(
     () => liveTestDriveRequests.filter((item) => item.status === 'PENDING').length,
     [liveTestDriveRequests],
@@ -1746,17 +1960,44 @@ function SalesWorkScreen() {
                     (catalogVar ? formatVehicleDisplayName(catalogVar.model_name, catalogVar.variant_name) : '') ||
                     formatVehicleDisplayName(car?.model_name, car?.variant_name) ||
                     `Phiên bản #${quote.variant_id}`;
+                  const needsRevision = quote.approval_status === 'DRAFT' && Boolean(quote.revision_note);
+                  const badgeTone = needsRevision
+                    ? ('warning' as const)
+                    : quote.approval_status === 'REJECTED'
+                      ? ('danger' as const)
+                      : quote.approval_status === 'APPROVED'
+                        ? ('success' as const)
+                        : ('default' as const);
+                  const callout = needsRevision && quote.revision_note
+                    ? {
+                        tone: 'warning' as const,
+                        title: 'Quản lý yêu cầu chỉnh sửa',
+                        message: quote.revision_note,
+                      }
+                    : quote.approval_status === 'REJECTED' && quote.rejection_reason
+                      ? {
+                          tone: 'error' as const,
+                          title: 'Lý do từ chối',
+                          message: quote.rejection_reason,
+                        }
+                      : undefined;
                   return {
                     receipt: {
                       ...quoteReceipt(quote, customerName, vehicleName),
                       timestamp: formatSalesAppointment(quote.created_at),
                     },
                     summary: formatMoney(quote.total_amount),
+                    badgeTone,
+                    callout,
                     promotionActions: quote.approval_status === 'DRAFT' ? (
                       <SalesQuotationPromotions key={quote.quotation_id} quote={quote}
                         disabled={submittingQuote || loadingHistory || Boolean(historyError)}
                         onChange={(promotionId) => changeQuotationPromotion(quote.quotation_id, promotionId)} />
                     ) : undefined,
+                    onEdit: quote.approval_status === 'DRAFT'
+                      ? () => startEditingQuotation(quote)
+                      : undefined,
+                    editLabel: needsRevision ? 'Chỉnh sửa theo yêu cầu' : 'Chỉnh sửa bản nháp',
                     onSubmit: quote.approval_status === 'DRAFT'
                       ? () => void handleSubmitQuotation(quote.quotation_id, customerName, vehicleName)
                       : undefined,
@@ -1893,17 +2134,31 @@ function SalesWorkScreen() {
                         </TouchableOpacity>
 
                         {draftQuote && (
-                          <InlineNotice
-                            tone="warning"
-                            icon="document-text-outline"
-                            message={`Báo giá nháp ${draftQuote.quotation_code ?? ''} chưa gửi duyệt`}
-                            numberOfLines={1}
-                            actionLabel="Gửi ngay"
-                            actionDisabled={submittingQuote}
-                            actionAccessibilityLabel={`Gửi duyệt báo giá nháp cho ${lead.customer_name}`}
-                            style={{ marginTop: SPACING.sm }}
-                            onAction={() => void handleSubmitQuotation(draftQuote.quotation_id, lead.customer_name, draftVehicleName)}
-                          />
+                          draftQuote.revision_note ? (
+                            <InlineNotice
+                              tone="warning"
+                              icon="create-outline"
+                              message={`Quản lý yêu cầu sửa ${draftQuote.quotation_code ?? 'báo giá'}: ${draftQuote.revision_note}`}
+                              numberOfLines={2}
+                              actionLabel="Chỉnh sửa"
+                              actionDisabled={submittingQuote}
+                              actionAccessibilityLabel={`Chỉnh sửa báo giá theo yêu cầu cho ${lead.customer_name}`}
+                              style={{ marginTop: SPACING.sm }}
+                              onAction={() => startEditingQuotation(draftQuote)}
+                            />
+                          ) : (
+                            <InlineNotice
+                              tone="warning"
+                              icon="document-text-outline"
+                              message={`Báo giá nháp ${draftQuote.quotation_code ?? ''} chưa gửi duyệt`}
+                              numberOfLines={1}
+                              actionLabel="Gửi ngay"
+                              actionDisabled={submittingQuote}
+                              actionAccessibilityLabel={`Gửi duyệt báo giá nháp cho ${lead.customer_name}`}
+                              style={{ marginTop: SPACING.sm }}
+                              onAction={() => void handleSubmitQuotation(draftQuote.quotation_id, lead.customer_name, draftVehicleName)}
+                            />
+                          )
                         )}
 
                         <View style={styles.leadActionBar}>
@@ -1927,24 +2182,31 @@ function SalesWorkScreen() {
                               </TouchableOpacity>
                             </View>
                           )}
-                          <View style={styles.leadCtaPair}>
-                            <StaffButton
-                              variant="secondary"
-                              size="sm"
-                              label="Báo giá"
-                              contentStyle={isSelected ? { backgroundColor: theme.surface } : undefined}
-                              accessibilityLabel={`Lập báo giá cho ${lead.customer_name}`}
-                              onPress={() => openQuoteForLead(lead)}
-                            />
-                            <StaffButton
-                              variant="primary"
-                              size="sm"
-                              icon="car-sport-outline"
-                              label="Lái thử"
-                              accessibilityLabel={`Đặt lịch lái thử cho ${lead.customer_name}`}
-                              onPress={() => openTestDriveModalForLead(lead)}
-                            />
-                          </View>
+                          {(() => {
+                            const leadClosed = lead.lead_status === 'WON' || lead.lead_status === 'LOST';
+                            return (
+                              <View style={styles.leadCtaPair}>
+                                <StaffButton
+                                  variant="secondary"
+                                  size="sm"
+                                  label="Báo giá"
+                                  disabled={leadClosed}
+                                  contentStyle={isSelected ? { backgroundColor: theme.surface } : undefined}
+                                  accessibilityLabel={`Lập báo giá cho ${lead.customer_name}`}
+                                  onPress={() => openQuoteForLead(lead)}
+                                />
+                                <StaffButton
+                                  variant="primary"
+                                  size="sm"
+                                  icon="car-sport-outline"
+                                  label="Lái thử"
+                                  disabled={leadClosed}
+                                  accessibilityLabel={`Đặt lịch lái thử cho ${lead.customer_name}`}
+                                  onPress={() => openTestDriveModalForLead(lead)}
+                                />
+                              </View>
+                            );
+                          })()}
                         </View>
                       </View>
                       </StaggeredEntrance>
@@ -1957,18 +2219,63 @@ function SalesWorkScreen() {
 
           {activeTab === 'QUOTE' && !showHistory && (
             <View style={[styles.card, SHADOWS.card, { backgroundColor: theme.cardGlass, borderColor: theme.glassBorder }]}>
-              <SalesLeadPickerBar
-                leads={leads}
-                selectedLead={selectedLead}
-                onSelectLead={(lead) => setSelectedLead(lead)}
-                onCreateLead={() => {
-                  setCreateLeadInitialValues(null);
-                  setCreateLeadOpen(true);
-                }}
-                contextHint="Chọn khách hàng tiềm năng để tạo bản nháp báo giá."
-              />
+              {editingQuotation ? (
+                <View style={[styles.editQuoteBanner, { backgroundColor: theme.soft, borderColor: theme.border }]}>
+                  <View style={styles.editQuoteHeader}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[styles.editQuoteTitle, { color: theme.primaryDark }]}>
+                        Đang chỉnh sửa {editingQuotation.quotation_code ?? 'báo giá nháp'}
+                      </Text>
+                      <Text style={[styles.editQuoteSub, { color: theme.muted }]} numberOfLines={1}>
+                        {leads.find((item) => item.lead_id === editingQuotation.lead_id)?.customer_name ?? 'Khách hàng'}
+                      </Text>
+                    </View>
+                    <StaffButton
+                      variant="secondary"
+                      size="sm"
+                      label="Hủy sửa"
+                      disabled={submittingQuote}
+                      onPress={cancelEditingQuotation}
+                    />
+                  </View>
+                  {editingQuotation.revision_note && (
+                    <InlineNotice
+                      tone="warning"
+                      icon="create-outline"
+                      message={`Yêu cầu chỉnh sửa từ Quản lý: ${editingQuotation.revision_note}`}
+                    />
+                  )}
+                  {editingQuotation.promotion_id && (
+                    <InlineNotice
+                      tone="info"
+                      icon="pricetag-outline"
+                      message={`Đang gắn khuyến mãi ${editingQuotation.promotion_code ?? ''} — đổi phiên bản xe hoặc chiết khấu cần gỡ khuyến mãi trước ở chi tiết phiếu.`}
+                    />
+                  )}
+                </View>
+              ) : (
+                <SalesLeadPickerBar
+                  leads={leads}
+                  selectedLead={selectedLead}
+                  onSelectLead={(lead) => setSelectedLead(lead)}
+                  onCreateLead={() => {
+                    setCreateLeadInitialValues(null);
+                    setCreateLeadOpen(true);
+                  }}
+                  contextHint="Chọn khách hàng tiềm năng để tạo bản nháp báo giá."
+                />
+              )}
 
-              {!USE_MOCK_API && catalogModels.length > 0 && (
+              {!editingQuotation && selectedLeadClosed && (
+                <InlineNotice
+                  tone="warning"
+                  icon="alert-circle-outline"
+                  message="Lead đang chọn đã ký hợp đồng hoặc tạm dừng. Hãy chọn khách hàng tiềm năng khác để lập báo giá."
+                  style={{ marginTop: SPACING.sm }}
+                />
+              )}
+
+              {!USE_MOCK_API && catalogModels.length > 0 && !editingQuotation?.promotion_id && (
                 <>
                   <Text style={[styles.fieldLabel, { color: theme.ink }]}>Chọn dòng xe</Text>
                   <View style={styles.quoteModelChipWrap}>
@@ -1984,7 +2291,9 @@ function SalesWorkScreen() {
                 </>
               )}
 
-              <Text style={[styles.fieldLabel, { color: theme.ink }]}>Chọn phiên bản xe báo giá</Text>
+              <Text style={[styles.fieldLabel, { color: theme.ink }]}>
+                {editingQuotation?.promotion_id ? 'Phiên bản xe (khóa theo khuyến mãi)' : 'Chọn phiên bản xe báo giá'}
+              </Text>
               {uniqueQuoteVariants.length === 0 && (
                 <Text style={styles.subHint}>
                   {(USE_MOCK_API ? inventoryError : catalogError && inventoryError)
@@ -1996,16 +2305,19 @@ function SalesWorkScreen() {
                 const isSelected =
                   selectedVariantCar?.variant_id === car.variant_id;
                 const displayName = formatVehicleDisplayName(car.model_name, car.variant_name);
+                const variantLocked = Boolean(editingQuotation?.promotion_id);
 
                 return (
                   <TouchableOpacity
                     key={car.key}
                     accessibilityRole="button"
-                    accessibilityState={{ selected: isSelected }}
+                    accessibilityState={{ selected: isSelected, disabled: variantLocked }}
+                    disabled={variantLocked}
                     style={[
                       styles.variantSelectBtn,
                       { borderColor: theme.line, backgroundColor: theme.surfaceSubtle },
                       isSelected && { backgroundColor: theme.soft, borderColor: theme.accent },
+                      variantLocked && !isSelected && { opacity: 0.45 },
                     ]}
                     onPress={() => {
                       hapticSelection();
@@ -2049,19 +2361,29 @@ function SalesWorkScreen() {
                 <Text style={[styles.fieldLabel, { marginTop: 0, marginBottom: 0, color: theme.ink }]}>
                   Chiết khấu (VNĐ)
                 </Text>
-                {USE_MOCK_API && <Text style={[styles.discountLimitTag, { color: theme.ink }]}>Tự duyệt ≤ 20 triệu</Text>}
+                {editingQuotation?.promotion_id ? (
+                  <Text style={[styles.discountLimitTag, { color: theme.muted }]}>Theo khuyến mãi</Text>
+                ) : (
+                  USE_MOCK_API && <Text style={[styles.discountLimitTag, { color: theme.ink }]}>Tự duyệt ≤ 20 triệu</Text>
+                )}
               </View>
               <TextInput
                 style={[
                   styles.inputBox,
                   styles.moneyInputBox,
                   { backgroundColor: theme.mist, borderColor: theme.line, color: theme.ink },
+                  Boolean(editingQuotation?.promotion_id) && styles.inputBoxLocked,
                   (!discountValid || discountExceedsBase) && styles.inputBoxError,
                 ]}
                 keyboardType="numeric"
+                editable={!editingQuotation?.promotion_id}
                 placeholder="VD: 15.000.000"
                 placeholderTextColor={theme.muted}
-                value={discountInput}
+                value={
+                  editingQuotation?.promotion_id
+                    ? formatVndInput(String(Math.round(editingQuotation.discount_amount)))
+                    : discountInput
+                }
                 onChangeText={(value) => setDiscountInput(formatVndInput(value))}
                 accessibilityLabel="Chiết khấu VNĐ"
               />
@@ -2069,7 +2391,11 @@ function SalesWorkScreen() {
               {requiresManagerApproval && (
                 <InlineNotice
                   tone="warning"
-                  message="Chiết khấu vượt hạn mức 20 triệu VNĐ — Báo giá sẽ tự động chuyển trình Trưởng phòng Kinh doanh phê duyệt."
+                  message={
+                    editingQuotation?.revision_note
+                      ? 'Sau khi chỉnh sửa theo yêu cầu, báo giá sẽ cần gửi lại Trưởng phòng Kinh doanh phê duyệt.'
+                      : 'Chiết khấu vượt hạn mức 20 triệu VNĐ — Báo giá sẽ tự động chuyển trình Trưởng phòng Kinh doanh phê duyệt.'
+                  }
                   style={{ marginTop: 8 }}
                 />
               )}
@@ -2227,11 +2553,21 @@ function SalesWorkScreen() {
                 variant="primary"
                 size="md"
                 trailingIcon="arrow-forward"
-                label={USE_MOCK_API ? 'Lưu báo giá' : 'Lưu bản nháp'}
+                label={
+                  editingQuotation
+                    ? 'Lưu chỉnh sửa'
+                    : USE_MOCK_API
+                      ? 'Lưu báo giá'
+                      : 'Lưu bản nháp'
+                }
                 loading={submittingQuote}
-                disabled={!selectedLead || !selectedVariantCar}
+                disabled={
+                  editingQuotation
+                    ? !validQuote
+                    : !selectedLead || !selectedVariantCar || selectedLeadClosed
+                }
                 style={{ flex: 1.38 }}
-                onPress={() => void handleCreateQuote()}
+                onPress={() => void (editingQuotation ? handleSaveEditedQuote() : handleCreateQuote())}
               />
             </View>
           </View>
@@ -2535,7 +2871,9 @@ function SalesWorkScreen() {
               id: `quote:${item.quotation_id}`,
               kind: 'draft' as const,
               title: item.quotation_code ?? 'Báo giá nháp',
-              detail: 'Báo giá nháp chưa gửi duyệt',
+              detail: item.revision_note
+                ? `Cần chỉnh sửa: ${item.revision_note}`
+                : 'Báo giá nháp chưa gửi duyệt',
             })),
           ...liveTestDriveRequests
             .filter((item) => item.status === 'PENDING')
@@ -3072,8 +3410,33 @@ const createStyles = (COLORS: ThemedColors, theme: RoleThemePalette) => StyleShe
   moneyInputBox: {
     fontVariant: ['tabular-nums'],
   },
+  inputBoxLocked: {
+    opacity: 0.6,
+  },
   inputBoxError: {
     borderColor: COLORS.error,
     borderWidth: 1.5,
+  },
+  editQuoteBanner: {
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    padding: SPACING.md,
+    gap: SPACING.sm,
+    marginBottom: SPACING.xs,
+  },
+  editQuoteHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  editQuoteTitle: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 14,
+  },
+  editQuoteSub: {
+    fontFamily: FONTS.medium,
+    fontSize: 12.5,
+    marginTop: 2,
   },
 });

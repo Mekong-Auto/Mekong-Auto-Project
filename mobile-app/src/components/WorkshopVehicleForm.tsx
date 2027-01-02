@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import type { WorkshopVehicleDraft } from '../services/workshopIntakeService';
+import { inferWorkshopModelCode, type WorkshopVehicleDraft } from '../services/workshopIntakeService';
 import { FONTS, RADIUS, SPACING, TYPOGRAPHY } from '../theme/tokens';
 import { useThemedColors, useThemedStyles, type ThemedColors } from '../theme/RoleThemeContext';
 import { MotionPressable } from './MotionPrimitives';
@@ -53,6 +53,9 @@ export function WorkshopVehicleForm({
       await onCreate({
         ...values,
         vin,
+        customerName: selectedCustomerMeta.fullName?.trim() || undefined,
+        customerPhone: selectedCustomerMeta.phone?.trim() || undefined,
+        modelCode: inferWorkshopModelCode(values.model),
         productionYear: integerInput(values.productionYear.trim()),
         currentMileage: integerInput(values.currentMileage.trim()),
       });
