@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 
-const auth = vi.hoisted(() => ({ roles: ['SALES_MANAGER'] }));
+const auth = vi.hoisted(() => ({ roles: ['SALES_MANAGER'], permissions: ['VIN_VIEW'] }));
 
 vi.mock('@mekong/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@mekong/auth')>()),
@@ -12,7 +12,7 @@ vi.mock('@mekong/auth', async (importOriginal) => ({
   useAuth: () => ({
     isAuthenticated: true,
     isInitializing: false,
-    user: { id: 'sales-manager', roles: auth.roles },
+    user: { id: 'sales-manager', roles: auth.roles, permissions: auth.permissions },
     session: { accessToken: 'manager-test-token' },
   }),
 }));
@@ -28,15 +28,21 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   auth.roles = ['SALES_MANAGER'];
+  auth.permissions = ['VIN_VIEW'];
   window.history.replaceState(null, '', '/');
 });
 
 describe('Sales Manager trong Admin Portal', () => {
-  it('mở hàng chờ hợp đồng và giữ các liên kết tạo hợp đồng trong Admin Portal', () => {
+  it('đi từ tổng quan sang đầu mối duyệt duy nhất và giữ các liên kết tạo hợp đồng trong Admin Portal', () => {
     window.history.replaceState(null, '', '/admin/sales-manager');
     render(<App />);
 
-    expect(screen.getByRole('heading', { name: 'Hàng chờ kiểm tra & ký' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Tổng quan kinh doanh' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('heading', { name: 'Tổng quan kinh doanh' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Hàng chờ kiểm tra & ký' })).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: 'Mở hàng chờ duyệt' }));
+    expect(screen.getByRole('heading', { name: 'Hàng chờ duyệt' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Hợp đồng chờ duyệt/ })).toBeTruthy();
     const request = fetchMock.mock.calls.find(([input]) => new URL(String(input)).pathname.endsWith('/contracts/review-queue'));
     expect(new Headers(request?.[1]?.headers).get('Authorization')).toBe('Bearer manager-test-token');
     fireEvent.click(screen.getByRole('link', { name: 'Hợp đồng mua bán' }));
@@ -74,6 +80,44 @@ describe('Sales Manager trong Admin Portal', () => {
     const badge = await screen.findByLabelText('4 hồ sơ chờ duyệt');
     expect(badge.closest('a')?.getAttribute('href')).toBe('/admin/sales-manager/approvals');
     expect(badge.textContent).toBe('4');
+    expect(screen.getByText('4 hồ sơ chờ xử lý')).toBeTruthy();
+  });
+
+  it('cho quản lý có VIN_VIEW mở kho xe và xem lịch sử PDI ở chế độ chỉ đọc', async () => {
+    auth.roles = ['SALES_MANAGER', 'VEHICLE_WAREHOUSE'];
+    const vin = 'RLLAB12C3S0000001';
+    fetchMock.mockImplementation(async (input) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith('/vehicles/inventory')) {
+        return Response.json({ data: [{ vin, modelName: 'Toyota Vios', status: 'IN_WAREHOUSE', pdiStatus: 'PASSED' }] });
+      }
+      if (path.endsWith(`/${vin}/pdi-inspections`)) {
+        return Response.json({ data: { vin, inventoryStatus: 'IN_WAREHOUSE', currentPdiStatus: 'PASSED', history: [] } });
+      }
+      return Response.json({ data: [] });
+    });
+    window.history.replaceState(null, '', '/admin/sales-manager');
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('link', { name: 'Kho xe & PDI' }));
+    expect(screen.getByRole('heading', { name: 'Kho xe & PDI' })).toBeTruthy();
+    expect(await screen.findByText(vin)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: `Lịch sử PDI ${vin}` }));
+    expect(await screen.findByText('Chưa có lần kiểm tra PDI.')).toBeTruthy();
+    expect(screen.queryByLabelText('Kết quả chung')).toBeNull();
+    const request = fetchMock.mock.calls.find(([input]) => new URL(String(input)).pathname.endsWith('/pdi-inspections'));
+    expect(new Headers(request?.[1]?.headers).get('Authorization')).toBe('Bearer manager-test-token');
+    expect(fetchMock.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true);
+  });
+
+  it('ẩn kho xe trên menu và chặn truy cập trực tiếp khi thiếu VIN_VIEW', () => {
+    auth.permissions = [];
+    window.history.replaceState(null, '', '/admin/sales-manager/vehicles');
+    render(<App />);
+
+    expect(screen.queryByRole('link', { name: 'Kho xe & PDI' })).toBeNull();
+    expect(screen.getByText(/403 · Cần quyền xem kho xe/)).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/vehicles/inventory'))).toBe(false);
   });
 
   it('mở danh sách bàn giao từ menu và giữ liên kết biên bản trong Admin Portal', async () => {

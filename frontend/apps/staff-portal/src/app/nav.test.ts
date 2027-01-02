@@ -52,7 +52,7 @@ describe('staff navigation', () => {
     expect(NAV.find((group) => group.id === 'sales')?.items).toContainEqual(expect.objectContaining({
       label: 'Bàn giao xe',
       path: '/staff/sales/vehicle-handovers',
-      roles: ['CAR_SALES_STAFF', 'SALES_MANAGER'],
+      roles: ['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER'],
     }));
     expect(items.find((item) => item.path === '/staff/sales/contracts')?.roles)
       .toContain('FINANCE_CASHIER');

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContractReviewQueueItem } from '../../features/sales/services/contracts';
@@ -131,12 +131,55 @@ describe('Hợp đồng trong hàng chờ Sales', () => {
     expect(postCalls().at(-1)?.[1]?.body).toBe(JSON.stringify({ decision: 'REQUEST_CHANGES', note: 'Sửa địa chỉ' }));
   });
 
-  it('không tải hàng chờ hợp đồng cho giám đốc', async () => {
+  it('cho giám đốc xem hợp đồng chờ duyệt và xác minh qua API chỉ đọc', async () => {
     auth.roles = ['GENERAL_MANAGER'];
+    const contracts = [...queue, { ...pendingReview, contractId: 'verified' }, { ...pendingReview, contractId: 'cancelled' }];
+    fetchApi.mockImplementation(async (input) => {
+      const { pathname } = new URL(String(input));
+      if (pathname.endsWith('/contracts/review-queue')) {
+        return Response.json({ message: 'Forbidden' }, { status: 403 });
+      }
+      if (pathname.endsWith('/contracts')) {
+        return Response.json({
+          data: contracts.map((row) => ({
+            id: row.contractId,
+            contractNumber: row.contractNumber,
+            leadId: 'lead-1',
+            customerId: row.customerId,
+            customer: { fullName: row.customerName },
+            salesStaffId: row.salesStaffId,
+            vin: row.vin,
+            totalPrice: row.totalPrice,
+            paidAmount: 0,
+            contractStatus: row.contractId === 'cancelled' ? 'CANCELLED' : row.paymentStatus,
+            paymentMethodExpected: 'CASH',
+            createdAt: row.createdAt,
+            updatedAt: row.createdAt,
+          })),
+          meta: { page: 1, pageSize: 100, total: contracts.length, totalPages: 1 },
+        });
+      }
+      const id = pathname.split('/').at(-2);
+      const row = contracts.find((contract) => contract.contractId === id);
+      if (pathname.endsWith('/workflow') && row) return Response.json({ data: {
+        contractId: id,
+        status: id === 'verified' ? 'VERIFIED' : row.workflowStatus,
+        events: [],
+        latestSignedDocument: row.latestSignedDocument,
+      } });
+      return Response.json({ data: [], meta: { page: 1, pageSize: 100, total: 0, totalPages: 0 } });
+    });
     renderQueue();
-    await screen.findByText('Không còn báo giá nào chờ duyệt.');
-    expect(screen.queryByRole('button', { name: /Hợp đồng chờ duyệt/ })).toBeNull();
-    await waitFor(() => expect(fetchApi).toHaveBeenCalled());
+    openContractTab();
+
+    const review = within(await screen.findByRole('row', { name: /HD-001/ }));
+    const signature = within(screen.getByRole('row', { name: /HD-002/ }));
+    expect(review.getByText('Chờ duyệt')).toBeTruthy();
+    expect(signature.getByText('Chờ xác minh chữ ký')).toBeTruthy();
+    expect(signature.getByRole('button', { name: 'Tải bản scan đã nộp' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^(Duyệt hợp đồng|Yêu cầu chỉnh sửa|Xác minh chữ ký|Yêu cầu nộp lại bản scan)$/ })).toBeNull();
     expect(fetchApi.mock.calls.some(([input]) => String(input).endsWith('/contracts/review-queue'))).toBe(false);
+    expect(fetchApi.mock.calls.some(([input]) => String(input).endsWith('/contracts/cancelled/workflow'))).toBe(false);
+    expect(postCalls()).toHaveLength(0);
   });
 });

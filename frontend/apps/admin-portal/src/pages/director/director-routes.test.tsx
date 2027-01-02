@@ -17,7 +17,7 @@ vi.mock('@mekong/auth', async (importOriginal) => ({
   }),
 }));
 
-const fetchMock = vi.fn(async () => Response.json({ message: 'API test' }, { status: 503 }));
+const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ message: 'API test' }, { status: 503 }));
 
 beforeEach(() => {
   fetchMock.mockClear();
@@ -112,7 +112,11 @@ describe('Quyền xem dữ liệu điều hành', () => {
 
     fireEvent.click(within(screen.getByRole('navigation')).getByRole('link', { name: 'Phê duyệt' }));
     expect(screen.getByRole('heading', { name: 'Theo dõi phê duyệt Sales' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Duyệt|Từ chối|Xác minh/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /Báo giá chờ duyệt/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Giữ VIN đang hiệu lực/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Hợp đồng chờ duyệt/ }));
+    expect(screen.queryByRole('button', { name: /^(Duyệt hợp đồng|Từ chối|Xác minh chữ ký)$/i })).toBeNull();
+    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/contracts/review-queue'))).toBe(false);
   });
 
   it('chặn GENERAL_MANAGER truy cập hàng chờ thao tác /admin/sales-manager/approvals', () => {

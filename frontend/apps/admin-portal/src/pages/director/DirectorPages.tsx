@@ -1582,7 +1582,7 @@ const approvalStages: Record<string, string> = {
 };
 
 function DirectorSalesApprovals() {
-  const { accessToken, notice } = useDirectorDataAccess();
+  const { accessToken } = useDirectorDataAccess();
   const contracts = useDirectorPagedApi<ApiContract>(apiEndpoints.sales, '/api/v1/sales/contracts', accessToken);
   const [params, setParams] = useSearchParams();
   const contractId = params.get('contractId') ?? '';
@@ -1601,25 +1601,24 @@ function DirectorSalesApprovals() {
           </Link>
         )}
       />
-      {notice && <p role="status">{notice}</p>}
       {accessToken && (
-          <section id="contract-workflow" className="space-y-3 rounded-2xl border border-line bg-white p-5">
-            <h2 className="font-bold">Tiến độ duyệt hợp đồng</h2>
-            {contracts.loading && <p role="status">Đang tải hợp đồng…</p>}
-            {contracts.error && <p role="alert">{contracts.error.message} <button type="button" className="underline" onClick={contracts.retry}>Tải lại</button></p>}
-            <label className="block space-y-1 text-sm">Chọn hợp đồng
-              <select className="w-full rounded-lg border border-line p-2" value={contractId}
-                onChange={(event) => setParams(event.target.value ? { contractId: event.target.value } : {})}>
-                <option value="">Chọn mã hợp đồng</option>
-                {contracts.data?.filter((contract) => contract.contractStatus !== 'CANCELLED').map((contract) => (
-                  <option key={contract.id} value={contract.id}>{contract.contractNumber} · {contract.vin}</option>
-                ))}
-              </select>
-            </label>
-            {workflow.loading && <p role="status">Đang tải tiến độ…</p>}
-            {workflow.error && <p role="alert">{workflow.error.message} <button type="button" className="underline" onClick={workflow.retry}>Tải lại</button></p>}
-            {workflow.data && <p role="status">{approvalStages[workflow.data.data.status] ?? workflow.data.data.status}</p>}
-          </section>
+        <section id="contract-workflow" className="space-y-3 rounded-2xl border border-line bg-white p-5">
+          <h2 className="font-bold">Tiến độ duyệt hợp đồng</h2>
+          {contracts.loading && <p role="status">Đang tải hợp đồng…</p>}
+          {contracts.error && <p role="alert">{contracts.error.message} <button type="button" className="underline" onClick={contracts.retry}>Tải lại</button></p>}
+          <label className="block space-y-1 text-sm">Chọn hợp đồng
+            <select className="w-full rounded-lg border border-line p-2" value={contractId}
+              onChange={(event) => setParams(event.target.value ? { contractId: event.target.value } : {})}>
+              <option value="">Chọn mã hợp đồng</option>
+              {contracts.data?.filter((contract) => contract.contractStatus !== 'CANCELLED').map((contract) => (
+                <option key={contract.id} value={contract.id}>{contract.contractNumber} · {contract.vin}</option>
+              ))}
+            </select>
+          </label>
+          {workflow.loading && <p role="status">Đang tải tiến độ…</p>}
+          {workflow.error && <p role="alert">{workflow.error.message} <button type="button" className="underline" onClick={workflow.retry}>Tải lại</button></p>}
+          {workflow.data && <p role="status">{approvalStages[workflow.data.data.status] ?? workflow.data.data.status}</p>}
+        </section>
       )}
     </div>
   );

@@ -8,6 +8,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ContractHandoverSummary } from './ContractHandoverSummary';
 import { ContractVehicleHandover } from './ContractVehicleHandover';
 import { VehicleHandoverDetailPage } from './VehicleHandoverDetailPage';
+import { VehicleHandoversPage } from './VehicleHandoversPage';
 import type { SalesContract } from '../../features/sales/services/contracts';
 import type { HandoverResponse } from '../../features/sales/services/vehicle-handovers';
 
@@ -23,7 +24,8 @@ const authState = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('@mekong/auth', () => ({
+vi.mock('@mekong/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@mekong/auth')>(),
   useAuth: () => authState,
 }));
 
@@ -106,6 +108,37 @@ describe('ContractVehicleHandover', () => {
     sessionStorage.clear();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it('cho giám đốc đi từ danh sách vào biên bản chỉ đọc', async () => {
+    authState.user = { id: 'director-1', roles: ['ROLE_GENERAL_MANAGER'] };
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const { pathname } = new URL(String(input));
+      if (pathname.endsWith('/vehicle-handovers')) return Response.json({
+        data: [makeHandover()], meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+      });
+      if (pathname.endsWith(`/vehicle-handovers/${HANDOVER_ID}`)) return Response.json({ data: makeHandover() });
+      if (pathname.endsWith(`/contracts/${CONTRACT_ID}`)) return Response.json({ data: makeContract() });
+      return Response.json({ data: [] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/staff/sales/vehicle-handovers']}>
+          <Routes>
+            <Route path="/staff/sales/vehicle-handovers" element={<VehicleHandoversPage />} />
+            <Route path="/staff/sales/vehicle-handovers/:handoverId" element={<VehicleHandoverDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.queryByRole('link', { name: 'Tạo bàn giao xe' })).toBeNull();
+    fireEvent.click(await screen.findByRole('link', { name: 'Mở biên bản' }));
+    expect(await screen.findByRole('heading', { name: 'Thông tin xe và hợp đồng' })).toBeTruthy();
+    expect(screen.getByText('Chế độ chỉ đọc đối với biên bản bàn giao.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Tạo biên bản bàn giao|Sửa nháp|Hoàn tất bàn giao|Tải lên bản scan/ })).toBeNull();
+    expect(fetchMock.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true);
   });
 
   it('chọn hợp đồng đủ điều kiện, lưu nháp và mở biên bản vừa lưu', async () => {

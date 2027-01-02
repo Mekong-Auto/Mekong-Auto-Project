@@ -33,7 +33,7 @@ import {
   type VinReservation,
 } from '../../features/sales/services/contracts';
 import type { LeadListFilters, LeadResponse, QuotationResponse } from '../../features/sales/types';
-import { ContractReviewActions } from './ContractReviewActions';
+import { ContractReviewActions, ContractScanDownload } from './ContractReviewActions';
 import { contractReviewQueueKey } from '../../features/sales/hooks/use-sales-approval-count';
 import { useSalesBasePath } from './sales-navigation';
 
@@ -231,12 +231,16 @@ export function SalesApprovalsView({
         eyebrow="Quản lý · Phê duyệt"
         title={title}
         sub={canApprove ? 'Xử lý báo giá, giữ VIN và hồ sơ hợp đồng.' : 'Theo dõi báo giá, giữ VIN và hồ sơ hợp đồng ở chế độ chỉ đọc.'}
-        actions={<Badge tone="warn" className="px-3 py-1.5 text-[11px]">{pendingQuotes.length + activeReservations.length + reviewItems.length} hồ sơ</Badge>}
+        actions={(canApprove || reviewQueue.isSuccess) && (
+          <Badge tone="warn" className="px-3 py-1.5 text-[11px]">
+            {pendingQuotes.length + activeReservations.length + reviewItems.length} hồ sơ
+          </Badge>
+        )}
       />
 
       {!apiReady ? (
         <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-900">
-          Cần đăng nhập bằng tài khoản thật để tải và xử lý hồ sơ trên Sales API.
+          Cần đăng nhập bằng tài khoản thật để xem hồ sơ.
         </p>
       ) : null}
       {apiReady && !canView ? (
@@ -426,7 +430,7 @@ export function SalesApprovalsView({
                         Xem chi tiết hợp đồng
                       </Link>
                     )}
-                    {canApprove && (
+                    {canApprove ? (
                       <ContractReviewActions
                         key={`${row.contractId}:${row.workflowStatus}:${row.latestSignedDocument?.id ?? ''}`}
                         contractId={row.contractId} contractNumber={row.contractNumber} accessToken={accessToken}
@@ -435,7 +439,10 @@ export function SalesApprovalsView({
                           setActionMessage(message);
                         }}
                       />
-                    )}
+                    ) : row.workflowStatus === 'PENDING_SIGNATURE_VERIFICATION' && row.latestSignedDocument?.status === 'PENDING' ? (
+                      <ContractScanDownload contractId={row.contractId} contractNumber={row.contractNumber}
+                        accessToken={accessToken} documentId={row.latestSignedDocument.id} label="Tải bản scan đã nộp" />
+                    ) : null}
                   </div>
                 ) },
               ]}
