@@ -4,6 +4,8 @@ import com.mekong.sales.controller.VehicleHandoverController;
 import com.mekong.sales.dto.request.HandoverListRequest;
 import com.mekong.sales.dto.response.ApiResponse;
 import com.mekong.sales.dto.response.HandoverResponse;
+import com.mekong.sales.dto.response.HandoverSignedDocumentResponse;
+import com.mekong.sales.client.ContractDocumentStorage;
 import com.mekong.sales.dto.response.PaginationMeta;
 import com.mekong.sales.entity.HandoverStatus;
 import com.mekong.sales.security.ApiAccessDeniedHandler;
@@ -12,6 +14,8 @@ import com.mekong.sales.security.SecurityConfig;
 import com.mekong.sales.service.VehicleHandoverService;
 import java.util.List;
 import java.util.UUID;
+import java.io.ByteArrayInputStream;
+import java.time.OffsetDateTime;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -19,6 +23,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -78,7 +83,35 @@ class VehicleHandoverControllerTest {
         mvc.perform(auth(post(CREATE), role)).andExpect(status().isForbidden());
         mvc.perform(auth(patch(DETAIL), role)).andExpect(status().isForbidden());
         mvc.perform(auth(post(DETAIL + "/complete"), role)).andExpect(status().isForbidden());
+        mvc.perform(auth(multipart(DETAIL + "/signed-document").file(scan()), role)).andExpect(status().isForbidden());
         verify(service, never()).complete(any());
+        verify(service, never()).uploadSignedDocument(any(), any());
+    }
+
+    @Test void uploadsMultipartAndDownloadsWithPrivateHeaders() throws Exception {
+        var file = scan();
+        var document = new HandoverSignedDocumentResponse(UUID.randomUUID(), "application/pdf",
+                file.getSize(), OffsetDateTime.parse("2026-12-26T09:00:00Z"));
+        when(service.uploadSignedDocument(eq(ID), any())).thenReturn(document);
+        var stream = mock(ContractDocumentStorage.StoredContent.class);
+        when(stream.metadata()).thenReturn(new ContractDocumentStorage.Metadata("application/pdf", file.getSize()));
+        when(stream.stream()).thenReturn(new ByteArrayInputStream(file.getBytes()));
+        when(service.openSignedDocument(ID)).thenReturn(stream);
+
+        mvc.perform(auth(multipart(DETAIL + "/signed-document").file(file), "CAR_SALES_STAFF"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.id").value(document.id().toString()))
+                .andExpect(jsonPath("$.data.contentType").value("application/pdf"));
+        mvc.perform(auth(get(DETAIL + "/signed-document"), "FINANCE_CASHIER"))
+                .andExpect(status().isOk()).andExpect(content().bytes(file.getBytes()))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("Content-Disposition", "attachment; filename=\"bien-ban-ban-giao-" + ID + ".pdf\""));
+        mvc.perform(get(DETAIL + "/signed-document")).andExpect(status().isUnauthorized());
+        verify(stream).close();
+    }
+
+    private static MockMultipartFile scan() {
+        return new MockMultipartFile("file", "scan.pdf", "application/pdf", new byte[] { 1, 2, 3 });
     }
 
     @Test void rejectsAnonymousInvalidIdsAndInvalidPage() throws Exception {

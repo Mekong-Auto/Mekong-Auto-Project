@@ -707,6 +707,7 @@ function LeadActivityPanel({
 export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
   const { session, user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
+  const linkedLeadId = searchParams.get('leadId');
   const [filters, setFilters] = useState(() => ({
     ...INITIAL_FILTERS,
     ...(searchParams.get('customerId')
@@ -720,7 +721,7 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editDialogLeadId, setEditDialogLeadId] = useState<string | null>(null);
   const [editingLeadSnapshot, setEditingLeadSnapshot] = useState<LeadResponse | null>(null);
-  const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
+  const [selectedLeadId, setSelectedLeadId] = useState(linkedLeadId);
   const [createdLeadFallback, setCreatedLeadFallback] = useState<LeadResponse | null>(null);
   const deferredQuery = useDeferredValue(filters.q);
   const requestFilters = { ...filters, q: deferredQuery };
@@ -768,8 +769,11 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
       : showCreatedLeadFallback
         ? Math.ceil(total / filters.pageSize)
         : (leadsQuery.data?.meta.totalPages ?? 0);
-  const selectedLead = rows.find((lead) => lead.id === selectedLeadId) ?? rows[0] ?? null;
-  const leadDetailQuery = useLead(selectedLead?.id ?? null, !demoMode);
+  const selectedRow = rows.find((lead) => lead.id === selectedLeadId);
+  const linkedSelection = selectedLeadId !== null && selectedLeadId === linkedLeadId;
+  const leadDetailQuery = useLead(selectedRow?.id ?? (linkedSelection ? linkedLeadId : null), !demoMode);
+  const linkedLead = demoMode ? demoRecords.find((lead) => lead.id === linkedLeadId) : leadDetailQuery.data;
+  const selectedLead = selectedRow ?? (linkedSelection ? linkedLead : undefined) ?? null;
   const leadDetail = demoMode ? selectedLead : (leadDetailQuery.data ?? selectedLead);
   const activityQuery = useLeadActivities(selectedLead?.id ?? null, !demoMode);
   const createActivityMutation = useCreateLeadActivity(
@@ -1171,9 +1175,19 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
           </div>
         ) : null}
 
-        {demoMode || leadsQuery.isSuccess || showCreatedLeadFallback ? (
+        {linkedSelection && !selectedLead && leadDetailQuery.isError ? (
+          <p role="alert" className="px-4 py-3 text-sm text-red-700">
+            Không thể mở khách tiềm năng. {leadDetailQuery.error.message}
+          </p>
+        ) : null}
+
+        {demoMode || leadsQuery.isSuccess || showCreatedLeadFallback || (linkedSelection && selectedLead) ? (
           <>
-            <div className="grid gap-4 p-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+            <div
+              className={`grid gap-4 p-4 ${
+                selectedLead ? 'xl:grid-cols-[minmax(0,1fr)_320px]' : ''
+              }`}
+            >
               <div className="min-w-0 overflow-x-auto pb-2">
                 <div className="grid min-w-[820px] grid-cols-4 gap-3">
                   {BOARD_COLUMNS.map((column) => {
@@ -1207,7 +1221,11 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
                                 key={lead.id}
                                 type="button"
                                 aria-pressed={isSelected}
-                                onClick={() => setSelectedLeadId(lead.id)}
+                                onClick={() =>
+                                  setSelectedLeadId((current) =>
+                                    current === lead.id ? null : lead.id,
+                                  )
+                                }
                                 className={`w-full rounded-xl border bg-white p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow ${
                                   isSelected
                                     ? 'border-brand-500 ring-2 ring-brand-100'
@@ -1284,46 +1302,48 @@ export function LeadsPage({ demoOnly = false }: { demoOnly?: boolean }) {
                 </div>
               </div>
 
-              <aside className="space-y-3">
-                <LeadWorkflowPanel
-                  key={`workflow-${selectedLead?.id ?? 'none'}-${demoMode}`}
-                  lead={leadDetail}
-                  demoMode={demoMode}
-                  canWrite={canCreateActivity}
-                  canViewCustomer={canViewCustomer}
-                  onStartActivity={(type) =>
-                    setActivityCommand((current) => ({ id: (current?.id ?? 0) + 1, type }))
-                  }
-                  onEdit={() => {
-                    const leadToEdit = leadDetail ?? selectedLead;
-                    if (!leadToEdit) return;
-                    setEditingLeadSnapshot(leadToEdit);
-                    setEditDialogLeadId(leadToEdit.id);
-                  }}
-                />
-                <LeadActivityPanel
-                  key={`${selectedLead?.id ?? 'none'}-${demoMode}`}
-                  lead={leadDetail}
-                  activities={activities}
-                  loading={!demoMode && activityQuery.isPending}
-                  error={demoMode ? null : activityError}
-                  demoMode={demoMode}
-                  canCreate={canCreateActivity}
-                  canChangeStatus={canCreateActivity}
-                  activityCommand={activityCommand}
-                  onActivityCommandHandled={(id) =>
-                    setActivityCommand((current) => (current?.id === id ? null : current))
-                  }
-                  onRetry={() => void activityQuery.refetch()}
-                  onCreate={handleCreateActivity}
-                  onAdvanceStatus={handleAdvanceStatus}
-                  onMarkLost={handleMarkLost}
-                  creating={createActivityMutation.isPending}
-                  statusSaving={updateStatusMutation.isPending}
-                  statusError={statusError}
-                  createError={demoMode ? null : createActivityError}
-                />
-              </aside>
+              {selectedLead ? (
+                <aside className="space-y-3">
+                  <LeadWorkflowPanel
+                    key={`workflow-${selectedLead.id}-${demoMode}`}
+                    lead={leadDetail}
+                    demoMode={demoMode}
+                    canWrite={canCreateActivity}
+                    canViewCustomer={canViewCustomer}
+                    onStartActivity={(type) =>
+                      setActivityCommand((current) => ({ id: (current?.id ?? 0) + 1, type }))
+                    }
+                    onEdit={() => {
+                      const leadToEdit = leadDetail ?? selectedLead;
+                      if (!leadToEdit) return;
+                      setEditingLeadSnapshot(leadToEdit);
+                      setEditDialogLeadId(leadToEdit.id);
+                    }}
+                  />
+                  <LeadActivityPanel
+                    key={`${selectedLead.id}-${demoMode}`}
+                    lead={leadDetail}
+                    activities={activities}
+                    loading={!demoMode && activityQuery.isPending}
+                    error={demoMode ? null : activityError}
+                    demoMode={demoMode}
+                    canCreate={canCreateActivity}
+                    canChangeStatus={canCreateActivity}
+                    activityCommand={activityCommand}
+                    onActivityCommandHandled={(id) =>
+                      setActivityCommand((current) => (current?.id === id ? null : current))
+                    }
+                    onRetry={() => void activityQuery.refetch()}
+                    onCreate={handleCreateActivity}
+                    onAdvanceStatus={handleAdvanceStatus}
+                    onMarkLost={handleMarkLost}
+                    creating={createActivityMutation.isPending}
+                    statusSaving={updateStatusMutation.isPending}
+                    statusError={statusError}
+                    createError={demoMode ? null : createActivityError}
+                  />
+                </aside>
+              ) : null}
             </div>
 
             {total === 0 ? (

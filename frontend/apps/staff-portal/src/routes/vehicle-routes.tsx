@@ -1,6 +1,6 @@
 import type { RouteObject } from 'react-router-dom';
 import { RequireRole } from '../app/guards';
-import { vehicleInventoryReadRoles } from '../features/vehicle';
+import { vehicleInventoryReadRoles } from '@mekong/sales/features/vehicle/access';
 import { VehiclesPage } from '../pages/vehicle/VehiclesPage';
 
 /** Route kho xe / VIN / PDI — ownership của FE 3. */

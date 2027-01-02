@@ -1,8 +1,6 @@
 import type {
   PartDetailDTO,
   PartsPageResponse,
-  PartSummaryDTO,
-  PartQueryParams,
   PartInventoryDTO,
   InventoryQueryParams,
   PartReorderSuggestionDTO,

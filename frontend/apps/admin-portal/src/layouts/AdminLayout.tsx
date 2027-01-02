@@ -32,7 +32,7 @@ export function AdminLayout({ children }: { children?: ReactNode }) {
 
   const visibleNav = [
     ...(isDirector ? DIRECTOR_NAV : []),
-    ...(isSalesManager ? MANAGER_NAV : []),
+    ...(isSalesManager ? MANAGER_NAV.filter((item) => !item.permission || user?.permissions?.includes(item.permission)) : []),
     ...ADMIN_NAV.filter((item) => roles.some((role) => role && item.roles.includes(role))),
   ].filter((item, index, items) => items.findIndex(({ to }) => to === item.to) === index);
 

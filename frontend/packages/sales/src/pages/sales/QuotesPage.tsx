@@ -1,14 +1,16 @@
 import { useSalesBasePath } from './sales-navigation';
-import { isCurrentApprovedQuotation, isLockedReservation, newContractPath } from './sales-contract-links';
-import { useMemo, useState } from 'react';
+import { isCurrentApprovedQuotation, newContractPath } from './sales-contract-links';
+import { QuotationPrintSheet } from './QuotationPrintSheet';
+import { useEffect, useMemo, useState } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { normalizeRole, useAuth } from '@mekong/auth';
 import { Badge, Button, Card, DataTable, PageHeader, SearchInput, Segmented, buttonClass, formatDate, formatVND } from '@mekong/ui';
-import { Ban, Check, Eye, FilePlus2, Send, TrendingUp, X } from 'lucide-react';
+import { Ban, Check, Eye, FilePlus2, Printer, Send, TrendingUp, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { listAllLeads, listLeadAssignees } from '../../features/sales/services/leads';
 import { listAllSalesContracts } from '../../features/sales/services/customer-sales';
-import { quotationDiscountBreakdown } from '../../features/sales/services/contracts';
+import { isContractDraftReservation, quotationDiscountBreakdown } from '../../features/sales/services/contracts';
 import { listVinReservations, type VinReservationResponse } from '../../features/sales/services/vin-reservations';
 import {
   approveQuotation,
@@ -317,7 +319,7 @@ function ManagerDashboard({
 function QuoteDetails({
   quote,
   lead,
-  vehicleName,
+  vehicle,
   staffName,
   canViewTeam,
   canApprove,
@@ -331,8 +333,8 @@ function QuoteDetails({
 }: {
   quote: QuotationResponse;
   lead?: LeadResponse;
-  vehicleName: string;
-  staffName: string;
+  vehicle?: { modelName: string; variantName: string };
+  staffName?: string;
   canViewTeam: boolean;
   canApprove: boolean;
   canDecide: boolean;
@@ -343,7 +345,17 @@ function QuoteDetails({
   onRequestChanges: () => void;
   onClose: () => void;
 }) {
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const clearPrintSheet = () => setPrinting(false);
+    window.addEventListener('afterprint', clearPrintSheet);
+    return () => window.removeEventListener('afterprint', clearPrintSheet);
+  }, []);
+
   const status = quoteStatus(quote.approvalStatus);
+  const referenceLabel = quote.approvalStatus === 'DRAFT' ? 'BẢN NHÁP'
+    : quote.approvalStatus === 'APPROVED' ? undefined
+    : `BẢN THAM KHẢO · ${status.label.toLocaleUpperCase('vi-VN')}`;
   const { approvedDiscount, promotionDiscount } = quotationDiscountBreakdown(quote);
   const lines = [
     ['Giá niêm yết', amount(quote.basePrice)],
@@ -355,7 +367,7 @@ function QuoteDetails({
   ] as const;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-[2px] sm:p-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-[2px] print:hidden sm:p-6">
       <section
         role="dialog"
         aria-modal="true"
@@ -394,13 +406,15 @@ function QuoteDetails({
             </div>
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Xe báo giá</p>
-              <p className="mt-1 text-[13px] font-bold text-ink">{vehicleName}</p>
+              <p className="mt-1 text-[13px] font-bold text-ink">
+                {vehicle ? `${vehicle.modelName} · ${vehicle.variantName}` : `Phiên bản #${quote.variantId}`}
+              </p>
               <p className="mt-1 text-[11px] text-muted">Mã phiên bản: {quote.variantId}</p>
             </div>
             {canViewTeam ? (
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Nhân viên lập</p>
-                <p className="mt-1 text-[13px] font-bold text-ink">{staffName}</p>
+                <p className="mt-1 text-[13px] font-bold text-ink">{staffName ?? `Nhân viên ${quote.salesStaffId.slice(0, 8)}`}</p>
               </div>
             ) : null}
             <div>
@@ -465,21 +479,42 @@ function QuoteDetails({
               </p>
             ) : null}
           </div>
-          {canApprove && quote.approvalStatus === 'PENDING' ? (
-            <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
-              <Button size="sm" variant="outline" disabled={!canDecide || decisionPending} onClick={onRequestChanges}>
-                Yêu cầu điều chỉnh
-              </Button>
-              <Button size="sm" variant="outline" disabled={!canDecide || decisionPending} onClick={onReject}>
-                <Ban size={14} /> Từ chối
-              </Button>
-              <Button size="sm" disabled={!canDecide || decisionPending} onClick={onApprove}>
-                <Check size={14} /> {decisionPending ? 'Đang xử lý…' : 'Phê duyệt'}
-              </Button>
-            </div>
-          ) : null}
+          <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+            <Button size="sm" variant="outline" onClick={() => {
+              flushSync(() => setPrinting(true));
+              window.print();
+            }}>
+              <Printer size={14} /> In báo giá / Tải PDF
+            </Button>
+            {canApprove && quote.approvalStatus === 'PENDING' && (
+              <>
+                <Button size="sm" variant="outline" disabled={!canDecide || decisionPending} onClick={onRequestChanges}>
+                  Yêu cầu điều chỉnh
+                </Button>
+                <Button size="sm" variant="outline" disabled={!canDecide || decisionPending} onClick={onReject}>
+                  <Ban size={14} /> Từ chối
+                </Button>
+                <Button size="sm" disabled={!canDecide || decisionPending} onClick={onApprove}>
+                  <Check size={14} /> {decisionPending ? 'Đang xử lý…' : 'Phê duyệt'}
+                </Button>
+              </>
+            )}
+          </div>
         </div>
       </section>
+      {printing && createPortal(
+        <QuotationPrintSheet
+          quote={quote}
+          buyerName={customerName(lead)}
+          buyerPhone={customerPhone(lead)}
+          leadCode={lead?.leadCode}
+          staffName={staffName}
+          modelName={vehicle?.modelName}
+          variantName={vehicle?.variantName}
+          referenceLabel={referenceLabel}
+        />,
+        document.body,
+      )}
     </div>
   );
 }
@@ -664,12 +699,15 @@ export function QuotesPage() {
     }
   }
   const now = Date.now();
-  const lockedByQuotation = new Map<string, VinReservationResponse>();
+  const draftHoldsByQuotation = new Map<string, VinReservationResponse>();
   const reservationStatusByQuotation = new Map<string, VinReservationResponse['status']>();
   for (const hold of reservationsQuery.data?.items ?? []) {
     if (!hold.quotationId) continue;
-    if (isLockedReservation(hold, now) && !usedReservations.has(hold.id) && !lockedByQuotation.has(hold.quotationId)) {
-      lockedByQuotation.set(hold.quotationId, hold);
+    if (isContractDraftReservation(hold, now) && !usedReservations.has(hold.id)) {
+      const current = draftHoldsByQuotation.get(hold.quotationId);
+      if (!current || (current.status === 'PENDING_DEPOSIT' && hold.status === 'LOCKED')) {
+        draftHoldsByQuotation.set(hold.quotationId, hold);
+      }
     }
     if (hold.status === 'LOCKED' || hold.status === 'CONVERTED_CONTRACT') {
       reservationStatusByQuotation.set(hold.quotationId, hold.status);
@@ -687,9 +725,11 @@ export function QuotesPage() {
       || !contractsQuery.isSuccess || !reservationsQuery.isSuccess
       || contractsQuery.isFetching || reservationsQuery.isFetching) return null;
 
-    const hold = lockedByQuotation.get(quote.id);
+    const hold = draftHoldsByQuotation.get(quote.id);
     const quoteIsCurrent = isCurrentApprovedQuotation(quote, now);
-    if (hold && quoteIsCurrent) return { label: 'Tạo hợp đồng', to: newContractPath(salesBasePath, hold) };
+    if (hold && hold.leadId === quote.leadId && quoteIsCurrent) {
+      return { label: 'Tạo hợp đồng', to: newContractPath(salesBasePath, hold) };
+    }
     const reservationStatus = reservationStatusByQuotation.get(quote.id);
     if (!quoteIsCurrent && !reservationStatus) return null;
     return {
@@ -838,40 +878,45 @@ export function QuotesPage() {
         </>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchInput
-          value={query}
-          onChange={setQuery}
-          placeholder="Tìm khách hoặc mã báo giá…"
-          className="w-full sm:w-72"
-        />
-        {canViewTeam ? (
-          <label className="flex h-10 items-center gap-2 rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-muted">
-            Nhân viên
-            <select
-              aria-label="Lọc báo giá theo nhân viên"
-              value={selectedStaffId}
-              onChange={(event) => setSelectedStaffId(event.target.value)}
-              className="max-w-52 bg-transparent text-[11px] font-bold text-ink outline-none"
-            >
-              <option value="">Toàn đội</option>
-              {(staffQuery.data ?? []).map((staff) => (
-                <option key={staff.id} value={staff.id}>{staff.name}</option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-        <Segmented
-          value={filter}
-          onChange={setFilter}
-          items={[
-            { id: 'ALL', label: 'Tất cả', count: quoteCount('ALL') },
-            { id: 'DRAFT', label: 'Nháp', count: quoteCount('DRAFT') },
-            { id: 'PENDING', label: 'Chờ duyệt', count: quoteCount('PENDING') },
-            { id: 'APPROVED', label: 'Đã duyệt', count: quoteCount('APPROVED') },
-            { id: 'REJECTED', label: 'Từ chối', count: quoteCount('REJECTED') },
-          ]}
-        />
+      <div className="flex flex-col gap-2.5">
+        <div role="group" aria-label="Tìm báo giá" className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <SearchInput
+            value={query}
+            onChange={setQuery}
+            placeholder="Tìm khách hoặc mã báo giá…"
+            className="w-full min-w-0 sm:max-w-sm"
+          />
+          {canViewTeam ? (
+            <label className="flex h-10 shrink-0 items-center gap-2 rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-muted">
+              Nhân viên
+              <select
+                aria-label="Lọc báo giá theo nhân viên"
+                value={selectedStaffId}
+                onChange={(event) => setSelectedStaffId(event.target.value)}
+                className="max-w-52 bg-transparent text-[11px] font-bold text-ink outline-none"
+              >
+                <option value="">Toàn đội</option>
+                {(staffQuery.data ?? []).map((staff) => (
+                  <option key={staff.id} value={staff.id}>{staff.name}</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+        </div>
+        <div role="group" aria-label="Lọc trạng thái báo giá" className="max-w-full overflow-x-auto">
+          <Segmented
+            className="w-max whitespace-nowrap"
+            value={filter}
+            onChange={setFilter}
+            items={[
+              { id: 'ALL', label: 'Tất cả', count: quoteCount('ALL') },
+              { id: 'DRAFT', label: 'Nháp', count: quoteCount('DRAFT') },
+              { id: 'PENDING', label: 'Chờ duyệt', count: quoteCount('PENDING') },
+              { id: 'APPROVED', label: 'Đã duyệt', count: quoteCount('APPROVED') },
+              { id: 'REJECTED', label: 'Từ chối', count: quoteCount('REJECTED') },
+            ]}
+          />
+        </div>
       </div>
 
       {actionMessage || actionError ? (
@@ -1132,8 +1177,9 @@ export function QuotesPage() {
         <QuoteDetails
           quote={selectedQuote}
           lead={leadsById.get(selectedQuote.leadId)}
-          vehicleName={vehicleName(selectedQuote)}
-          staffName={staffNames.get(selectedQuote.salesStaffId) ?? `Nhân viên ${selectedQuote.salesStaffId.slice(0, 8)}`}
+          vehicle={vehiclesById.get(selectedQuote.variantId)}
+          staffName={staffNames.get(selectedQuote.salesStaffId)
+            ?? (selectedQuote.salesStaffId === user?.id ? user.displayName : undefined)}
           canViewTeam={canViewTeam}
           canApprove={canApprove}
           canDecide={canApprove && selectedQuote.salesStaffId !== user?.id}

@@ -144,7 +144,7 @@ export const NAV: NavGroup[] = [
         label: 'Bàn giao xe',
         path: '/staff/sales/vehicle-handovers',
         icon: Handshake,
-        roles: ['CAR_SALES_STAFF', 'SALES_MANAGER'],
+        roles: ['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER'],
       },
     ],
   },

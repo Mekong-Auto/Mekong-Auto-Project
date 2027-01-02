@@ -16,10 +16,12 @@ RUN --mount=type=cache,id=npm-cache,target=/root/.npm,sharing=locked \
     npm ci --fetch-retries=5 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=15000
 
 ARG PORTAL_APP=staff-portal
+ARG VITE_FINANCE_API_URL=http://localhost:8080
 ARG VITE_CUSTOMER_PORTAL_URL=http://localhost:5173
 ARG VITE_STAFF_PORTAL_URL=http://localhost:5174
 ARG VITE_ADMIN_PORTAL_URL=http://localhost:5175
 
+ENV VITE_FINANCE_API_URL=${VITE_FINANCE_API_URL}
 ENV VITE_CUSTOMER_PORTAL_URL=${VITE_CUSTOMER_PORTAL_URL}
 ENV VITE_STAFF_PORTAL_URL=${VITE_STAFF_PORTAL_URL}
 ENV VITE_ADMIN_PORTAL_URL=${VITE_ADMIN_PORTAL_URL}
@@ -30,13 +32,6 @@ RUN npm run build --workspace=apps/${PORTAL_APP}
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine
 ARG PORTAL_APP=staff-portal
-ARG VITE_CUSTOMER_PORTAL_URL=http://localhost:5173
-ARG VITE_STAFF_PORTAL_URL=http://localhost:5174
-ARG VITE_ADMIN_PORTAL_URL=http://localhost:5175
-
-ENV VITE_CUSTOMER_PORTAL_URL=${VITE_CUSTOMER_PORTAL_URL}
-ENV VITE_STAFF_PORTAL_URL=${VITE_STAFF_PORTAL_URL}
-ENV VITE_ADMIN_PORTAL_URL=${VITE_ADMIN_PORTAL_URL}
 
 COPY --chown=101:101 apps/${PORTAL_APP}/nginx.conf /etc/nginx/conf.d/default.conf
 RUN sed -i 's/\r$//; s/listen[[:space:]]\+80;/listen 8080;/g' /etc/nginx/conf.d/default.conf

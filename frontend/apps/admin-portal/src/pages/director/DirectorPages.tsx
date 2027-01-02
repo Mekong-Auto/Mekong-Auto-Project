@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { normalizeRole, useAuth } from '@mekong/auth';
+import { Link, useSearchParams } from 'react-router-dom';
+import { SalesApprovalsView } from '@mekong/sales/pages/SalesApprovalsView';
 import { SalesStaffReportPage } from '@mekong/sales/pages/SalesStaffReportPage';
 import {
   ArrowUpRight,
@@ -96,10 +98,28 @@ interface ApiHandover {
   updatedAt: string | null;
 }
 
+interface ApiLead {
+  id: string;
+  assignedSalesStaffId: string | null;
+  interestedModelId: number | null;
+  status: string;
+  createdAt: string;
+}
+
+interface ApiTestDrive {
+  id: string;
+  salesStaffId: string;
+  status: string;
+  appointmentDate: string;
+  createdAt: string;
+}
+
 interface ApiQuotation {
   id: string;
+  salesStaffId: string;
   approvalStatus: string;
   requiresManagerApproval: boolean;
+  createdAt?: string;
 }
 
 async function requestDirectorApi<T>(
@@ -338,13 +358,63 @@ const toneClasses: Record<Tone, { icon: string; badge: string; text: string }> =
   cyan: { icon: 'bg-cyan-50 text-cyan-700', badge: 'bg-cyan-50 text-cyan-700', text: 'text-cyan-700' },
 };
 
-const modelSales = [
-  { model: 'Mekong X5', sold: 38, share: '47,5%', width: '47.5%' },
-  { model: 'Mekong S3', sold: 31, share: '38,75%', width: '38.75%' },
-  { model: 'Mekong E2', sold: 11, share: '13,75%', width: '13.75%' },
-];
+function formatCompactMoney(amount: number): string {
+  if (!Number.isFinite(amount) || amount === 0) return '0 đ';
+  if (amount >= 1_000_000_000) {
+    return `${(amount / 1_000_000_000).toFixed(1).replace(/\.0$/, '').replace('.', ',')} tỷ`;
+  }
+  if (amount >= 1_000_000) {
+    return `${Math.round(amount / 1_000_000).toLocaleString('vi-VN')} tr`;
+  }
+  return formatDirectorApiMoney(amount);
+}
 
-function PeriodFilter({ idPrefix, value, onChange }: { idPrefix: string; value: PeriodPreset; onChange: (value: PeriodPreset) => void }) {
+function resolvePeriodRange(period: PeriodPreset, fromDate: string, toDate: string): { from: string; to: string } {
+  if (period === 'Tháng 11/2026') return { from: '2026-11-01', to: '2026-11-30' };
+  if (period === 'Tùy chỉnh') return { from: fromDate, to: toDate };
+  const todayKey = directorApiDateKey(new Date().toISOString());
+  const [yearStr, monthStr] = todayKey.split('-');
+  const year = Number(yearStr) || new Date().getFullYear();
+  const month = Number(monthStr) || new Date().getMonth() + 1;
+  const pad = (value: number) => String(value).padStart(2, '0');
+  if (period === 'Tháng này') {
+    const lastDay = new Date(year, month, 0).getDate();
+    return { from: `${year}-${pad(month)}-01`, to: `${year}-${pad(month)}-${pad(lastDay)}` };
+  }
+  if (period === 'Quý này') {
+    const startMonth = Math.floor((month - 1) / 3) * 3 + 1;
+    const endMonth = startMonth + 2;
+    const lastDay = new Date(year, endMonth, 0).getDate();
+    return { from: `${year}-${pad(startMonth)}-01`, to: `${year}-${pad(endMonth)}-${pad(lastDay)}` };
+  }
+  return { from: `${year}-01-01`, to: `${year}-12-31` };
+}
+
+function isWithinDateRange(value: string | null | undefined, from: string, to: string): boolean {
+  const key = directorApiDateKey(value);
+  if (!key) return false;
+  if (from && key < from) return false;
+  if (to && key > to) return false;
+  return true;
+}
+
+function PeriodFilter({
+  idPrefix,
+  value,
+  onChange,
+  fromDate = '2026-11-01',
+  toDate = '2026-11-30',
+  onFromChange,
+  onToChange,
+}: {
+  idPrefix: string;
+  value: PeriodPreset;
+  onChange: (value: PeriodPreset) => void;
+  fromDate?: string;
+  toDate?: string;
+  onFromChange?: (value: string) => void;
+  onToChange?: (value: string) => void;
+}) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <label htmlFor={`${idPrefix}-period`} className="sr-only">Khoảng thời gian</label>
@@ -366,10 +436,22 @@ function PeriodFilter({ idPrefix, value, onChange }: { idPrefix: string; value: 
       {value === 'Tùy chỉnh' && (
         <div className="flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-2">
           <label htmlFor={`${idPrefix}-from`} className="sr-only">Từ ngày</label>
-          <input id={`${idPrefix}-from`} type="date" defaultValue="2026-11-01" className="w-[125px] text-xs text-ink outline-none" />
+          <input
+            id={`${idPrefix}-from`}
+            type="date"
+            value={fromDate}
+            onChange={(event) => onFromChange?.(event.target.value)}
+            className="w-[125px] text-xs text-ink outline-none"
+          />
           <span className="text-xs text-muted">đến</span>
           <label htmlFor={`${idPrefix}-to`} className="sr-only">Đến ngày</label>
-          <input id={`${idPrefix}-to`} type="date" defaultValue="2026-11-30" className="w-[125px] text-xs text-ink outline-none" />
+          <input
+            id={`${idPrefix}-to`}
+            type="date"
+            value={toDate}
+            onChange={(event) => onToChange?.(event.target.value)}
+            className="w-[125px] text-xs text-ink outline-none"
+          />
         </div>
       )}
     </div>
@@ -472,8 +554,8 @@ function DirectorBusinessTabs({ accessToken }: { accessToken: string }) {
         })}
       </div>
 
-      {tab === 'overview' && <BusinessOverviewTab />}
-      {tab === 'sales' && <SalesEfficiencyTab />}
+      {tab === 'overview' && <BusinessOverviewTab token={accessToken} />}
+      {tab === 'sales' && <SalesEfficiencyTab token={accessToken} />}
       {tab === 'contracts' && <ContractsTab token={accessToken} />}
       {tab === 'inventory' && <VehicleInventoryTab token={accessToken} />}
       {tab === 'pdi' && <VehiclePdiHandoverTab token={accessToken} />}
@@ -481,40 +563,172 @@ function DirectorBusinessTabs({ accessToken }: { accessToken: string }) {
   );
 }
 
-function BusinessOverviewTab() {
+function BusinessOverviewTab({ token }: { token: string | undefined }) {
   const [period, setPeriod] = useState<PeriodPreset>('Tháng này');
+  const [fromDate, setFromDate] = useState('2026-11-01');
+  const [toDate, setToDate] = useState('2026-11-30');
   const [model, setModel] = useState('Tất cả dòng xe');
   const [sales, setSales] = useState('Tất cả nhân viên');
   const [status, setStatus] = useState('Tất cả trạng thái');
+
+  const contractsResource = useDirectorPagedApi<ApiContract>(apiEndpoints.sales, '/api/v1/sales/contracts', token);
+  const leadsResource = useDirectorPagedApi<ApiLead>(apiEndpoints.sales, '/api/v1/sales/leads', token);
+  const staffResource = useDirectorApi<ApiSalesStaff[]>(
+    token ? directorApiUrl(apiEndpoints.auth, '/api/v1/auth/internal/sales-staff') : null,
+    token,
+  );
+  const contracts = useMemo(() => contractsResource.data ?? [], [contractsResource.data]);
+  const leads = useMemo(() => leadsResource.data ?? [], [leadsResource.data]);
+  const staffList = useMemo(() => staffResource.data?.data ?? [], [staffResource.data]);
+  const vins = useMemo(
+    () => contracts.map((contract) => contract.vin?.trim().toUpperCase()).filter((vin): vin is string => Boolean(vin)),
+    [contracts],
+  );
+  const vehicleNames = useDirectorBatchVehicleLookup(vins, token);
+  const vehicleByVin = vehicleNames.data ?? {};
+
+  const modelOptions = useMemo(() => [...new Set(contracts.map((contract) => {
+    const vin = contract.vin?.trim().toUpperCase();
+    return (vin ? vehicleByVin[vin]?.modelName : null) ?? contractVehicleItemName(contract) ?? '';
+  }).filter(Boolean))].sort(), [contracts, vehicleByVin]);
+
+  const statusValueMap: Record<string, string> = {
+    'Bản nháp': 'DRAFT',
+    'Đã đặt cọc': 'DEPOSITED',
+    'Đã giải ngân': 'DISBURSED',
+    'Đã thanh toán đủ': 'FULLY_PAID',
+    'Đã hủy': 'CANCELLED',
+  };
+
+  const range = useMemo(() => resolvePeriodRange(period, fromDate, toDate), [fromDate, period, toDate]);
+
+  const filteredContracts = useMemo(() => contracts.filter((contract) => {
+    const vin = contract.vin?.trim().toUpperCase() ?? '';
+    const modelName = vehicleByVin[vin]?.modelName ?? contractVehicleItemName(contract) ?? '';
+    const statusCode = statusValueMap[status];
+    return isWithinDateRange(contract.createdAt, range.from, range.to)
+      && (model === 'Tất cả dòng xe' || modelName === model)
+      && (sales === 'Tất cả nhân viên' || contract.salesStaffId === sales)
+      && (!statusCode || contract.contractStatus === statusCode);
+  }), [contracts, model, range.from, range.to, sales, status, vehicleByVin]);
+
+  const filteredLeads = useMemo(() => leads.filter((lead) =>
+    isWithinDateRange(lead.createdAt, range.from, range.to)
+    && (sales === 'Tất cả nhân viên' || lead.assignedSalesStaffId === sales),
+  ), [leads, range.from, range.to, sales]);
+
+  const validContracts = useMemo(
+    () => filteredContracts.filter((contract) => ['DEPOSITED', 'DISBURSED', 'FULLY_PAID'].includes(contract.contractStatus)),
+    [filteredContracts],
+  );
+  const nonCancelledContracts = useMemo(
+    () => filteredContracts.filter((contract) => contract.contractStatus !== 'CANCELLED'),
+    [filteredContracts],
+  );
+  const revenueTotal = useMemo(
+    () => validContracts.reduce((sum, contract) => sum + Number(contract.totalPrice || 0), 0),
+    [validContracts],
+  );
+  const activeContractValue = useMemo(
+    () => nonCancelledContracts.reduce((sum, contract) => sum + Number(contract.totalPrice || 0), 0),
+    [nonCancelledContracts],
+  );
+  const wonLeads = useMemo(
+    () => filteredLeads.filter((lead) => lead.status === 'WON').length,
+    [filteredLeads],
+  );
+  const conversionRate = filteredLeads.length > 0
+    ? `${((wonLeads / filteredLeads.length) * 100).toFixed(1).replace(/\.0$/, '')}%`
+    : '0%';
+
+  const monthlyCounts = useMemo(() => {
+    const counts = Array.from({ length: 12 }, (_, index) => ({ month: `T${index + 1}`, cars: 0 }));
+    for (const contract of validContracts) {
+      const key = directorApiDateKey(contract.createdAt);
+      const monthIdx = Number(key.split('-')[1]) - 1;
+      if (monthIdx >= 0 && monthIdx < 12) counts[monthIdx].cars += 1;
+    }
+    return counts;
+  }, [validContracts]);
+
+  const modelBreakdown = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const contract of validContracts) {
+      const vin = contract.vin?.trim().toUpperCase() ?? '';
+      const modelName = vehicleByVin[vin]?.modelName ?? contractVehicleItemName(contract) ?? 'Chưa phân loại';
+      map.set(modelName, (map.get(modelName) ?? 0) + 1);
+    }
+    const totalSold = validContracts.length;
+    return [...map.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([modelName, sold]) => {
+        const pct = totalSold > 0 ? (sold / totalSold) * 100 : 0;
+        return {
+          model: modelName,
+          sold,
+          share: `${pct.toFixed(1).replace(/\.0$/, '').replace('.', ',')}%`,
+          width: `${pct.toFixed(2)}%`,
+        };
+      });
+  }, [validContracts, vehicleByVin]);
+
+  const ready = Boolean(contractsResource.data && leadsResource.data);
   const kpis = [
-    { label: 'Xe đã bán', value: '80', change: '+12%', icon: CarFront, tone: 'green' as const },
-    { label: 'Doanh thu xe', value: '42,8 tỷ', change: '+8,5%', icon: CircleDollarSign, tone: 'blue' as const },
-    { label: 'Lead mới', value: '320', icon: Users, tone: 'violet' as const, note: 'Trong kỳ' },
-    { label: 'Lead chuyển đổi', value: '80', icon: Check, tone: 'cyan' as const, note: 'Đã thành hợp đồng' },
-    { label: 'Tỷ lệ chuyển đổi', value: '25%', icon: BarChart3, tone: 'amber' as const, note: 'Lead → Hợp đồng' },
-    { label: 'Giá trị hợp đồng', value: '42,8 tỷ', icon: FileText, tone: 'blue' as const, note: 'Hợp đồng hợp lệ' },
+    { label: 'Xe đã bán', value: ready ? String(validContracts.length) : '—', icon: CarFront, tone: 'green' as const, note: 'Hợp đồng đã cọc / thanh toán' },
+    { label: 'Doanh thu xe', value: ready ? formatCompactMoney(revenueTotal) : '—', icon: CircleDollarSign, tone: 'blue' as const, note: 'Tổng giá trị xe đã bán' },
+    { label: 'Lead mới', value: ready ? String(filteredLeads.length) : '—', icon: Users, tone: 'violet' as const, note: 'Trong kỳ đang xem' },
+    { label: 'Lead chuyển đổi', value: ready ? String(wonLeads) : '—', icon: Check, tone: 'cyan' as const, note: 'Lead trạng thái WON' },
+    { label: 'Tỷ lệ chuyển đổi', value: ready ? conversionRate : '—', icon: BarChart3, tone: 'amber' as const, note: 'Lead WON / Tổng Lead' },
+    { label: 'Giá trị hợp đồng', value: ready ? formatCompactMoney(activeContractValue) : '—', icon: FileText, tone: 'blue' as const, note: 'Hợp đồng chưa hủy' },
   ];
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-white p-3">
         <span className="px-2 text-xs font-extrabold text-ink">Bộ lọc</span>
-        <PeriodFilter idPrefix="business" value={period} onChange={setPeriod} />
-        <FilterSelect value={model} onChange={setModel} options={['Tất cả dòng xe', 'Mekong X5', 'Mekong S3', 'Mekong E2']} />
-        <FilterSelect value={sales} onChange={setSales} options={['Tất cả nhân viên', 'Sale 01', 'Sale 02', 'Sale 03', 'Sale 04']} />
-        <FilterSelect value={status} onChange={setStatus} options={['Tất cả trạng thái', 'Đã ký', 'Chờ ký', 'Chờ duyệt', 'Đã hủy']} />
+        <PeriodFilter
+          idPrefix="business"
+          value={period}
+          onChange={setPeriod}
+          fromDate={fromDate}
+          toDate={toDate}
+          onFromChange={setFromDate}
+          onToChange={setToDate}
+        />
+        <FilterSelect value={model} onChange={setModel} options={['Tất cả dòng xe', ...modelOptions]} />
+        <label className="relative">
+          <span className="sr-only">Lọc nhân viên Sale</span>
+          <select
+            value={sales}
+            onChange={(event) => setSales(event.target.value)}
+            className="rounded-xl border border-line bg-white py-2.5 pr-8 pl-3 text-xs font-semibold text-ink outline-none focus:border-brand-600"
+          >
+            <option value="Tất cả nhân viên">Tất cả nhân viên</option>
+            {staffList.map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}
+          </select>
+        </label>
+        <FilterSelect value={status} onChange={setStatus} options={['Tất cả trạng thái', ...Object.keys(statusValueMap)]} />
       </div>
+      {contractsResource.error && <ApiErrorMessage error={contractsResource.error} retry={contractsResource.retry} />}
+      {leadsResource.error && <ApiErrorMessage error={leadsResource.error} retry={leadsResource.retry} />}
+      {staffResource.error && <div className="text-xs text-amber-700">Không tải được danh bạ Sale: {staffResource.error.message}</div>}
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="KPI kinh doanh">
         {kpis.map((kpi) => <KpiCard key={kpi.label} {...kpi} />)}
       </section>
       <section className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(340px,0.8fr)]">
         <article className="rounded-2xl border border-line bg-white p-5 shadow-sm shadow-slate-200/50">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div><h2 className="text-base font-extrabold text-ink">Doanh số bán xe theo tháng</h2><p className="mt-1 text-xs text-muted">Số xe · minh họa</p></div>
+            <div>
+              <h2 className="text-base font-extrabold text-ink">Doanh số bán xe theo tháng</h2>
+              <p className="mt-1 text-xs text-muted">
+                {contractsResource.loading ? 'Đang tải dữ liệu...' : `Tổng ${validContracts.length} xe trong kỳ lọc`}
+              </p>
+            </div>
             <span className="rounded-lg bg-mist px-2.5 py-1.5 text-[10px] font-bold text-muted">{period}</span>
           </div>
-          <SalesChart />
+          <SalesChart data={monthlyCounts} />
         </article>
-        <ModelSalesTable />
+        <ModelSalesTable items={modelBreakdown} totalSold={validContracts.length} loading={contractsResource.loading} />
       </section>
     </div>
   );
@@ -531,37 +745,26 @@ function FilterSelect({ value, onChange, options }: { value: string; onChange: (
   );
 }
 
-function SalesChart() {
-  const monthlySales = [
-    { month: 'T1', cars: 48 },
-    { month: 'T2', cars: 62 },
-    { month: 'T3', cars: 55 },
-    { month: 'T4', cars: 71 },
-    { month: 'T5', cars: 66 },
-    { month: 'T6', cars: 82 },
-    { month: 'T7', cars: 74 },
-    { month: 'T8', cars: 91 },
-    { month: 'T9', cars: 78 },
-    { month: 'T10', cars: 88 },
-    { month: 'T11', cars: 80 },
-    { month: 'T12', cars: 96 },
-  ];
+function SalesChart({ data }: { data: { month: string; cars: number }[] }) {
+  const maxCars = Math.max(4, ...data.map((entry) => entry.cars));
+  const step = Math.ceil(maxCars / 4);
+  const scaleMax = step * 4;
   return (
     <div className="mt-5 flex h-[250px]" aria-label="Biểu đồ cột doanh số bán xe theo tháng">
       <div className="flex h-[210px] flex-col justify-between pr-3 text-[10px] text-muted">
-        <span>100 xe</span><span>75 xe</span><span>50 xe</span><span>25 xe</span><span>0</span>
+        <span>{scaleMax} xe</span><span>{step * 3} xe</span><span>{step * 2} xe</span><span>{step} xe</span><span>0</span>
       </div>
       <div className="relative min-w-0 flex-1">
         <div className="pointer-events-none absolute inset-x-0 top-0 flex h-[210px] flex-col justify-between">
           {[0, 1, 2, 3, 4].map((line) => <div key={line} className="border-t border-dashed border-slate-200" />)}
         </div>
         <div className="relative grid h-full grid-cols-12 items-end gap-1 sm:gap-2">
-          {monthlySales.map(({ month, cars }) => (
+          {data.map(({ month, cars }) => (
             <div key={month} className="flex h-full flex-col items-center justify-end">
               <div className="flex h-[210px] w-full items-end">
                 <div
                   className="w-full rounded-t-md bg-gradient-to-t from-blue-700 to-cyan-400 shadow-sm transition-[height] duration-300 hover:from-blue-500 hover:to-cyan-300"
-                  style={{ height: `${cars}%` }}
+                  style={{ height: `${scaleMax > 0 ? Math.round((cars / scaleMax) * 100) : 0}%` }}
                   title={`${month}: ${cars} xe`}
                 />
               </div>
@@ -574,25 +777,33 @@ function SalesChart() {
   );
 }
 
-function ModelSalesTable() {
+function ModelSalesTable({
+  items,
+  totalSold,
+  loading,
+}: {
+  items: { model: string; sold: number; share: string; width: string }[];
+  totalSold: number;
+  loading: boolean;
+}) {
   return (
     <article className="rounded-2xl border border-line bg-white p-5 shadow-sm shadow-slate-200/50">
       <div className="flex items-start justify-between gap-3">
-        <div><h2 className="text-base font-extrabold text-ink">Doanh số theo dòng xe</h2><p className="mt-1 text-xs text-muted">Tỷ trọng trên tổng 80 xe</p></div>
-        <span className="rounded-lg bg-blue-50 px-2.5 py-1.5 text-[10px] font-extrabold text-blue-700">3 dòng xe</span>
+        <div>
+          <h2 className="text-base font-extrabold text-ink">Doanh số theo dòng xe</h2>
+          <p className="mt-1 text-xs text-muted">Tỷ trọng trên tổng {totalSold} xe</p>
+        </div>
+        <span className="rounded-lg bg-blue-50 px-2.5 py-1.5 text-[10px] font-extrabold text-blue-700">{items.length} dòng xe</span>
       </div>
       <div className="mt-5 space-y-5">
-        {modelSales.map((item) => (
+        {loading && <p className="text-xs text-muted">Đang tải dữ liệu theo dòng xe...</p>}
+        {!loading && items.length === 0 && <p className="text-xs text-muted">Chưa có xe bán trong kỳ lọc.</p>}
+        {!loading && items.map((item) => (
           <div key={item.model}>
             <div className="mb-2 flex justify-between text-xs"><span className="font-bold text-ink">{item.model}</span><span className="text-muted">{item.sold} xe · <b className="text-ink">{item.share}</b></span></div>
             <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-gradient-to-r from-blue-600 to-cyan-400" style={{ width: item.width }} /></div>
           </div>
         ))}
-      </div>
-      <div className="mt-6 rounded-xl bg-mist p-3 text-xs">
-        <p className="font-bold text-ink">Đạt 80% mục tiêu tháng</p>
-        <div className="mt-2 h-2 overflow-hidden rounded-full bg-white"><div className="h-full w-4/5 rounded-full bg-emerald-500" /></div>
-        <p className="mt-2 text-[10px] text-muted">80 / 100 xe · còn 20 xe so với chỉ tiêu</p>
       </div>
     </article>
   );
@@ -610,34 +821,81 @@ type SalesRep = {
   conversion: number;
 };
 
-const salesReps: SalesRep[] = [
-  { code: 'SALE-001', name: 'Nguyễn Minh Khang', leads: 45, testDrives: 24, quotes: 20, contracts: 12, carsSold: 12, revenue: 7.2, conversion: 26.7 },
-  { code: 'SALE-002', name: 'Trần Thảo Vy', leads: 38, testDrives: 20, quotes: 16, contracts: 10, carsSold: 10, revenue: 6.8, conversion: 26.3 },
-  { code: 'SALE-003', name: 'Lê Hoàng Phúc', leads: 52, testDrives: 25, quotes: 18, contracts: 8, carsSold: 8, revenue: 5.4, conversion: 15.4 },
-  { code: 'SALE-004', name: 'Phạm Ngọc Anh', leads: 40, testDrives: 29, quotes: 22, contracts: 15, carsSold: 15, revenue: 9.3, conversion: 37.5 },
-  { code: 'SALE-005', name: 'Đỗ Quốc Bảo', leads: 34, testDrives: 18, quotes: 14, contracts: 9, carsSold: 9, revenue: 5.1, conversion: 26.5 },
-];
-
-function SalesEfficiencyTab() {
+function SalesEfficiencyTab({ token }: { token: string | undefined }) {
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<'revenue' | 'carsSold'>('revenue');
-  const rows = useMemo(() => salesReps
-    .filter((rep) => `${rep.code} ${rep.name}`.toLowerCase().includes(search.toLowerCase()))
-    .sort((a, b) => b[sortBy] - a[sortBy]), [search, sortBy]);
-  const topFive = [...salesReps].sort((a, b) => b.carsSold - a.carsSold);
+
+  const staffResource = useDirectorApi<ApiSalesStaff[]>(
+    token ? directorApiUrl(apiEndpoints.auth, '/api/v1/auth/internal/sales-staff') : null,
+    token,
+  );
+  const leadsResource = useDirectorPagedApi<ApiLead>(apiEndpoints.sales, '/api/v1/sales/leads', token);
+  const testDrivesResource = useDirectorPagedApi<ApiTestDrive>(apiEndpoints.sales, '/api/v1/sales/test-drives', token);
+  const quotationsResource = useDirectorPagedApi<ApiQuotation>(apiEndpoints.sales, '/api/v1/sales/quotations', token);
+  const contractsResource = useDirectorPagedApi<ApiContract>(apiEndpoints.sales, '/api/v1/sales/contracts', token);
+
+  const reps = useMemo<SalesRep[]>(() => {
+    const staffList = staffResource.data?.data ?? [];
+    const leads = leadsResource.data ?? [];
+    const testDrives = testDrivesResource.data ?? [];
+    const quotations = quotationsResource.data ?? [];
+    const contracts = contractsResource.data ?? [];
+    return staffList.map((member) => {
+      const leadCount = leads.filter((lead) => lead.assignedSalesStaffId === member.id).length;
+      const testDriveCount = testDrives.filter((item) => item.salesStaffId === member.id && item.status !== 'CANCELLED').length;
+      const quoteCount = quotations.filter((quote) => quote.salesStaffId === member.id).length;
+      const signedContracts = contracts.filter(
+        (contract) => contract.salesStaffId === member.id && ['DEPOSITED', 'DISBURSED', 'FULLY_PAID'].includes(contract.contractStatus),
+      );
+      const revenue = signedContracts.reduce((sum, contract) => sum + Number(contract.totalPrice || 0), 0);
+      const conversion = leadCount > 0 ? Number(((signedContracts.length / leadCount) * 100).toFixed(1)) : 0;
+      return {
+        code: member.id.slice(0, 8).toUpperCase(),
+        name: member.name,
+        leads: leadCount,
+        testDrives: testDriveCount,
+        quotes: quoteCount,
+        contracts: signedContracts.length,
+        carsSold: signedContracts.length,
+        revenue,
+        conversion,
+      };
+    });
+  }, [contractsResource.data, leadsResource.data, quotationsResource.data, staffResource.data, testDrivesResource.data]);
+
+  const rows = useMemo(() => reps
+    .filter((rep) => `${rep.code} ${rep.name}`.toLowerCase().includes(search.trim().toLowerCase()))
+    .sort((a, b) => b[sortBy] - a[sortBy]), [reps, search, sortBy]);
+  const topFive = useMemo(() => [...reps].sort((a, b) => b.carsSold - a.carsSold).slice(0, 5), [reps]);
+  const maxCarsSold = Math.max(1, ...topFive.map((rep) => rep.carsSold));
+  const topConversion = useMemo(() => [...reps].sort((a, b) => b.conversion - a.conversion).slice(0, 5), [reps]);
+  const maxConversion = Math.max(1, ...topConversion.map((rep) => rep.conversion));
+
+  const ready = Boolean(staffResource.data && leadsResource.data && contractsResource.data);
+  const totalLeads = (leadsResource.data ?? []).length;
+  const totalCarsSold = reps.reduce((sum, rep) => sum + rep.carsSold, 0);
+  const repsWithContracts = reps.filter((rep) => rep.contracts > 0).length;
+  const avgConversion = totalLeads > 0 ? `${((totalCarsSold / totalLeads) * 100).toFixed(1).replace(/\.0$/, '')}%` : '0%';
+  const isLoading = staffResource.loading || leadsResource.loading || contractsResource.loading;
+
   return (
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        <KpiCard label="Nhân viên kinh doanh" value="12" icon={Users} tone="blue" note="Toàn đội ngũ" />
-        <KpiCard label="Có hợp đồng" value="9" icon={FileText} tone="green" note="Trong kỳ" />
-        <KpiCard label="Lead tiếp nhận" value="320" icon={ClipboardList} tone="violet" note="Trong kỳ" />
-        <KpiCard label="Xe đã bán" value="80" icon={CarFront} tone="cyan" note="Trong kỳ" />
-        <KpiCard label="Chuyển đổi trung bình" value="25%" icon={BarChart3} tone="amber" note="Lead → hợp đồng" />
+        <KpiCard label="Nhân viên kinh doanh" value={staffResource.data ? String(reps.length) : '—'} icon={Users} tone="blue" note="Toàn đội ngũ" />
+        <KpiCard label="Có hợp đồng" value={ready ? String(repsWithContracts) : '—'} icon={FileText} tone="green" note="Nhân viên có giao dịch" />
+        <KpiCard label="Lead tiếp nhận" value={leadsResource.data ? String(totalLeads) : '—'} icon={ClipboardList} tone="violet" note="Tổng Lead hệ thống" />
+        <KpiCard label="Xe đã bán" value={ready ? String(totalCarsSold) : '—'} icon={CarFront} tone="cyan" note="Hợp đồng đã cọc / thanh toán" />
+        <KpiCard label="Chuyển đổi trung bình" value={ready ? avgConversion : '—'} icon={BarChart3} tone="amber" note="Hợp đồng / Tổng Lead" />
       </div>
+      {staffResource.error && <ApiErrorMessage error={staffResource.error} retry={staffResource.retry} />}
+      {leadsResource.error && <ApiErrorMessage error={leadsResource.error} retry={leadsResource.retry} />}
+      {contractsResource.error && <ApiErrorMessage error={contractsResource.error} retry={contractsResource.retry} />}
+      {testDrivesResource.error && <div className="text-xs text-amber-700">Không tải được lịch lái thử: {testDrivesResource.error.message}</div>}
+      {quotationsResource.error && <div className="text-xs text-amber-700">Không tải được báo giá: {quotationsResource.error.message}</div>}
       <section className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(300px,0.7fr)]">
         <article className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm shadow-slate-200/50">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-5">
-            <div><h2 className="text-base font-extrabold text-ink">Hiệu suất nhân viên Sale</h2><p className="mt-1 text-xs text-muted">Chỉ số theo kỳ · không bao gồm thao tác phân công Lead</p></div>
+            <div><h2 className="text-base font-extrabold text-ink">Hiệu suất nhân viên Sale</h2><p className="mt-1 text-xs text-muted">Chỉ số thực tế từ hệ thống · không bao gồm thao tác phân công Lead</p></div>
             <div className="flex flex-wrap gap-2">
               <label className="relative">
                 <Search size={14} className="absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
@@ -652,25 +910,26 @@ function SalesEfficiencyTab() {
                 <tr>{['Mã nhân viên', 'Họ tên', 'Lead', 'Lái thử', 'Báo giá', 'Hợp đồng ký', 'Xe giao', 'Doanh thu', 'Chuyển đổi'].map((head) => <th key={head} className="px-3 py-3">{head}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {rows.map((rep) => (
+                {isLoading && <tr><td colSpan={9} className="px-4 py-10 text-center text-muted">Đang tải hiệu suất nhân viên...</td></tr>}
+                {!isLoading && rows.map((rep) => (
                   <tr key={rep.code} className="hover:bg-slate-50">
                     <td className="px-3 py-3 font-mono text-[10px] font-bold text-brand-700">{rep.code}</td>
                     <td className="whitespace-nowrap px-3 py-3 font-bold text-ink">{rep.name}</td>
                     <td className="px-3 py-3">{rep.leads}</td><td className="px-3 py-3">{rep.testDrives}</td>
                     <td className="px-3 py-3">{rep.quotes}</td><td className="px-3 py-3">{rep.contracts}</td>
                     <td className="px-3 py-3 font-bold text-ink">{rep.carsSold}</td>
-                    <td className="whitespace-nowrap px-3 py-3 font-bold text-ink">{rep.revenue.toFixed(1).replace('.', ',')} tỷ</td>
+                    <td className="whitespace-nowrap px-3 py-3 font-bold text-ink">{formatCompactMoney(rep.revenue)}</td>
                     <td className="px-3 py-3"><span className="rounded-full bg-emerald-50 px-2 py-1 font-bold text-emerald-700">{rep.conversion}%</span></td>
                   </tr>
                 ))}
-                {rows.length === 0 && <tr><td colSpan={9} className="px-4 py-10 text-center text-muted">Không tìm thấy nhân viên phù hợp.</td></tr>}
+                {!isLoading && rows.length === 0 && <tr><td colSpan={9} className="px-4 py-10 text-center text-muted">Không tìm thấy nhân viên phù hợp.</td></tr>}
               </tbody>
             </table>
           </div>
         </article>
         <article className="rounded-2xl border border-line bg-white p-5 shadow-sm shadow-slate-200/50">
           <h2 className="text-base font-extrabold text-ink">Top nhân viên theo xe bán</h2>
-          <p className="mt-1 text-xs text-muted">Xếp hạng doanh số trong kỳ</p>
+          <p className="mt-1 text-xs text-muted">Xếp hạng doanh số thực tế</p>
           <div className="mt-5 space-y-4">
             {topFive.map((rep, index) => (
               <div key={rep.code}>
@@ -679,21 +938,21 @@ function SalesEfficiencyTab() {
                   <span className="min-w-0 flex-1 truncate font-semibold text-ink">{rep.name}</span>
                   <span className="font-extrabold text-ink">{rep.carsSold} xe</span>
                 </div>
-                <div className="ml-8 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-gradient-to-r from-blue-600 to-cyan-400" style={{ width: `${(rep.carsSold / 15) * 100}%` }} /></div>
+                <div className="ml-8 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-gradient-to-r from-blue-600 to-cyan-400" style={{ width: `${(rep.carsSold / maxCarsSold) * 100}%` }} /></div>
               </div>
             ))}
           </div>
           <div className="mt-6 border-t border-line pt-5">
             <h3 className="text-xs font-extrabold text-ink">Tỷ lệ chuyển đổi theo Sale</h3>
             <div className="mt-3 space-y-3">
-              {[...salesReps].sort((a, b) => b.conversion - a.conversion).map((rep) => (
+              {topConversion.map((rep) => (
                 <div key={rep.code}>
                   <div className="mb-1 flex justify-between text-[10px]">
                     <span className="font-semibold text-muted">{rep.name}</span>
                     <span className="font-extrabold text-ink">{rep.conversion}%</span>
                   </div>
                   <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
-                    <div className="h-full rounded-full bg-violet-500" style={{ width: `${(rep.conversion / 40) * 100}%` }} />
+                    <div className="h-full rounded-full bg-violet-500" style={{ width: `${(rep.conversion / maxConversion) * 100}%` }} />
                   </div>
                 </div>
               ))}
@@ -960,15 +1219,16 @@ function VehicleInventoryTab({ token }: { token: string | undefined }) {
   );
   const handoverResource = useDirectorPagedApi<ApiHandover>(apiEndpoints.sales, '/api/v1/sales/vehicle-handovers', token);
   const reservationsByVin = useMemo(
-    () => new Map((reservationResource.data?.data ?? []).map((item) => [item.vin, item])),
+    () => new Map((reservationResource.data?.data ?? []).map((item) => [item.vin.trim().toUpperCase(), item])),
     [reservationResource.data],
   );
   const handoversByVin = useMemo(() => {
     const result = new Map<string, ApiHandover>();
     for (const handover of handoverResource.data ?? []) {
-      const current = result.get(handover.vin);
+      const vin = handover.vin.trim().toUpperCase();
+      const current = result.get(vin);
       if (!current || (handover.updatedAt ?? handover.createdAt ?? '') > (current.updatedAt ?? current.createdAt ?? '')) {
-        result.set(handover.vin, handover);
+        result.set(vin, handover);
       }
     }
     return result;
@@ -1123,18 +1383,20 @@ function VehiclePdiHandoverTab({ token }: { token: string | undefined }) {
   const handoversByVin = useMemo(() => {
     const result = new Map<string, ApiHandover>();
     for (const handover of handoverResource.data ?? []) {
-      const current = result.get(handover.vin);
+      const vin = handover.vin.trim().toUpperCase();
+      const current = result.get(vin);
       if (!current || (handover.updatedAt ?? handover.createdAt ?? '') > (current.updatedAt ?? current.createdAt ?? '')) {
-        result.set(handover.vin, handover);
+        result.set(vin, handover);
       }
     }
     return result;
   }, [handoverResource.data]);
   const vehicles = (inventoryResource.data?.data ?? []).map((vehicle) => {
-    const handover = handoversByVin.get(vehicle.vin);
+    const vin = vehicle.vin.trim().toUpperCase();
+    const handover = handoversByVin.get(vin);
     const contract = handover ? contractsById.get(handover.contractId) : undefined;
     return {
-      vin: vehicle.vin,
+      vin,
       model: vehicle.modelName,
       variant: vehicle.variantName,
       rawPdi: vehicle.pdiStatus,
@@ -1161,7 +1423,6 @@ function VehiclePdiHandoverTab({ token }: { token: string | undefined }) {
   }, [handoverStatus, pdiStatus, search]);
   const pdiKpis = [
     ['Chờ kiểm tra PDI', inventoryResource.data ? String(vehicles.filter((vehicle) => vehicle.rawPdi === 'PENDING').length) : '—', 'amber'],
-    ['Đang kiểm tra PDI', '—', 'blue'],
     ['PDI không đạt', inventoryResource.data ? String(vehicles.filter((vehicle) => vehicle.rawPdi === 'FAILED').length) : '—', 'red'],
     ['Đạt PDI, chờ bàn giao', inventoryResource.data && handoverResource.data
       ? String(vehicles.filter((vehicle) => vehicle.rawPdi === 'PASSED' && vehicle.rawHandover !== 'COMPLETED').length)
@@ -1172,7 +1433,7 @@ function VehiclePdiHandoverTab({ token }: { token: string | undefined }) {
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {pdiKpis.map(([label, value, tone]) => (
           <div key={label} className="rounded-2xl border border-line bg-white p-4 shadow-sm shadow-slate-200/50">
             <p className="text-xs font-semibold text-muted">{label}</p>
@@ -1195,7 +1456,7 @@ function VehiclePdiHandoverTab({ token }: { token: string | undefined }) {
               <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm theo VIN (17 ký tự)" className="w-60 rounded-xl border border-line py-2.5 pr-3 pl-9 text-xs outline-none focus:border-brand-600" />
             </label>
             <FilterSelect value={pdiStatus} onChange={setPdiStatus} options={['Tất cả trạng thái PDI', 'Chờ kiểm tra', 'Không đạt', 'Đạt']} />
-            <FilterSelect value={handoverStatus} onChange={setHandoverStatus} options={['Tất cả trạng thái bàn giao', 'Chờ giao', 'Chưa giao', 'Đã bàn giao', '—']} />
+            <FilterSelect value={handoverStatus} onChange={setHandoverStatus} options={['Tất cả trạng thái bàn giao', 'Chờ giao', 'Chưa giao', 'Đã bàn giao']} />
           </div>
         </div>
         {inventoryResource.error && <div className="p-4"><ApiErrorMessage error={inventoryResource.error} retry={inventoryResource.retry} /></div>}
@@ -1204,7 +1465,7 @@ function VehiclePdiHandoverTab({ token }: { token: string | undefined }) {
         <div className="overflow-x-auto">
           <table className="w-full min-w-[950px] text-left text-xs">
             <thead className="bg-mist text-[10px] font-extrabold uppercase tracking-wide text-muted">
-              <tr>{['VIN', 'Dòng xe / Phiên bản', 'Trạng thái PDI', 'Bàn giao', 'Khách hàng', 'Dự kiến giao'].map((head) => <th key={head} className="px-3 py-3">{head}</th>)}</tr>
+              <tr>{['VIN', 'Dòng xe / Phiên bản', 'Trạng thái PDI', 'Bàn giao', 'Khách hàng', 'Ngày bàn giao'].map((head) => <th key={head} className="px-3 py-3">{head}</th>)}</tr>
             </thead>
             <tbody className="divide-y divide-line">
               {isLoading && <tr><td colSpan={6} className="px-4 py-12 text-center text-sm text-muted">Đang tải PDI và bàn giao từ hệ thống...</td></tr>}
@@ -1321,51 +1582,43 @@ const approvalStages: Record<string, string> = {
 };
 
 function DirectorSalesApprovals() {
-  const { accessToken, notice } = useDirectorDataAccess();
-  const quotes = useDirectorPagedApi<ApiQuotation>(apiEndpoints.sales, '/api/v1/sales/quotations', accessToken);
+  const { accessToken } = useDirectorDataAccess();
   const contracts = useDirectorPagedApi<ApiContract>(apiEndpoints.sales, '/api/v1/sales/contracts', accessToken);
-  const [contractId, setContractId] = useState('');
+  const [params, setParams] = useSearchParams();
+  const contractId = params.get('contractId') ?? '';
   const workflowUrl = contractId
     ? `${apiEndpoints.sales.replace(/\/+$/, '')}/api/v1/sales/contracts/${encodeURIComponent(contractId)}/workflow`
     : null;
   const workflow = useDirectorApi<{ status: string }>(workflowUrl, accessToken);
-  const pendingQuotes = quotes.data?.filter((quote) => quote.requiresManagerApproval && quote.approvalStatus === 'PENDING');
   return (
     <div className="mx-auto max-w-[1500px] space-y-4">
-      <header className="rounded-2xl border border-line bg-white p-5">
-        <h1 className="text-2xl font-extrabold">Theo dõi phê duyệt Sales</h1>
-        <p className="mt-1 text-sm text-muted">Giám đốc theo dõi tiến độ. Quản lý bán hàng xử lý phê duyệt và xác minh bản ký.</p>
-      </header>
-      {notice && <p role="status">{notice}</p>}
+      <SalesApprovalsView
+        readOnly
+        title="Theo dõi phê duyệt Sales"
+        renderContractLink={(id) => (
+          <Link className="font-semibold text-brand-700 hover:underline" to={`?contractId=${encodeURIComponent(id)}#contract-workflow`}>
+            Xem tiến độ hợp đồng
+          </Link>
+        )}
+      />
       {accessToken && (
-        <div className="grid gap-4 md:grid-cols-2">
-          <section className="space-y-3 rounded-2xl border border-line bg-white p-5">
-            <h2 className="font-bold">Báo giá chờ quản lý duyệt</h2>
-            {quotes.loading && <p role="status">Đang tải báo giá…</p>}
-            {quotes.error && <p role="alert">{quotes.error.message} <button type="button" className="underline" onClick={quotes.retry}>Tải lại</button></p>}
-            {pendingQuotes?.length === 0 && <p>Không có báo giá chờ duyệt.</p>}
-            {Boolean(pendingQuotes?.length) && <ul className="space-y-1 text-sm">
-              {pendingQuotes?.map((quote) => <li key={quote.id}>Báo giá {quote.id}</li>)}
-            </ul>}
-          </section>
-          <section className="space-y-3 rounded-2xl border border-line bg-white p-5">
-            <h2 className="font-bold">Tiến độ duyệt hợp đồng</h2>
-            {contracts.loading && <p role="status">Đang tải hợp đồng…</p>}
-            {contracts.error && <p role="alert">{contracts.error.message} <button type="button" className="underline" onClick={contracts.retry}>Tải lại</button></p>}
-            <label className="block space-y-1 text-sm">Chọn hợp đồng
-              <select className="w-full rounded-lg border border-line p-2" value={contractId}
-                onChange={(event) => setContractId(event.target.value)}>
-                <option value="">Chọn mã hợp đồng</option>
-                {contracts.data?.filter((contract) => contract.contractStatus !== 'CANCELLED').map((contract) => (
-                  <option key={contract.id} value={contract.id}>{contract.contractNumber} · {contract.vin}</option>
-                ))}
-              </select>
-            </label>
-            {workflow.loading && <p role="status">Đang tải tiến độ…</p>}
-            {workflow.error && <p role="alert">{workflow.error.message} <button type="button" className="underline" onClick={workflow.retry}>Tải lại</button></p>}
-            {workflow.data && <p role="status">{approvalStages[workflow.data.data.status] ?? workflow.data.data.status}</p>}
-          </section>
-        </div>
+        <section id="contract-workflow" className="space-y-3 rounded-2xl border border-line bg-white p-5">
+          <h2 className="font-bold">Tiến độ duyệt hợp đồng</h2>
+          {contracts.loading && <p role="status">Đang tải hợp đồng…</p>}
+          {contracts.error && <p role="alert">{contracts.error.message} <button type="button" className="underline" onClick={contracts.retry}>Tải lại</button></p>}
+          <label className="block space-y-1 text-sm">Chọn hợp đồng
+            <select className="w-full rounded-lg border border-line p-2" value={contractId}
+              onChange={(event) => setParams(event.target.value ? { contractId: event.target.value } : {})}>
+              <option value="">Chọn mã hợp đồng</option>
+              {contracts.data?.filter((contract) => contract.contractStatus !== 'CANCELLED').map((contract) => (
+                <option key={contract.id} value={contract.id}>{contract.contractNumber} · {contract.vin}</option>
+              ))}
+            </select>
+          </label>
+          {workflow.loading && <p role="status">Đang tải tiến độ…</p>}
+          {workflow.error && <p role="alert">{workflow.error.message} <button type="button" className="underline" onClick={workflow.retry}>Tải lại</button></p>}
+          {workflow.data && <p role="status">{approvalStages[workflow.data.data.status] ?? workflow.data.data.status}</p>}
+        </section>
       )}
     </div>
   );

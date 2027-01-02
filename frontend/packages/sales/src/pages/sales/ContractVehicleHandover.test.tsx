@@ -4,7 +4,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { ContractHandoverSummary } from './ContractHandoverSummary';
 import { ContractVehicleHandover } from './ContractVehicleHandover';
+import { VehicleHandoverDetailPage } from './VehicleHandoverDetailPage';
+import { VehicleHandoversPage } from './VehicleHandoversPage';
 import type { SalesContract } from '../../features/sales/services/contracts';
 import type { HandoverResponse } from '../../features/sales/services/vehicle-handovers';
 
@@ -20,13 +24,15 @@ const authState = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('@mekong/auth', () => ({
+vi.mock('@mekong/auth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@mekong/auth')>(),
   useAuth: () => authState,
 }));
 
 const CONTRACT_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_CONTRACT_ID = '99999999-9999-4999-8999-999999999999';
 const HANDOVER_ID = '22222222-2222-4222-8222-222222222222';
+const SCAN = { id: 'scan-1', contentType: 'application/pdf', sizeBytes: 105, uploadedAt: '2026-12-25T07:00:00Z' };
 
 function makeContract(overrides: Partial<SalesContract> = {}): SalesContract {
   return {
@@ -68,7 +74,7 @@ function makeHandover(overrides: Partial<HandoverResponse> = {}): HandoverRespon
       chiaKhoa: true,
       huongDanSuDung: false,
     },
-    customerSignatureUrl: 'https://cdn.example.com/sign/sig-1.png',
+    latestSignedDocument: SCAN,
     createdAt: '2026-12-25T07:00:00Z',
     updatedAt: '2026-12-25T07:00:00Z',
     ...overrides,
@@ -99,8 +105,285 @@ describe('ContractVehicleHandover', () => {
 
   afterEach(() => {
     cleanup();
+    sessionStorage.clear();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it('cho giám đốc đi từ danh sách vào biên bản chỉ đọc', async () => {
+    authState.user = { id: 'director-1', roles: ['ROLE_GENERAL_MANAGER'] };
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const { pathname } = new URL(String(input));
+      if (pathname.endsWith('/vehicle-handovers')) return Response.json({
+        data: [makeHandover()], meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+      });
+      if (pathname.endsWith(`/vehicle-handovers/${HANDOVER_ID}`)) return Response.json({ data: makeHandover() });
+      if (pathname.endsWith(`/contracts/${CONTRACT_ID}`)) return Response.json({ data: makeContract() });
+      return Response.json({ data: [] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/staff/sales/vehicle-handovers']}>
+          <Routes>
+            <Route path="/staff/sales/vehicle-handovers" element={<VehicleHandoversPage />} />
+            <Route path="/staff/sales/vehicle-handovers/:handoverId" element={<VehicleHandoverDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.queryByRole('link', { name: 'Tạo bàn giao xe' })).toBeNull();
+    fireEvent.click(await screen.findByRole('link', { name: 'Mở biên bản' }));
+    expect(await screen.findByRole('heading', { name: 'Thông tin xe và hợp đồng' })).toBeTruthy();
+    expect(screen.getByText('Chế độ chỉ đọc đối với biên bản bàn giao.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Tạo biên bản bàn giao|Sửa nháp|Hoàn tất bàn giao|Tải lên bản scan/ })).toBeNull();
+    expect(fetchMock.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true);
+  });
+
+  it('chọn hợp đồng đủ điều kiện, lưu nháp và mở biên bản vừa lưu', async () => {
+    const signed = makeContract();
+    const completed = makeContract({ id: OTHER_CONTRACT_ID, contractNumber: 'HD-DA-BAN-GIAO' });
+    const unsigned = makeContract({ id: 'unsigned', contractNumber: 'HD-CHUA-KY', signedAt: null });
+    const unpaid = makeContract({ id: 'unpaid', contractNumber: 'HD-CHUA-DU-TIEN', paidAmount: 0 });
+    const meta = { page: 1, pageSize: 100, total: 4, totalPages: 1 };
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/contracts')) return Response.json({ data: [signed, completed, unsigned, unpaid], meta });
+      if (url.pathname.endsWith(`/contracts/${CONTRACT_ID}`)) return Response.json({ data: signed });
+      if (url.pathname.endsWith('/workflow')) return Response.json({ data: { status: 'VERIFIED' } });
+      if (url.pathname.endsWith('/vin-reservations/inventory')) {
+        return Response.json({ data: [{
+          vin: signed.vin, modelId: 1, modelName: 'Toyota Camry', variantId: 2, variantName: '2.5 HEV',
+          color: 'Bạc', status: 'RESERVED', pdiStatus: 'PASSED', location: 'Biên Hòa',
+          hasActiveReservation: false, hasContract: true, canReserveStockHold: false, canReservePreOrder: false,
+        }] });
+      }
+      if (url.pathname.endsWith(`/contracts/${CONTRACT_ID}/vehicle-handover`) && init?.method === 'POST') {
+        return Response.json({ data: makeHandover() }, { status: 201 });
+      }
+      if (url.pathname.endsWith(`/vehicle-handovers/${HANDOVER_ID}`)) return Response.json({ data: makeHandover() });
+      if (url.pathname.endsWith('/vehicle-handovers') && url.searchParams.get('status') === 'COMPLETED') {
+        return Response.json({ data: [makeHandover({ contractId: completed.id, status: 'COMPLETED' })], meta });
+      }
+      return Response.json({ data: [] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/staff/sales/vehicle-handovers/new']}>
+          <Routes>
+            <Route path="/staff/sales/vehicle-handovers/new" element={<VehicleHandoverDetailPage />} />
+            <Route path="/staff/sales/vehicle-handovers/:handoverId" element={<VehicleHandoverDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const select = await screen.findByRole('combobox', { name: 'Chọn hợp đồng' });
+    expect(within(select).getAllByRole('option').map((option) => option.getAttribute('value'))).toEqual(['', CONTRACT_ID]);
+    fireEvent.change(select, { target: { value: CONTRACT_ID } });
+    expect(await screen.findByRole('heading', { name: 'Thông tin xe và hợp đồng' })).toBeTruthy();
+    expect(screen.getByText('Nguyễn Văn A')).toBeTruthy();
+    expect(await screen.findByText('Toyota Camry')).toBeTruthy();
+    expect(screen.getByText('2.5 HEV')).toBeTruthy();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(5);
+    fireEvent.change(screen.getByLabelText('Ngày giờ bàn giao'), { target: { value: '2026-12-25T14:30' } });
+    fireEvent.change(screen.getByLabelText('Địa điểm giao xe'), { target: { value: 'Showroom Biên Hòa' } });
+    fireEvent.change(screen.getByLabelText('Nhóm hồ sơ xe'), { target: { value: 'UNREGISTERED' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Hóa đơn mua xe · Bản chính' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Quà tặng khuyến mãi' }), { target: { value: 'Thảm sàn' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
+    expect(await screen.findByRole('heading', { name: 'Biên bản bàn giao xe' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Sửa nháp' })).toBeTruthy();
+    const headerActions = within(screen.getByRole('link', { name: 'Danh sách bàn giao' }).parentElement!);
+    expect(headerActions.getByRole('button', { name: 'In biên bản bàn giao' })).toBeTruthy();
+    expect(headerActions.getByRole('button', { name: 'Tải bản scan đã ký' })).toBeTruthy();
+    expect(within(screen.getByRole('table', { name: 'Phụ kiện bàn giao' })).getByText('Không có phụ kiện bàn giao')).toBeTruthy();
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+    const body = JSON.parse(String(fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body));
+    expect(body).not.toHaveProperty('customerSignatureUrl');
+    expect(body).not.toHaveProperty('deliveryLocation');
+    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith(`/vehicle-handovers/${HANDOVER_ID}`))).toBe(true);
+    vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'In biên bản bàn giao' }));
+    const sheet = within(document.getElementById('vehicle-handover-print-sheet')!);
+    expect(sheet.getByText(/Showroom Biên Hòa/)).toBeTruthy();
+    expect(sheet.getByText('Thảm sàn')).toBeTruthy();
+    expect(sheet.getByText('Hóa đơn mua xe').closest('tr')?.textContent).toContain('✓');
+    expect(sheet.getByText('Không có phụ kiện bàn giao')).toBeTruthy();
+  });
+
+  it('liệt kê phụ kiện theo yêu cầu Workshop, lưu xác nhận và đưa đúng dấu kiểm vào bản in', async () => {
+    const previous = { key: 'ngoaiThat', passed: true, note: 'Giữ nguyên ghi chú' };
+    let handover = makeHandover({ checklistResult: [previous] });
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/accessory-installations')) {
+        return Response.json({ data: [{
+          id: 'workshop-request', contractId: CONTRACT_ID, requestVersion: 1, controlState: 'SUBMITTED',
+          handoverGateSatisfied: true, items: [{
+            salesItemId: 'camera-line', itemName: 'Camera hành trình', partNumber: 'PK-CAM', quantityRequested: 2,
+          }],
+        }] });
+      }
+      if (url.endsWith(`/vehicle-handovers/${HANDOVER_ID}`) && init?.method === 'PATCH') {
+        handover = { ...handover, ...JSON.parse(String(init.body)) };
+        return Response.json({ data: handover });
+      }
+      return Response.json({ data: url.includes('/vehicle-handovers') ? [handover] : [] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderHandover();
+
+    const accessoryTable = within(await screen.findByRole('table', { name: 'Phụ kiện bàn giao' }));
+    expect(await accessoryTable.findByText('Camera hành trình')).toBeTruthy();
+    expect(accessoryTable.getByText('PK-CAM')).toBeTruthy();
+    expect(accessoryTable.getByText('2')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa nháp' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Camera hành trình · PK-CAM' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
+    expect(await screen.findByText('Đã cập nhật bản nháp biên bản bàn giao.')).toBeTruthy();
+    expect(handover.checklistResult).toEqual([
+      previous, { key: 'accessory:camera-line:2', label: 'Camera hành trình', passed: true },
+    ]);
+    const savedTable = within(screen.getByRole('table', { name: 'Phụ kiện bàn giao' }));
+    expect(savedTable.getByLabelText('Đã xác nhận').textContent).toBe('✓');
+    expect(within(screen.getByRole('table', { name: 'Tình trạng xe' })).queryByText('Camera hành trình')).toBeNull();
+
+    vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'In biên bản bàn giao' }));
+    const sheet = within(document.getElementById('vehicle-handover-print-sheet')!);
+    expect(sheet.getByText('Camera hành trình').closest('tr')?.textContent).toContain('✓');
+  });
+
+  it('đổi liên kết tóm tắt từ tạo biên bản sang mở đúng biên bản khi đã có nháp', async () => {
+    let existing: HandoverResponse[] = [];
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ data: existing })));
+    const queryClient = new QueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <ContractHandoverSummary contract={makeContract()} workflowStatus="VERIFIED" canOpen />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect((await screen.findByRole('link', { name: 'Tạo bàn giao xe' })).getAttribute('href'))
+      .toBe(`/staff/sales/vehicle-handovers/new?contractId=${CONTRACT_ID}`);
+    expect(screen.queryByLabelText('Ngày giờ bàn giao')).toBeNull();
+
+    existing = [makeHandover()];
+    await queryClient.invalidateQueries({ queryKey: ['sales', 'vehicle-handovers'] });
+    expect((await screen.findByRole('link', { name: 'Mở biên bản bàn giao' })).getAttribute('href'))
+      .toBe(`/staff/sales/vehicle-handovers/${HANDOVER_ID}`);
+  });
+
+  it('in A4 từ biên bản hoàn tất và khóa thao tác ghi', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    const completed = makeHandover({
+      status: 'COMPLETED',
+      checklistResult: { ngoaiThat: true, qaMarker: 'QA-handover-signed-test' },
+    });
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async (input) =>
+      Response.json({ data: String(input).includes('/vehicle-handovers') ? [completed] : [] }),
+    ));
+    renderHandover(makeContract({
+      printSupplement: {
+        sellerName: 'Mekong Auto', sellerRepresentative: 'Trần Văn B',
+        companyName: 'Công ty An Phú', companyRepresentative: 'Lê Văn C', companyTaxCode: '1234567890',
+      },
+    }));
+
+    const printButton = await screen.findByRole('button', { name: 'In biên bản bàn giao' });
+    const checklist = screen.getByRole('table', { name: 'Tình trạng xe' });
+    expect(within(checklist).getByText(/Ngoại thất, sơn xe/)).toBeTruthy();
+    expect(within(checklist).getAllByLabelText('Ô đánh dấu xác nhận')).toHaveLength(1);
+    expect(within(checklist).queryByText('✓')).toBeNull();
+    expect(within(checklist).queryByText(/qaMarker|QA-handover-signed-test/)).toBeNull();
+    fireEvent.click(printButton);
+    expect(print).toHaveBeenCalledOnce();
+    const sheet = document.getElementById('vehicle-handover-print-sheet')!;
+    expect(within(sheet).getByText(/Ngoại thất, sơn xe/)).toBeTruthy();
+    expect(within(within(sheet).getByRole('table', { name: 'Tình trạng xe', hidden: true })).getAllByLabelText('Ô đánh dấu xác nhận')).toHaveLength(1);
+    expect(sheet.textContent).not.toMatch(/qaMarker|QA-handover-signed-test/);
+    expect(within(sheet).getByText(makeContract().contractNumber)).toBeTruthy();
+    expect(within(sheet).getByText('12 km')).toBeTruthy();
+    expect(within(sheet).getAllByRole('heading', { level: 2, hidden: true })).toHaveLength(8);
+    expect(within(sheet).getByText(/Công ty An Phú/)).toBeTruthy();
+    expect(within(sheet).getByText(/Lê Văn C/)).toBeTruthy();
+    expect(within(sheet).getByText(/Trần Văn B/)).toBeTruthy();
+    expect(sheet.querySelector('style')?.textContent).toContain('size: A4');
+    fireEvent(window, new Event('afterprint'));
+    expect(document.getElementById('vehicle-handover-print-sheet')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sửa nháp' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Hoàn tất bàn giao' })).toBeNull();
+  });
+
+  it('chặn hoàn tất trước khi nộp scan và tải lại bản đã ký sau khi hoàn tất', async () => {
+    let row = makeHandover({ latestSignedDocument: null });
+    const file = new File(['%PDF-1.7\n%%EOF'], 'bien-ban.pdf', { type: 'application/pdf' });
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith('/signed-document')) {
+        if (init?.method === 'POST') {
+          expect((init.body as FormData).get('file')).toMatchObject({ name: 'bien-ban.pdf', type: 'application/pdf' });
+          expect(new Headers(init.headers).get('Authorization')).toBe('Bearer valid.jwt.token');
+          row = { ...row, latestSignedDocument: SCAN };
+          return Response.json({ data: SCAN }, { status: 201 });
+        }
+        return new Response('%PDF-1.7\n%%EOF', { headers: { 'Content-Type': 'application/pdf' } });
+      }
+      if (path.endsWith('/complete')) {
+        row = { ...row, status: 'COMPLETED' };
+        return Response.json({ data: row });
+      }
+      return Response.json({ data: path.endsWith('/vehicle-handovers') ? [row] : [] });
+    });
+    const createObjectURL = vi.fn().mockReturnValue('blob:http://localhost/scan');
+    const revokeObjectURL = vi.fn();
+    const NativeURL = URL;
+    vi.stubGlobal('URL', class extends NativeURL {
+      static createObjectURL = createObjectURL;
+      static revokeObjectURL = revokeObjectURL;
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    vi.stubGlobal('fetch', fetchMock);
+    renderHandover();
+
+    const complete = await screen.findByRole<HTMLButtonElement>('button', { name: 'Hoàn tất bàn giao' });
+    expect(complete.disabled).toBe(true);
+    expect(screen.getByText('Cần nộp bản scan đã ký trước khi hoàn tất bàn giao.')).toBeTruthy();
+    fireEvent.click(complete);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/complete'))).toBe(false);
+
+    const picker = screen.getByLabelText(/Chọn bản scan đã ký/);
+    expect(picker).toHaveProperty('multiple', true);
+    fireEvent.change(picker, { target: { files: [new File(['file'], 'wrong.txt', { type: 'text/plain' })] } });
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Tải lên bản scan' }).disabled).toBe(true);
+    expect(screen.getByText('Chỉ nhận file PDF, JPG hoặc PNG.')).toBeTruthy();
+    fireEvent.change(picker, { target: { files: [file] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tải lên bản scan' }));
+    await waitFor(() => expect(complete.disabled).toBe(false), { timeout: 3000 });
+    expect(screen.getByText(/Đã nộp bản scan/)).toBeTruthy();
+    fireEvent.click(complete);
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hoàn tất' }));
+    expect(await screen.findByText('Đã hoàn tất bàn giao')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Tải lên bản scan' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xem bản scan' }));
+    const preview = within(await screen.findByRole('dialog'));
+    expect(preview.getByTitle('Bản scan PDF').getAttribute('src')).toBe('blob:http://localhost/scan');
+    expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
+    fireEvent.click(preview.getByRole('button', { name: 'Đóng' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/scan');
+    fireEvent.click(screen.getByRole('button', { name: 'Tải bản scan đã ký' }));
+    await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    const request = fetchMock.mock.calls.find(([input, init]) => String(input).endsWith('/signed-document') && !init?.method);
+    expect(new Headers(request?.[1]?.headers).get('Authorization')).toBe('Bearer valid.jwt.token');
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledTimes(2), { timeout: 3000 });
   });
 
   it('tạo nháp thành công khi không có nghĩa vụ phụ kiện và sửa nháp vẫn giữ nguyên checklist cũ', async () => {
@@ -157,12 +440,6 @@ describe('ContractVehicleHandover', () => {
     fireEvent.change(screen.getByLabelText('Số km Odometer'), {
       target: { value: '15' },
     });
-    const signatureInput = screen.getByLabelText('URL chữ ký khách hàng');
-    const signatureHelp = screen.getByText(/ảnh hoặc PDF của biên bản giao xe đã ký/);
-    expect(signatureInput.getAttribute('aria-describedby')).toBe(signatureHelp.id);
-    fireEvent.change(signatureInput, {
-      target: { value: 'https://cdn.example.com/sig.png' },
-    });
     fireEvent.click(checkboxes[0]!);
     fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
 
@@ -170,7 +447,6 @@ describe('ContractVehicleHandover', () => {
     expect(createdPayload).toMatchObject({
       handoverDate: '2026-12-25T14:30:00+07:00',
       odometerReading: 15,
-      customerSignatureUrl: 'https://cdn.example.com/sig.png',
     });
 
     // Sửa nháp giữ dữ liệu cũ (gắn thêm customWorkshopNote vào currentHandover để kiểm chứng bảo toàn)
@@ -277,7 +553,7 @@ describe('ContractVehicleHandover', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /Hoàn tất bàn giao/i }));
     expect(screen.getByText('Xác nhận hoàn tất bàn giao xe')).toBeDefined();
-    expect(screen.getByText('HDMB-2026-0001')).toBeDefined();
+    expect(within(screen.getByRole('dialog')).getByText('HDMB-2026-0001')).toBeDefined();
 
     const confirmBtn = screen.getByRole('button', { name: 'Xác nhận hoàn tất' }) as HTMLButtonElement;
     fireEvent.click(confirmBtn);
@@ -539,7 +815,6 @@ describe('ContractVehicleHandover', () => {
     const { rerender, queryClient } = renderHandover();
     fireEvent.click(await screen.findByRole('button', { name: /Tạo biên bản bàn giao/i }));
     fireEvent.change(screen.getByLabelText('Ngày giờ bàn giao'), { target: { value: '2026-12-25T14:30' } });
-    fireEvent.change(screen.getByLabelText('URL chữ ký khách hàng'), { target: { value: 'https://cdn.example.com/sig.png' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
 
     expect(await screen.findByText('Hệ thống đã ghi nhận bản nháp biên bản bàn giao.')).toBeDefined();
@@ -572,7 +847,6 @@ describe('ContractVehicleHandover', () => {
     renderHandover();
     fireEvent.click(await screen.findByRole('button', { name: /Tạo biên bản bàn giao/i }));
     fireEvent.change(screen.getByLabelText('Ngày giờ bàn giao'), { target: { value: '2026-12-25T14:30' } });
-    fireEvent.change(screen.getByLabelText('URL chữ ký khách hàng'), { target: { value: 'https://cdn.example.com/sig.png' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
     expect(await screen.findByText('Đã tải lại bản nháp biên bản bàn giao hiện có.')).toBeDefined();
     expect(rerender).toBeDefined();
@@ -769,8 +1043,10 @@ describe('ContractVehicleHandover', () => {
         />
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
-    expect(await screen.findByText(/FULLY_PAID và thanh toán đủ 100%/i)).toBeDefined();
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Lưu bản nháp' });
+    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
+    expect(screen.getByText(/Cần trạng thái hợp đồng Đã thanh toán đủ/i)).toBeDefined();
     expect(patchCalls).toBe(1);
 
     // 5. Biên bản chuyển COMPLETED trong lúc đang sửa -> đóng form & 0 PATCH thêm

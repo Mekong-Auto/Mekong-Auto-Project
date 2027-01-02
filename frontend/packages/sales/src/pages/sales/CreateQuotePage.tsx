@@ -30,6 +30,7 @@ import { getQuotation, setQuotationPromotion, updateDraftQuotation, type PatchQu
 import { estimatedPromotionDiscount, listActivePromotions } from '../../features/sales/services/promotions';
 import { quotationDiscountBreakdown } from '../../features/sales/services/contracts';
 import { SalesApiError } from '../../features/sales/services/sales-api';
+import { readQuotationAccessories, saveQuotationAccessories } from '../../features/sales/lib/quotation-accessories';
 import { fetchParts } from '@mekong/api-client';
 import type {
   CreateQuotationRequest,
@@ -46,7 +47,7 @@ const fieldClass =
 const EMPTY_LEADS: LeadResponse[] = [];
 
 type AccessoryLine = {
-  part: PartSummaryDTO;
+  part: Pick<PartSummaryDTO, 'partId' | 'partNumber' | 'partName' | 'retailPrice' | 'unit'>;
   quantity: string;
 };
 
@@ -330,9 +331,16 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
   const saving = useRef(false);
   const [registrationFeeEstimated, setRegistrationFeeEstimated] = useState(sourceQuote ? String(sourceQuote.registrationFeeEstimated) : '0');
   const [insuranceEstimated, setInsuranceEstimated] = useState(sourceQuote ? String(sourceQuote.insuranceEstimated) : '0');
-  const [savedAccessoriesAmount, setSavedAccessoriesAmount] = useState(sourceQuote ? String(sourceQuote.accessoriesAmount) : '0');
+  const [originalAccessories] = useState(() => readQuotationAccessories(sourceQuote?.id, sourceQuote?.accessoriesAmount));
+  const [savedAccessoriesAmount, setSavedAccessoriesAmount] = useState(() => {
+    const itemTotal = originalAccessories.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
+    return String(Number(Math.max(0, Number(sourceQuote?.accessoriesAmount ?? 0) - itemTotal).toFixed(2)));
+  });
   const [partSearch, setPartSearch] = useState('');
-  const [accessories, setAccessories] = useState<AccessoryLine[]>([]);
+  const [accessories, setAccessories] = useState<AccessoryLine[]>(() => originalAccessories.map((line) => ({
+    part: { partId: line.partId, partNumber: line.partNumber, partName: line.itemName, retailPrice: line.unitPrice, unit: line.unit },
+    quantity: String(line.quantity),
+  })));
   const [validUntil, setValidUntil] = useState(() => editing
     ? (sourceQuote?.validUntil ? localDateTime(new Date(sourceQuote.validUntil)) : '')
     : defaultExpiry());
@@ -563,6 +571,14 @@ function QuoteForm({ sourceQuote, editing = false }: { sourceQuote?: QuotationRe
         insuranceEstimated: request.insuranceEstimated, validUntil: request.validUntil ?? null,
       } }) : await createMutation.mutateAsync(request);
       setPersistedDraft(saved);
+      saveQuotationAccessories(saved.id, Number(saved.accessoriesAmount), accessories.map(({ part, quantity }) => ({
+        partId: part.partId,
+        partNumber: part.partNumber,
+        itemName: part.partName,
+        unitPrice: part.retailPrice,
+        unit: part.unit,
+        quantity: Number(quantity),
+      })));
       if (promotionId && promotionId !== saved.promotionId) {
         saved = await promotionMutation.mutateAsync({ id: saved.id, selected: promotionId });
         setPersistedDraft(saved);

@@ -3,7 +3,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { fetchParts } from '@mekong/api-client';
 import type { QuotationResponse } from '../../features/sales/types';
+import { readQuotationAccessories } from '../../features/sales/lib/quotation-accessories';
 import { CreateQuotePage } from './CreateQuotePage';
 
 vi.mock('@mekong/auth', async (importOriginal) => ({
@@ -12,7 +14,7 @@ vi.mock('@mekong/auth', async (importOriginal) => ({
 }));
 vi.mock('@mekong/api-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@mekong/api-client')>()),
-  fetchParts: async () => ({ content: [] }),
+  fetchParts: vi.fn(),
 }));
 
 const original: QuotationResponse = {
@@ -26,6 +28,7 @@ const original: QuotationResponse = {
 const lead = { id: 'lead-1', leadCode: 'LEAD-001', status: 'CONTACTED', assignedSalesStaffId: 'staff-1', contactFullName: 'Khách hàng báo giá' };
 const promotion = { id: 'promo-1', promotionCode: 'KM-01', promotionName: 'Ưu đãi Corolla', discountType: 'AMOUNT',
   discountValue: 2_000_000, terms: { applicable_variants: [7] } };
+const emptyPartsPage = { content: [], page: 0, size: 12, totalElements: 0, totalPages: 0, first: true, last: true };
 const fetchApi = vi.fn<typeof fetch>();
 let quote: QuotationResponse;
 let submitFails: boolean;
@@ -33,6 +36,7 @@ let promotionFails: boolean;
 let created: QuotationResponse;
 
 beforeEach(() => {
+  vi.mocked(fetchParts).mockResolvedValue(emptyPartsPage);
   quote = original;
   submitFails = false;
   promotionFails = false;
@@ -79,6 +83,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -90,6 +95,36 @@ function renderQuote(params: string) {
 }
 
 const writes = () => fetchApi.mock.calls.filter(([, init]) => init?.method === 'PATCH' || init?.method === 'POST');
+
+it('lưu các phụ kiện đã chọn theo mã báo giá và khôi phục khi sửa nháp mà không cộng tiền hai lần', async () => {
+  vi.mocked(fetchParts).mockResolvedValue({
+    ...emptyPartsPage,
+    totalElements: 1,
+    totalPages: 1,
+    content: [{
+      partId: 'cam', partNumber: 'PK-CAM-01', partName: 'Camera hành trình', retailPrice: 500000, unit: 'Bộ',
+      quantityAvailable: 5, quantityOnHand: 5, quantityReserved: 0, minSafetyStock: 0, stockStatus: 'IN_STOCK',
+    }],
+  });
+  renderQuote('quotationId=quote-1');
+  fireEvent.click(await screen.findByRole('button', { name: /Camera hành trình.*PK-CAM-01/ }));
+  fireEvent.change(screen.getByLabelText('Số lượng Camera hành trình'), { target: { value: '2' } });
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Lưu thay đổi' }).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  await waitFor(() => expect(readQuotationAccessories('quote-1', 3450000)).toEqual([
+    expect.objectContaining({ partNumber: 'PK-CAM-01', itemName: 'Camera hành trình', quantity: 2 }),
+  ]));
+
+  cleanup();
+  quote = { ...original, accessoriesAmount: 3450000 };
+  renderQuote('quotationId=quote-1');
+  expect(await screen.findByLabelText('Số lượng Camera hành trình')).toHaveProperty('value', '2');
+  expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: /Tiền phụ kiện từ báo giá trước/ }).valueAsNumber).toBe(2450000);
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Lưu thay đổi' }).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  await waitFor(() => expect(writes()).toHaveLength(2));
+  expect(JSON.parse(String(writes()[1][1]?.body)).accessoriesAmount).toBe(3450000);
+});
 
 it('cập nhật bản nháp bằng PATCH trước khi gửi duyệt và chỉ gửi lại bước duyệt sau lỗi', async () => {
   submitFails = true;

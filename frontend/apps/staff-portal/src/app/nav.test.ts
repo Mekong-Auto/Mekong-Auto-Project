@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NAV } from './nav';
+import { isNavItemActive, NAV } from './nav';
 import { StaffSidebar } from '../layouts/StaffSidebar';
 
 vi.mock('@mekong/auth', async (importOriginal) => {
@@ -52,7 +52,7 @@ describe('staff navigation', () => {
     expect(NAV.find((group) => group.id === 'sales')?.items).toContainEqual(expect.objectContaining({
       label: 'Bàn giao xe',
       path: '/staff/sales/vehicle-handovers',
-      roles: ['CAR_SALES_STAFF', 'SALES_MANAGER'],
+      roles: ['CAR_SALES_STAFF', 'SALES_MANAGER', 'GENERAL_MANAGER'],
     }));
     expect(items.find((item) => item.path === '/staff/sales/contracts')?.roles)
       .toContain('FINANCE_CASHIER');
@@ -60,5 +60,10 @@ describe('staff navigation', () => {
     expect(approvals?.permission).toBe('QUOTE_APPROVE');
     expect(approvals?.roles).toEqual(['SALES_MANAGER']);
     expect(approvals?.showSalesApprovalCount).toBe(true);
+  });
+
+  it.each(['new', 'handover-1'])('highlights the handover menu at /vehicle-handovers/%s', (path) => {
+    const handover = NAV.flatMap((group) => group.items).find((item) => item.id === 'sales-vehicle-handovers')!;
+    expect(isNavItemActive(handover, `${handover.path}/${path}`, '?contractId=contract-1')).toBe(true);
   });
 });

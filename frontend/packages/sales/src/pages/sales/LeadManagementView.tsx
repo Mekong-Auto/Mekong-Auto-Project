@@ -86,9 +86,9 @@ const SOURCE_LABELS: Record<LeadSource, string> = {
 };
 
 const TEMPERATURE_LABELS: Record<LeadTemperature, string> = {
-  HOT: 'Hot',
-  WARM: 'Warm',
-  COLD: 'Cold',
+  HOT: 'Cao',
+  WARM: 'Trung bình',
+  COLD: 'Thấp',
 };
 
 const TEMPERATURE_TONES: Record<LeadTemperature, 'danger' | 'warn' | 'neutral'> = {
@@ -1623,11 +1623,7 @@ export function LeadManagementView({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line p-4">
             <div>
               <h2 className="text-[14px] font-extrabold text-ink">Chuyển đổi theo mức tiềm năng</h2>
-              <p className="mt-0.5 text-[11px] text-muted">
-                {demoOnly
-                  ? 'Dữ liệu minh họa theo mức Hot, Warm và Cold.'
-                  : `Analytics backend từ ${formatDate(analyticsRange.from)} đến ${formatDate(analyticsRange.to)}.`}
-              </p>
+
             </div>
             <Badge tone="neutral">Lead classification</Badge>
           </div>

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, Plus, RefreshCw, Send, Trash2, Wrench } from 'lucide-react';
 import { fetchParts } from '@mekong/api-client';
 import { Button, Card, formatVND } from '@mekong/ui';
+import { readQuotationAccessories } from '../../features/sales/lib/quotation-accessories';
 import {
   accessoryErrorMessage,
   createAccessoryInstallation,
@@ -56,6 +57,11 @@ function generateUuid(): string {
   });
 }
 
+function formatOptionalVnd(amount: number | string | null | undefined): string {
+  if (amount === null || amount === undefined) return 'Chưa có';
+  return formatVND(Number(amount));
+}
+
 function toDatetimeLocalValue(iso: string | null | undefined): string {
   if (!iso) return '';
   const date = new Date(iso);
@@ -82,13 +88,17 @@ function emptyDraftItem(): DraftItemForm {
   };
 }
 
-function initialDraftForm(contractNumber: string, existing?: PreDeliveryAccessoryResponse | null): DraftFormState {
+function initialDraftForm(
+  contractNumber: string,
+  existing?: PreDeliveryAccessoryResponse | null,
+  quotedItems: DraftItemForm[] = [],
+): DraftFormState {
   if (!existing) {
     return {
       agreementReference: contractNumber,
       desiredCompletionAt: '',
       notes: '',
-      items: [emptyDraftItem()],
+      items: quotedItems.length ? quotedItems : [emptyDraftItem()],
     };
   }
   return {
@@ -200,12 +210,16 @@ function AccessoryCatalogPicker({
 export function ContractPreDeliveryAccessories({
   contractId,
   contractNumber,
+  quotationId,
+  quotationAccessoriesAmount,
   accessToken,
   canWrite,
   contractCancelled,
 }: {
   contractId: string;
   contractNumber: string;
+  quotationId?: string | null;
+  quotationAccessoriesAmount?: number | string;
   accessToken: string;
   canWrite: boolean;
   contractCancelled: boolean;
@@ -340,7 +354,13 @@ export function ContractPreDeliveryAccessories({
   });
 
   const openCreateForm = () => {
-    setFormState(initialDraftForm(contractNumber, null));
+    const quotedItems = readQuotationAccessories(quotationId, quotationAccessoriesAmount).map(({ partNumber, itemName, quantity }) => ({
+      ...emptyDraftItem(),
+      partNumber,
+      itemName,
+      quantityRequested: String(quantity),
+    }));
+    setFormState(initialDraftForm(contractNumber, null, quotedItems));
     setFormError('');
     setActionNotice('');
     setFormMode('create');
@@ -436,9 +456,6 @@ export function ContractPreDeliveryAccessories({
           </span>
           <div>
             <h2 className="text-[13px] font-extrabold text-ink">Phụ kiện trước bàn giao (Workshop)</h2>
-            <p className="text-[10px] text-muted">
-              Trạng thái đủ điều kiện bàn giao lấy trực tiếp từ Sales BE
-            </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -882,21 +899,53 @@ export function ContractPreDeliveryAccessories({
             ) : null}
 
             {current.sourcedPricing ? (
-              <div className="rounded-xl border border-line p-3 text-[10.5px]">
-                <p className="font-bold text-ink">
-                  Báo giá tham chiếu từ Workshop
-                  {current.sourcedPricing.pricingReference ? ` (${current.sourcedPricing.pricingReference})` : ''}
-                </p>
-                <p className="mt-1 text-muted">
-                  Ước tính tổng:{' '}
-                  <strong className="text-ink">
-                    {current.sourcedPricing.estimatedTotalAmount !== null &&
-                    current.sourcedPricing.estimatedTotalAmount !== undefined
-                      ? formatVND(Number(current.sourcedPricing.estimatedTotalAmount))
-                      : 'Chưa có'}
-                  </strong>
-                  {current.sourcedPricing.note ? ` · ${current.sourcedPricing.note}` : ''}
-                </p>
+              <div className="space-y-2 rounded-xl border border-line bg-slate-50/50 p-3 text-[10.5px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] font-bold text-ink">
+                    Báo giá tham chiếu từ Workshop
+                    {current.sourcedPricing.pricingReference
+                      ? ` (${current.sourcedPricing.pricingReference})`
+                      : ''}
+                  </p>
+                  <span className="text-[10.5px] text-muted">
+                    Hạn báo giá:{' '}
+                    <strong className="tabular-nums text-ink">
+                      {formatAccessoryDateTime(current.sourcedPricing.validUntil, '—')}
+                    </strong>
+                  </span>
+                </div>
+                <dl className="grid gap-2.5 sm:grid-cols-3">
+                  <div>
+                    <dt className="text-[10px] font-bold uppercase tracking-wide text-muted">
+                      Tiền phụ kiện
+                    </dt>
+                    <dd className="mt-0.5 font-semibold tabular-nums text-ink">
+                      {formatOptionalVnd(current.sourcedPricing.partsTotalAmount)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] font-bold uppercase tracking-wide text-muted">
+                      Công lắp đặt
+                    </dt>
+                    <dd className="mt-0.5 font-semibold tabular-nums text-ink">
+                      {formatOptionalVnd(current.sourcedPricing.laborTotalAmount)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] font-bold uppercase tracking-wide text-muted">
+                      Tổng chi phí ước tính
+                    </dt>
+                    <dd className="mt-0.5 font-bold tabular-nums text-ink">
+                      {formatOptionalVnd(current.sourcedPricing.estimatedTotalAmount)}
+                    </dd>
+                  </div>
+                </dl>
+                {current.sourcedPricing.note ? (
+                  <p className="text-[10.5px] text-muted">
+                    <span className="font-bold text-ink">Ghi chú báo giá:</span>{' '}
+                    {current.sourcedPricing.note}
+                  </p>
+                ) : null}
               </div>
             ) : null}
 

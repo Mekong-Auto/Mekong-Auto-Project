@@ -2,6 +2,7 @@ package com.mekong.sales.config;
 
 import com.mekong.sales.client.LicenseImageStorage;
 import com.mekong.sales.client.ContractDocumentStorage;
+import com.mekong.sales.client.HandoverDocumentStorage;
 import com.mekong.sales.client.MinioContractDocumentStorage;
 import com.mekong.sales.client.MinioLicenseImageStorage;
 import io.minio.MinioClient;
@@ -46,6 +47,13 @@ public class LicenseImageStorageConfig {
             MinioClient salesPrivateMinioClient,
             LicenseImageStorageProperties properties) {
         return new MinioContractDocumentStorage(salesPrivateMinioClient, properties);
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "sales.features", name = "contract-document-storage-enabled", havingValue = "true")
+    HandoverDocumentStorage minioHandoverDocumentStorage(
+            MinioClient salesPrivateMinioClient, LicenseImageStorageProperties properties) {
+        return MinioContractDocumentStorage.forHandovers(salesPrivateMinioClient, properties);
     }
 
     static void validateEnabledProperties(LicenseImageStorageProperties properties) {

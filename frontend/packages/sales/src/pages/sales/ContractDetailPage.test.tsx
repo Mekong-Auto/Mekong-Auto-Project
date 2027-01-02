@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ContractSignedDocument, ContractWorkflowStatus, SalesContract } from '../../features/sales/services/contracts';
+import type { ContractSignedDocument, ContractWorkflowEvent, ContractWorkflowStatus, SalesContract, VinReservationStatus } from '../../features/sales/services/contracts';
 import { ContractDetailPage } from './ContractDetailPage';
 
 const auth = vi.hoisted(() => ({ roles: ['ROLE_SALES_MANAGER'], id: 'actor-1' }));
@@ -11,7 +11,7 @@ vi.mock('@mekong/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@mekong/auth')>()),
   useAuth: () => ({ user: { id: auth.id, roles: auth.roles }, session: { accessToken: 'test-token' } }),
 }));
-vi.mock('./ContractVehicleHandover', () => ({ ContractVehicleHandover: () => null }));
+vi.mock('./ContractHandoverSummary', () => ({ ContractHandoverSummary: () => null }));
 vi.mock('./ContractRegistrationExpense', () => ({ ContractRegistrationExpense: () => null }));
 vi.mock('./ContractPreDeliveryAccessories', () => ({ ContractPreDeliveryAccessories: () => null }));
 
@@ -32,19 +32,31 @@ let status: ContractWorkflowStatus;
 let scan: ContractSignedDocument | null;
 let apiError: string | null;
 let paymentStatus: SalesContract['contractStatus'];
+let reservationStatus: VinReservationStatus | null;
+let submittedStatus: 'APPROVED' | 'PENDING_REVIEW';
+let workflowEvents: ContractWorkflowEvent[];
 
 beforeEach(() => {
   auth.roles = ['ROLE_SALES_MANAGER'];
   auth.id = 'actor-1';
   status = 'PENDING_REVIEW';
   paymentStatus = contract.contractStatus;
+  reservationStatus = null;
+  submittedStatus = 'PENDING_REVIEW';
+  workflowEvents = [];
   scan = null;
   apiError = null;
   fetchApi.mockReset().mockImplementation(async (input, init) => {
     const { pathname } = new URL(String(input));
     if (pathname.endsWith('/contracts/contract-1')) {
-      return Response.json({ data: { ...contract, contractStatus: paymentStatus,
+      return Response.json({ data: { ...contract, contractStatus: paymentStatus, reservationId: reservationStatus ? 'hold-1' : null,
         paidAmount: paymentStatus === 'DEPOSITED' ? contract.paidAmount : 0, signedAt: status === 'VERIFIED' ? signedAt : null } });
+    }
+    if (pathname.endsWith('/vin-reservations/hold-1')) {
+      return Response.json({ data: {
+        id: 'hold-1', status: reservationStatus, vin: contract.vin, leadId: contract.leadId,
+        salesStaffId: contract.salesStaffId, expiresAt: '2099-12-31',
+      } });
     }
     if (pathname.endsWith('/customers/customer-1')) return Response.json({ data: contract.customer });
     if (pathname.endsWith('/leads/lead-1')) return Response.json({ data: { id: 'lead-1' } });
@@ -66,10 +78,18 @@ beforeEach(() => {
       } else if (pathname.endsWith('/review')) {
         status = JSON.parse(String(init.body)).decision === 'APPROVE' ? 'APPROVED' : 'CHANGES_REQUESTED';
       } else if (pathname.endsWith('/submit')) {
-        status = 'PENDING_REVIEW';
+        const previousStatus = status;
+        status = submittedStatus;
+        if (status === 'APPROVED') {
+          workflowEvents = [{
+            id: 'event-1', action: 'APPROVED', previousStatus, nextStatus: status, actorId: auth.id,
+            note: 'Hệ thống chốt bản in tự động vì tổng tiền khớp với báo giá đã duyệt.',
+            createdAt: signedAt,
+          }];
+        }
       }
     }
-    return Response.json({ data: { contractId: contract.id, status, events: [], latestSignedDocument: scan } });
+    return Response.json({ data: { contractId: contract.id, status, events: workflowEvents, latestSignedDocument: scan } });
   });
   vi.stubGlobal('fetch', fetchApi);
 });
@@ -170,12 +190,13 @@ describe('Quản lý xử lý hợp đồng tại trang chi tiết', () => {
   it('duyệt ngay trong panel quy trình và mở bước in ký với khách', async () => {
     renderDetail();
     expect(await screen.findByRole('heading', { name: 'Quy trình duyệt & ký' })).toBeTruthy();
-    expect((await screen.findByRole<HTMLButtonElement>('button', { name: 'In hợp đồng (3 trang)' })).disabled).toBe(true);
+    const printButton = await screen.findByRole<HTMLButtonElement>('button', { name: /^in hợp đồng$/i });
+    expect(printButton.disabled).toBe(true);
     fireEvent.click(await screen.findByRole('button', { name: 'Duyệt hợp đồng' }));
     confirmAction();
     expect(await screen.findByText('Đã duyệt hợp đồng HD-001.')).toBeTruthy();
     expect(await screen.findByRole('heading', { name: 'Ký và nộp bản scan' })).toBeTruthy();
-    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'In hợp đồng (3 trang)' }).disabled).toBe(false));
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: /^in hợp đồng$/i }).disabled).toBe(false));
   });
 
   it('tải đúng bản scan và xác minh, sau đó cập nhật ngày ký từ API', async () => {
@@ -228,15 +249,61 @@ describe('Quản lý xử lý hợp đồng tại trang chi tiết', () => {
     expect(posts.at(-1)?.[1]?.body).toBe(JSON.stringify({ note: 'Thiếu chữ ký bên mua' }));
   });
 
-  it('cho nhân viên gửi nháp vào hàng chờ nhưng ẩn các thao tác của quản lý', async () => {
+  it('đưa hồ sơ cần kiểm tra vào hàng chờ và ẩn các thao tác của quản lý', async () => {
     auth.roles = ['CAR_SALES_STAFF'];
     status = 'DRAFT';
     const client = renderDetail();
     client.setQueryData(['sales', 'review-queue', 'manager-1'], []);
-    fireEvent.click(await screen.findByRole('button', { name: 'Gửi quản lý kiểm tra' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Chốt bản in' }));
     expect(await screen.findByText(/Hợp đồng đã chuyển vào hàng chờ SALES_MANAGER/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Duyệt hợp đồng' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Yêu cầu chỉnh sửa' })).toBeNull();
     await waitFor(() => expect(client.getQueryState(['sales', 'review-queue', 'manager-1'])?.isInvalidated).toBe(true));
+  });
+
+  it('mở bản in và nộp scan sau khi chốt tự động, vẫn cảnh báo lượt giữ chưa khóa cọc', async () => {
+    auth.roles = ['CAR_SALES_STAFF'];
+    auth.id = 'staff-1';
+    status = 'DRAFT';
+    paymentStatus = 'DRAFT';
+    reservationStatus = 'PENDING_DEPOSIT';
+    submittedStatus = 'APPROVED';
+    const client = renderDetail();
+    expect(await screen.findByText('Giữ VIN chưa khóa cọc.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '/staff/finance/sales' })).toBeNull();
+    const printButton = screen.getByRole<HTMLButtonElement>('button', { name: /^in hợp đồng$/i });
+    expect(printButton.disabled).toBe(true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Chốt bản in' }));
+    expect(await screen.findByText('Hệ thống chốt bản in tự động')).toBeTruthy();
+    await waitFor(() => expect(printButton.disabled).toBe(false));
+    expect(screen.getByLabelText('Bản scan đã ký với khách')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Duyệt hợp đồng' })).toBeNull();
+    expect(client.getQueryData(['sales', 'contract', 'contract-1'])).toMatchObject({ signedAt: null });
+  });
+
+  it('cho Thu ngân mở đúng lượt giữ và bỏ cảnh báo sau khi tải lại trạng thái LOCKED', async () => {
+    auth.roles = ['FINANCE_CASHIER'];
+    reservationStatus = 'PENDING_DEPOSIT';
+    status = 'APPROVED';
+    renderDetail();
+    expect((await screen.findByRole('link', { name: '/staff/finance/sales' })).getAttribute('href'))
+      .toBe('/staff/finance/sales?kind=deposit&source=hold-1');
+    reservationStatus = 'LOCKED';
+    fireEvent.click(screen.getByRole('button', { name: 'Tải lại tiến độ' }));
+    await waitFor(() => expect(screen.queryByText('Giữ VIN chưa khóa cọc.')).toBeNull());
+  });
+
+  it('hiển thị lỗi xác minh trước khi khóa cọc và giữ nguyên trạng thái chờ xác minh', async () => {
+    startSignatureReview();
+    reservationStatus = 'PENDING_DEPOSIT';
+    apiError = 'DEPOSIT_NOT_CONFIRMED';
+    const client = renderDetail();
+    fireEvent.click(await screen.findByRole('button', { name: 'Xác minh chữ ký' }));
+    confirmAction();
+    expect((await within(screen.getByRole('dialog')).findByRole('alert')).textContent)
+      .toContain('cần xác nhận tiền cọc và khóa VIN trước');
+    expect(client.getQueryData(['sales', 'contract-workflow', 'contract-1']))
+      .toMatchObject({ status: 'PENDING_SIGNATURE_VERIFICATION', latestSignedDocument: { status: 'PENDING' } });
+    expect(client.getQueryData(['sales', 'contract', 'contract-1'])).toMatchObject({ signedAt: null });
   });
 });

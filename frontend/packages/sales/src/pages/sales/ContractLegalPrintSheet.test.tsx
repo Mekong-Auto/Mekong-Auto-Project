@@ -15,7 +15,7 @@ vi.mock('@mekong/auth', () => ({
 vi.mock('@mekong/api-client', () => ({ apiEndpoints: { sales: 'http://gateway.test' } }));
 vi.mock('./ContractPreDeliveryAccessories', () => ({ ContractPreDeliveryAccessories: () => null }));
 vi.mock('./ContractRegistrationExpense', () => ({ ContractRegistrationExpense: () => null }));
-vi.mock('./ContractVehicleHandover', () => ({ ContractVehicleHandover: () => null }));
+vi.mock('./ContractHandoverSummary', () => ({ ContractHandoverSummary: () => null }));
 
 const contract: SalesContract = {
   id: 'contract-1', contractNumber: 'HDMB-2026-0208', leadId: 'lead-1', customerId: 'customer-1',
@@ -82,7 +82,7 @@ afterEach(() => {
 });
 
 describe('Bản in hợp đồng mua bán xe ô tô', () => {
-  it('tự điền từ hợp đồng và CRM, in tên đã sửa trên 3 trang và giữ chế độ in tóm tắt', async () => {
+  it('tự điền từ hợp đồng và CRM, in tên đã sửa trên 3 trang', async () => {
     const fetchMock = renderContract({
       ...customer, dateOfBirth: '1988-05-04', identityIssueDate: '2022-06-03',
       identityIssuePlace: 'Công an Đồng Nai', permanentAddress: 'Biên Hòa, Đồng Nai',
@@ -106,7 +106,7 @@ describe('Bản in hợp đồng mua bán xe ô tô', () => {
     expect((dialog.getByLabelText('Đại diện bên bán') as HTMLInputElement).readOnly).toBe(true);
     fireEvent.click(dialog.getByRole('button', { name: 'Lưu dữ liệu in' }));
     expect(printedSheets).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'In hợp đồng (3 trang)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'in hợp đồng' }));
     expect(screen.queryByRole('dialog')).toBeNull();
 
     expect(printedSheets).toHaveLength(1);
@@ -127,8 +127,7 @@ describe('Bản in hợp đồng mua bán xe ô tô', () => {
     const reopened = await openPrintDialog();
     expect((reopened.getByLabelText('Họ tên bên mua') as HTMLInputElement).value).toBe('Trần Thị Bình');
     fireEvent.click(reopened.getByRole('button', { name: 'Quay lại' }));
-    fireEvent.click(screen.getByRole('button', { name: 'In tóm tắt' }));
-    expect(printedSheets).toEqual([printSheet, null]);
+    expect(printedSheets).toEqual([printSheet]);
     expect(fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true);
   });
 
@@ -142,7 +141,7 @@ describe('Bản in hợp đồng mua bán xe ô tô', () => {
     expect((dialog.getByLabelText('Ngày cấp') as HTMLInputElement).value).toBe('');
 
     fireEvent.click(dialog.getByRole('button', { name: 'Quay lại' }));
-    fireEvent.click(screen.getByRole('button', { name: 'In hợp đồng (3 trang)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'in hợp đồng' }));
     const sheet = within(document.getElementById('contract-legal-print-sheet')!);
     expect(sheet.getByText('Cấp ngày: ............')).toBeDefined();
     expect(sheet.getByText('Biển số: ............')).toBeDefined();
@@ -160,7 +159,7 @@ describe('Bản in hợp đồng mua bán xe ô tô', () => {
     });
     renderContract(customer);
     const print = vi.spyOn(window, 'print').mockImplementation(() => {});
-    fireEvent.click(await screen.findByRole('button', { name: 'In hợp đồng (3 trang)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'in hợp đồng' }));
 
     expect(print).toHaveBeenCalledOnce();
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -179,7 +178,7 @@ describe('Bản in hợp đồng mua bán xe ô tô', () => {
     }));
     renderContract(customer, { ...contract, signedAt: null }, 'APPROVED');
     vi.spyOn(window, 'print').mockImplementation(() => {});
-    const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'In hợp đồng (3 trang)' });
+    const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'in hợp đồng' });
     await waitFor(() => expect(button.disabled).toBe(false));
     fireEvent.click(button);
     const sheet = within(document.getElementById('contract-legal-print-sheet')!);
@@ -201,7 +200,7 @@ describe('Bản in hợp đồng mua bán xe ô tô', () => {
     const dialog = await openPrintDialog();
     fireEvent.change(dialog.getByLabelText('Họ tên bên mua'), { target: { value: 'Tên đã sửa' } });
     fireEvent.click(dialog.getByRole('button', { name: 'Lưu dữ liệu in' }));
-    fireEvent.click(screen.getByRole('button', { name: 'In hợp đồng (3 trang)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'in hợp đồng' }));
     expect(screen.getByRole('alert').textContent).toContain('Nội dung vượt quá khổ A4');
     const reopened = await openPrintDialog();
     expect((reopened.getByLabelText('Họ tên bên mua') as HTMLInputElement).value).toBe('Tên đã sửa');
@@ -216,33 +215,33 @@ it.each(['SALES_MANAGER', 'FINANCE_CASHIER'])('đọc dữ liệu pháp nhân v�
   renderContract(customer, { ...contract, printSupplement: {
     companyName: 'Công ty thử', signingLocation: 'Đồng Nai', paymentSchedule: 'Đợt 1\nĐợt 2', deliveryConditions: 'Có biên bản',
   } }, 'VERIFIED');
-  await screen.findByRole('heading', { name: 'Thông tin bổ sung hợp đồng' });
-  expect(screen.getByText(/Công ty thử/)).toBeTruthy();
-  expect(screen.getByText(/Đợt 1.*Đợt 2/)).toBeTruthy();
-  expect(screen.getByText(/Có biên bản/)).toBeTruthy();
+  const printBtn = await screen.findByRole<HTMLButtonElement>('button', { name: 'in hợp đồng' });
+  await waitFor(() => expect(printBtn.disabled).toBe(false));
+  vi.spyOn(window, 'print').mockImplementation(() => {});
+  fireEvent.click(printBtn);
+  const sheet = within(document.getElementById('contract-legal-print-sheet')!);
+  expect(sheet.getByText(/Công ty thử/)).toBeTruthy();
+  expect(sheet.getByText(/Đồng Nai/)).toBeTruthy();
   if (role === 'FINANCE_CASHIER') expect(screen.queryByRole('button', { name: 'Chỉnh bản in' })).toBeNull();
 });
 
-it('lưu chỉnh sửa và nhập thông tin cũ vào DB bằng PATCH có chủ đích', async () => {
-  localStorage.setItem(contractPrintDraftKey('staff-1', contract.id), JSON.stringify({ companyName: 'Công ty cũ', buyerName: 'Tên cục bộ' }));
+it('lưu chỉnh sửa thông tin bổ sung vào DB bằng PATCH có chủ đích', async () => {
   const fetchMock = renderContract(customer, { ...contract, signedAt: null }, 'CHANGES_REQUESTED');
-  const load = await screen.findByRole('button', { name: 'Lưu thông tin cũ vào hợp đồng' });
-  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
-  fireEvent.click(load);
-  expect(await screen.findByText('Công ty cũ')).toBeTruthy();
   const dialog = await openPrintDialog();
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
   fireEvent.change(dialog.getByLabelText('Địa điểm ký kết'), { target: { value: 'Biên Hòa' } });
   fireEvent.click(dialog.getByRole('button', { name: 'Lưu dữ liệu in' }));
-  expect(await screen.findByText('Biên Hòa')).toBeTruthy();
-  const patches = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH');
-  expect(patches.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
-    { printSupplement: { companyName: 'Công ty cũ' } }, { printSupplement: { signingLocation: 'Biên Hòa' } },
-  ]);
+  await waitFor(() => {
+    const patches = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH');
+    expect(patches.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { printSupplement: { signingLocation: 'Biên Hòa' } },
+    ]);
+  });
 });
 
 describe('Duyệt và nộp bản scan hợp đồng', () => {
   it.each([
-    ['DRAFT', 'Bản in chính thức mở sau khi quản lý duyệt hợp đồng.'],
+    ['DRAFT', 'Chốt bản in để mở chức năng in hợp đồng.'],
     ['PENDING_REVIEW', 'Bản in chính thức mở sau khi quản lý duyệt hợp đồng.'],
     ['CHANGES_REQUESTED', 'Bản in chính thức mở sau khi quản lý duyệt hợp đồng.'],
     ['PENDING_SIGNATURE_VERIFICATION', 'Bản scan đang chờ quản lý xác minh.'],
@@ -250,26 +249,20 @@ describe('Duyệt và nộp bản scan hợp đồng', () => {
     renderContract(customer, { ...contract, signedAt: null }, status);
     const print = vi.spyOn(window, 'print').mockImplementation(() => {});
     expect(await screen.findByText(reason)).toBeDefined();
-    const officialPrint = screen.getByRole<HTMLButtonElement>('button', { name: 'In hợp đồng (3 trang)' });
+    const officialPrint = screen.getByRole<HTMLButtonElement>('button', { name: 'in hợp đồng' });
     expect(officialPrint.disabled).toBe(true);
     fireEvent.click(officialPrint);
     expect(print).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'In tóm tắt' }));
-    expect(print).toHaveBeenCalledOnce();
   });
 
-  it('hiện ba bước sau khi duyệt, chặn file sai và gửi đúng bản scan để quản lý xác minh', async () => {
+  it('chặn file sai và gửi đúng bản scan để quản lý xác minh', async () => {
     const fetchMock = renderContract(customer, { ...contract, signedAt: null }, 'APPROVED');
     const guide = within(await screen.findByRole('region', { name: 'Ký và nộp bản scan' }));
-    expect(guide.getAllByRole('listitem')).toHaveLength(3);
-    expect(guide.getByText(/để hai bên ký tươi/)).toBeDefined();
-    expect(guide.getByText(/PDF, JPG hoặc PNG, tối đa 10 MB/)).toBeDefined();
-    expect(guide.getByText(/Quản lý bán hàng sẽ kiểm tra và xác minh/)).toBeDefined();
-    expect(guide.getByText('Đã xác minh bản ký')).toBeDefined();
-    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'In hợp đồng (3 trang)' }).disabled).toBe(false));
-    const input = guide.getByLabelText('Bản scan đã ký với khách');
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'in hợp đồng' }).disabled).toBe(false));
+    const input = guide.getByLabelText<HTMLInputElement>('Bản scan đã ký với khách');
     const submit = guide.getByRole<HTMLButtonElement>('button', { name: 'Tải lên & gửi xác minh' });
     expect(submit.disabled).toBe(true);
+    expect(input.multiple).toBe(true);
 
     fireEvent.change(input, { target: { files: [new File(['text'], 'hop-dong.txt', { type: 'text/plain' })] } });
     expect(guide.getByRole('alert').textContent).toBe('Chỉ nhận file PDF, JPG hoặc PNG.');
@@ -288,6 +281,36 @@ describe('Duyệt và nộp bản scan hợp đồng', () => {
     expect(await screen.findByText('Bản scan đang chờ quản lý xác minh.')).toBeDefined();
     const upload = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith('/workflow/signed-document') && init?.method === 'POST');
     expect((upload?.[1]?.body as FormData).get('file')).toBe(validFile);
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'In hợp đồng (3 trang)' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'in hợp đồng' }).disabled).toBe(true);
+  });
+
+  it('liệt kê nhiều ảnh theo thứ tự và nộp một PDF cho quản lý xác minh', async () => {
+    const fetchMock = renderContract(customer, { ...contract, signedAt: null }, 'APPROVED');
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 800, height: 1200, close: vi.fn() }));
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillRect: vi.fn(), drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) => callback(new Blob(['jpeg'])));
+
+    const guide = within(await screen.findByRole('region', { name: 'Ký và nộp bản scan' }));
+    const input = guide.getByLabelText('Bản scan đã ký với khách');
+    const pdf = new File(['%PDF'], 'trang.pdf', { type: 'application/pdf' });
+    const files = [new File(['1'], 'trang-1.jpg', { type: 'image/jpeg' }),
+      new File(['2'], 'trang-2.png', { type: 'image/png' })];
+
+    fireEvent.change(input, { target: { files: [pdf, files[0]] } });
+    expect(guide.getByRole('alert').textContent).toMatch(/Không chọn PDF cùng các file khác/);
+    expect(guide.getByRole<HTMLButtonElement>('button', { name: 'Tải lên & gửi xác minh' }).disabled).toBe(true);
+    fireEvent.change(input, { target: { files } });
+    const selected = within(guide.getByRole('list', { name: 'Các trang scan đã chọn' }));
+    expect(selected.getAllByRole('listitem').map((page) => page.textContent)).toEqual(files.map((file) => file.name));
+    fireEvent.click(guide.getByRole('button', { name: 'Tải lên & gửi xác minh' }));
+
+    expect(await screen.findByText('Bản scan đang chờ quản lý xác minh.')).toBeTruthy();
+    const uploads = fetchMock.mock.calls.filter(([url, init]) => String(url).endsWith('/workflow/signed-document') && init?.method === 'POST');
+    expect(uploads).toHaveLength(1);
+    const form = uploads[0][1]?.body as FormData;
+    expect(form.getAll('file')).toHaveLength(1);
+    expect(form.get('file')).toMatchObject({ name: 'ban-scan-da-ky.pdf', type: 'application/pdf' });
   });
 });

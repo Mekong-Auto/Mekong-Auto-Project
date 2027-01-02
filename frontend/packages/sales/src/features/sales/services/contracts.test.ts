@@ -120,8 +120,10 @@ describe('contract creation eligibility', () => {
     });
 
     const eligibleReservation = reservation('eligible', 'approved');
+    const eligibleLockedReservation = reservation('eligible-locked', 'approved', 'LOCKED');
     const usedReservation = reservation('used', 'approved-used', 'LOCKED');
     const expiredReservation = reservation('expired', 'approved', 'LOCKED', -1);
+    const expiredPendingReservation = reservation('expired-pending', 'approved', 'PENDING_DEPOSIT', -1);
     const pendingQuoteReservation = reservation('pending-quote', 'pending');
     const expiredQuoteReservation = reservation('expired-quote', 'expired-quote');
     mocks.getSalesApi.mockImplementation((path: string, _token: string, params?: URLSearchParams) => {
@@ -151,8 +153,8 @@ describe('contract creation eligibility', () => {
 
       const status = params?.get('status');
       const reservations = status === 'PENDING_DEPOSIT'
-        ? [eligibleReservation, pendingQuoteReservation, expiredQuoteReservation]
-        : [usedReservation, expiredReservation];
+        ? [eligibleReservation, pendingQuoteReservation, expiredQuoteReservation, expiredPendingReservation]
+        : [eligibleLockedReservation, usedReservation, expiredReservation];
       return Promise.resolve(page(reservations));
     });
     mocks.listQuotations.mockResolvedValue({
@@ -167,9 +169,10 @@ describe('contract creation eligibility', () => {
 
     const result = await listContractCandidates('access-token');
 
-    expect(result).toHaveLength(1);
-    expect(result[0].reservation.id).toBe(eligibleReservation.id);
-    expect(result[0].quotation.quotationCode).toBe('Q-approved');
+    expect(result.map(({ reservation, quotation }) => [reservation.id, quotation.quotationCode])).toEqual([
+      [eligibleReservation.id, 'Q-approved'],
+      [eligibleLockedReservation.id, 'Q-approved'],
+    ]);
     expect(mocks.getSalesApi).toHaveBeenCalledWith(
       'vin-reservations',
       'access-token',

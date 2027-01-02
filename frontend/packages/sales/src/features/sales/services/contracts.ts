@@ -177,10 +177,12 @@ export function quotationDiscountBreakdown(quotation: QuotationResponse): {
   };
 }
 
-export async function getContractWorkflow(contractId: string, accessToken: string): Promise<ContractWorkflow> {
+export async function getContractWorkflow(contractId: string, accessToken: string, signal?: AbortSignal): Promise<ContractWorkflow> {
   const payload = await getSalesApi<ContractWorkflow>(
     `contracts/${encodeURIComponent(contractId)}/workflow`,
     accessToken,
+    undefined,
+    signal,
   );
   return payload.data;
 }
@@ -373,22 +375,54 @@ function validatePage<T>(
   return { items: data, meta };
 }
 
-async function listContractPage(accessToken: string, page: number): Promise<PageResult<SalesContract>> {
+async function listContractPage(accessToken: string, page: number, signal?: AbortSignal): Promise<PageResult<SalesContract>> {
   const params = new URLSearchParams({ page: String(page), pageSize: '100', sort: 'createdAt,desc' });
-  const payload = await getSalesApi<SalesContract[]>('contracts', accessToken, params);
+  const payload = await getSalesApi<SalesContract[]>('contracts', accessToken, params, signal);
   return validatePage(payload.data, payload.meta, isContract, 'hợp đồng');
 }
 
-export async function listAllContracts(accessToken: string): Promise<SalesContract[]> {
-  const firstPage = await listContractPage(accessToken, 1);
+export async function listAllContracts(accessToken: string, signal?: AbortSignal): Promise<SalesContract[]> {
+  const firstPage = await listContractPage(accessToken, 1, signal);
   if (firstPage.meta.totalPages <= 1) return firstPage.items;
 
   const otherPages = await Promise.all(
     Array.from({ length: firstPage.meta.totalPages - 1 }, (_, index) =>
-      listContractPage(accessToken, index + 2),
+      listContractPage(accessToken, index + 2, signal),
     ),
   );
   return [...firstPage.items, ...otherPages.flatMap((page) => page.items)];
+}
+
+export async function listReadableContractReviews(accessToken: string, signal?: AbortSignal): Promise<ContractReviewQueueItem[]> {
+  // The approval queue is reserved for Sales Managers. Directors can read individual workflows.
+  const contracts = (await listAllContracts(accessToken, signal))
+    .filter((contract) => contract.contractStatus !== 'CANCELLED');
+  const pending: ContractReviewQueueItem[] = [];
+  const batchSize = 12;
+  for (let start = 0; start < contracts.length; start += batchSize) {
+    signal?.throwIfAborted();
+    const entries = await Promise.all(contracts.slice(start, start + batchSize).map(async (contract) => ({
+      contract,
+      workflow: await getContractWorkflow(contract.id, accessToken, signal),
+    })));
+    for (const { contract, workflow } of entries) {
+      if (workflow.status !== 'PENDING_REVIEW' && workflow.status !== 'PENDING_SIGNATURE_VERIFICATION') continue;
+      pending.push({
+        contractId: contract.id,
+        contractNumber: contract.contractNumber,
+        vin: contract.vin,
+        customerId: contract.customerId,
+        customerName: contract.customer?.fullName ?? 'Chưa có tên khách hàng',
+        salesStaffId: contract.salesStaffId,
+        totalPrice: contract.totalPrice,
+        paymentStatus: contract.contractStatus,
+        workflowStatus: workflow.status,
+        createdAt: contract.createdAt,
+        latestSignedDocument: workflow.latestSignedDocument,
+      });
+    }
+  }
+  return pending;
 }
 
 async function listReservationPage(
@@ -405,22 +439,6 @@ async function listReservationPage(
   if (filters.expired !== undefined) params.set('expired', String(filters.expired));
   const payload = await getSalesApi<VinReservation[]>('vin-reservations', accessToken, params);
   return validatePage(payload.data, payload.meta, isReservation, 'giữ VIN');
-}
-
-async function listActiveReservations(
-  accessToken: string,
-  status: Extract<VinReservationStatus, 'PENDING_DEPOSIT' | 'LOCKED'>,
-): Promise<VinReservation[]> {
-  const filters = { status, expired: false };
-  const firstPage = await listReservationPage(accessToken, 1, filters);
-  if (firstPage.meta.totalPages <= 1) return firstPage.items;
-
-  const otherPages = await Promise.all(
-    Array.from({ length: firstPage.meta.totalPages - 1 }, (_, index) =>
-      listReservationPage(accessToken, index + 2, filters),
-    ),
-  );
-  return [...firstPage.items, ...otherPages.flatMap((page) => page.items)];
 }
 
 export async function listAllVinReservations(
@@ -481,10 +499,18 @@ export async function cancelVinReservation(
   return payload.data;
 }
 
+export function isContractDraftReservation(
+  reservation: Pick<VinReservation, 'status' | 'expiresAt'>,
+  now: number,
+): boolean {
+  return (reservation.status === 'PENDING_DEPOSIT' || reservation.status === 'LOCKED')
+    && Date.parse(reservation.expiresAt) > now;
+}
+
 export async function listContractCandidates(accessToken: string): Promise<ContractCandidate[]> {
   const [pendingDeposit, locked, quotations, contracts] = await Promise.all([
-    listActiveReservations(accessToken, 'PENDING_DEPOSIT'),
-    listActiveReservations(accessToken, 'LOCKED'),
+    listAllVinReservations(accessToken, { status: 'PENDING_DEPOSIT', expired: false }),
+    listAllVinReservations(accessToken, { status: 'LOCKED', expired: false }),
     listQuotations(accessToken),
     listAllContracts(accessToken),
   ]);
@@ -505,7 +531,7 @@ export async function listContractCandidates(accessToken: string): Promise<Contr
   return [...pendingDeposit, ...locked]
     .filter(
       (reservation) =>
-        new Date(reservation.expiresAt).getTime() > now &&
+        isContractDraftReservation(reservation, now) &&
         reservation.quotationId !== null &&
         !reservationsWithContracts.has(reservation.id),
     )

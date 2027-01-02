@@ -1,4 +1,5 @@
 import { useSalesBasePath } from './sales-navigation';
+import { ContractDepositNotice } from './ContractDepositNotice';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -26,6 +27,7 @@ import {
   contractErrorMessage,
   createContract,
   getContractLead,
+  isContractDraftReservation,
   listContractCandidates,
   quotationDiscountBreakdown,
   type ContractCandidate,
@@ -36,7 +38,7 @@ import { listVinInventory } from '../../features/sales/services/vin-reservations
 import { EMPTY_PRINT_DRAFT, contractPrintDraftKey, customerPrintFields, leadPrintFields, pickPrintSupplement, quotedAccessories, type ContractLegalPrintDraft, type ContractPrintDraftPatch } from '../../features/sales/lib/contract-print-draft';
 import { formatVietnameseMoney, vietnameseMoneyWords } from '../../features/sales/lib/vietnamese-money-words';
 import { saveSessionPrintFields } from './contract-print-storage';
-import { isCurrentApprovedQuotation, isLockedReservation } from './sales-contract-links';
+import { isCurrentApprovedQuotation } from './sales-contract-links';
 
 const fieldClass =
   'mt-1.5 h-11 w-full rounded-xl border border-line bg-white px-3.5 text-[13px] text-ink outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100';
@@ -357,10 +359,18 @@ export function CreateContractPage() {
   const canResolvePrefill = canWrite && wantsPrefill && candidatesQuery.isSuccess
     && (!candidates.length || candidateLeadsQuery.isSuccess) && !hasManualSelection;
   const now = Date.now();
+  const unlinkedCandidates = candidates.flatMap(({ quotation, reservation }) => {
+    const lead = leadsById.get(quotation.leadId);
+    if (!lead || lead.customerId != null || !isCurrentApprovedQuotation(quotation, now)
+      || !isContractDraftReservation(reservation, now)) return [];
+    return [{ lead, quotation, reservation }];
+  });
+  const matchesRequestedSource = ({ quotation, reservation }: (typeof candidates)[number]) =>
+    (!requestedReservationId || reservation.id === requestedReservationId)
+    && (!requestedQuotationId || quotation.id === requestedQuotationId);
   const requestedCandidate = canResolvePrefill ? candidates.find(({ quotation, reservation }) => {
-    if (requestedReservationId && reservation.id !== requestedReservationId) return false;
-    if (requestedQuotationId && quotation.id !== requestedQuotationId) return false;
-    if (!isCurrentApprovedQuotation(quotation, now) || !isLockedReservation(reservation, now)) return false;
+    if (!matchesRequestedSource({ quotation, reservation })) return false;
+    if (!isCurrentApprovedQuotation(quotation, now) || !isContractDraftReservation(reservation, now)) return false;
     const lead = leadsById.get(quotation.leadId);
     return Boolean(lead && canCreateForLead(lead));
   }) : undefined;
@@ -526,15 +536,8 @@ export function CreateContractPage() {
       [description.trim(), dueDate && formatDate(dueDate), formatVietnameseMoney(amount)].filter(Boolean).join(' · ')
     )).filter(Boolean).join('\n'),
   };
-  const holdIsActive = Boolean(
-    selectedCandidate &&
-      new Date(selectedCandidate.reservation.expiresAt).getTime() > Date.now(),
-  );
-  const quotationIsValid = Boolean(
-    selectedCandidate &&
-      (!selectedCandidate.quotation.validUntil ||
-        new Date(selectedCandidate.quotation.validUntil).getTime() > Date.now()),
-  );
+  const holdIsActive = selectedCandidate && isContractDraftReservation(selectedCandidate.reservation, now);
+  const quotationIsValid = selectedCandidate && isCurrentApprovedQuotation(selectedCandidate.quotation, now);
   const leadIsEligible = Boolean(lead && canCreateForLead(lead));
   const isReady = Boolean(selectedCandidate && leadIsEligible && holdIsActive && quotationIsValid);
   const loadingPrintData = (buyerSource === 'CUSTOMER' && customerQuery.isFetching && !customer)
@@ -545,8 +548,12 @@ export function CreateContractPage() {
     mutationFn: (printSnapshot: ContractLegalPrintDraft) => {
       if (!accessToken || !selectedCandidate) throw new Error('Chưa chọn lượt giữ VIN hợp lệ.');
       if (!lead || !canCreateForLead(lead)) throw new Error('Lead chưa đủ điều kiện lập hợp đồng.');
-      if (new Date(selectedCandidate.reservation.expiresAt).getTime() <= Date.now()) {
-        throw new Error('Lượt giữ VIN đã hết hạn. Hãy tạo hợp đồng từ một VIN đang được giữ hợp lệ.');
+      const submittedAt = Date.now();
+      if (!isContractDraftReservation(selectedCandidate.reservation, submittedAt)) {
+        throw new Error('Lượt giữ VIN không còn hiệu lực. Hãy chọn lượt giữ khác để tạo hợp đồng.');
+      }
+      if (!isCurrentApprovedQuotation(selectedCandidate.quotation, submittedAt)) {
+        throw new Error('Báo giá không còn đủ điều kiện lập hợp đồng.');
       }
       const printSupplement = Object.fromEntries(Object.entries(pickPrintSupplement(printSnapshot))
         .filter(([, value]) => value.trim().length > 0));
@@ -602,9 +609,23 @@ export function CreateContractPage() {
       <form onSubmit={handleSubmit} className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-4">
           <Section title="01 · Nguồn dữ liệu" icon={<FileCheck2 size={17} />}>
-            {canResolvePrefill && !requestedCandidate && attemptedPrefill.current !== locationKey && (
+            {unlinkedCandidates.length > 0 && (
+              <div role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <p className="font-bold">Lead chưa được gắn Hồ sơ khách hàng nên chưa thể lập hợp đồng.</p>
+                <ul className="my-2 max-h-40 list-disc space-y-1 overflow-y-auto pl-4">
+                  {unlinkedCandidates.map(({ lead, reservation }) => (
+                    <li key={reservation.id}>{customerName(lead)} · {lead.leadCode} · VIN {reservation.vin}</li>
+                  ))}
+                </ul>
+                <Link to={`${salesBasePath}/leads`} className="font-bold text-brand-700 hover:underline">
+                  Mở danh sách Lead để gắn Hồ sơ khách hàng
+                </Link>
+              </div>
+            )}
+            {canResolvePrefill && !requestedCandidate && attemptedPrefill.current !== locationKey
+              && !unlinkedCandidates.some(matchesRequestedSource) && (
               <p role="status" className="mb-3 rounded-xl bg-amber-50 p-3 text-[11px] text-amber-900">
-                Không tìm thấy lượt giữ đã khóa còn hiệu lực khớp với liên kết. Vui lòng kiểm tra báo giá và lượt giữ VIN.
+                Không tìm thấy lượt giữ VIN còn hiệu lực khớp với liên kết. Vui lòng kiểm tra báo giá và lượt giữ VIN.
               </p>
             )}
             {candidatesQuery.isPending ? (
@@ -711,7 +732,7 @@ export function CreateContractPage() {
                     <option value="">Chọn VIN còn hạn…</option>
                     {quoteReservations.map(({ reservation }) => (
                       <option key={reservation.id} value={reservation.id}>
-                        {reservation.vin} · hết hạn {new Date(reservation.expiresAt).toLocaleString('vi-VN')}
+                        {reservation.vin} · {reservation.status === 'PENDING_DEPOSIT' ? 'Chờ cọc' : 'Đã khóa cọc'} · hết hạn {new Date(reservation.expiresAt).toLocaleString('vi-VN')}
                       </option>
                     ))}
                   </select>
@@ -720,6 +741,7 @@ export function CreateContractPage() {
                   </span>
                 </label>
               </div>
+              {selectedCandidate?.reservation.status === 'PENDING_DEPOSIT' && <ContractDepositNotice />}
               </>
             )}
 

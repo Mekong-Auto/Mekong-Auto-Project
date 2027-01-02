@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
-import { useInRouterContext, useNavigate } from 'react-router-dom';
+import { useInRouterContext, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { AlertCircle, ArrowRight, CheckCircle2, LogIn, Plus, Trash2, UserCheck, X } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
 import { getPartAvailability } from '../lib/part-availability';
@@ -70,17 +70,26 @@ export interface PartOrderModalProps {
   onClose: () => void;
 }
 
-export function PartOrderModal({
+export function PartOrderModal(props: PartOrderModalProps) {
+  const inRouter = useInRouterContext();
+  return inRouter ? <RoutedPartOrderModal {...props} /> : <PartOrderModalContent {...props} />;
+}
+
+function RoutedPartOrderModal(props: PartOrderModalProps) {
+  const navigate = useNavigate();
+  return <PartOrderModalContent {...props} navigate={navigate} />;
+}
+
+function PartOrderModalContent({
   part,
   initialOrderType = 'service',
   carPlatePlaceholder = 'Ví dụ: Vios 60A-123.45',
   autoCloseDelayMs = 6000,
   onClose,
-}: PartOrderModalProps) {
+  navigate,
+}: PartOrderModalProps & { navigate?: NavigateFunction }) {
   const { isAuthenticated, session, user } = useAuth();
   const queryClient = useContext(QueryClientContext);
-  const inRouter = useInRouterContext();
-  const navigate = inRouter ? useNavigate() : null;
 
   const accountName = (user?.displayName ?? '').trim();
   const accountPhone = normalizeVietnamesePhone(user?.phone ?? '');

@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VehiclesPage } from './VehiclesPage';
-import type { InventoryVehicle, PdiInspection, VehiclePdiHistory } from '../../features/vehicle/types';
+import type { InventoryVehicle, PdiInspection, VehiclePdiHistory } from '@mekong/sales/features/vehicle/types';
 
 const auth = vi.hoisted(() => ({ role: 'ROLE_VEHICLE_WAREHOUSE' }));
 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, Field, Modal, Textarea } from '@mekong/ui';
-import { Download } from 'lucide-react';
+import { SignedScanActions } from './SignedScanActions';
 import { refreshContractWorkflow } from '../../features/sales/hooks/refresh-contract-workflow';
 import {
   approveContractReview,
@@ -26,28 +26,14 @@ export function ContractScanDownload({ contractId, contractNumber, accessToken, 
   label: string;
   disabled?: boolean;
 }) {
-  const download = useMutation({
-    mutationFn: () => downloadSignedContractDocument(contractId, documentId, accessToken),
-    onSuccess: (file) => {
-      const contentType = file.type.split(';')[0].trim();
-      const extension = contentType === 'application/pdf' ? 'pdf' : contentType === 'image/jpeg' ? 'jpg' : 'png';
-      const url = URL.createObjectURL(file);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `${contractNumber.replace(/[^A-Za-z0-9._-]/g, '_')}-signed.${extension}`;
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    },
-  });
-
   return (
-    <div className="space-y-1">
-      <Button type="button" size="sm" variant="outline" disabled={disabled || download.isPending}
-        onClick={() => download.mutate()}>
-        <Download size={13} /> {download.isPending ? 'Đang tải bản scan…' : label}
-      </Button>
-      {download.isError && <p role="alert" className="text-xs text-red-800">{contractErrorMessage(download.error)}</p>}
-    </div>
+    <SignedScanActions
+      loadScan={() => downloadSignedContractDocument(contractId, documentId, accessToken)}
+      fileName={`${contractNumber}-signed`}
+      downloadLabel={label}
+      describeError={contractErrorMessage}
+      disabled={disabled}
+    />
   );
 }
 

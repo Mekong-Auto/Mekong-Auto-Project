@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@mekong/auth';
 import { Button, Card, DataTable, PageHeader, formatVND } from '@mekong/ui';
 import { salesCashierKind } from '../../app/nav';
@@ -58,6 +58,10 @@ function normalizeCashierSearch(value: string) {
   return value.trim().toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replaceAll('đ', 'd');
 }
 
+function cashierPhoneSearch(needle: string) {
+  return /^[+\d().\s-]+$/.test(needle) ? needle.replace(/\D/g, '') : '';
+}
+
 function holdRemaining(expiresAt: string, now: number) {
   const minutes = Math.ceil((Date.parse(expiresAt) - now) / 60_000);
   if (!Number.isFinite(minutes)) return 'Chưa xác định hạn giữ';
@@ -83,12 +87,41 @@ export function SalesCashierPage() {
 
 type CashierTab = ReturnType<typeof salesCashierKind>;
 
+const cashierSectionTitles: Record<CashierTab, string> = {
+  deposit: 'Thu cọc giữ VIN',
+  payment: 'Thu tiền hợp đồng',
+  'registration-collect': 'Thu hộ đăng ký',
+  'registration-spent': 'Chi thực tế đăng ký',
+};
+
+function CashierSectionSwitcher({ active, disabled, onSelect }: {
+  active: CashierTab;
+  disabled: boolean;
+  onSelect: (tab: CashierTab) => void;
+}) {
+  return (
+    <div role="group" aria-label="Chuyển mục thu ngân" className="flex flex-wrap gap-2">
+      {(Object.keys(cashierSectionTitles) as CashierTab[]).map((section) => (
+        <Button key={section} type="button" variant={active === section ? 'primary' : 'outline'}
+          aria-pressed={active === section} disabled={disabled} onClick={() => onSelect(section)}>
+          {cashierSectionTitles[section]}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 function CashierForm({ userId, token }: { userId: string; token: string }) {
   const [params, setParams] = useSearchParams();
+  const { state } = useLocation();
   const tab = salesCashierKind(params.toString());
   const sourceId = params.get('source') ?? '';
-  const onSelectTab = (nextTab: CashierTab, nextSource = '') =>
-    setParams(nextSource ? { kind: nextTab, source: nextSource } : { kind: nextTab }, { replace: true });
+  // Internal navigation adds a kind to the URL even when the cashier opened the overview.
+  const showTabSwitcher = params.get('kind') !== tab || state?.cashierOverview === true;
+  const onSelectTab = (nextTab: CashierTab, nextSource = '') => setParams(
+    nextSource ? { kind: nextTab, source: nextSource } : { kind: nextTab },
+    { replace: true, state: showTabSwitcher ? { cashierOverview: true } : undefined },
+  );
 
   if (tab === 'registration-collect' || tab === 'registration-spent') {
     return (
@@ -97,6 +130,7 @@ function CashierForm({ userId, token }: { userId: string; token: string }) {
         token={token}
         tab={tab}
         sourceId={sourceId}
+        showTabSwitcher={showTabSwitcher}
         onSelectTab={onSelectTab}
       />
     );
@@ -107,6 +141,7 @@ function CashierForm({ userId, token }: { userId: string; token: string }) {
       token={token}
       kind={tab}
       sourceId={sourceId}
+      showTabSwitcher={showTabSwitcher}
       onSelectTab={onSelectTab}
     />
   );
@@ -117,12 +152,14 @@ function VehicleCashierPanel({
   token,
   kind,
   sourceId,
+  showTabSwitcher,
   onSelectTab,
 }: {
   userId: string;
   token: string;
   kind: ReceiptKind;
   sourceId: string;
+  showTabSwitcher: boolean;
   onSelectTab: (nextTab: CashierTab, source?: string) => void;
 }) {
   const storageKey = `sales-cashier:pending:${userId}`;
@@ -216,7 +253,7 @@ function VehicleCashierPanel({
           ? Math.max(0, selected.totalPrice - Number(activeBalance.salesConfirmedPaidAmount))
           : selected.remaining;
   const needle = normalizeCashierSearch(filter);
-  const phoneNeedle = /^[+\d().\s-]+$/.test(needle) ? needle.replace(/\D/g, '') : '';
+  const phoneNeedle = cashierPhoneSearch(needle);
   const visible = options.filter((option) => option === selected || normalizeCashierSearch(option.label).includes(needle)
     || Boolean(phoneNeedle && option.phone?.replace(/\D/g, '').includes(phoneNeedle)));
 
@@ -358,40 +395,15 @@ function VehicleCashierPanel({
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
-        title="Thu tiền bán xe"
+        title={showTabSwitcher ? 'Thu tiền bán xe' : cashierSectionTitles[kind]}
         sub="Ghi nhận cọc giữ VIN và thanh toán hợp đồng qua Finance."
       />
       <Card className="space-y-4 p-5">
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant={kind === 'deposit' ? 'primary' : 'outline'}
-            disabled={busy || unresolved}
-            onClick={() => selectSource('deposit')}
-          >
-            Thu cọc giữ VIN
-          </Button>
-          <Button
-            variant={kind === 'payment' ? 'primary' : 'outline'}
-            disabled={busy || unresolved}
-            onClick={() => selectSource('payment')}
-          >
-            Thu tiền hợp đồng
-          </Button>
-          <Button
-            variant="outline"
-            disabled={busy || unresolved}
-            onClick={() => onSelectTab('registration-collect')}
-          >
-            Thu hộ đăng ký
-          </Button>
-          <Button
-            variant="outline"
-            disabled={busy || unresolved}
-            onClick={() => onSelectTab('registration-spent')}
-          >
-            Chi thực tế đăng ký
-          </Button>
-        </div>
+        {showTabSwitcher && (
+          <CashierSectionSwitcher active={kind} disabled={busy || unresolved}
+            onSelect={(section) => section === 'deposit' || section === 'payment' ? selectSource(section) : onSelectTab(section)}
+          />
+        )}
         {!unresolved && (
           <>
             <label className="block space-y-1 text-sm">
@@ -649,12 +661,14 @@ function RegistrationExpenseCashierPanel({
   token,
   tab,
   sourceId,
+  showTabSwitcher,
   onSelectTab,
 }: {
   userId: string;
   token: string;
   tab: 'registration-collect' | 'registration-spent';
   sourceId: string;
+  showTabSwitcher: boolean;
   onSelectTab: (nextTab: CashierTab, source?: string) => void;
 }) {
   const entryType: RegistrationEntryType =
@@ -699,10 +713,13 @@ function RegistrationExpenseCashierPanel({
   const selected = cases.find((row) => row.id === sourceId);
   const canRecord = Boolean(selected && selected.status !== 'SETTLED' && !casesQuery.isError);
   const needle = normalizeCashierSearch(filter);
+  const phoneNeedle = cashierPhoneSearch(needle);
   const visible = cases.filter((row) => {
     const contract = contractsById.get(row.contractId);
-    const fields = [row.caseCode, row.contractId, contract?.contractNumber, contract?.customer?.fullName, contract?.vin];
-    return row === selected || normalizeCashierSearch(fields.join(' ')).includes(needle);
+    const phone = contract?.customer?.phone;
+    const fields = [row.caseCode, row.contractId, contract?.contractNumber, contract?.customer?.fullName, phone, contract?.vin];
+    return row === selected || normalizeCashierSearch(fields.join(' ')).includes(needle)
+      || Boolean(phoneNeedle && phone?.replace(/\D/g, '').includes(phoneNeedle));
   });
 
   const activeId = pending.attempt?.registrationExpenseId ?? pending.transaction?.registrationExpenseId ?? selected?.id ?? '';
@@ -794,37 +811,20 @@ function RegistrationExpenseCashierPanel({
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
-        title="Thu tiền bán xe"
+        title={showTabSwitcher ? 'Thu tiền bán xe' : cashierSectionTitles[tab]}
         sub="Ghi nhận cọc giữ VIN, thanh toán hợp đồng và thu hộ / chi thực tế chi phí đăng ký."
       />
       <Card className="space-y-4 p-5">
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={busy || unresolved} onClick={() => onSelectTab('deposit')}>
-            Thu cọc giữ VIN
-          </Button>
-          <Button variant="outline" disabled={busy || unresolved} onClick={() => onSelectTab('payment')}>
-            Thu tiền hợp đồng
-          </Button>
-          <Button
-            variant={tab === 'registration-collect' ? 'primary' : 'outline'}
-            disabled={busy || unresolved}
-            onClick={() => onSelectTab('registration-collect', sourceId)}
-          >
-            Thu hộ đăng ký
-          </Button>
-          <Button
-            variant={tab === 'registration-spent' ? 'primary' : 'outline'}
-            disabled={busy || unresolved}
-            onClick={() => onSelectTab('registration-spent', sourceId)}
-          >
-            Chi thực tế đăng ký
-          </Button>
-        </div>
+        {showTabSwitcher && (
+          <CashierSectionSwitcher active={tab} disabled={busy || unresolved}
+            onSelect={(section) => onSelectTab(section, section === 'registration-collect' || section === 'registration-spent' ? sourceId : '')}
+          />
+        )}
 
         {!unresolved && (
           <>
             <label className="block space-y-1 text-sm">
-              Tìm theo mã hồ sơ, hợp đồng, tên khách hoặc VIN
+              Tìm theo mã hồ sơ, hợp đồng, tên khách, SĐT hoặc VIN
               <input
                 className={inputClass}
                 value={filter}

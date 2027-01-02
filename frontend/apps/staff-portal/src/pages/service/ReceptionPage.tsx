@@ -63,7 +63,6 @@ import {
   type StaffJobCard,
   type StaffAppointmentStatus,
   type StaffFuelLevel,
-  type StaffRecallCampaign,
   type StaffReception,
   type StaffReceptionAppointmentLookup,
   type StaffReceptionDiagnosisStatus,

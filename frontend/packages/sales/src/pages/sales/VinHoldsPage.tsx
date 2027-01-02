@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { normalizeRole, useAuth } from '@mekong/auth';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useSalesBasePath } from './sales-navigation';
-import { isCurrentApprovedQuotation, isLockedReservation, newContractPath } from './sales-contract-links';
+import { VinVehiclePhoto } from './VinVehiclePhoto';
+import { isCurrentApprovedQuotation, newContractPath } from './sales-contract-links';
 import {
   Ban,
   CarFront,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock3,
@@ -23,7 +25,6 @@ import {
   EmptyState,
   PageHeader,
   SearchInput,
-  Segmented,
   StatCard,
   buttonClass,
   formatDateTime,
@@ -35,6 +36,7 @@ import type {
 } from '../../features/sales/types';
 import { listAllLeads, listLeadAssignees } from '../../features/sales/services/leads';
 import { listAllSalesContracts } from '../../features/sales/services/customer-sales';
+import { isContractDraftReservation } from '../../features/sales/services/contracts';
 import { listQuotations } from '../../features/sales/services/quotations';
 import { SalesApiError } from '../../features/sales/services/sales-api';
 import {
@@ -99,7 +101,7 @@ function isAwaitingDeposit(hold: VinReservationResponse, now: number): boolean {
 function DepositGuidance() {
   return (
     <p className="mt-1 text-[10px] leading-4 text-amber-800">
-      Chờ Thu ngân thu cọc tại <code>/staff/finance/sales</code> để khóa xe trước khi lập hợp đồng.
+      Có thể lập hợp đồng nháp. Chờ Thu ngân xác nhận cọc tại <code>/staff/finance/sales</code> trước khi xác minh ký.
     </p>
   );
 }
@@ -193,6 +195,44 @@ function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
+function VinVehicleSummary({ vehicle }: { vehicle: VinInventoryItem }) {
+  const state = inventoryState(vehicle);
+  return (
+    <div className="space-y-4">
+      <div className="grid items-center gap-4 rounded-xl bg-slate-50 p-4 min-[480px]:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
+        <VinVehiclePhoto vehicle={vehicle} />
+        <div>
+          <Badge tone={state.tone}>{state.label}</Badge>
+          <h3 className="mt-2 text-base font-extrabold text-ink">{vehicle.modelName}</h3>
+          <p className="mt-0.5 text-xs text-muted">{vehicle.variantName}</p>
+        </div>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
+        <div>
+          <dt className="text-muted">VIN</dt>
+          <dd className="mt-1 break-all font-mono font-bold text-ink">{vehicle.vin}</dd>
+        </div>
+        <div>
+          <dt className="text-muted">Màu ngoại thất</dt>
+          <dd className="mt-1 font-semibold text-ink">{vehicle.color}</dd>
+        </div>
+        <div>
+          <dt className="text-muted">Trạng thái kho</dt>
+          <dd className="mt-1 font-semibold text-ink">{inventoryStatusLabel(vehicle.status)}</dd>
+        </div>
+        <div>
+          <dt className="text-muted">PDI</dt>
+          <dd className="mt-1 font-semibold text-ink">{vehicle.pdiStatus}</dd>
+        </div>
+        <div className="col-span-2">
+          <dt className="text-muted">Vị trí</dt>
+          <dd className="mt-1 font-semibold text-ink">{vehicle.location}</dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
 function ReservationDetails({
   hold,
   lead,
@@ -225,7 +265,7 @@ function ReservationDetails({
         role="dialog"
         aria-modal="true"
         aria-labelledby="vin-reservation-detail-title"
-        className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-line bg-white shadow-2xl"
+        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line bg-white shadow-2xl"
       >
         <header className="flex items-center justify-between border-b border-line px-5 py-4">
           <div>
@@ -241,10 +281,12 @@ function ReservationDetails({
           </button>
         </header>
         <div className="space-y-4 p-5">
+          {vehicle && <VinVehicleSummary vehicle={vehicle} />}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4">
             <div>
-              <p className="font-mono text-[13px] font-extrabold tracking-wide text-ink">{hold.vin}</p>
-              <p className="mt-1 text-[10px] text-muted">{holdTypeLabel(hold.holdType)}</p>
+              {!vehicle && <p className="break-all font-mono text-[13px] font-extrabold text-ink">{hold.vin}</p>}
+              <p className="text-xs font-semibold text-ink">{holdTypeLabel(hold.holdType)}</p>
+              {!vehicle && <p className="mt-1 text-[10px] text-muted">Chưa tải được thông tin xe từ kho.</p>}
             </div>
             <Badge tone={status.tone}>{status.label}</Badge>
           </div>
@@ -258,18 +300,6 @@ function ReservationDetails({
               <dt className="text-[10px] font-semibold text-muted">Nhân viên giữ</dt>
               <dd className="mt-1 text-[12px] font-bold text-ink">{staffName}</dd>
             </div>
-            <div>
-              <dt className="text-[10px] font-semibold text-muted">Dòng xe / phiên bản</dt>
-              <dd className="mt-1 text-[12px] font-bold text-ink">
-                {vehicle ? `${vehicle.modelName} · ${vehicle.variantName}` : 'Chưa có thông tin xe'}
-              </dd>
-            </div>
-            {vehicle ? (
-              <div>
-                <dt className="text-[10px] font-semibold text-muted">Màu / vị trí</dt>
-                <dd className="mt-1 text-[11px] text-ink">{vehicle.color} · {vehicle.location}</dd>
-              </div>
-            ) : null}
             <div>
               <dt className="text-[10px] font-semibold text-muted">Bắt đầu giữ</dt>
               <dd className="mt-1 text-[11px] text-ink">{formatDateTime(hold.createdAt)}</dd>
@@ -465,6 +495,7 @@ export function VinHoldsPage() {
   const { key: locationKey } = useLocation();
   const [searchParams] = useSearchParams();
   const requestedQuotationId = searchParams.get('quotationId');
+  const tabsId = useId();
   const handledQuotationLink = useRef<string | null>(null);
   const { session, user } = useAuth();
   const queryClient = useQueryClient();
@@ -479,7 +510,8 @@ export function VinHoldsPage() {
 
   const [now, setNow] = useState(() => Date.now());
   const [tab, setTab] = useState<PageTab>(isManager ? 'RESERVATIONS' : 'INVENTORY');
-  const [reservationFilter, setReservationFilter] = useState<ReservationFilter>('ALL');
+  const defaultReservationFilter = requestedQuotationId ? 'ALL' : 'ACTIVE';
+  const [reservationFilter, setReservationFilter] = useState<ReservationFilter>(defaultReservationFilter);
   const [selectedStaffId, setSelectedStaffId] = useState('');
   const [managerSearch, setManagerSearch] = useState('');
   const [managerLeadId, setManagerLeadId] = useState('');
@@ -492,6 +524,7 @@ export function VinHoldsPage() {
   const [variantFilter, setVariantFilter] = useState('');
   const [inventoryStatusFilter, setInventoryStatusFilter] = useState<InventoryStatusFilter>('ALL');
   const [inventoryPage, setInventoryPage] = useState(1);
+  const [expandedVin, setExpandedVin] = useState<string | null>(null);
   const [selectedVin, setSelectedVin] = useState('');
   const [selectedLeadId, setSelectedLeadId] = useState('');
   const [selectedQuotationId, setSelectedQuotationId] = useState('');
@@ -552,7 +585,7 @@ export function VinHoldsPage() {
   const contractsQuery = useQuery({
     queryKey: ['sales', 'contracts', 'quotation-links', user?.id],
     queryFn: () => listAllSalesContracts(accessToken),
-    enabled: apiReady && canWrite && holds.some((hold) => hold.status === 'LOCKED'),
+    enabled: apiReady && canWrite && holds.some((hold) => isContractDraftReservation(hold, now)),
   });
   const usedReservations = new Set(contractsQuery.data?.items.map((contract) => contract.reservationId) ?? []);
   const selectedHold = holds.find((hold) => hold.id === selectedHoldId) ?? null;
@@ -568,7 +601,7 @@ export function VinHoldsPage() {
   );
 
   const linkedHolds = requestedQuotationId ? holds.filter((hold) => hold.quotationId === requestedQuotationId) : [];
-  const linkedHold = linkedHolds.find((hold) => isLockedReservation(hold, now))
+  const linkedHold = linkedHolds.find((hold) => hold.status === 'LOCKED' && isContractDraftReservation(hold, now))
     ?? linkedHolds.find((hold) => isAwaitingDeposit(hold, now))
     ?? linkedHolds.find((hold) => hold.status === 'LOCKED' || hold.status === 'CONVERTED_CONTRACT');
   const linkedQuotation = requestedQuotationId ? quotations.find((quote) => quote.id === requestedQuotationId && (
@@ -658,6 +691,7 @@ export function VinHoldsPage() {
     (safeInventoryPage - 1) * INVENTORY_PAGE_SIZE,
     safeInventoryPage * INVENTORY_PAGE_SIZE,
   );
+  const expandedVehicle = visibleInventory.find((vehicle) => vehicle.vin === expandedVin);
   const selectedVehicle = inventory.find((vehicle) => vehicle.vin === selectedVin);
   const selectedLead = leads.find((lead) => lead.id === selectedLeadId);
   const approvedQuotesForSelection = quotations.filter((quotation) => {
@@ -727,7 +761,7 @@ export function VinHoldsPage() {
       setCreateDialogOpen(false);
       setSelectedStaffId('');
       setTab('RESERVATIONS');
-      setReservationFilter('ACTIVE');
+      setReservationFilter(defaultReservationFilter);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['sales', 'vin-reservations', user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['sales', 'vin-inventory', user?.id] }),
@@ -789,7 +823,9 @@ export function VinHoldsPage() {
     isManager && isActive(hold, now) && new Date(hold.expiresAt).getTime() > now;
 
   const contractPathFor = (hold: VinReservationResponse) => (
-    canWrite && (isManager || hold.salesStaffId === user?.id) && isLockedReservation(hold, now)
+    canWrite && (isManager || hold.salesStaffId === user?.id) && isContractDraftReservation(hold, now)
+      && quotations.some((quote) => quote.id === hold.quotationId && quote.leadId === hold.leadId
+        && isCurrentApprovedQuotation(quote, now))
       && contractsQuery.isSuccess && !usedReservations.has(hold.id)
       ? newContractPath(salesBasePath, hold)
       : undefined
@@ -811,17 +847,53 @@ export function VinHoldsPage() {
     extendMutation.reset();
   };
 
-  const holdCount = (filter: ReservationFilter) =>
-    holds.filter((hold) => {
-      if (filter === 'ALL') return true;
-      if (filter === 'ACTIVE') return isActive(hold, now);
-      if (filter === 'SOON') return isExpiringSoon(hold, now);
-      if (filter === 'EXPIRED') return isExpired(hold, now);
-      if (filter === 'CONVERTED') return hold.status === 'CONVERTED_CONTRACT';
-      return hold.status === 'CANCELLED';
-    }).length;
+  const tabs: { id: PageTab; label: string; count?: number }[] = [
+    { id: 'INVENTORY', label: 'Tìm xe', count: inventoryQuery.isError ? undefined : inventory.length },
+    { id: 'RESERVATIONS', label: isManager ? 'Đội ngũ đang giữ' : 'VIN đã giữ', count: reservationsQuery.isError ? undefined : holds.length },
+  ];
+  const statusFilters: { id: ReservationFilter; label: string; count: number }[] = [
+    { id: 'ALL', label: 'Tất cả', count: holds.length },
+    { id: 'ACTIVE', label: 'Đang giữ', count: activeCount },
+    { id: 'SOON', label: 'Sắp hết hạn', count: expiringCount },
+    { id: 'EXPIRED', label: 'Hết hạn', count: expiredCount },
+    { id: 'CONVERTED', label: 'Đã lập HĐ', count: convertedCount },
+    { id: 'CANCELLED', label: 'Đã giải phóng', count: holds.filter((hold) => hold.status === 'CANCELLED').length },
+  ];
 
-  const resetInventoryPage = () => setInventoryPage(1);
+  function switchTab(nextTab: PageTab) {
+    if (nextTab === tab) return;
+    setTab(nextTab);
+    setExpandedVin(null);
+    if (nextTab === 'RESERVATIONS') setReservationFilter(defaultReservationFilter);
+  }
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentTab: PageTab) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const nextTab = event.key === 'Home' ? 'INVENTORY'
+      : event.key === 'End' ? 'RESERVATIONS'
+      : currentTab === 'INVENTORY' ? 'RESERVATIONS' : 'INVENTORY';
+    event.preventDefault();
+    switchTab(nextTab);
+    document.getElementById(`${tabsId}-${nextTab}-tab`)?.focus();
+  }
+
+  const resetInventoryPage = () => {
+    setInventoryPage(1);
+    setExpandedVin(null);
+  };
+
+  const openCreateReservation = (vin = '') => {
+    handledQuotationLink.current = locationKey;
+    setSelectedVin(vin);
+    setSelectedLeadId('');
+    setSelectedQuotationId('');
+    setCreatedHold(null);
+    setNote('');
+    setActionError('');
+    setActionMessage('');
+    createMutation.reset();
+    setCreateDialogOpen(true);
+  };
 
   const submitHold = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -870,24 +942,14 @@ export function VinHoldsPage() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setTab('INVENTORY')}
+                onClick={() => switchTab('INVENTORY')}
               >
                 <CarFront size={15} /> Tồn kho khả dụng
               </Button>
             ) : canWrite ? (
               <Button
                 type="button"
-                onClick={() => {
-                  handledQuotationLink.current = locationKey;
-                  setSelectedVin('');
-                  setSelectedLeadId('');
-                  setSelectedQuotationId('');
-                  setNote('');
-                  setActionError('');
-                  setActionMessage('');
-                  createMutation.reset();
-                  setCreateDialogOpen(true);
-                }}
+                onClick={() => openCreateReservation()}
               >
                 <CarFront size={15} /> Giữ VIN cho khách
               </Button>
@@ -896,7 +958,7 @@ export function VinHoldsPage() {
               type="button"
               variant="outline"
               onClick={() => {
-                setTab('RESERVATIONS');
+                switchTab('RESERVATIONS');
                 setActionError('');
               }}
             >
@@ -1025,18 +1087,38 @@ export function VinHoldsPage() {
         </div>
       )}
 
-      <Segmented
-        value={tab}
-        onChange={setTab}
-        items={[
-          { id: 'INVENTORY', label: 'Tìm xe', count: inventoryQuery.isError ? undefined : inventory.length },
-          { id: 'RESERVATIONS', label: isManager ? 'Đội ngũ đang giữ' : 'VIN đã giữ', count: reservationsQuery.isError ? undefined : holds.length },
-        ]}
-      />
+      <div role="tablist" aria-label="Tìm xe và lượt giữ VIN" className="flex gap-5 overflow-x-auto border-b border-line">
+        {tabs.map(({ id, label, count }) => (
+          <button
+            key={id}
+            id={`${tabsId}-${id}-tab`}
+            type="button"
+            role="tab"
+            aria-label={count === undefined ? label : `${label}, ${count}`}
+            aria-selected={tab === id}
+            aria-controls={`${tabsId}-${id}-panel`}
+            tabIndex={tab === id ? 0 : -1}
+            onClick={() => switchTab(id)}
+            onKeyDown={(event) => handleTabKeyDown(event, id)}
+            className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-2.5 py-2.5 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600
+              ${tab === id ? 'border-brand-600 font-bold text-brand-700' : 'border-transparent font-semibold text-muted hover:text-ink'}`}
+          >
+            {label}
+            {count !== undefined && (
+              <span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${tab === id ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-muted'}`}>
+                {count}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
 
-      {tab === 'INVENTORY' ? (
-        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.08fr)_minmax(390px,0.92fr)]">
-          <div className="flex flex-col gap-4">
+      <div role="tabpanel" id={`${tabsId}-INVENTORY-panel`} aria-labelledby={`${tabsId}-INVENTORY-tab`} hidden={tab !== 'INVENTORY'}>{tab === 'INVENTORY' && (
+        <section
+          aria-label="Tìm xe và giữ VIN"
+          className={`grid items-start gap-4 ${expandedVehicle ? 'xl:grid-cols-[minmax(0,1.08fr)_minmax(390px,0.92fr)]' : 'grid-cols-1'}`}
+        >
+          <div className="flex min-w-0 flex-col gap-4">
             <Card className="p-4">
               <div className="mb-3 flex items-center gap-2">
                 <Search size={16} className="text-brand-700" />
@@ -1125,15 +1207,16 @@ export function VinHoldsPage() {
                           <th className="px-3 py-3">Phiên bản</th>
                           <th className="px-3 py-3">Màu</th>
                           <th className="px-3 py-3">Trạng thái</th>
-                          <th className="px-3 py-3 text-right">Thao tác</th>
+                          <th className="sticky right-0 z-10 bg-slate-50 px-3 py-3 text-right">Thao tác</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-line">
                         {visibleInventory.map((vehicle) => {
                           const state = inventoryState(vehicle);
                           const canHold = vehicle.canReserveStockHold || vehicle.canReservePreOrder;
+                          const expanded = expandedVin === vehicle.vin;
                           return (
-                            <tr key={vehicle.vin} className={selectedVin === vehicle.vin ? 'bg-brand-50/60' : undefined}>
+                            <tr key={vehicle.vin} className={expanded ? 'bg-brand-50/60' : undefined}>
                               <td className="px-3 py-3 font-mono text-[10px] font-semibold text-ink">{vehicle.vin}</td>
                               <td className="px-3 py-3 font-semibold text-ink">{vehicle.modelName}</td>
                               <td className="px-3 py-3 text-muted">{vehicle.variantName}</td>
@@ -1141,26 +1224,24 @@ export function VinHoldsPage() {
                               <td className="px-3 py-3">
                                 <Badge tone={state.tone}>{state.label}</Badge>
                               </td>
-                              <td className="px-3 py-3 text-right">
-                                <Button
-                                  size="sm"
-                                  variant={canHold ? 'outline' : 'ghost'}
-                                  onClick={() => {
-                                    handledQuotationLink.current = locationKey;
-                                    setSelectedVin(vehicle.vin);
-                                    setSelectedLeadId('');
-                                    setSelectedQuotationId('');
-                                    setCreatedHold(null);
-                                    setActionError('');
-                                    if (canHold && canWrite) {
-                                      setNote('');
-                                      createMutation.reset();
-                                      setCreateDialogOpen(true);
-                                    }
-                                  }}
-                                >
-                                  {canHold && canWrite ? 'Giữ VIN' : 'Chi tiết'}
-                                </Button>
+                              <td className={`sticky right-0 z-10 px-3 py-3 ${expanded ? 'bg-brand-50' : 'bg-white'}`}>
+                                <div className="flex flex-wrap justify-end gap-1.5">
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    aria-label={`Chi tiết xe ${vehicle.vin}`}
+                                    aria-expanded={expanded}
+                                    aria-controls={expanded ? 'vin-inventory-preview' : undefined}
+                                    onClick={() => setExpandedVin((current) => current === vehicle.vin ? null : vehicle.vin)}
+                                  >
+                                    Chi tiết <ChevronDown size={13} className={expanded ? 'rotate-180' : undefined} />
+                                  </Button>
+                                  {canHold && canWrite && (
+                                    <Button size="sm" variant="outline" onClick={() => openCreateReservation(vehicle.vin)}>
+                                      Giữ VIN
+                                    </Button>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );
@@ -1179,7 +1260,10 @@ export function VinHoldsPage() {
                         variant="outline"
                         aria-label="Trang trước"
                         disabled={safeInventoryPage <= 1}
-                        onClick={() => setInventoryPage((page) => Math.max(1, page - 1))}
+                        onClick={() => {
+                          setExpandedVin(null);
+                          setInventoryPage(safeInventoryPage - 1);
+                        }}
                       >
                         <ChevronLeft size={14} />
                       </Button>
@@ -1191,7 +1275,10 @@ export function VinHoldsPage() {
                         variant="outline"
                         aria-label="Trang sau"
                         disabled={safeInventoryPage >= Math.ceil(filteredInventory.length / INVENTORY_PAGE_SIZE)}
-                        onClick={() => setInventoryPage((page) => page + 1)}
+                        onClick={() => {
+                          setExpandedVin(null);
+                          setInventoryPage(safeInventoryPage + 1);
+                        }}
                       >
                         <ChevronRight size={14} />
                       </Button>
@@ -1207,231 +1294,166 @@ export function VinHoldsPage() {
               )}
             </Card>
           </div>
-
-          <Card className="overflow-hidden">
-            <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-              <CarFront size={16} className="text-brand-700" />
-              <h2 className="text-[13px] font-extrabold text-ink">Chi tiết xe được chọn</h2>
-            </div>
-            {!selectedVehicle ? (
-              <div className="grid min-h-64 place-items-center p-8 text-center">
-                <EmptyState
-                  icon={<CarFront size={20} />}
-                  title="Chưa chọn VIN"
-                  sub="Chọn một xe trong danh sách để xem thông tin và kiểm tra điều kiện giữ."
-                />
-              </div>
-            ) : (
-              <div className="space-y-4 p-4">
-                <div className="flex items-center gap-4 rounded-xl bg-slate-50 p-4">
-                  <div className="grid size-24 shrink-0 place-items-center rounded-xl bg-white text-brand-700 ring-1 ring-line">
-                    <CarFront size={46} strokeWidth={1.4} />
-                  </div>
-                  <div className="min-w-0">
-                    <Badge tone={inventoryState(selectedVehicle).tone}>
-                      {inventoryState(selectedVehicle).label}
-                    </Badge>
-                    <h3 className="mt-2 truncate text-[15px] font-extrabold text-ink">
-                      {selectedVehicle.modelName}
-                    </h3>
-                    <p className="mt-0.5 text-[11px] text-muted">{selectedVehicle.variantName}</p>
-                  </div>
+          {expandedVehicle && (
+            <section
+              id="vin-inventory-preview"
+              aria-label={`Chi tiết xe ${expandedVehicle.vin}`}
+              className="min-w-0 xl:sticky xl:top-4"
+            >
+              <Card className="overflow-hidden">
+                <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+                  <CarFront size={16} className="text-brand-700" />
+                  <h2 className="text-[13px] font-extrabold text-ink">Chi tiết xe được chọn</h2>
                 </div>
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-[11px]">
-                  <div>
-                    <dt className="text-muted">VIN</dt>
-                    <dd className="mt-1 break-all font-mono font-bold text-ink">{selectedVehicle.vin}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted">Màu ngoại thất</dt>
-                    <dd className="mt-1 font-semibold text-ink">{selectedVehicle.color}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted">Trạng thái kho</dt>
-                    <dd className="mt-1 font-semibold text-ink">{inventoryStatusLabel(selectedVehicle.status)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted">PDI</dt>
-                    <dd className="mt-1 font-semibold text-ink">{selectedVehicle.pdiStatus}</dd>
-                  </div>
-                  <div className="col-span-2">
-                    <dt className="text-muted">Vị trí</dt>
-                    <dd className="mt-1 font-semibold text-ink">{selectedVehicle.location}</dd>
-                  </div>
-                </dl>
+                <div className="p-4">
+                  <VinVehicleSummary key={expandedVehicle.vin} vehicle={expandedVehicle} />
+                </div>
+              </Card>
+            </section>
+          )}
+        </section>
+      )}</div>
 
-                {selectedVehicle.canReserveStockHold || selectedVehicle.canReservePreOrder ? (
-                  canWrite ? (
-                    <div className="space-y-3 border-t border-line pt-4">
-                      <p className="text-[12px] font-extrabold text-ink">VIN đủ điều kiện giữ</p>
-                      <p className="text-[11px] leading-5 text-muted">
-                        Mở biểu mẫu để chọn khách hàng/Lead và báo giá đã duyệt phù hợp với phiên bản xe.
-                      </p>
-                      <Button
-                        type="button"
-                        className="w-full justify-center"
-                        onClick={() => {
-                          handledQuotationLink.current = locationKey;
-                          setSelectedLeadId('');
-                          setSelectedQuotationId('');
-                          setNote('');
-                          setActionError('');
-                          createMutation.reset();
-                          setCreateDialogOpen(true);
-                        }}
-                      >
-                        <CarFront size={15} /> Tạo giữ VIN cho khách
-                      </Button>
-                    </div>
-                  ) : (
-                    <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900">
-                      Tài khoản hiện tại chỉ có quyền xem, không thể tạo lượt giữ VIN.
-                    </p>
-                  )
-                ) : (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-muted">
-                    VIN này không đủ điều kiện giữ theo trạng thái kho và các lượt giữ/hợp đồng hiện có.
-                  </div>
-                )}
+      <div role="tabpanel" id={`${tabsId}-RESERVATIONS-panel`} aria-labelledby={`${tabsId}-RESERVATIONS-tab`} hidden={tab !== 'RESERVATIONS'}>{tab === 'RESERVATIONS' && (
+        <Card className="overflow-hidden">
+          <div className="space-y-3 border-b border-line p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div role="group" aria-label="Lọc trạng thái giữ VIN" className="flex flex-wrap gap-1.5">
+                {statusFilters.map(({ id, label, count }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-label={count > 0 ? `${label}, ${count} lượt` : label}
+                    aria-pressed={reservationFilter === id}
+                    onClick={() => setReservationFilter(id)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-brand-600
+                      ${reservationFilter === id ? 'border-brand-200 bg-brand-50 text-brand-700' : 'border-line bg-white text-muted hover:bg-slate-50 hover:text-ink'}`}
+                  >
+                    {label}
+                    {count > 0 && (
+                      <span className={`rounded-full px-1.5 tabular-nums ${reservationFilter === id ? 'bg-white' : 'bg-slate-100'}`}>
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                ))}
               </div>
-            )}
-          </Card>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Segmented
-              value={reservationFilter}
-              onChange={setReservationFilter}
-              items={[
-                { id: 'ALL', label: 'Tất cả', count: holdCount('ALL') },
-                { id: 'ACTIVE', label: 'Đang giữ', count: holdCount('ACTIVE') },
-                { id: 'SOON', label: 'Sắp hết hạn', count: holdCount('SOON') },
-                { id: 'EXPIRED', label: 'Hết hạn', count: holdCount('EXPIRED') },
-                { id: 'CONVERTED', label: 'Đã chuyển hợp đồng', count: holdCount('CONVERTED') },
-                { id: 'CANCELLED', label: 'Đã giải phóng', count: holdCount('CANCELLED') },
-              ]}
-            />
+              {isManager ? (
+                <label className="flex h-8 items-center gap-2 rounded-xl border border-line bg-white px-2.5 text-xs font-semibold text-muted">
+                  Nhân viên
+                  <select
+                    aria-label="Lọc lượt giữ VIN theo nhân viên"
+                    value={selectedStaffId}
+                    onChange={(event) => setSelectedStaffId(event.target.value)}
+                    className="max-w-48 bg-transparent text-[11px] font-bold text-ink outline-none"
+                  >
+                    <option value="">Toàn đội</option>
+                    {(staffQuery.data ?? []).map((staff) => (
+                      <option key={staff.id} value={staff.id}>{staff.name}</option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+            </div>
+            {canViewTeamDetails && staffQuery.isError ? (
+              <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                Không tải được danh sách nhân viên để lọc lượt giữ.
+              </p>
+            ) : null}
             {isManager ? (
-              <label className="ml-auto flex h-10 items-center gap-2 rounded-xl border border-line bg-white px-3 text-[10px] font-semibold text-muted">
-                Nhân viên
-                <select
-                  aria-label="Lọc lượt giữ VIN theo nhân viên"
-                  value={selectedStaffId}
-                  onChange={(event) => setSelectedStaffId(event.target.value)}
-                  className="max-w-48 bg-transparent text-[11px] font-bold text-ink outline-none"
-                >
-                  <option value="">Toàn đội</option>
-                  {(staffQuery.data ?? []).map((staff) => (
-                    <option key={staff.id} value={staff.id}>{staff.name}</option>
-                  ))}
-                </select>
-              </label>
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-muted">{filteredHolds.length} / {holds.length} lượt giữ VIN</p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setSelectedStaffId('');
+                      setManagerSearch('');
+                      setManagerLeadId('');
+                      setManagerModelId('');
+                      setManagerVariantId('');
+                      setManagerFromDate('');
+                      setManagerToDate('');
+                      setReservationFilter('ALL');
+                    }}
+                  >
+                    Xóa bộ lọc
+                  </Button>
+                </div>
+                <SearchInput
+                  value={managerSearch}
+                  onChange={setManagerSearch}
+                  placeholder="Tìm VIN, khách hàng, mã Lead, nhân viên hoặc dòng xe..."
+                  className="w-full"
+                />
+                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+                  <label className="text-[10px] font-bold text-muted">
+                    Khách hàng / Lead
+                    <select
+                      value={managerLeadId}
+                      onChange={(event) => setManagerLeadId(event.target.value)}
+                      className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
+                    >
+                      <option value="">Tất cả khách hàng</option>
+                      {leads.map((lead) => (
+                        <option key={lead.id} value={lead.id}>{customerName(lead)} · {lead.leadCode}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-[10px] font-bold text-muted">
+                    Dòng xe
+                    <select
+                      value={managerModelId}
+                      onChange={(event) => {
+                        setManagerModelId(event.target.value);
+                        setManagerVariantId('');
+                      }}
+                      className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
+                    >
+                      <option value="">Tất cả dòng xe</option>
+                      {modelOptions.map(([id, name]) => (
+                        <option key={id} value={String(id)}>{name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-[10px] font-bold text-muted">
+                    Phiên bản
+                    <select
+                      value={managerVariantId}
+                      onChange={(event) => setManagerVariantId(event.target.value)}
+                      className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
+                    >
+                      <option value="">Tất cả phiên bản</option>
+                      {managerVariantOptions.map(([id, name]) => (
+                        <option key={id} value={String(id)}>{name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-[10px] font-bold text-muted">
+                    Từ ngày
+                    <input
+                      type="date"
+                      value={managerFromDate}
+                      onChange={(event) => setManagerFromDate(event.target.value)}
+                      className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
+                    />
+                  </label>
+                  <label className="text-[10px] font-bold text-muted">
+                    Đến ngày
+                    <input
+                      type="date"
+                      value={managerToDate}
+                      onChange={(event) => setManagerToDate(event.target.value)}
+                      className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
+                    />
+                  </label>
+                </div>
+              </>
             ) : null}
           </div>
-          {canViewTeamDetails && staffQuery.isError ? (
-            <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] text-amber-900">
-              Không tải được danh sách nhân viên để lọc lượt giữ.
-            </p>
-          ) : null}
-          {isManager ? (
-            <Card className="space-y-3 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-[12px] font-extrabold text-ink">Bộ lọc quản lý</h2>
-                  <p className="mt-0.5 text-[10px] text-muted">
-                    {filteredHolds.length} / {holds.length} lượt giữ VIN trong dữ liệu backend
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setSelectedStaffId('');
-                    setManagerSearch('');
-                    setManagerLeadId('');
-                    setManagerModelId('');
-                    setManagerVariantId('');
-                    setManagerFromDate('');
-                    setManagerToDate('');
-                    setReservationFilter('ALL');
-                  }}
-                >
-                  Xóa bộ lọc
-                </Button>
-              </div>
-              <SearchInput
-                value={managerSearch}
-                onChange={setManagerSearch}
-                placeholder="Tìm VIN, khách hàng, mã Lead, nhân viên hoặc dòng xe..."
-                className="w-full"
-              />
-              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
-                <label className="text-[10px] font-bold text-muted">
-                  Khách hàng / Lead
-                  <select
-                    value={managerLeadId}
-                    onChange={(event) => setManagerLeadId(event.target.value)}
-                    className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
-                  >
-                    <option value="">Tất cả khách hàng</option>
-                    {leads.map((lead) => (
-                      <option key={lead.id} value={lead.id}>{customerName(lead)} · {lead.leadCode}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-[10px] font-bold text-muted">
-                  Dòng xe
-                  <select
-                    value={managerModelId}
-                    onChange={(event) => {
-                      setManagerModelId(event.target.value);
-                      setManagerVariantId('');
-                    }}
-                    className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
-                  >
-                    <option value="">Tất cả dòng xe</option>
-                    {modelOptions.map(([id, name]) => (
-                      <option key={id} value={String(id)}>{name}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-[10px] font-bold text-muted">
-                  Phiên bản
-                  <select
-                    value={managerVariantId}
-                    onChange={(event) => setManagerVariantId(event.target.value)}
-                    className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
-                  >
-                    <option value="">Tất cả phiên bản</option>
-                    {managerVariantOptions.map(([id, name]) => (
-                      <option key={id} value={String(id)}>{name}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-[10px] font-bold text-muted">
-                  Từ ngày
-                  <input
-                    type="date"
-                    value={managerFromDate}
-                    onChange={(event) => setManagerFromDate(event.target.value)}
-                    className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
-                  />
-                </label>
-                <label className="text-[10px] font-bold text-muted">
-                  Đến ngày
-                  <input
-                    type="date"
-                    value={managerToDate}
-                    onChange={(event) => setManagerToDate(event.target.value)}
-                    className="mt-1 block h-10 w-full rounded-xl border border-line bg-white px-3 text-[11px] font-semibold text-ink"
-                  />
-                </label>
-              </div>
-            </Card>
-          ) : null}
-          <Card className="overflow-hidden">
+          <section aria-label="Danh sách giữ VIN">
             {reservationsQuery.isLoading ? (
               <p className="px-4 py-10 text-center text-[12px] text-muted">Đang tải các lượt giữ VIN…</p>
             ) : filteredHolds.length ? (
@@ -1521,9 +1543,9 @@ export function VinHoldsPage() {
                 sub={reservationFilter === 'ALL' ? 'Chưa có lượt giữ VIN nào trong dữ liệu backend.' : 'Không có lượt giữ phù hợp với trạng thái này.'}
               />
             )}
-          </Card>
-        </div>
-      )}
+          </section>
+        </Card>
+      )}</div>
 
       {createDialogOpen && canWrite ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-[2px] sm:p-6">

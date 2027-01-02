@@ -28,8 +28,6 @@ public class VehicleHandover {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "checklist_result", nullable = false, columnDefinition = "jsonb")
     private JsonNode checklistResult;
-    @Column(name = "customer_signature_url", nullable = false, columnDefinition = "text")
-    private String customerSignatureUrl;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private HandoverStatus status = HandoverStatus.DRAFT;
@@ -53,11 +51,10 @@ public class VehicleHandover {
         handoverDate = details.handoverDate();
         odometerReading = details.odometerReading();
         checklistResult = details.checklistResult();
-        customerSignatureUrl = details.customerSignatureUrl();
     }
 
     public HandoverDetails details() {
-        return new HandoverDetails(handoverDate, odometerReading, checklistResult, customerSignatureUrl);
+        return new HandoverDetails(handoverDate, odometerReading, checklistResult);
     }
 
     public void complete() { status = HandoverStatus.COMPLETED; }
