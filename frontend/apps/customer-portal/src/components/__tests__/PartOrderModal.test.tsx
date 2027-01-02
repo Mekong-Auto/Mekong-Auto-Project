@@ -81,6 +81,38 @@ describe('PartOrderModal & Vietnamese phone validation', () => {
     cleanup();
   });
 
+  it.each([
+    ['OUT_OF_STOCK', 0, 'Tạm hết hàng'],
+    ['IN_STOCK', 0, 'Tạm hết hàng'],
+    ['OUT_OF_STOCK', 2, 'Tạm hết hàng'],
+    ['NO_INVENTORY_RECORD', 0, 'Chưa rõ tồn kho'],
+  ] as const)('khóa đặt hàng khi %s với số lượng %i', (stockStatus, quantityAvailable, label) => {
+    const part = { ...mockPart, partNumber: 'AIRBAG-MODULE-01', unit: 'Cụm', stockStatus, quantityAvailable };
+    render(<PartOrderModal part={part} initialOrderType="service" onClose={vi.fn()} />);
+    expect(screen.getByText(label)).toBeDefined();
+    expect(screen.queryByText('Còn 0 Cụm')).toBeNull();
+    expect((screen.getByRole('button', { name: /Xác nhận đặt phụ tùng/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('giữ thông tin khách và yêu cầu giảm số lượng khi tồn kho giảm', () => {
+    const renderOrder = (part: PartSummaryDTO) => (
+      <PartOrderModal part={part} initialOrderType="pickup" onClose={vi.fn()} />
+    );
+    const { rerender } = render(renderOrder(mockPart));
+    const name = screen.getByLabelText(/Họ và tên của bạn/i) as HTMLInputElement;
+    const qty = screen.getByRole('spinbutton') as HTMLInputElement;
+    fireEvent.change(name, { target: { value: 'Nguyễn Văn A' } });
+    fireEvent.change(qty, { target: { value: '3' } });
+    rerender(renderOrder({ ...mockPart, stockStatus: 'LOW_STOCK', quantityAvailable: 2 }));
+    expect(screen.getByText('Còn 2 Bộ')).toBeDefined();
+    expect(name.value).toBe('Nguyễn Văn A');
+    expect(qty.max).toBe('2');
+    const confirm = screen.getByRole('button', { name: /Xác nhận đặt phụ tùng/i }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(qty, { target: { value: '2' } });
+    expect(confirm.disabled).toBe(false);
+  });
+
   it('validates active 10-digit Vietnamese mobile prefixes accurately', () => {
     // Valid 10-digit Vietnamese numbers
     expect(isValidVietnameseMobilePhone('0912345678')).toBe(true);

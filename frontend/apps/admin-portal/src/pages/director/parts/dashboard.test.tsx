@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { PartsDashboard } from './PartsDashboard';
 import { validateReport, calculate, presetStart, shift, type Report, type Sale } from './report';
 import { workbook } from './export';
-import { sheets } from './sheets';
+import { compact, sheets } from './sheets';
 
 vi.mock('@mekong/auth', () => ({ useAuth: () => ({ session: { accessToken: 'test' } }) }));
 vi.mock('@mekong/api-client', () => ({ PARTS_API_BASE: 'https://test.invalid/api/v1/parts' }));
@@ -182,4 +182,12 @@ it('giữ chi tiết đơn hãng còn mở ngoài kỳ và gom các dòng cùng 
   expect(exported.orders.rows).toHaveLength(1);
   expect(exported.orders.rows[0].slice(3, 6)).toEqual([10, 5, 50]);
   expect(exported.orderDetails.rows.map((row) => row[0])).toEqual(['PO1', 'PO1', 'PO2']);
+});
+
+it('ghi đầy đủ đơn vị theo độ lớn của số liệu', () => {
+  expect(compact(0)).toBe('0');
+  expect(compact(12000)).toBe('12 nghìn');
+  expect(compact(1850000)).toBe('1,85 triệu');
+  expect(compact(-1250000)).toBe('-1,25 triệu');
+  expect(compact(337180000000)).toBe('337,18 tỷ');
 });

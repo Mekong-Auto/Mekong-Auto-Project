@@ -3,6 +3,7 @@ import { QueryClientContext } from '@tanstack/react-query';
 import { useInRouterContext, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { AlertCircle, ArrowRight, CheckCircle2, LogIn, Plus, Trash2, UserCheck, X } from 'lucide-react';
 import { useAuth } from '@mekong/auth';
+import { getPartAvailability } from '../lib/part-availability';
 import type { PartSummaryDTO } from '@mekong/types';
 import {
   createCustomerPartOrder,
@@ -137,7 +138,7 @@ function PartOrderModalContent({
     setSubmitError('');
     setSubmitting(false);
     setCreatedOrder(null);
-  }, [part, initialOrderType, hasAccountInfo, accountName, accountPhone]);
+  }, [part?.partId, initialOrderType, hasAccountInfo, accountName, accountPhone]);
 
   useEffect(() => {
     if (!createdOrder || autoCloseDelayMs <= 0) return;
@@ -154,10 +155,9 @@ function PartOrderModalContent({
   const isDefaultLockedPhone = contactMode === 'default' && Boolean(accountPhone);
   const isSavedContactSelected =
     contactMode !== 'default' && contactMode !== 'custom' && savedContacts.some((c) => c.id === contactMode);
-  const maxOrderQuantity =
-    typeof part.quantityAvailable === 'number' && part.quantityAvailable > 0
-      ? Math.min(99, part.quantityAvailable)
-      : 99;
+  const stock = getPartAvailability(part);
+  const maxOrderQuantity = stock.maxQuantity;
+  const exceedsStock = quantity > maxOrderQuantity;
 
   const goToPath = (path: string) => {
     onClose();
@@ -201,6 +201,7 @@ function PartOrderModalContent({
 
   const handleConfirmOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (exceedsStock || submitting) return;
     setSubmitError('');
 
     const nextErrors = validatePartOrderForm(
@@ -353,10 +354,10 @@ function PartOrderModalContent({
                 />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between font-mono text-xs text-muted">
-                  <span>{part.partNumber}</span>
-                  <span className="font-bold text-emerald-700">
-                    Còn {part.quantityAvailable ?? 0} {part.unit}
+                <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted">
+                  <span className="font-mono">{part.partNumber}</span>
+                  <span className={`rounded-lg px-2 py-1 font-bold ${stock.color}`}>
+                    {stock.label}
                   </span>
                 </div>
                 <div className="mt-1 truncate font-bold text-ink">{cleanName}</div>
@@ -622,7 +623,8 @@ function PartOrderModalContent({
                     id="part-order-qty"
                     type="number"
                     min={1}
-                    max={maxOrderQuantity}
+                    max={maxOrderQuantity || undefined}
+                    disabled={!maxOrderQuantity}
                     value={quantity}
                     onChange={(e) => {
                       const val = parseInt(e.target.value, 10);
@@ -670,13 +672,20 @@ function PartOrderModalContent({
                 </div>
               )}
 
+              {exceedsStock && (
+                <p role="alert" className="text-sm text-rose-700">
+                  {maxOrderQuantity
+                    ? `Tồn kho đã thay đổi. Vui lòng chọn tối đa ${maxOrderQuantity} ${part.unit}.`
+                    : 'Hiện chưa thể đặt phụ tùng này. Vui lòng thử lại sau.'}
+                </p>
+              )}
               <div className="pt-2">
                 <Button
                   variant="primary"
                   full
                   size="lg"
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || exceedsStock}
                   className="font-bold"
                 >
                   {submitting ? 'Đang gửi yêu cầu...' : 'Xác nhận đặt phụ tùng'}

@@ -107,21 +107,25 @@
 }
 .pd nav {
   display: flex;
-  gap: 22px;
-  border-bottom: 1px solid #dce2ec;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid #dfe5ef;
   overflow: auto;
 }
 .pd nav button {
   color: #56647b;
-  padding: 10px 2px 13px;
+  flex: 1 0 auto;
+  padding: 10px clamp(8px, 1.2cqw, 18px);
+  border-radius: 9px;
   white-space: nowrap;
-  border-bottom: 3px solid transparent;
   font-weight: 650;
   font-size: 13px;
 }
 .pd nav button[aria-current] {
   color: #204ddc;
-  border-color: #2454eb;
+  background: #eaf0ff;
 }
 .pd-panel,
 .pd-metrics article {
@@ -130,7 +134,9 @@
   border-radius: 16px;
   padding: 20px;
   min-width: 0;
-  box-shadow: 0 2px 4px #14326304;
+  box-shadow:
+    0 3px 10px #14326306,
+    0 1px 2px #14326304;
 }
 .pd-panel[role='alert'] {
   display: flex;
@@ -157,7 +163,42 @@
   font-size: 13px;
   font-weight: 550;
 }
+.pd-date,
+.pd-metric-label,
 .pd-metrics strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pd-metric-label {
+  justify-content: space-between;
+  font-weight: 650;
+}
+.pd-metric-label svg {
+  flex: none;
+  padding: 6px;
+  border-radius: 10px;
+  color: #2454ce;
+  background: #edf3ff;
+}
+.pd-metric-label .pd-icon-warn {
+  color: #a75005;
+  background: #fff3de;
+}
+.pd-metrics article:first-child svg {
+  background: #ffffff26;
+  color: white;
+}
+.pd-metrics strong span {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.pd-metrics strong {
+  align-items: baseline;
+  flex-wrap: wrap;
+  row-gap: 0;
   font-size: clamp(21px, 2.3cqw, 30px);
   font-weight: 760;
   color: #122039;
@@ -165,7 +206,9 @@
   overflow-wrap: anywhere;
 }
 .pd-metrics article:first-child {
-  background: #163caa;
+  background:
+    radial-gradient(circle at 95% 0%, #456df5, transparent 55%),
+    linear-gradient(115deg, #142e82, #174dcc);
   border-color: #163caa;
   color: #e3eeff;
 }
@@ -174,7 +217,7 @@
   color: #fff;
 }
 .pd-metrics small {
-  font-size: 11px;
+  font-size: 12px;
 }
 .pd-red,
 .pd-green,
@@ -208,7 +251,7 @@
   margin: 12px 0;
 }
 .pd-ring {
-  width: 132px;
+  width: 154px;
   aspect-ratio: 1;
   border-radius: 50%;
   margin: 14px auto;
@@ -217,7 +260,9 @@
 }
 .pd-ring b {
   background: #fff;
-  width: 100px;
+  width: 120px;
+  padding: 10px;
+  text-wrap: balance;
   aspect-ratio: 1;
   border-radius: 50%;
   display: grid;
@@ -293,12 +338,39 @@
 .pd-empty {
   text-align: center;
   padding: 42px 12px;
+  background: #f8faff;
+  border-radius: 12px;
+  font-size: 13px;
   color: #526079;
 }
 .pd-foot {
   padding-top: 14px;
 }
-@container (max-width:850px) {
+.pd :focus-visible {
+  outline: 2px solid #2454eb;
+  outline-offset: -2px;
+}
+.pd-tools button svg {
+  flex-shrink: 0;
+}
+.pd th {
+  font-weight: 700;
+}
+@container (max-width: 840px) {
+  .pd nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .pd nav button {
+    white-space: normal;
+  }
+}
+@container (max-width: 540px) {
+  .pd nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width:950px) {
   .pd-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

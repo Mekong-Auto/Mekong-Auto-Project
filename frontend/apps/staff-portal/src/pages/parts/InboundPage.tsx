@@ -46,11 +46,11 @@ export function InboundPage() {
   });
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="staff-parts flex flex-col gap-5">
       <PageHeader
         eyebrow="Kho phụ tùng"
         title="Nhập kho"
-        sub="Chọn phụ tùng để lập phiếu nhập kho thủ công, xem trước và cập nhật giá vốn bình quân gia quyền (WAC)."
+        sub="Chọn phụ tùng để lập phiếu nhập và xem trước giá vốn bình quân sau nhập."
         actions={
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
@@ -87,7 +87,7 @@ export function InboundPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="staff-parts-filters flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <SearchInput
             value={keyword}
@@ -124,7 +124,7 @@ export function InboundPage() {
       </div>
 
       <Card className="overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="staff-stock-table overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className="border-b border-line bg-mist/50 text-[10px] font-extrabold tracking-[0.12em] text-muted uppercase">
@@ -143,7 +143,7 @@ export function InboundPage() {
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-xs text-muted">
                     <RefreshCw className="mx-auto size-6 animate-spin text-brand-600" />
-                    <p className="mt-2">Đang tải danh sách phụ tùng từ Backend...</p>
+                    <p className="mt-2">Đang tải danh sách phụ tùng…</p>
                   </td>
                 </tr>
               ) : isError ? (

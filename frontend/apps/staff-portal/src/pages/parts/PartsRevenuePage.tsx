@@ -37,7 +37,7 @@ export function PartsRevenuePage() {
     .filter(Boolean).join(' ') || 'Toàn thời gian';
 
   return (
-    <div className="space-y-5">
+    <div className="staff-parts space-y-5">
       <PageHeader
         eyebrow="Kho phụ tùng"
         title="Tổng doanh thu phụ tùng"
@@ -80,10 +80,10 @@ export function PartsRevenuePage() {
         <p role="status" className="rounded-xl bg-white p-8 text-center text-sm text-muted">Đang tổng hợp doanh thu…</p>
       ) : (
         <>
-          <section className="flex flex-wrap items-center justify-between gap-5 rounded-2xl bg-ink p-6 text-white">
+          <section className="staff-parts-revenue flex flex-wrap items-center justify-between gap-5 rounded-2xl bg-ink p-6 text-white">
             <div>
               <div className="text-xs font-bold uppercase tracking-wider text-blue-200">{period}</div>
-              <div className="my-2 break-all text-3xl font-extrabold tabular-nums">{formatVND(data.total)}</div>
+              <div className="my-2 break-words text-3xl font-extrabold tabular-nums">{formatVND(data.total)}</div>
               <p className="text-xs text-blue-100">{number.format(data.count)} chứng từ</p>
             </div>
             <div className="border-l border-white/25 pl-5">
